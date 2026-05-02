@@ -95,7 +95,7 @@ L’utilisateur doit pouvoir créer des domaines, cours, modules, chapitres, sec
 
 ## Frontières avec d’autres épiques
 
-- **Arbre de progression (E1) vs Carte de progression (E10)** : l’arbre représente la structure pédagogique réelle. La carte de progression est sa visualisation gamifiée (habillage thématique, zoom, points d’apprentissage).
+- **Arbre de progression (E1) vs Carte de progression (E14)** : l’arbre représente la structure pédagogique réelle. La carte de progression est sa visualisation gamifiée (habillage thématique, zoom, points d’apprentissage), gérée par l’épique 14.
 - **Cartographie relationnelle (E1) vs Knowledge Graph (E12)** : E1 couvre les relations simples entre notions et un affichage de base. E12 couvre l’exploitation avancée du graphe : relations typées, prérequis, trous de connaissance, parcours recommandés.
 
 ## Features
@@ -462,7 +462,14 @@ En tant qu’utilisateur, je veux pouvoir transformer un contenu pédagogique en
 
 ## Objectif
 
-Permettre à l’utilisateur d’apprendre selon plusieurs formats : lecture, audio, vidéo, livre, fiche, chat, oral, carte mentale ou arbre de connaissance.
+Permettre à l’utilisateur d’apprendre selon plusieurs formats de consommation : lecture, audio, vidéo, fiche, focus, carte mentale ou arbre de connaissance. E4 est l’épique de la consommation des contenus pédagogiques.
+
+## Frontières avec d’autres épiques
+
+- **E4 vs E11 (livre)** : l’étude d’un livre comme parcours d’apprentissage dédié est gérée par E11. E4 fournit les modes de consommation génériques (lecture, fiche, focus, audio, vidéo, arbre).
+- **E4 vs E5 (assistant IA)** : le mode chat contextualisé et le mode oral conversationnel sont gérés par E5.
+- **E4 vs E6 (évaluation) / E7 (révision)** : l’évaluation orale et la révision orale sont gérées respectivement par E6 et E7. E4 ne couvre pas les modes interactifs orchestrés par l’IA.
+- **E4 vs E3 (génération)** : E3 produit les formats audio et vidéo. E4 les consomme.
 
 ## Features
 
@@ -1064,7 +1071,7 @@ Le livre n’est pas un niveau hiérarchique placé entre le domaine, le cours, 
 
 | ID | Feature | Priorité | Statut |
 |---|---|---:|---|
-| E11-F1 | Importer un livre ou long PDF | P1 | À cadrer |
+| E11-F1 | Préparer un livre importé pour l’étude (l’import lui-même est géré par E2) | P1 | À cadrer |
 | E11-F2 | Détecter la structure du livre | P1 | À cadrer |
 | E11-F3 | Créer un parcours basé sur le livre | P1 | À découper |
 | E11-F4 | Générer un résumé par chapitre | P1 | À cadrer |
@@ -1452,7 +1459,7 @@ L’objectif est de proposer un abonnement simple, mensuel ou annuel, sans factu
 
 ## User stories
 
-Les US ci-dessous couvrent les features prioritaires (P1). Les features P2/P3 (préférences IA, modération, abonnement, multi-utilisateur) seront cadrées ultérieurement.
+Les US ci-dessous couvrent les features prioritaires (P1). Les features P2/P3 (préférences IA, modération, facturation au dépassement, multi-utilisateur) seront cadrées ultérieurement.
 
 ### E15-US1 — Créer un compte
 
