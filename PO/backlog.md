@@ -558,8 +558,9 @@ Mesurer la compréhension réelle de l’utilisateur à travers plusieurs formes
 | E6-F7 | Générer des exercices | P1 | À cadrer |
 | E6-F8 | Évaluer une réponse orale | P2 | Extension |
 | E6-F9 | Évaluer une image ou un schéma | P2 | Extension |
+| E6-F10 | Créer un boss de chapitre | P1 | À cadrer |
 
-> Le boss de chapitre est défini comme évaluation dans cette épique mais sa logique de récompense est gérée par l’épique 10.
+> Le boss de chapitre est défini comme évaluation dans cette épique. Sa logique de récompense (XP, validation visuelle) est gérée par l’épique 10.
 
 ## User stories
 
@@ -916,7 +917,7 @@ La gamification peut aussi intégrer une monnaie interne gagnée par l’apprent
 | E10-F4 | Ajouter des XP | P1 | À cadrer |
 | E10-F5 | Ajouter des badges | P2 | Extension |
 | E10-F6 | Ajouter des quêtes quotidiennes | P2 | Extension |
-| E10-F7 | Ajouter un boss de chapitre | P1 | À cadrer |
+| E10-F7 | Récompenser la validation d’un boss de chapitre | P1 | À cadrer |
 | E10-F8 | Ajouter un streak souple | P2 | Extension |
 | E10-F9 | Ajouter un mode survie mémoire | P3 | Extension |
 | E10-F10 | Afficher une carte ou arbre de progression | P1 | À découper |
