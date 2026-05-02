@@ -39,6 +39,11 @@ Permettre à l’utilisateur de créer, organiser, structurer et naviguer dans s
 
 L’utilisateur doit pouvoir créer des domaines, parcours, cours, modules, chapitres, sections et notions. Cette structure doit être suffisamment souple pour couvrir tous les domaines : informatique, mathématiques, histoire, langues, sciences, culture générale, etc.
 
+## Frontières avec d’autres épiques
+
+- **Arbre de progression (E1) vs Carte de progression (E10)** : l’arbre représente la structure pédagogique réelle. La carte de progression est sa visualisation gamifiée (habillage thématique, zoom, points d’apprentissage).
+- **Cartographie relationnelle (E1) vs Knowledge Graph (E12)** : E1 couvre les relations simples entre notions et un affichage de base. E12 couvre l’exploitation avancée du graphe : relations typées, prérequis, trous de connaissance, parcours recommandés.
+
 ## Features
 
 | ID | Feature | Priorité | Statut |
@@ -170,6 +175,11 @@ Transformer des sources brutes en contenus pédagogiques exploitables.
 
 L’utilisateur doit pouvoir importer des PDF, livres, textes, pages web, vidéos, audios, images ou notes personnelles. Le système doit analyser ces sources, détecter les structures et proposer une intégration dans la base de connaissances.
 
+## Frontières avec d’autres épiques
+
+- **Comparaison sémantique (transverse)** : la détection de doublons (E2) et la détection du déjà étudié (E8) reposent sur la même capacité transverse de comparaison sémantique. E2 l’utilise à l’import, E8 l’utilise à l’enrichissement.
+- **Livre (E11)** : l’import d’un livre passe par E2 mais son étude comme parcours est gérée par l’épique 11.
+
 ## Features
 
 | ID | Feature | Priorité | Statut |
@@ -273,6 +283,10 @@ Permettre à l’IA de générer un parcours pédagogique à partir d’un sujet
 L’IA doit pouvoir créer un plan de cours, des sections, des explications, des exemples, des fiches et des questions. Elle peut aussi générer différents modes d’apprentissage à partir d’un même contenu : mode lecture, mode audio et mode vidéo simple.
 
 Le mode vidéo simple correspond à un format d’apprentissage composé de visuels explicatifs accompagnés d’une voix. Il ne s’agit pas nécessairement d’une vidéo complexe avec montage avancé, avatar ou animation lourde.
+
+## Frontières avec d’autres épiques
+
+- **Génération (E3) vs Consommation (E4)** : E3 produit les formats audio et vidéo simple. E4 les consomme dans l’expérience d’apprentissage.
 
 ## Features
 
@@ -689,6 +703,10 @@ L’IA peut rechercher régulièrement de nouvelles informations, mais elle doit
 
 L’utilisateur peut aussi demander explicitement un ajout à l’IA à partir de quelques mots, d’une notion, d’un titre ou d’une phrase courte. Dans ce cas, l’IA doit d’abord vérifier si l’information existe déjà, puis éventuellement cadrer la demande avec l’utilisateur avant de rechercher, classer et proposer une intégration en mode validation manuelle.
 
+## Frontières avec d’autres épiques
+
+- **Comparaison sémantique (transverse)** : E8 partage avec E2 (import) la capacité de comparaison sémantique. E8 l’utilise pour détecter le « déjà étudié ».
+
 ## Features
 
 | ID | Feature | Priorité | Statut |
@@ -906,6 +924,11 @@ La gamification doit pouvoir être habillée par différents thèmes visuels et 
 L’application peut également proposer une carte de progression interactive, inspirée des cartes de jeux d’aventure : l’utilisateur peut voir ses domaines, cours, chapitres ou notions sous forme de territoires, zones, bases, planètes, régions ou autres représentations adaptées au thème choisi. Cette carte peut être globale, zoomable, et permettre d’accéder directement à l’apprentissage, aux évaluations ou aux révisions.
 
 La gamification peut aussi intégrer une monnaie interne gagnée par l’apprentissage. L’utilisateur peut gagner des pièces en progressant, en révisant, en réussissant des évaluations ou en validant des défis. Ces pièces peuvent ensuite être utilisées pour acheter des éléments de décoration liés au thème choisi, par exemple personnaliser une carte, améliorer un espace thématique ou enrichir un espace personnel.
+
+## Frontières avec d’autres épiques
+
+- **Boss de chapitre (E6 vs E10)** : E6 définit le boss comme évaluation. E10 récompense sa validation (XP, badge, statut « chapitre validé »).
+- **Arbre (E1) vs Carte (E10)** : la carte de progression est une visualisation gamifiée de l’arbre pédagogique de E1, pas une nouvelle hiérarchie.
 
 ## Features
 
@@ -1171,6 +1194,10 @@ En tant qu’utilisateur, je veux intégrer une notion intéressante d’un livr
 ## Objectif
 
 Construire une représentation relationnelle des connaissances pour visualiser les liens, prérequis, dépendances et trous de compréhension.
+
+## Frontières avec d’autres épiques
+
+- **E1 vs E12** : E1 couvre les relations simples entre notions et un affichage de base. E12 couvre l’exploitation avancée du graphe : relations typées, prérequis, trous de connaissance, parcours recommandés.
 
 ## Features
 
