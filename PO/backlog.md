@@ -1,0 +1,1343 @@
+# Knowledge — Backlog produit
+
+## 1. Vision backlog
+
+Ce backlog transforme le concept Knowledge en grandes épiques produit, features et premières user stories.
+
+Knowledge est une plateforme d’apprentissage, de révision et de mémorisation assistée par IA. Le produit permet de transformer des sources brutes en parcours d’apprentissage structurés, interactifs, évaluables et révisables dans le temps.
+
+## 2. Légende
+
+### Priorités
+
+| Priorité | Signification |
+|---|---|
+| P0 | Fondamental pour l’application finale |
+| P1 | Important pour l’application finale |
+| P2 | Avancé ou différenciant |
+| P3 | Extension future du produit |
+
+### Statuts
+
+| Statut | Signification |
+|---|---|
+| À cadrer | Besoin encore flou |
+| Prêt PO | Fonctionnalité compréhensible côté produit |
+| À découper | Nécessite des tickets plus petits |
+| À réaliser | Fonctionnalité attendue dans l’application finale |
+| Extension | Fonctionnalité avancée ou future de l’application finale |
+
+---
+
+# Épique 1 — Gestion des domaines et connaissances
+
+## Objectif
+
+Permettre à l’utilisateur de créer, organiser, structurer et naviguer dans ses connaissances.
+
+## Description
+
+L’utilisateur doit pouvoir créer des domaines, parcours, cours, modules, chapitres, sections et notions. Cette structure doit être suffisamment souple pour couvrir tous les domaines : informatique, mathématiques, histoire, langues, sciences, culture générale, etc.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E1-F1 | Créer un domaine | P0 | À réaliser |
+| E1-F2 | Créer un cours dans un domaine | P0 | À réaliser |
+| E1-F3 | Créer des modules, chapitres, sections et notions | P0 | À réaliser |
+| E1-F4 | Modifier, déplacer et supprimer les éléments de connaissance | P0 | À réaliser |
+| E1-F5 | Ajouter des tags aux contenus | P1 | À cadrer |
+| E1-F6 | Définir des liens entre notions | P1 | À découper |
+| E1-F7 | Afficher une cartographie relationnelle des connaissances | P1 | À découper |
+| E1-F8 | Afficher un arbre de progression des connaissances | P0 | À réaliser |
+| E1-F9 | Afficher le niveau de maîtrise par notion | P0 | À réaliser |
+| E1-F10 | Afficher les notions fragiles ou à revoir | P0 | À réaliser |
+
+## User stories
+
+### E1-US1 — Créer un domaine
+
+En tant qu’utilisateur, je veux créer un domaine afin d’organiser mes apprentissages par grands sujets.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Domaine | Grand espace regroupant des cours autour d’un sujet majeur. C’est le terme PO officiel à utiliser dans le backlog et l’interface. |
+| Bibliothèque | Espace où l’utilisateur retrouve l’ensemble de ses domaines et cours. |
+| Cours | Contenu structuré rattaché à un domaine. |
+
+**Critères d’acceptation**
+
+- L’utilisateur peut créer un domaine avec un nom.
+- L’utilisateur peut renseigner les informations de base du domaine.
+- Le domaine apparaît dans sa bibliothèque.
+- Le domaine peut contenir plusieurs cours.
+
+![E1-US1 — Créer et gérer un domaine](./assets/us/e1-us1-creer-gerer-domaine-connaissance.png)
+
+### E1-US2 — Créer un cours structuré
+
+En tant qu’utilisateur, je veux créer un cours dans un domaine afin de structurer un sujet précis.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Cours | Ensemble structuré permettant d’apprendre un sujet précis dans un domaine. |
+| Module | Grande partie d’un cours regroupant plusieurs chapitres. |
+| Chapitre | Partie pédagogique d’un module pouvant contenir des sections. |
+| Section | Sous-partie d’un chapitre pouvant contenir des notions. |
+| Notion | Unité pédagogique minimale pouvant être apprise, évaluée, révisée et maîtrisée. Une notion peut contenir des éléments internes comme une définition, une explication, des exemples, des pièges, des questions ou des sources, mais ces éléments ne constituent pas un niveau hiérarchique principal. |
+
+**Règles de structure**
+
+- La structure peut être créée vide ou partiellement remplie, puis complétée progressivement.
+- Un cours peut contenir zéro, un ou plusieurs modules.
+- Un module peut contenir zéro, un ou plusieurs chapitres.
+- Un chapitre peut contenir zéro, une ou plusieurs sections.
+- Une section peut contenir zéro, une ou plusieurs notions.
+- La notion reste le niveau hiérarchique le plus fin dans la structure principale.
+- Les éléments internes d’une notion ne sont pas affichés comme un niveau hiérarchique supplémentaire.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut créer un cours dans un domaine, même si le cours ne contient pas encore de module.
+- L’utilisateur peut compléter progressivement la structure du cours.
+- L’utilisateur peut ajouter, modifier, déplacer ou supprimer des modules, chapitres, sections et notions.
+
+![E1-US2 — Créer un cours structuré](./assets/us/e1-us2-creer-cours-structure.png)
+
+
+### E1-US3 — Visualiser un arbre de progression des connaissances
+
+En tant qu’utilisateur, je veux voir mes connaissances sous forme d’arbre de progression afin de visualiser la hiérarchie, les branches, les niveaux, les couleurs et les pourcentages de maîtrise.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Arbre de progression | Représentation hiérarchique et visuelle de l’avancement dans les connaissances. |
+| Branche | Partie de l’arbre représentant un domaine, parcours, cours ou groupe de notions. |
+| Nœud | Élément affiché dans l’arbre, comme un domaine, un cours, un chapitre ou une notion. |
+| Niveau de maîtrise | Niveau qualitatif indiquant l’état d’apprentissage d’un contenu. |
+| Pourcentage de maîtrise | Valeur chiffrée représentant la progression de maîtrise d’un contenu. |
+| État de maîtrise | Statut qualitatif lié au pourcentage de maîtrise et au contexte d’apprentissage : non commencé, découverte, fragile, en progression, maîtrisé ou avancé. |
+
+**Critères d’acceptation**
+
+- L’arbre affiche la hiérarchie des domaines, parcours, cours, chapitres et notions.
+- Les branches permettent de comprendre la progression dans un domaine ou un parcours.
+- Chaque nœud affiche un niveau de maîtrise.
+- Chaque nœud affiche un pourcentage de maîtrise.
+- Les couleurs indiquent l’état de maîtrise : non commencé, découverte, fragile, en progression, maîtrisé ou avancé.
+- L’utilisateur peut cliquer sur un nœud pour ouvrir la notion ou le cours.
+
+### E1-US4 — Visualiser une cartographie relationnelle des connaissances
+
+En tant qu’utilisateur, je veux visualiser les liens entre notions afin de comprendre les prérequis, dépendances, contradictions et sources associées.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Cartographie relationnelle | Vue en réseau permettant de visualiser les relations entre notions. |
+| Nœud | Élément représenté dans la cartographie, généralement une notion. |
+| Relation | Lien typé entre deux notions. |
+| Prérequis | Notion nécessaire pour comprendre une autre notion. |
+| Dépendance | Relation indiquant qu’une notion s’appuie sur une autre. |
+| Contradiction | Relation indiquant une opposition ou tension entre deux informations. |
+| Source associée | Document, livre, page web, vidéo ou ressource justifiant une relation ou une notion. |
+
+**Critères d’acceptation**
+
+- La cartographie affiche les notions sous forme de nœuds reliés entre eux.
+- Les liens entre notions peuvent représenter des prérequis, dépendances, contradictions, sources, exemples ou approfondissements.
+- Les types de liens sont visuellement identifiables.
+- L’utilisateur peut sélectionner une notion pour voir ses relations directes.
+- Les sources associées aux relations sont consultables quand elles existent.
+
+---
+
+# Épique 2 — Import et ingestion de sources
+
+## Objectif
+
+Transformer des sources brutes en contenus pédagogiques exploitables.
+
+## Description
+
+L’utilisateur doit pouvoir importer des PDF, livres, textes, pages web, vidéos, audios, images ou notes personnelles. Le système doit analyser ces sources, détecter les structures et proposer une intégration dans la base de connaissances.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E2-F1 | Importer du texte brut | P0 | À réaliser |
+| E2-F2 | Importer un PDF | P0 | À réaliser |
+| E2-F3 | Extraire le contenu d’un document | P0 | À réaliser |
+| E2-F4 | Détecter les chapitres et sections | P1 | À découper |
+| E2-F5 | Détecter les notions importantes | P0 | À réaliser |
+| E2-F6 | Générer un résumé depuis une source | P0 | À réaliser |
+| E2-F7 | Rattacher une source à un cours existant | P1 | À cadrer |
+| E2-F8 | Détecter les doublons avec les connaissances existantes | P1 | À cadrer |
+| E2-F9 | Conserver le lien entre contenu généré et source originale | P0 | À réaliser |
+| E2-F10 | Importer une page web | P2 | Extension |
+| E2-F11 | Importer une vidéo ou un audio | P2 | Extension |
+| E2-F12 | Importer une image ou un schéma | P2 | Extension |
+
+## User stories
+
+### E2-US1 — Importer un texte
+
+En tant qu’utilisateur, je veux coller un texte afin que Knowledge le transforme en contenu d’apprentissage.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Texte brut | Contenu textuel collé ou saisi sans structure pédagogique préalable. |
+| Source originale | Contenu initial fourni par l’utilisateur avant traitement. |
+| Contenu d’apprentissage | Contenu transformé pour être lu, compris, évalué ou révisé. |
+| Résumé | Version synthétique d’une source. |
+| Proposition IA | Résultat suggéré par l’IA avant validation utilisateur. |
+| Arbre des notions à apprendre | Représentation hiérarchique des notions détectées dans une source que l’utilisateur ne connaît pas encore ou ne maîtrise pas suffisamment. |
+| Rattachement à l’arbre de progression | Action consistant à relier les notions détectées dans une source à l’arbre de progression existant. |
+| Notion inconnue | Notion détectée dans une source mais absente de la base de connaissances ou jamais étudiée par l’utilisateur. |
+| Notion non maîtrisée | Notion détectée dans une source dont le niveau de maîtrise est insuffisant. |
+
+**Critères d’acceptation**
+
+- L’utilisateur peut coller un texte.
+- Le système conserve la source originale.
+- L’IA propose un résumé.
+- L’IA détecte les notions importantes présentes dans le texte.
+- L’IA distingue les notions déjà connues, inconnues ou non maîtrisées par l’utilisateur.
+- L’IA propose un arbre des notions à apprendre à partir des notions inconnues ou non maîtrisées.
+- L’IA peut proposer un rattachement des notions détectées à l’arbre de progression existant.
+- L’utilisateur peut valider, modifier ou rejeter la proposition avant intégration.
+
+### E2-US2 — Importer un PDF
+
+En tant qu’utilisateur, je veux importer un PDF afin de le transformer en cours ou support de révision.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| PDF | Document importé au format PDF. |
+| Extraction de contenu | Processus permettant de récupérer le texte exploitable d’un document. |
+| Structure de cours | Organisation proposée en modules, chapitres, sections et notions. |
+| Support de révision | Contenu destiné à être relu, testé ou mémorisé. |
+| Validation utilisateur | Action par laquelle l’utilisateur accepte ou modifie une proposition IA. |
+
+**Critères d’acceptation**
+
+- L’utilisateur peut importer un fichier PDF.
+- Le système extrait le texte exploitable.
+- L’IA détecte les parties importantes.
+- Le système propose une structure de cours.
+- L’utilisateur peut valider la structure avant intégration.
+
+### E2-US3 — Détecter les doublons
+
+En tant qu’utilisateur, je veux que le système détecte les connaissances déjà présentes afin d’éviter les répétitions inutiles.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Doublon | Information ou notion déjà présente dans la base de connaissances. |
+| Connaissance existante | Notion, cours ou contenu déjà enregistré dans Knowledge. |
+| Fusion | Action de regrouper deux contenus jugés équivalents ou très proches. |
+| Ignorer | Action de ne pas intégrer une proposition jugée redondante ou inutile. |
+| Ajouter quand même | Action d’intégrer une information malgré une similarité détectée. |
+
+**Critères d’acceptation**
+
+- L’IA compare les nouvelles notions avec les notions existantes.
+- Le système indique si une notion semble déjà connue.
+- L’utilisateur peut fusionner, ignorer ou ajouter quand même.
+
+---
+
+# Épique 3 — Création de cours assistée par IA
+
+## Objectif
+
+Permettre à l’IA de générer un parcours pédagogique à partir d’un sujet ou d’une source.
+
+## Description
+
+L’IA doit pouvoir créer un plan de cours, des sections, des explications, des exemples, des fiches et des questions. Elle peut aussi générer différents modes d’apprentissage à partir d’un même contenu : mode lecture, mode audio et mode vidéo simple.
+
+Le mode vidéo simple correspond à un format d’apprentissage composé de visuels explicatifs accompagnés d’une voix. Il ne s’agit pas nécessairement d’une vidéo complexe avec montage avancé, avatar ou animation lourde.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E3-F1 | Générer un plan de cours depuis un sujet | P0 | À réaliser |
+| E3-F2 | Générer un plan de cours depuis une source | P0 | À réaliser |
+| E3-F3 | Générer un cours en mode compréhension initiale | P0 | À réaliser |
+| E3-F4 | Générer un cours en mode 80/20 | P0 | À réaliser |
+| E3-F5 | Générer un cours approfondi | P1 | À cadrer |
+| E3-F6 | Adapter le contenu au niveau utilisateur | P1 | À découper |
+| E3-F7 | Générer des exemples | P0 | À réaliser |
+| E3-F8 | Générer des fiches de révision | P1 | À cadrer |
+| E3-F9 | Générer des images pédagogiques | P2 | Extension |
+| E3-F10 | Générer un mode audio | P2 | Extension |
+| E3-F11 | Générer un mode vidéo simple | P2 | Extension |
+| E3-F12 | Générer des cas pratiques | P1 | À découper |
+
+## User stories
+
+### E3-US1 — Générer un cours depuis un sujet
+
+En tant qu’utilisateur, je veux saisir un sujet afin que l’IA me propose un plan d’apprentissage.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Sujet | Thème saisi par l’utilisateur pour démarrer une création de cours. |
+| Plan d’apprentissage | Structure proposée pour apprendre progressivement un sujet. |
+| Niveau de départ | Niveau initial choisi par l’utilisateur avant génération du contenu. |
+| Génération de cours | Création assistée par IA d’un contenu pédagogique structuré. |
+
+**Critères d’acceptation**
+
+- L’utilisateur saisit un sujet.
+- L’utilisateur choisit un niveau de départ.
+- L’IA propose un plan d’apprentissage.
+- L’utilisateur peut accepter, modifier ou rejeter le plan.
+
+### E3-US2 — Démarrer au niveau 0
+
+En tant qu’utilisateur, je veux pouvoir dire “je veux comprendre ce sujet” afin de démarrer même sans avoir lu ou étudié le contenu.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Niveau 0 | Niveau de compréhension initiale avant lecture ou étude réelle. |
+| Compréhension initiale | Mode d’entrée destiné à expliquer simplement un sujet sans prérequis. |
+| Introduction simple | Première explication accessible d’un sujet. |
+| Prérequis implicite | Connaissance supposée mais non encore maîtrisée par l’utilisateur. |
+| Vocabulaire de base | Termes fondamentaux nécessaires pour commencer à comprendre un sujet. |
+
+**Critères d’acceptation**
+
+- Le système propose une introduction simple.
+- Le système évite les prérequis implicites.
+- L’IA peut expliquer le vocabulaire de base.
+- L’utilisateur peut ensuite passer en mode découverte ou 80/20.
+
+ 
+### E3-US3 — Générer une version 80/20
+
+En tant qu’utilisateur, je veux obtenir une version 80/20 d’un cours afin de comprendre rapidement l’essentiel.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Version 80/20 | Version synthétique centrée sur les éléments les plus utiles pour comprendre rapidement. |
+| Essentiel | Contenu prioritaire à connaître pour comprendre un sujet. |
+| Utile | Contenu complémentaire qui améliore la compréhension sans être central. |
+| Approfondissement | Contenu avancé destiné à aller plus loin. |
+| Évaluation rapide | Test court permettant de vérifier la compréhension des notions essentielles. |
+
+**Critères d’acceptation**
+
+- L’IA identifie les notions les plus importantes.
+- Le contenu généré est synthétique.
+- Le système distingue essentiel, utile et approfondissement.
+- Une évaluation rapide peut être générée à partir du contenu.
+
+### E3-US4 — Générer un mode audio ou vidéo simple
+
+En tant qu’utilisateur, je veux pouvoir transformer un contenu pédagogique en mode audio ou en mode vidéo simple afin d’apprendre en lisant, en écoutant ou en regardant.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Mode lecture | Format d’apprentissage où l’utilisateur lit le contenu pédagogique. |
+| Mode audio | Format d’apprentissage où l’utilisateur écoute le contenu pédagogique. |
+| Mode vidéo simple | Format d’apprentissage où l’utilisateur regarde une vidéo composée d’images, de textes ou de visuels explicatifs synchronisés avec l’audio. |
+| Visuel explicatif | Image, texte, schéma ou illustration utilisé pour composer le mode vidéo simple et clarifier une notion. |
+
+**Règles de structure**
+
+- Un contenu pédagogique peut être consulté en mode lecture, mode audio ou mode vidéo simple.
+- Le mode audio et le mode vidéo simple sont des formats complémentaires du contenu d’origine.
+- Le mode vidéo simple reste volontairement léger : il peut être constitué d’images, de textes, de schémas ou d’illustrations synchronisés avec l’audio.
+- Le contenu d’origine reste la référence principale.
+- Les images ou visuels générés pour composer la vidéo peuvent être conservés par le système.
+- Ces images ou visuels ne sont pas forcément consultables directement par l’utilisateur : l’utilisateur consulte principalement la vidéo finale.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut lire un contenu pédagogique en mode lecture.
+- L’utilisateur peut écouter un contenu pédagogique en mode audio.
+- L’utilisateur peut regarder un contenu pédagogique en mode vidéo simple.
+- Le mode audio reste rattaché au contenu d’origine.
+- Le mode vidéo simple reste rattaché au contenu d’origine.
+- Le mode vidéo simple est composé d’images, de textes ou de visuels explicatifs synchronisés avec l’audio. Les images ou visuels utilisés pour composer la vidéo peuvent être conservés par le système sans être forcément affichés comme ressources indépendantes à l’utilisateur.
+
+---
+
+# Épique 4 — Expérience d’apprentissage multimodale
+
+## Objectif
+
+Permettre à l’utilisateur d’apprendre selon plusieurs formats : lecture, audio, vidéo, livre, fiche, chat, oral, carte mentale ou arbre de connaissance.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E4-F1 | Mode lecture | P0 | À réaliser |
+| E4-F2 | Mode fiche | P1 | À cadrer |
+| E4-F3 | Mode focus | P1 | À cadrer |
+| E4-F4 | Mode livre | P1 | À découper |
+| E4-F5 | Mode audio | P2 | Extension |
+| E4-F6 | Mode vidéo | P3 | Extension |
+| E4-F7 | Mode carte mentale | P2 | Extension |
+| E4-F8 | Mode arbre de connaissance | P0 | À réaliser |
+| E4-F9 | Mode chat contextualisé | P0 | À réaliser |
+| E4-F10 | Mode oral IA | P2 | Extension |
+| E4-F11 | Prendre des notes pendant l’apprentissage | P1 | À cadrer |
+
+## User stories
+
+### E4-US1 — Lire un cours
+
+En tant qu’utilisateur, je veux lire un cours structuré afin d’apprendre progressivement.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Mode lecture | Mode d’apprentissage principal pour consulter un cours. |
+| Cours | Contenu organisé en modules, chapitres, sections et notions. |
+| Notion importante | Notion mise en avant comme centrale dans un contenu. |
+| Marqué comme lu | État indiquant que l’utilisateur a parcouru un contenu. |
+| Action contextuelle | Action disponible depuis le cours, comme poser une question ou lancer une évaluation. |
+
+**Critères d’acceptation**
+
+- Le cours affiche modules, chapitres et sections.
+- Les notions importantes sont mises en évidence.
+- L’utilisateur peut marquer une partie comme lue.
+- L’utilisateur peut lancer une question ou une évaluation depuis le cours.
+
+### E4-US2 — Étudier en mode livre
+
+En tant qu’utilisateur, je veux étudier un livre chapitre par chapitre afin d’en extraire les connaissances importantes.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Mode livre | Mode d’apprentissage dédié à l’étude d’un livre ou document long. |
+| Livre | Source longue structurée en chapitres ou parties. |
+| Chapitre de livre | Partie détectée ou déclarée d’un livre. |
+| Connaissance importante | Notion ou information utile extraite d’un livre. |
+| Base de connaissances | Ensemble global des connaissances de l’utilisateur, indépendamment d’une source précise. |
+
+**Critères d’acceptation**
+
+- Le système affiche la structure du livre.
+- Chaque chapitre peut être résumé.
+- Chaque chapitre peut générer des questions.
+- Les notions du livre peuvent être ajoutées à la base de connaissances.
+
+### E4-US3 — Prendre des notes pendant l’apprentissage
+
+En tant qu’utilisateur, je veux prendre des notes pendant que j’apprends afin de conserver mes réflexions personnelles, mes incompréhensions, mes rappels et les éléments importants à revoir.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Note | Contenu personnel libre créé ou validé par l’utilisateur pendant son apprentissage. |
+| Note liée | Note rattachée à un domaine, cours, chapitre, section, notion, livre, réponse IA ou correction d’évaluation. |
+| Annotation personnelle | Remarque personnelle ajoutée par l’utilisateur sur un contenu. |
+| Transformation en note | Action permettant de convertir une réponse IA, un passage, une correction ou un élément de cours en note personnelle. |
+| Fiche | Contenu synthétique et structuré généré par l’IA pour faciliter la révision, que l’utilisateur peut modifier. |
+| Transformation en fiche | Action permettant de convertir une note, une réponse IA, un passage ou une correction en fiche de révision. |
+
+**Règles de structure**
+
+- Une note peut être créée librement par l’utilisateur.
+- Une note peut être liée à un élément de la structure : domaine, cours, chapitre, section ou notion.
+- Une note peut aussi être liée à un livre, une réponse IA ou une correction d’évaluation.
+- Une note ne remplace pas une notion.
+- Une fiche est différente d’une note : la fiche est structurée pour la révision, alors que la note est personnelle et libre.
+- Une fiche peut être générée par l’IA puis modifiée par l’utilisateur.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut créer une note depuis un cours, un chapitre, une section ou une notion.
+- L’utilisateur peut créer une note depuis une réponse IA.
+- L’utilisateur peut retrouver les notes liées à un contenu.
+- L’utilisateur peut modifier ou supprimer une note.
+- L’utilisateur peut demander à l’IA de générer une fiche à partir d’une note, d’une réponse IA, d’un passage ou d’une correction.
+- L’utilisateur peut modifier une fiche générée par l’IA.
+
+---
+
+# Épique 5 — Assistant IA pédagogique
+
+## Objectif
+
+Créer un tuteur IA capable d’expliquer, reformuler, questionner, corriger et accompagner l’utilisateur.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E5-F1 | Chat IA contextualisé | P0 | À réaliser |
+| E5-F2 | Explication simple | P0 | À réaliser |
+| E5-F3 | Reformulation par niveau | P0 | À réaliser |
+| E5-F4 | Analogies et exemples | P0 | À réaliser |
+| E5-F5 | Questions de compréhension | P0 | À réaliser |
+| E5-F6 | Correction intelligente d’une réponse | P0 | À réaliser |
+| E5-F7 | Mode socratique | P1 | À cadrer |
+| E5-F8 | Détection des incompréhensions | P1 | À découper |
+| E5-F9 | Proposition de révision suivante | P1 | À cadrer |
+| E5-F10 | Mode oral | P2 | Extension |
+| E5-F11 | Mode examen oral | P2 | Extension |
+
+## User stories
+
+### E5-US1 — Poser une question sur un cours
+
+En tant qu’utilisateur, je veux poser une question à l’IA sur le cours courant afin de mieux comprendre une notion.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Chat IA | Interface conversationnelle permettant d’interagir avec l’assistant IA. |
+| Cours courant | Cours actuellement consulté par l’utilisateur. |
+| Notion active | Notion sélectionnée ou actuellement étudiée. |
+| Contexte du cours | Ensemble des informations utilisées par l’IA pour répondre de manière ciblée. |
+| Fiche | Synthèse réutilisable pour la révision. |
+
+**Critères d’acceptation**
+
+- Le chat connaît le domaine, le cours et la notion active.
+- La réponse utilise le contexte du cours.
+- L’utilisateur peut demander une explication plus simple ou plus avancée.
+- L’utilisateur peut transformer une réponse IA en note ou demander la génération d’une fiche modifiable.
+
+### E5-US2 — Être corrigé intelligemment
+
+En tant qu’utilisateur, je veux écrire ma réponse afin que l’IA m’indique si elle est correcte, même si elle n’est pas formulée exactement comme attendu.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Réponse utilisateur | Réponse libre donnée par l’utilisateur à une question ou évaluation. |
+| Correction IA | Analyse pédagogique d’une réponse par l’intelligence artificielle. |
+| Point correct | Élément valide identifié dans la réponse utilisateur. |
+| Manque | Élément attendu mais absent de la réponse utilisateur. |
+| Erreur | Élément incorrect ou contradictoire dans la réponse utilisateur. |
+| Meilleure réponse | Proposition de réponse améliorée fournie par l’IA. |
+
+**Critères d’acceptation**
+
+- L’IA évalue le sens de la réponse.
+- L’IA indique les points corrects.
+- L’IA indique les manques ou erreurs.
+- L’IA propose une meilleure réponse.
+- Le résultat peut influencer le score de maîtrise.
+
+---
+
+# Épique 6 — Évaluation intelligente
+
+## Objectif
+
+Mesurer la compréhension réelle de l’utilisateur à travers plusieurs formes d’évaluation.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E6-F1 | Générer des QCM | P0 | À réaliser |
+| E6-F2 | Générer des questions vrai/faux | P0 | À réaliser |
+| E6-F3 | Générer des réponses courtes | P0 | À réaliser |
+| E6-F4 | Générer des questions ouvertes | P0 | À réaliser |
+| E6-F5 | Corriger les réponses ouvertes avec IA | P0 | À réaliser |
+| E6-F6 | Générer des cas pratiques | P1 | À découper |
+| E6-F7 | Générer des exercices | P1 | À cadrer |
+| E6-F8 | Évaluer une réponse orale | P2 | Extension |
+| E6-F9 | Évaluer une image ou un schéma | P2 | Extension |
+| E6-F10 | Créer un boss de chapitre | P1 | À cadrer |
+
+## User stories
+
+### E6-US1 — Lancer une évaluation rapide
+
+En tant qu’utilisateur, je veux lancer une évaluation rapide afin de vérifier si j’ai compris un chapitre.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Évaluation rapide | Session courte de questions pour vérifier la compréhension d’un contenu. |
+| Question | Élément d’évaluation posé à l’utilisateur. |
+| Résultat par notion | Score ou retour associé à chaque notion évaluée. |
+| Notion principale | Notion centrale d’un chapitre. |
+| Session d’évaluation | Ensemble cohérent de questions et réponses dans un temps donné. |
+
+**Critères d’acceptation**
+
+- L’utilisateur peut choisir le chapitre à évaluer.
+- Le système génère plusieurs questions.
+- Les questions couvrent les notions principales.
+- Le système affiche un résultat par notion.
+
+### E6-US2 — Répondre à une question ouverte
+
+En tant qu’utilisateur, je veux répondre librement à une question afin d’être évalué sur ma compréhension réelle.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Question ouverte | Question permettant une réponse libre et non limitée à un choix prédéfini. |
+| Réponse libre | Réponse formulée avec les mots de l’utilisateur. |
+| Exactitude | Critère évaluant si la réponse est correcte. |
+| Complétude | Critère évaluant si la réponse couvre les éléments attendus. |
+| Clarté | Critère évaluant si la réponse est compréhensible. |
+| Profondeur | Critère évaluant le niveau réel de compréhension. |
+| Retour pédagogique | Feedback expliquant les forces, manques et pistes d’amélioration. |
+
+**Critères d’acceptation**
+
+- L’utilisateur peut saisir une réponse libre.
+- L’IA analyse exactitude, complétude, clarté et profondeur.
+- L’IA fournit un retour pédagogique.
+- Le score de maîtrise est mis à jour.
+
+---
+
+# Épique 7 — Révision espacée et mémoire durable
+
+## Objectif
+
+Aider l’utilisateur à ne pas oublier les notions importantes.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E7-F1 | Générer un planning de révision | P0 | À réaliser |
+| E7-F2 | Identifier les notions à revoir | P0 | À réaliser |
+| E7-F3 | Générer des flashcards | P1 | À cadrer |
+| E7-F4 | Générer des questions ouvertes de révision | P0 | À réaliser |
+| E7-F5 | Historiser les réponses | P0 | À réaliser |
+| E7-F6 | Calculer l’évolution de maîtrise | P0 | À réaliser |
+| E7-F7 | Mode avant examen | P1 | À cadrer |
+| E7-F8 | Mode entretien long terme | P1 | À cadrer |
+| E7-F9 | Révision orale | P2 | Extension |
+| E7-F10 | Détection d’oubli | P1 | À découper |
+
+## User stories
+
+### E7-US1 — Voir quoi réviser aujourd’hui
+
+En tant qu’utilisateur, je veux voir les notions à réviser aujourd’hui afin de maintenir ma mémoire dans le temps.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Révision du jour | Ensemble des notions recommandées à réviser aujourd’hui. |
+| Notion à revoir | Notion dont la maîtrise doit être entretenue ou renforcée. |
+| Priorité de révision | Importance donnée à une notion dans la session de révision. |
+| Raison de révision | Explication indiquant pourquoi une notion doit être revue. |
+| Session de révision | Moment dédié à la consolidation de connaissances. |
+
+**Critères d’acceptation**
+
+- Le système affiche une liste de notions à revoir.
+- Les notions sont classées par priorité.
+- Le système explique pourquoi une notion doit être revue.
+- L’utilisateur peut lancer une session de révision.
+
+### E7-US2 — Réviser une notion fragile
+
+En tant qu’utilisateur, je veux réviser une notion fragile afin d’améliorer mon niveau de maîtrise.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Notion fragile | Notion dont le niveau de maîtrise est faible, instable ou en baisse. |
+| Historique de maîtrise | Évolution des résultats et niveaux associés à une notion. |
+| Question adaptée | Question ajustée au niveau et aux difficultés de l’utilisateur. |
+| Prochaine révision | Date ou moment recommandé pour revoir une notion. |
+| Recalcul de révision | Mise à jour de la prochaine date de révision selon le résultat obtenu. |
+
+**Critères d’acceptation**
+
+- La notion affiche son historique.
+- Le système propose des questions adaptées.
+- Le résultat de la révision met à jour le score.
+- La prochaine date de révision est recalculée.
+
+---
+
+# Épique 8 — Auto-enrichissement IA
+
+## Objectif
+
+Maintenir les cours vivants, récents et enrichis avec de nouvelles informations pertinentes.
+
+## Description
+
+L’IA peut rechercher régulièrement de nouvelles informations, mais elle doit filtrer, qualifier, comparer avec l’existant et proposer des ajouts traçables. L’utilisateur doit pouvoir voir ce qui est nouveau, ce qui est à valider et ce qui est à réviser.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E8-F1 | Lancer un enrichissement manuel | P1 | À cadrer |
+| E8-F2 | Programmer un enrichissement régulier | P2 | Extension |
+| E8-F3 | Rechercher des informations par domaine | P2 | Extension |
+| E8-F4 | Comparer avec les connaissances existantes | P1 | À découper |
+| E8-F5 | Détecter les informations déjà étudiées | P1 | À découper |
+| E8-F6 | Juger la pertinence d’un ajout | P1 | À cadrer |
+| E8-F7 | Créer une proposition d’ajout | P1 | À cadrer |
+| E8-F8 | Gérer les statuts d’ajout | P1 | À cadrer |
+| E8-F9 | Marquer un ajout comme “nouveau à réviser” | P1 | À cadrer |
+| E8-F10 | Générer des questions liées aux ajouts | P1 | À cadrer |
+| E8-F11 | Traçabilité des sources d’enrichissement | P1 | À cadrer |
+
+## Décisions IA possibles
+
+| Décision | Description |
+|---|---|
+| À ajouter | Information nouvelle, utile et pertinente pouvant être proposée ou intégrée selon la configuration d’enrichissement |
+| À ignorer | Information faible, hors sujet ou peu fiable |
+| Déjà étudié | Information déjà connue ou déjà présente |
+| À remplacer | Information existante devenue obsolète |
+| À annoter | Information qui ajoute une nuance |
+| Approfondissement | Information utile mais trop avancée pour le niveau actuel |
+
+## User stories
+
+### E8-US1 — Proposer un enrichissement
+
+En tant qu’utilisateur, je veux que l’IA me propose des ajouts pertinents afin de garder mes cours à jour.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Enrichissement IA | Processus par lequel l’IA propose ou intègre des informations pour améliorer ou compléter un contenu. |
+| Ajout pertinent | Nouvelle information jugée utile pour un cours ou une notion. |
+| Cours mis à jour | Cours enrichi avec des informations récentes, fiables et utiles. |
+| Proposition d’ajout | Ajout suggéré par l’IA lorsque le mode validation manuelle est activé. |
+| Ajout automatique | Ajout intégré directement par l’IA lorsque le mode enrichissement automatique est activé. |
+| Mode validation manuelle | Configuration dans laquelle l’IA propose un ajout avant intégration et l’utilisateur décide de le valider ou non. |
+| Mode enrichissement automatique | Configuration dans laquelle l’IA peut intégrer directement certains ajouts, que l’utilisateur découvre ensuite. |
+| Validation d’ajout | Décision utilisateur d’accepter une proposition d’ajout en mode validation manuelle. |
+| Rejet d’ajout | Décision utilisateur de refuser une proposition d’ajout en mode validation manuelle. |
+| Suppression d’ajout | Action permettant à l’utilisateur de supprimer un ajout intégré automatiquement ou validé précédemment. |
+
+**Critères d’acceptation**
+
+- L’IA analyse le cours existant.
+- L’IA recherche ou identifie une nouvelle information.
+- L’IA explique pourquoi l’ajout est pertinent.
+- L’utilisateur peut choisir un mode validation manuelle ou un mode enrichissement automatique.
+- En mode validation manuelle, l’IA crée une proposition d’ajout que l’utilisateur peut valider, modifier ou rejeter avant intégration.
+- En mode enrichissement automatique, l’IA peut intégrer directement certains ajouts pertinents.
+- Les ajouts automatiques restent identifiables comme ajouts IA.
+- L’utilisateur peut consulter, modifier ou supprimer un ajout automatique après son intégration.
+
+### E8-US2 — Détecter le déjà étudié
+
+En tant qu’utilisateur, je veux que l’IA évite de me proposer ce que j’ai déjà étudié afin de réduire le bruit.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Déjà étudié | Information que l’utilisateur a déjà apprise, consultée ou révisée. |
+| Redondance | Similarité forte entre une information proposée et une connaissance existante. |
+| Bruit | Proposition peu utile qui surcharge l’apprentissage. |
+| Comparaison sémantique | Analyse du sens pour comparer deux informations. |
+| Forcer l’ajout | Action d’ajouter une information malgré une détection de redondance. |
+
+**Critères d’acceptation**
+
+- L’IA compare l’information proposée avec les notions existantes.
+- L’IA indique si l’information est redondante.
+- Le système peut classer l’information comme déjà étudiée.
+- L’utilisateur peut forcer l’ajout si nécessaire.
+
+### E8-US3 — Réviser les nouveautés
+
+En tant qu’utilisateur, je veux voir les nouvelles connaissances ajoutées afin de les apprendre progressivement.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Nouveauté | Connaissance récemment ajoutée au système. |
+| Nouvelle connaissance | Notion ou information ajoutée après la création initiale du cours. |
+| À réviser | Statut indiquant qu’un contenu doit être étudié ou consolidé. |
+| Section nouveautés | Espace listant les connaissances récemment ajoutées. |
+| Score initial | Niveau de maîtrise attribué au départ à une nouvelle connaissance. |
+
+**Critères d’acceptation**
+
+- Les ajouts validés sont marqués comme nouveaux.
+- Les nouvelles notions apparaissent dans une section dédiée.
+- Le système génère des questions de révision.
+- Le score de maîtrise démarre au niveau approprié.
+
+---
+
+# Épique 9 — Annotations critiques
+
+## Objectif
+
+Permettre au système de signaler les informations anciennes, discutables, contextuelles ou obsolètes.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E9-F1 | Détecter une pratique ancienne | P1 | À cadrer |
+| E9-F2 | Détecter une information potentiellement obsolète | P1 | À cadrer |
+| E9-F3 | Proposer une annotation critique | P1 | À cadrer |
+| E9-F4 | Comparer ancienne approche et approche moderne | P1 | À cadrer |
+| E9-F5 | Gérer le statut d’une annotation | P1 | À cadrer |
+| E9-F6 | Afficher les annotations dans le cours | P1 | À cadrer |
+| E9-F7 | Transformer une annotation en question de révision | P2 | Extension |
+
+## User stories
+
+### E9-US1 — Signaler une pratique ancienne
+
+En tant qu’utilisateur, je veux que l’IA signale les pratiques anciennes afin d’éviter d’apprendre des informations dépassées.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Pratique ancienne | Approche encore compréhensible mais moins recommandée aujourd’hui. |
+| Information dépassée | Information devenue obsolète, incomplète ou moins pertinente. |
+| Annotation critique | Note ajoutée pour contextualiser, nuancer ou corriger une information. |
+| Alternative moderne | Approche actuelle proposée en remplacement ou complément. |
+| Passage concerné | Extrait précis d’une source ou d’un cours visé par l’annotation. |
+
+**Critères d’acceptation**
+
+- L’IA identifie le passage concerné.
+- L’IA explique pourquoi la pratique est ancienne.
+- L’IA propose une alternative moderne.
+- L’utilisateur peut valider ou ignorer l’annotation.
+
+### E9-US2 — Conserver une trace critique
+
+En tant qu’utilisateur, je veux garder une trace des annotations afin de comprendre l’évolution d’une notion dans le temps.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Trace critique | Historique des remarques critiques associées à une notion ou source. |
+| Annotation | Note associée à un contenu pour ajouter une précision, nuance ou correction. |
+| Statut d’annotation | État d’une annotation : proposée, validée, ignorée ou archivée. |
+| Type d’annotation | Catégorie d’annotation, comme obsolescence, contradiction ou nuance. |
+| Évolution d’une notion | Changement de compréhension, recommandation ou pertinence dans le temps. |
+
+**Critères d’acceptation**
+
+- Chaque annotation est liée à une source.
+- Chaque annotation a un statut.
+- Chaque annotation peut être consultée depuis la notion.
+- L’utilisateur peut filtrer les annotations par type.
+
+---
+
+# Épique 10 — Gamification et progression
+
+## Objectif
+
+Rendre l’apprentissage motivant, lisible et mesurable sans tomber dans une gamification superficielle.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E10-F1 | Afficher un score de maîtrise | P0 | À réaliser |
+| E10-F2 | Afficher un niveau par notion | P0 | À réaliser |
+| E10-F3 | Afficher une progression par cours | P0 | À réaliser |
+| E10-F4 | Ajouter des XP | P1 | À cadrer |
+| E10-F5 | Ajouter des badges | P2 | Extension |
+| E10-F6 | Ajouter des quêtes quotidiennes | P2 | Extension |
+| E10-F7 | Ajouter un boss de chapitre | P1 | À cadrer |
+| E10-F8 | Ajouter un streak souple | P2 | Extension |
+| E10-F9 | Ajouter un mode survie mémoire | P3 | Extension |
+| E10-F10 | Afficher une carte ou arbre de progression | P1 | À découper |
+
+## User stories
+
+### E10-US1 — Voir mon niveau de maîtrise
+
+En tant qu’utilisateur, je veux voir mon niveau de maîtrise afin de savoir où j’en suis réellement.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Niveau de maîtrise | Niveau qualitatif indiquant l’état d’apprentissage d’une notion. |
+| Score de maîtrise | Valeur calculée représentant la maîtrise d’un contenu. |
+| Pourcentage de maîtrise | Représentation chiffrée de la progression. |
+| État de maîtrise | Statut qualitatif lié au pourcentage de maîtrise et au contexte d’apprentissage. Il peut être représenté visuellement par une couleur ou un indicateur graphique. |
+| Lu | État indiquant qu’un contenu a été consulté. |
+| Compris | État indiquant qu’un contenu peut être expliqué simplement. |
+| Appliqué | État indiquant qu’une notion peut être utilisée dans un exercice ou cas concret. |
+| Maîtrisé | État indiquant qu’une notion est solide dans plusieurs contextes. |
+
+**Critères d’acceptation**
+
+- Chaque notion affiche un niveau.
+- Chaque notion affiche un pourcentage.
+- Les couleurs représentent visuellement l’état de maîtrise.
+- Le système distingue lu, compris, appliqué et maîtrisé.
+
+### E10-US2 — Valider un boss de chapitre
+
+En tant qu’utilisateur, je veux passer un boss de chapitre afin de valider que je maîtrise un ensemble de notions.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Boss de chapitre | Évaluation finale et plus exigeante d’un chapitre. |
+| Chapitre validé | Statut indiquant qu’un chapitre est considéré comme maîtrisé. |
+| Forces | Notions ou compétences bien maîtrisées. |
+| Faiblesses | Notions ou compétences à revoir. |
+| Score suffisant | Seuil minimal permettant de valider un chapitre. |
+
+**Critères d’acceptation**
+
+- Le boss couvre les notions principales du chapitre.
+- Le boss mélange plusieurs types de questions.
+- Le résultat indique les forces et faiblesses.
+- Le chapitre peut passer au statut “Chapitre validé” si le score est suffisant.
+
+---
+
+# Épique 11 — Mode livre
+
+## Objectif
+
+Permettre d’étudier un livre ou document long comme un parcours d’apprentissage complet, tout en reliant ce livre à la base de connaissances existante.
+
+Le livre n’est pas un niveau hiérarchique placé entre le domaine, le cours, le module ou le chapitre. C’est une source longue pouvant générer un parcours d’étude dédié et pouvant alimenter les notions déjà présentes dans la base de connaissances.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E11-F1 | Importer un livre ou long PDF | P1 | À cadrer |
+| E11-F2 | Détecter la structure du livre | P1 | À cadrer |
+| E11-F3 | Créer un parcours basé sur le livre | P1 | À découper |
+| E11-F4 | Générer un résumé par chapitre | P1 | À cadrer |
+| E11-F5 | Générer des questions par chapitre | P1 | À cadrer |
+| E11-F6 | Extraire les notions du livre | P1 | À cadrer |
+| E11-F7 | Intégrer certaines notions dans la base de connaissances | P1 | À cadrer |
+| E11-F8 | Ajouter des annotations critiques sur le livre | P1 | À cadrer |
+| E11-F9 | Suivre la progression de lecture | P1 | À cadrer |
+| E11-F10 | Proposer un mode lecture complète du livre | P1 | À cadrer |
+| E11-F11 | Proposer un mode apprentissage ciblé du livre | P1 | À cadrer |
+| E11-F12 | Identifier les notions déjà maîtrisées dans un livre | P1 | À cadrer |
+| E11-F13 | Identifier les notions inconnues ou fragiles dans un livre | P1 | À cadrer |
+
+## User stories
+
+### E11-US1 — Étudier un livre comme parcours
+
+En tant qu’utilisateur, je veux transformer un livre en parcours afin de l’étudier progressivement, soit en lecture complète, soit en apprentissage ciblé sur les notions que je ne connais pas ou que je ne maîtrise pas encore bien.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Livre | Source longue pouvant être étudiée comme parcours dédié et reliée à la base de connaissances. |
+| Parcours livre | Parcours d’apprentissage généré à partir d’un livre. |
+| Mode lecture complète | Mode permettant d’étudier le livre dans son ordre et sa structure d’origine. |
+| Mode apprentissage ciblé | Mode permettant d’étudier uniquement les notions inconnues, fragiles ou insuffisamment maîtrisées dans le livre. |
+| Structure du livre | Organisation détectée ou déclarée d’un livre. |
+| Chapitre étudiable | Chapitre pouvant être résumé, questionné, évalué et révisé. |
+| Notion déjà maîtrisée | Notion présente dans le livre mais déjà suffisamment maîtrisée par l’utilisateur. |
+| Notion inconnue | Notion présente dans le livre mais absente de la base de connaissances ou jamais étudiée par l’utilisateur. |
+| Notion fragile | Notion présente dans le livre dont le niveau de maîtrise est insuffisant ou instable. |
+| Progression de lecture | Avancement de l’utilisateur dans le mode lecture complète du livre. |
+| Progression ciblée | Avancement de l’utilisateur dans le mode apprentissage ciblé du livre. |
+
+**Positionnement dans la structure**
+
+- Un livre est une source longue, pas un niveau hiérarchique de la structure principale.
+- Un livre peut générer un parcours livre dédié.
+- Les notions extraites d’un livre peuvent être reliées à des notions existantes dans la base de connaissances.
+- Les notions nouvelles ou fragiles peuvent être ajoutées ou renforcées dans la base de connaissances.
+
+**Critères d’acceptation**
+
+- Le système détecte la structure du livre.
+- Le système peut proposer un parcours livre dédié.
+- L’utilisateur peut choisir entre le mode lecture complète et le mode apprentissage ciblé.
+- En mode lecture complète, l’utilisateur peut étudier le livre dans son ordre d’origine.
+- En mode apprentissage ciblé, le système met en avant les notions inconnues, fragiles ou insuffisamment maîtrisées.
+- Le système peut masquer, réduire ou signaler comme déjà maîtrisées les notions que l’utilisateur connaît suffisamment.
+- Chaque chapitre peut être étudié séparément.
+- L’utilisateur peut suivre sa progression de lecture et sa progression ciblée.
+
+### E11-US2 — Intégrer une notion du livre
+
+En tant qu’utilisateur, je veux intégrer une notion intéressante d’un livre dans ma base de connaissances afin de l’utiliser en dehors du livre.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Notion du livre | Notion extraite d’un livre. |
+| Base de connaissances | Ensemble global des connaissances de l’utilisateur, indépendamment d’une source précise. |
+| Intégration de notion | Action d’ajouter une notion issue d’une source dans la base de connaissances. |
+| Lien source | Relation conservée entre une notion et son livre d’origine. |
+| Révision indépendante | Révision d’une notion en dehors du contexte de lecture du livre. |
+
+**Critères d’acceptation**
+
+- L’IA propose les notions importantes.
+- L’utilisateur peut choisir les notions à intégrer dans sa base de connaissances.
+- La notion conserve son lien vers le livre source.
+- La notion peut être révisée comme les autres.
+
+---
+
+# Épique 12 — Knowledge Graph et cartographie avancée
+
+## Objectif
+
+Construire une représentation relationnelle des connaissances pour visualiser les liens, prérequis, dépendances et trous de compréhension.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E12-F1 | Créer des nœuds de connaissance | P1 | À découper |
+| E12-F2 | Créer des relations typées entre notions | P1 | À découper |
+| E12-F3 | Afficher un graphe visuel | P2 | Extension |
+| E12-F4 | Afficher les prérequis d’une notion | P1 | À cadrer |
+| E12-F5 | Détecter les trous de connaissance | P2 | Extension |
+| E12-F6 | Proposer un parcours selon les prérequis | P2 | Extension |
+| E12-F7 | Afficher les relations avec les sources | P1 | À cadrer |
+| E12-F8 | Afficher les relations avec les évaluations | P1 | À cadrer |
+
+## User stories
+
+### E12-US1 — Voir les prérequis
+
+En tant qu’utilisateur, je veux voir les prérequis d’une notion afin de comprendre ce que je dois apprendre avant.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Prérequis | Notion à connaître avant d’étudier une autre notion. |
+| Notion dépendante | Notion qui nécessite un ou plusieurs prérequis. |
+| Prérequis fragile | Prérequis dont le niveau de maîtrise est insuffisant. |
+| Recommandation de révision | Suggestion de revoir une notion avant de continuer. |
+| Navigation de prérequis | Passage d’une notion vers ses prérequis. |
+
+**Critères d’acceptation**
+
+- La notion affiche ses prérequis.
+- Le système indique le niveau de maîtrise de chaque prérequis.
+- L’utilisateur peut naviguer vers un prérequis.
+- Le système peut recommander de revoir un prérequis fragile.
+
+### E12-US2 — Voir un graphe de connaissance
+
+En tant qu’utilisateur, je veux voir les connaissances sous forme de graphe afin de comprendre les liens entre les concepts.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Graphe de connaissance | Représentation visuelle des notions et relations sous forme de réseau. |
+| Concept | Idée ou notion représentable dans le graphe. |
+| Relation typée | Lien catégorisé entre deux notions. |
+| Nœud | Élément du graphe représentant une notion ou un concept. |
+| Lien | Connexion visuelle entre deux nœuds. |
+
+**Critères d’acceptation**
+
+- Les notions sont affichées comme des nœuds.
+- Les liens sont affichés entre les nœuds.
+- Les types de liens sont reconnaissables.
+- Le niveau de maîtrise est visible.
+
+---
+
+# Épique 13 — Paramétrage SaaS et expérience utilisateur
+
+## Objectif
+
+Préparer le produit comme un SaaS propre, même si la première version est utilisée par un seul utilisateur.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E13-F1 | Onboarding utilisateur | P1 | À cadrer |
+| E13-F2 | Création d’un workspace personnel | P0 | À réaliser |
+| E13-F3 | Paramètres de préférences d’apprentissage | P1 | À cadrer |
+| E13-F4 | Choix du niveau de départ | P0 | À réaliser |
+| E13-F5 | Choix des objectifs d’apprentissage | P1 | À cadrer |
+| E13-F6 | Tableau de bord personnel | P0 | À réaliser |
+| E13-F7 | Historique d’activité | P1 | À cadrer |
+| E13-F8 | Préparation multi-utilisateur | P2 | Extension |
+| E13-F9 | Préparation abonnement / plan SaaS | P3 | Extension |
+
+## User stories
+
+### E13-US1 — Configurer mon objectif
+
+En tant qu’utilisateur, je veux indiquer mon objectif d’apprentissage afin que le système adapte les cours et révisions.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Objectif d’apprentissage | But déclaré par l’utilisateur pour orienter son apprentissage. |
+| Recommandation adaptée | Suggestion personnalisée selon l’objectif utilisateur. |
+| Préférences d’apprentissage | Paramètres indiquant la manière préférée d’apprendre. |
+| Tableau de bord | Vue synthétique de l’activité, des révisions et de la progression. |
+| Adaptation | Ajustement du contenu ou des recommandations selon le contexte utilisateur. |
+
+**Critères d’acceptation**
+
+- L’utilisateur peut choisir un objectif.
+- Le système adapte les recommandations.
+- L’objectif peut être modifié.
+- L’objectif est visible dans le tableau de bord.
+
+### E13-US2 — Voir mon tableau de bord
+
+En tant qu’utilisateur, je veux voir un tableau de bord afin de savoir quoi apprendre, quoi réviser et où je progresse.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Tableau de bord | Vue d’accueil synthétique de l’apprentissage utilisateur. |
+| Cours récent | Cours consulté ou modifié récemment. |
+| Révision du jour | Liste des notions à revoir aujourd’hui. |
+| Notion fragile | Notion dont le niveau de maîtrise est faible ou en baisse. |
+| Progression globale | Vue d’ensemble de l’avancement de l’utilisateur. |
+
+**Critères d’acceptation**
+
+- Le tableau de bord affiche les cours récents.
+- Le tableau de bord affiche les révisions du jour.
+- Le tableau de bord affiche les notions fragiles.
+- Le tableau de bord affiche la progression globale.
+
+---
+
+# Périmètre de l’application finale
+
+## Objectif produit
+
+Décrire l’application cible complète, sans découpage en version minimale.
+
+L’application finale doit couvrir toute la boucle d’apprentissage :
+
+```txt
+Créer une connaissance
+→ Importer ou générer des sources
+→ Structurer un cours
+→ Comprendre
+→ Apprendre avec plusieurs formats
+→ Poser des questions à l’IA
+→ S’évaluer
+→ Réviser dans le temps
+→ Visualiser sa progression
+→ Enrichir automatiquement les connaissances
+```
+
+## Fonctionnalités attendues dans l’application finale
+
+| Épique | Fonctionnalités attendues |
+|---|---|
+| E1 | Domaines, parcours, cours, chapitres, notions, cartographie relationnelle, arbre de progression, niveaux de maîtrise |
+| E2 | Import texte, PDF, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances |
+| E3 | Génération de plans, cours, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, mode audio, mode vidéo simple, cas pratiques |
+| E4 | Lecture, notes, fiches modifiables, focus, livre, audio, vidéo, arbre, carte mentale, chat, oral |
+| E5 | Assistant IA contextualisé, explication, reformulation, correction, mode socratique, oral, examen oral |
+| E6 | QCM, vrai/faux, réponses courtes, questions ouvertes, cas pratiques, exercices adaptés au domaine, schémas, correction IA |
+| E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale |
+| E8 | Auto-enrichissement IA, veille, recherche, comparaison avec l’existant, validation, nouveautés à réviser |
+| E9 | Annotations critiques, obsolescence, contradictions, comparaison ancienne / nouvelle approche |
+| E10 | Progression, niveaux, pourcentages, XP, badges, quêtes, boss, streak, arbre de compétence |
+| E11 | Mode livre complet, mode apprentissage ciblé, extraction de notions, identification des notions déjà maîtrisées, inconnues ou fragiles, intégration dans la base de connaissances, progression de lecture |
+| E12 | Knowledge graph avancé, relations typées, prérequis, trous de connaissance, parcours recommandés |
+| E13 | Workspace, préférences d’apprentissage, objectifs, tableau de bord, historique, logique SaaS |
+
+---
+
+# Roadmap conceptuelle
+
+La roadmap ne sert pas ici à réduire le produit à une version minimale, mais à organiser la réflexion sur l’application finale.
+
+## Phase 1 — Socle de connaissance
+
+Objectif : définir toute la logique centrale de structuration.
+
+- Domaines.
+- Parcours.
+- Cours.
+- Modules.
+- Chapitres.
+- Sections.
+- Notions.
+- Sources.
+- Liens entre notions.
+- Niveaux de maîtrise.
+- Arbre de progression.
+
+## Phase 2 — Apprentissage et assistant IA
+
+Objectif : définir l’expérience d’apprentissage complète.
+
+- Mode lecture.
+- Mode compréhension initiale.
+- Mode 80/20.
+- Mode approfondi.
+- Mode audio.
+- Mode vidéo simple.
+- Prise de notes pendant l’apprentissage.
+- Fiches générées par IA et modifiables par l’utilisateur.
+- Chat contextualisé.
+- Explications par niveau.
+- Reformulations.
+- Analogies.
+- Correction intelligente.
+- Mode socratique.
+
+## Phase 3 — Évaluation et révision
+
+Objectif : définir les mécanismes de maîtrise durable.
+
+- Questions générées.
+- Questions ouvertes.
+- Cas pratiques.
+- Exercices adaptés au domaine étudié.
+- Évaluation orale.
+- Score de maîtrise.
+- Planning de révision.
+- Détection d’oubli.
+- Historique de progression.
+- Boss de chapitre.
+
+## Phase 4 — Enrichissement et esprit critique
+
+Objectif : rendre les connaissances vivantes.
+
+- Import avancé.
+- Mode livre avec lecture complète et apprentissage ciblé.
+- Auto-enrichissement IA.
+- Recherche régulière.
+- Détection du déjà étudié.
+- Propositions d’ajout.
+- Nouveautés à réviser.
+- Annotations critiques.
+- Gestion des contradictions.
+
+## Phase 5 — Visualisation, gamification et SaaS
+
+Objectif : finaliser l’expérience produit complète.
+
+- Knowledge graph avancé.
+- Cartographie visuelle.
+- Arbre de compétences.
+- XP.
+- Badges.
+- Quêtes.
+- Tableau de bord.
+- Workspace.
+- Préférences d’apprentissage.
+- Logique SaaS.
+- Multi-utilisateur.
+- Applications desktop.
+
+---
+
+# Questions à traiter ensuite
+
+## Questions produit
+
+- Quelle est la granularité idéale d’une notion ?
+- Est-ce qu’une notion peut appartenir à plusieurs cours ?
+- Comment gérer les domaines très différents comme langues, code, histoire ou maths ?
+- Quel niveau d’automatisation laisser à l’IA ?
+- Quels contenus doivent toujours être validés par l’utilisateur ?
+
+## Questions pédagogiques
+
+- Comment calculer précisément le score de maîtrise ?
+- Comment distinguer lu, compris, appliqué, maîtrisé et transférable ?
+- Quelle fréquence de révision appliquer ?
+- Comment éviter que l’utilisateur révise trop de choses ?
+- Comment rendre le système motivant sans être infantile ?
+
+## Questions IA
+
+- Comment limiter les hallucinations ?
+- Comment tracer les sources ?
+- Comment juger la pertinence d’un ajout ?
+- Comment détecter le déjà étudié ?
+- Comment gérer les contradictions entre sources ?
+
+## Questions UX
+
+- Comment afficher l’arbre de connaissance sans surcharger l’écran ?
+- Comment rendre le tableau de bord immédiatement utile ?
+- Comment faire comprendre les niveaux de maîtrise ?
+- Comment présenter les ajouts IA de manière claire ?
+- Comment rendre le mode lecture agréable ?
+
+---
+
+# Prochaine étape proposée
+
+Transformer ce backlog en tickets détaillés, en gardant une vision d’application finale.
+
+Ordre conseillé :
+
+1. Épique 1 — Gestion des domaines et connaissances.
+2. Épique 13 — Workspace et tableau de bord.
+3. Épique 2 — Import texte/PDF.
+4. Épique 3 — Génération de cours.
+5. Épique 5 — Chat IA contextualisé.
+6. Épique 6 — Évaluation.
+7. Épique 7 — Révision.
+8. Épique 10 — Progression.
