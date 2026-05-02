@@ -1871,3 +1871,91 @@ Ordre conseillé :
 6. Épique 6 — Évaluation.
 7. Épique 7 — Révision.
 8. Épique 10 — Progression.
+
+---
+
+# Architecture technique (provisoire)
+
+Cette section est un repère technique placé temporairement à la fin du backlog produit. Elle sera extraite plus tard dans un backlog tech dédié.
+
+## Plateformes cibles
+
+| Plateforme | Wrapper / Runtime |
+|---|---|
+| Web (navigateur) | Build web standard |
+| Windows | Tauri 2 (charge la build web) |
+| macOS Apple Silicon | Tauri 2 (charge la build web) |
+| Linux | Tauri 2 (charge la build web) |
+| iOS | Expo + React Native |
+| Android | Expo + React Native |
+
+## Stack arrêtée
+
+| Couche | Choix |
+|---|---|
+| Langage | TypeScript strict partout |
+| Frontend web | React 19 + Vite + TanStack Router + Tailwind + shadcn/ui |
+| Desktop | Tauri 2 (charge la build web) |
+| Mobile | Expo + React Native + NativeWind |
+| Monorepo | pnpm workspaces (Turborepo possible plus tard) |
+| Design system | Tokens partagés, composants doublés mais cohérents |
+| Backend | À cadrer dans une phase dédiée |
+
+## Structure monorepo prévue
+
+```
+knowledge/
+├── apps/
+│   ├── web/          ← React + Vite (Web)
+│   ├── desktop/      ← Tauri 2 qui charge apps/web (Windows / macOS / Linux)
+│   ├── mobile/       ← Expo (iOS / Android)
+│   └── api/          ← Backend (à cadrer)
+└── packages/
+    ├── core/         ← types, business logic, validators (Zod)
+    ├── api-client/   ← client typé partagé web + mobile
+    └── ui-tokens/    ← couleurs, espacements, typo, motion
+```
+
+## Décisions clés
+
+### D1 — Tauri pour desktop
+
+- **Contexte** : besoin de couvrir Windows, macOS Apple Silicon et Linux à coût marginal faible.
+- **Décision** : Tauri 2 plutôt qu’Electron, Tauri 2 mobile non retenu.
+- **Conséquences** : binaires légers, sécurité renforcée, réutilisation directe de la build web. UI desktop = webview, pas natif (acceptable pour le périmètre Knowledge).
+
+### D2 — React Native (Expo) pour mobile
+
+- **Contexte** : mobile en canal prioritaire, UX devant être fluide, solo dev avec Claude.
+- **Décision** : Expo + React Native, plutôt que natif pur (Swift/Kotlin) ou Capacitor.
+- **Conséquences** : UX mobile à composants natifs, ecosystem mature (push, IAP, OTA), un seul langage TypeScript des deux côtés. Léger doublon UI accepté car l’UI prévue est simple.
+
+### D3 — Pas de Tamagui
+
+- **Contexte** : Tamagui permettrait un seul codebase UI web + mobile.
+- **Décision** : ne pas utiliser Tamagui en phase 1. Tokens partagés et composants doublés à la place.
+- **Conséquences** : duplication assumée d’environ 30 à 50 composants UI sur la durée du projet. Bénéfice : vélocité IA maximale (stack mainstream très bien couverte par Claude), aucun pari sur la pérennité d’une lib de niche. Migration vers Tamagui possible plus tard si la duplication devient un coût réel.
+
+### D4 — NativeWind sur mobile
+
+- **Contexte** : volonté de partager la grammaire de styling entre web et mobile.
+- **Décision** : NativeWind (Tailwind pour React Native) côté mobile.
+- **Conséquences** : même syntaxe `className` des deux côtés, cohérence visuelle facilitée, vélocité accrue.
+
+### D5 — Monorepo pnpm
+
+- **Contexte** : trois apps qui partagent du code (types, client API, tokens).
+- **Décision** : pnpm workspaces, Turborepo en option si la CI le justifie plus tard.
+- **Conséquences** : partage propre via `packages/*`, installation rapide, build orchestré quand nécessaire.
+
+## À cadrer plus tard
+
+- Backend (Node ou Python, framework, ORM, queues, jobs IA).
+- Base de données (PostgreSQL + pgvector pressenti pour la comparaison sémantique transverse).
+- Stockage de fichiers (S3 ou Cloudflare R2 pour PDF, livres, audio).
+- Authentification (Clerk pressenti pour gagner du temps sur E15-US1/US2/US3).
+- Abonnement et IAP (RevenueCat pressenti pour unifier iOS / Android / web — E15-US8).
+- Notifications push (Expo Push, OneSignal ou FCM — E15-US7).
+- Stratégie offline (SQLite local, sync serveur, gestion des conflits).
+- CI/CD (EAS Build pour mobile, GitHub Actions pour web/desktop, signature et notarisation).
+- Observabilité (logs, traces, erreurs front et back).
