@@ -41,6 +41,7 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 | Notion | Unité pédagogique minimale, apprenable, évaluable, révisable. | E1 |
 | Source | Document, livre, page, vidéo ou audio à l’origine d’un contenu. | E2 |
 | Livre | Source longue pouvant générer un parcours d’étude dédié. | E11 |
+| Parcours | Concept navigationnel : chemin de progression recommandé à travers un ou plusieurs cours. **N’est pas une entité stockée ni un niveau hiérarchique.** Peut être suggéré par l’IA ou matérialisé dans un contexte précis (E11 parcours livre, E12 parcours selon prérequis). | concept transverse |
 
 ### Contenus utilisateur et IA
 
@@ -70,7 +71,7 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 | Arbre de progression | Représentation hiérarchique de la structure pédagogique. | E1 |
 | Cartographie relationnelle | Vue en réseau des relations simples entre notions. | E1 |
 | Knowledge Graph | Exploitation avancée du graphe : relations typées, prérequis, parcours. | E12 |
-| Carte de progression | Visualisation gamifiée de l’arbre, avec thème, zoom et points d’interaction. | E10 |
+| Carte de progression | Visualisation gamifiée de l’arbre, avec thème, zoom et points d’interaction. | E14 |
 
 ### Capacités transverses
 
@@ -90,7 +91,7 @@ Permettre à l’utilisateur de créer, organiser, structurer et naviguer dans s
 
 ## Description
 
-L’utilisateur doit pouvoir créer des domaines, parcours, cours, modules, chapitres, sections et notions. Cette structure doit être suffisamment souple pour couvrir tous les domaines : informatique, mathématiques, histoire, langues, sciences, culture générale, etc.
+L’utilisateur doit pouvoir créer des domaines, cours, modules, chapitres, sections et notions. Cette structure doit être suffisamment souple pour couvrir tous les domaines : informatique, mathématiques, histoire, langues, sciences, culture générale, etc. Le parcours n’est pas un niveau hiérarchique : c’est un chemin recommandé à travers les cours, traité comme concept navigationnel (cf. glossaire).
 
 ## Frontières avec d’autres épiques
 
@@ -177,7 +178,7 @@ En tant qu’utilisateur, je veux voir mes connaissances sous forme d’arbre de
 | Mot-clé | Définition produit |
 |---|---|
 | Arbre de progression | Représentation hiérarchique et visuelle de l’avancement dans les connaissances. |
-| Branche | Partie de l’arbre représentant un domaine, parcours, cours ou groupe de notions. |
+| Branche | Partie de l’arbre représentant un domaine, un cours ou un groupe de notions. |
 | Nœud | Élément affiché dans l’arbre, comme un domaine, un cours, un chapitre ou une notion. |
 | Niveau de maîtrise | Niveau qualitatif indiquant l’état d’apprentissage d’un contenu. |
 | Pourcentage de maîtrise | Valeur chiffrée représentant la progression de maîtrise d’un contenu. |
@@ -185,36 +186,37 @@ En tant qu’utilisateur, je veux voir mes connaissances sous forme d’arbre de
 
 **Critères d’acceptation**
 
-- L’arbre affiche la hiérarchie des domaines, parcours, cours, chapitres et notions.
-- Les branches permettent de comprendre la progression dans un domaine ou un parcours.
+- L’arbre affiche la hiérarchie des domaines, cours, chapitres et notions.
+- Les branches permettent de comprendre la progression dans un domaine ou un cours.
 - Chaque nœud affiche un niveau de maîtrise.
 - Chaque nœud affiche un pourcentage de maîtrise.
 - Les couleurs indiquent l’état de maîtrise : non commencé, découverte, fragile, en progression, maîtrisé ou avancé.
 - L’utilisateur peut cliquer sur un nœud pour ouvrir la notion ou le cours.
 
-### E1-US4 — Visualiser une cartographie relationnelle des connaissances
+### E1-US4 — Visualiser une cartographie relationnelle simple
 
-En tant qu’utilisateur, je veux visualiser les liens entre notions afin de comprendre les prérequis, dépendances, contradictions et sources associées.
+En tant qu’utilisateur, je veux visualiser les liens simples entre notions afin de comprendre comment elles sont connectées.
 
 **Mots-clés / vocabulaire codifié**
 
 | Mot-clé | Définition produit |
 |---|---|
-| Cartographie relationnelle | Vue en réseau permettant de visualiser les relations entre notions. |
+| Cartographie relationnelle | Vue en réseau permettant de visualiser les relations simples entre notions. |
 | Nœud | Élément représenté dans la cartographie, généralement une notion. |
-| Relation | Lien typé entre deux notions. |
-| Prérequis | Notion nécessaire pour comprendre une autre notion. |
-| Dépendance | Relation indiquant qu’une notion s’appuie sur une autre. |
-| Contradiction | Relation indiquant une opposition ou tension entre deux informations. |
-| Source associée | Document, livre, page web, vidéo ou ressource justifiant une relation ou une notion. |
+| Lien simple | Relation non typée entre deux notions, indiquant une connexion sans préciser sa nature. |
+| Source associée | Document, livre, page web, vidéo ou ressource liée à une notion. |
+
+**Règles de structure**
+
+- E1-US4 ne couvre que des relations simples, non typées.
+- Les relations typées (prérequis, dépendance, contradiction, approfondissement, etc.), la détection des trous de connaissance et les parcours selon prérequis sont gérés par l’épique 12.
 
 **Critères d’acceptation**
 
 - La cartographie affiche les notions sous forme de nœuds reliés entre eux.
-- Les liens entre notions peuvent représenter des prérequis, dépendances, contradictions, sources, exemples ou approfondissements.
-- Les types de liens sont visuellement identifiables.
+- Les liens entre notions sont représentés sans typage avancé.
 - L’utilisateur peut sélectionner une notion pour voir ses relations directes.
-- Les sources associées aux relations sont consultables quand elles existent.
+- Les sources associées à une notion sont consultables quand elles existent.
 
 ---
 
@@ -447,12 +449,12 @@ En tant qu’utilisateur, je veux pouvoir transformer un contenu pédagogique en
 
 **Critères d’acceptation**
 
-- L’utilisateur peut lire un contenu pédagogique en mode lecture.
-- L’utilisateur peut écouter un contenu pédagogique en mode audio.
-- L’utilisateur peut regarder un contenu pédagogique en mode vidéo simple.
-- Le mode audio reste rattaché au contenu d’origine.
+- À partir d’un contenu pédagogique, le système peut générer une version mode audio.
+- À partir d’un contenu pédagogique, le système peut générer une version mode vidéo simple.
+- Le mode audio généré reste rattaché au contenu d’origine.
 - Le mode vidéo simple reste rattaché au contenu d’origine.
 - Le mode vidéo simple est composé d’images, de textes ou de visuels explicatifs synchronisés avec l’audio. Les images ou visuels utilisés pour composer la vidéo peuvent être conservés par le système sans être forcément affichés comme ressources indépendantes à l’utilisateur.
+- La consultation effective de ces formats par l’utilisateur (lire, écouter, regarder) est gérée par l’épique 4.
 
 ---
 
@@ -627,7 +629,7 @@ Mesurer la compréhension réelle de l’utilisateur à travers plusieurs formes
 | E6-F9 | Évaluer une image ou un schéma | P2 | Extension |
 | E6-F10 | Créer un boss de chapitre | P1 | À cadrer |
 
-> Le boss de chapitre est défini comme évaluation dans cette épique. Sa logique de récompense (XP, validation visuelle) est gérée par l’épique 10.
+> Le boss de chapitre se répartit sur trois épiques : E6 définit l’évaluation (questions, mécanique). E10 statue la validation pédagogique du chapitre (score atteint → « chapitre validé »). E14 attribue les récompenses (XP, badge, animation, cosmétique).
 
 ## User stories
 
@@ -683,6 +685,10 @@ En tant qu’utilisateur, je veux répondre librement à une question afin d’�
 
 Aider l’utilisateur à ne pas oublier les notions importantes.
 
+## Frontières avec d’autres épiques
+
+- **E7 vs E10** : E10 calcule et historise le score, le niveau et l’état de maîtrise. E7 consomme ces données pour identifier les notions à revoir et planifier les révisions. E7 ne calcule pas la maîtrise.
+
 ## Features
 
 | ID | Feature | Priorité | Statut |
@@ -692,7 +698,7 @@ Aider l’utilisateur à ne pas oublier les notions importantes.
 | E7-F3 | Générer des flashcards | P1 | À cadrer |
 | E7-F4 | Générer des questions ouvertes de révision | P0 | À réaliser |
 | E7-F5 | Historiser les réponses | P0 | À réaliser |
-| E7-F6 | Calculer l’évolution de maîtrise | P0 | À réaliser |
+| E7-F6 | Utiliser l’évolution de maîtrise (E10) pour recalculer les révisions | P0 | À réaliser |
 | E7-F7 | Mode avant examen | P1 | À cadrer |
 | E7-F8 | Mode entretien long terme | P1 | À cadrer |
 | E7-F9 | Révision orale | P2 | Extension |
@@ -822,7 +828,7 @@ En tant qu’utilisateur, je veux que l’IA me propose des ajouts pertinents af
 - Les ajouts automatiques restent identifiables comme ajouts IA.
 - L’utilisateur peut consulter, modifier ou supprimer un ajout automatique après son intégration.
 
-### E8-US1bis — Demander un ajout à l’IA
+### E8-US2 — Demander un ajout à l’IA
 
 En tant qu’utilisateur, je veux demander à l’IA d’ajouter une information à un cours à partir de quelques mots, d’une notion ou d’un titre afin d’enrichir manuellement un contenu sans devoir structurer moi-même la recherche.
 
@@ -858,7 +864,7 @@ En tant qu’utilisateur, je veux demander à l’IA d’ajouter une information
 - L’IA crée une proposition d’ajout en mode validation manuelle.
 - L’utilisateur peut valider, modifier ou rejeter la proposition avant intégration.
 
-### E8-US2 — Détecter le déjà étudié
+### E8-US3 — Détecter le déjà étudié
 
 En tant qu’utilisateur, je veux que l’IA évite de me proposer ce que j’ai déjà étudié afin de réduire le bruit.
 
@@ -879,7 +885,7 @@ En tant qu’utilisateur, je veux que l’IA évite de me proposer ce que j’ai
 - Le système peut classer l’information comme déjà étudiée.
 - L’utilisateur peut forcer l’ajout si nécessaire.
 
-### E8-US3 — Réviser les nouveautés
+### E8-US4 — Réviser les nouveautés
 
 En tant qu’utilisateur, je veux voir les nouvelles connaissances ajoutées afin de les apprendre progressivement.
 
@@ -1181,9 +1187,9 @@ En tant qu’utilisateur, je veux voir les prérequis d’une notion afin de com
 - L’utilisateur peut naviguer vers un prérequis.
 - Le système peut recommander de revoir un prérequis fragile.
 
-### E12-US2 — Voir un graphe de connaissance
+### E12-US2 — Voir un graphe de connaissance avec relations typées
 
-En tant qu’utilisateur, je veux voir les connaissances sous forme de graphe afin de comprendre les liens entre les concepts.
+En tant qu’utilisateur, je veux voir les connaissances sous forme de graphe avec des relations typées afin de comprendre la nature des liens entre les concepts (prérequis, dépendance, contradiction, approfondissement, source).
 
 **Mots-clés / vocabulaire codifié**
 
@@ -1192,15 +1198,20 @@ En tant qu’utilisateur, je veux voir les connaissances sous forme de graphe af
 | Graphe de connaissance | Représentation visuelle des notions et relations sous forme de réseau. |
 | Concept | Idée ou notion représentable dans le graphe. |
 | Relation typée | Lien catégorisé entre deux notions. |
+| Prérequis | Notion à connaître avant d’étudier une autre notion. |
+| Dépendance | Relation indiquant qu’une notion s’appuie sur une autre. |
+| Contradiction | Relation indiquant une opposition ou tension entre deux informations. |
+| Approfondissement | Relation indiquant qu’une notion en développe une autre. |
+| Source associée | Document, livre ou ressource justifiant une relation. |
 | Nœud | Élément du graphe représentant une notion ou un concept. |
-| Lien | Connexion visuelle entre deux nœuds. |
 
 **Critères d’acceptation**
 
 - Les notions sont affichées comme des nœuds.
-- Les liens sont affichés entre les nœuds.
-- Les types de liens sont reconnaissables.
-- Le niveau de maîtrise est visible.
+- Les liens sont typés (prérequis, dépendance, contradiction, approfondissement, source).
+- Les types de liens sont visuellement reconnaissables.
+- Le niveau de maîtrise est visible (issu de E10).
+- Les sources associées aux relations sont consultables.
 
 ---
 
@@ -1703,7 +1714,7 @@ Créer une connaissance
 
 | Épique | Fonctionnalités attendues |
 |---|---|
-| E1 | Domaines, parcours, cours, chapitres, notions, cartographie relationnelle, arbre de progression, niveaux de maîtrise |
+| E1 | Domaines, cours, modules, chapitres, sections, notions, cartographie relationnelle simple, arbre de progression |
 | E2 | Import texte, PDF, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances |
 | E3 | Génération de plans, cours, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, mode audio, mode vidéo simple, cas pratiques |
 | E4 | Lecture, notes, fiches modifiables, focus, livre, audio, vidéo, arbre, carte mentale, chat, oral |
@@ -1730,7 +1741,6 @@ La roadmap ne sert pas ici à réduire le produit à une version minimale, mais 
 Objectif : définir toute la logique centrale de structuration.
 
 - Domaines.
-- Parcours.
 - Cours.
 - Modules.
 - Chapitres.
@@ -1861,16 +1871,37 @@ Objectif : finaliser l’expérience produit complète.
 
 Transformer ce backlog en tickets détaillés, en gardant une vision d’application finale.
 
-Ordre conseillé :
+## Lecture en 5 couches
 
-1. Épique 1 — Gestion des domaines et connaissances.
-2. Épique 13 — Workspace et tableau de bord.
-3. Épique 2 — Import texte/PDF.
-4. Épique 3 — Génération de cours.
-5. Épique 5 — Chat IA contextualisé.
-6. Épique 6 — Évaluation.
-7. Épique 7 — Révision.
-8. Épique 10 — Progression.
+Plutôt qu’un ordre linéaire, le backlog se lit comme cinq couches superposées. Chaque couche dépend de la précédente.
+
+| Couche | Rôle | Épiques |
+|---|---|---|
+| 1. Socle | Fondations produit et plateforme | E13 workspace, E1 modèle de connaissance, E10 maîtrise, E15 compte / conformité |
+| 2. Production de contenu | Faire entrer ou produire de la connaissance | E2 import, E3 génération, E11 livre |
+| 3. Boucle d’apprentissage | Apprendre, comprendre, valider, retenir | E4 apprendre, E5 assistant IA, E6 évaluer, E7 réviser |
+| 4. Intelligence longue durée | Maintenir la connaissance vivante et critique | E8 enrichissement, E9 esprit critique, E12 graphe avancé |
+| 5. Motivation | Habiller et soutenir l’engagement | E14 gamification et personnalisation |
+
+## Ordre d’exécution conseillé
+
+L’ordre ci-dessous traverse les couches en privilégiant la valeur produit la plus tôt possible :
+
+1. Épique 13 — Workspace et tableau de bord.
+2. Épique 1 — Modèle de connaissance.
+3. Épique 10 — Moteur de maîtrise.
+4. Épique 15 — Compte et conformité (P1 prioritaires uniquement).
+5. Épique 2 — Import texte/PDF.
+6. Épique 3 — Génération de cours.
+7. Épique 4 — Apprentissage multimodal.
+8. Épique 5 — Chat IA contextualisé.
+9. Épique 6 — Évaluation.
+10. Épique 7 — Révision.
+11. Épique 8 — Enrichissement IA.
+12. Épique 9 — Annotations critiques.
+13. Épique 11 — Mode livre.
+14. Épique 12 — Knowledge Graph avancé.
+15. Épique 14 — Gamification et personnalisation.
 
 ---
 
