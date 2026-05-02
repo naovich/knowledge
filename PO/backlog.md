@@ -1402,6 +1402,44 @@ En tant qu’utilisateur, je veux gagner des pièces en apprenant, révisant et 
 
 ---
 
+# Épique 15 — Plateforme, compte et conformité
+
+## Objectif
+
+Cadrer les fondations SaaS du produit : compte, authentification, conformité légale, notifications, quotas et préférences IA. Cette épique reste volontairement de haut niveau à ce stade : l’objectif est de poser le squelette pour ne pas oublier ces dimensions, tout en laissant la priorité au socle pédagogique (E1 à E14).
+
+## Description
+
+Cette épique recouvre tout ce qui n’est pas pédagogique mais qui conditionne un SaaS exploitable : cycle de vie du compte, sécurité, conformité RGPD, activation de la révision via notifications, contrôle des coûts IA et personnalisation du modèle ou du ton.
+
+## Frontières avec d’autres épiques
+
+- **E13 vs E15** : E13 cadre l’expérience utilisateur SaaS (workspace, préférences pédagogiques, tableau de bord). E15 cadre la plateforme technique et juridique (compte, auth, RGPD, notifications, quotas IA).
+- **E7 vs E15** : E7 produit le planning de révision. E15 fournit le canal d’activation (notification email, push, in-app) qui rend ce planning vivant.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E15-F1 | Compte utilisateur | P1 | À cadrer |
+| E15-F2 | Authentification (login, mot de passe, SSO) | P1 | À cadrer |
+| E15-F3 | Récupération de mot de passe | P1 | À cadrer |
+| E15-F4 | Gestion des données personnelles | P1 | À cadrer |
+| E15-F5 | Export des données utilisateur (RGPD) | P1 | À cadrer |
+| E15-F6 | Suppression du compte et des données | P1 | À cadrer |
+| E15-F7 | Notifications de révision (email, push, in-app) | P1 | À cadrer |
+| E15-F8 | Quotas d’usage IA | P1 | À cadrer |
+| E15-F9 | Préférences IA (modèle, ton, langue) | P2 | Extension |
+| E15-F10 | Modération et signalement de contenu IA | P2 | Extension |
+| E15-F11 | Plans d’abonnement et facturation | P3 | Extension |
+| E15-F12 | Multi-utilisateur et rôles | P3 | Extension |
+
+## User stories
+
+À cadrer ultérieurement. Les features ci-dessus sont volontairement listées sans US détaillées tant que le socle pédagogique n’est pas stabilisé.
+
+---
+
 # Périmètre de l’application finale
 
 ## Objectif produit
@@ -1441,6 +1479,7 @@ Créer une connaissance
 | E12 | Knowledge graph avancé, relations typées, prérequis, trous de connaissance, parcours recommandés |
 | E13 | Workspace, préférences d’apprentissage, objectifs, tableau de bord, historique, logique SaaS |
 | E14 | XP, badges, quêtes, boss-récompense, streak, thèmes de gamification, grades thématiques, carte de progression interactive, pièces, boutique de décoration, personnalisation cosmétique |
+| E15 | Compte, authentification, RGPD, export et suppression de données, notifications de révision, quotas IA, préférences IA, modération, abonnement, multi-utilisateur |
 
 ---
 
