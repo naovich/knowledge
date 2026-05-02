@@ -27,6 +27,59 @@ Knowledge est une plateforme d’apprentissage, de révision et de mémorisation
 | À réaliser | Fonctionnalité attendue dans l’application finale |
 | Extension | Fonctionnalité avancée ou future de l’application finale |
 
+## 3. Glossaire transverse
+
+Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les définitions précises restent dans chaque US concernée.
+
+### Objets de connaissance
+
+| Terme | Définition courte | Épique propriétaire |
+|---|---|---|
+| Domaine | Grand espace regroupant des cours autour d’un sujet majeur. | E1 |
+| Cours | Contenu structuré rattaché à un domaine. | E1 |
+| Module / Chapitre / Section | Niveaux hiérarchiques d’un cours. | E1 |
+| Notion | Unité pédagogique minimale, apprenable, évaluable, révisable. | E1 |
+| Source | Document, livre, page, vidéo ou audio à l’origine d’un contenu. | E2 |
+| Livre | Source longue pouvant générer un parcours d’étude dédié. | E11 |
+
+### Contenus utilisateur et IA
+
+| Terme | Définition courte | Épique propriétaire |
+|---|---|---|
+| Note | Contenu personnel libre créé ou validé par l’utilisateur. | E4 |
+| Fiche | Contenu synthétique structuré généré par IA, modifiable. | E4 |
+| Flashcard | Carte recto/verso utilisée pour la mémorisation espacée. | E7 |
+| Annotation personnelle | Remarque libre de l’utilisateur sur un contenu. | E4 |
+| Annotation critique | Remarque IA signalant obsolescence, contradiction ou nuance. | E9 |
+| Proposition d’ajout | Ajout suggéré par l’IA en mode validation manuelle. | E8 |
+
+### Maîtrise et progression
+
+| Terme | Définition courte | Épique propriétaire |
+|---|---|---|
+| Score de maîtrise | Valeur calculée représentant la maîtrise d’un contenu. | E10 |
+| Niveau de maîtrise | Niveau qualitatif d’apprentissage d’une notion. | E10 |
+| Pourcentage de maîtrise | Représentation chiffrée de la progression. | E10 |
+| État de maîtrise | Statut qualitatif lié au pourcentage : non commencé, découverte, fragile, en progression, maîtrisé, avancé. | E10 |
+| Notion fragile | Notion dont le niveau de maîtrise est faible ou en baisse. | E10 |
+
+### Visualisations
+
+| Terme | Définition courte | Épique propriétaire |
+|---|---|---|
+| Arbre de progression | Représentation hiérarchique de la structure pédagogique. | E1 |
+| Cartographie relationnelle | Vue en réseau des relations simples entre notions. | E1 |
+| Knowledge Graph | Exploitation avancée du graphe : relations typées, prérequis, parcours. | E12 |
+| Carte de progression | Visualisation gamifiée de l’arbre, avec thème, zoom et points d’interaction. | E10 |
+
+### Capacités transverses
+
+| Terme | Définition courte | Utilisée dans |
+|---|---|---|
+| Comparaison sémantique | Capacité IA à comparer le sens entre deux contenus. | E2 (doublons), E8 (déjà étudié) |
+| Validation manuelle / Enrichissement automatique | Modes de gouvernance des ajouts IA. | E8 |
+| Traçabilité de source | Conservation du lien entre contenu généré et source d’origine. | E2, E8, E9, E11 |
+
 ---
 
 # Épique 1 — Gestion des domaines et connaissances
