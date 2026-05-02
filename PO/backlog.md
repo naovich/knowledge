@@ -482,8 +482,7 @@ Permettre à l’utilisateur d’apprendre selon plusieurs formats de consommati
 | E4-F5 | Mode vidéo | P3 | Extension |
 | E4-F6 | Mode carte mentale | P2 | Extension |
 | E4-F7 | Mode arbre de connaissance | P0 | À réaliser |
-| E4-F8 | Mode oral IA | P2 | Extension |
-| E4-F9 | Prendre des notes pendant l’apprentissage | P1 | À cadrer |
+| E4-F8 | Prendre des notes pendant l’apprentissage | P1 | À cadrer |
 
 > Le mode livre est géré par l’épique 11. Le mode chat contextualisé est géré par l’épique 5.
 
@@ -1724,7 +1723,7 @@ Créer une connaissance
 | E1 | Domaines, cours, modules, chapitres, sections, notions, cartographie relationnelle simple, arbre de progression |
 | E2 | Import texte, PDF, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances |
 | E3 | Génération de plans, cours, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, mode audio, mode vidéo simple, cas pratiques |
-| E4 | Lecture, notes, fiches modifiables, focus, livre, audio, vidéo, arbre, carte mentale, chat, oral |
+| E4 | Lecture, notes, fiches modifiables, focus, audio, vidéo, arbre, carte mentale |
 | E5 | Assistant IA contextualisé, explication, reformulation, correction, mode socratique, oral, examen oral |
 | E6 | QCM, vrai/faux, réponses courtes, questions ouvertes, cas pratiques, exercices adaptés au domaine, schémas, correction IA |
 | E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale |
