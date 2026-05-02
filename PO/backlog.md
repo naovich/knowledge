@@ -402,14 +402,14 @@ Permettre à l’utilisateur d’apprendre selon plusieurs formats : lecture, au
 | E4-F1 | Mode lecture | P0 | À réaliser |
 | E4-F2 | Mode fiche | P1 | À cadrer |
 | E4-F3 | Mode focus | P1 | À cadrer |
-| E4-F4 | Mode livre | P1 | À découper |
-| E4-F5 | Mode audio | P2 | Extension |
-| E4-F6 | Mode vidéo | P3 | Extension |
-| E4-F7 | Mode carte mentale | P2 | Extension |
-| E4-F8 | Mode arbre de connaissance | P0 | À réaliser |
-| E4-F9 | Mode chat contextualisé | P0 | À réaliser |
-| E4-F10 | Mode oral IA | P2 | Extension |
-| E4-F11 | Prendre des notes pendant l’apprentissage | P1 | À cadrer |
+| E4-F4 | Mode audio | P2 | Extension |
+| E4-F5 | Mode vidéo | P3 | Extension |
+| E4-F6 | Mode carte mentale | P2 | Extension |
+| E4-F7 | Mode arbre de connaissance | P0 | À réaliser |
+| E4-F8 | Mode oral IA | P2 | Extension |
+| E4-F9 | Prendre des notes pendant l’apprentissage | P1 | À cadrer |
+
+> Le mode livre est géré par l’épique 11. Le mode chat contextualisé est géré par l’épique 5.
 
 ## User stories
 
@@ -434,28 +434,7 @@ En tant qu’utilisateur, je veux lire un cours structuré afin d’apprendre pr
 - L’utilisateur peut marquer une partie comme lue.
 - L’utilisateur peut lancer une question ou une évaluation depuis le cours.
 
-### E4-US2 — Étudier en mode livre
-
-En tant qu’utilisateur, je veux étudier un livre chapitre par chapitre afin d’en extraire les connaissances importantes.
-
-**Mots-clés / vocabulaire codifié**
-
-| Mot-clé | Définition produit |
-|---|---|
-| Mode livre | Mode d’apprentissage dédié à l’étude d’un livre ou document long. |
-| Livre | Source longue structurée en chapitres ou parties. |
-| Chapitre de livre | Partie détectée ou déclarée d’un livre. |
-| Connaissance importante | Notion ou information utile extraite d’un livre. |
-| Base de connaissances | Ensemble global des connaissances de l’utilisateur, indépendamment d’une source précise. |
-
-**Critères d’acceptation**
-
-- Le système affiche la structure du livre.
-- Chaque chapitre peut être résumé.
-- Chaque chapitre peut générer des questions.
-- Les notions du livre peuvent être ajoutées à la base de connaissances.
-
-### E4-US3 — Prendre des notes pendant l’apprentissage
+### E4-US2 — Prendre des notes pendant l’apprentissage
 
 En tant qu’utilisateur, je veux prendre des notes pendant que j’apprends afin de conserver mes réflexions personnelles, mes incompréhensions, mes rappels et les éléments importants à revoir.
 
@@ -579,7 +558,8 @@ Mesurer la compréhension réelle de l’utilisateur à travers plusieurs formes
 | E6-F7 | Générer des exercices | P1 | À cadrer |
 | E6-F8 | Évaluer une réponse orale | P2 | Extension |
 | E6-F9 | Évaluer une image ou un schéma | P2 | Extension |
-| E6-F10 | Créer un boss de chapitre | P1 | À cadrer |
+
+> Le boss de chapitre est défini comme évaluation dans cette épique mais sa logique de récompense est gérée par l’épique 10.
 
 ## User stories
 
@@ -1350,7 +1330,6 @@ Créer une connaissance
 | E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale |
 | E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, cadrage de recherche, comparaison avec l’existant, validation, nouveautés à réviser |
 | E9 | Annotations critiques, obsolescence, contradictions, comparaison ancienne / nouvelle approche |
-| E10 | Progression, niveaux, pourcentages, XP, badges, quêtes, boss, streak, thèmes de gamification, grades thématiques, arbre de compétence, carte de progression interactive |
 | E10 | Progression, niveaux, pourcentages, XP, badges, quêtes, boss, streak, pièces, boutique de décoration, personnalisation cosmétique, thèmes de gamification, grades thématiques, arbre de compétence, carte de progression interactive |
 | E11 | Mode livre complet, mode apprentissage ciblé, extraction de notions, identification des notions déjà maîtrisées, inconnues ou fragiles, intégration dans la base de connaissances, progression de lecture |
 | E12 | Knowledge graph avancé, relations typées, prérequis, trous de connaissance, parcours recommandés |
