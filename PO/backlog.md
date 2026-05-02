@@ -1436,7 +1436,240 @@ Cette épique recouvre tout ce qui n’est pas pédagogique mais qui conditionne
 
 ## User stories
 
-À cadrer ultérieurement. Les features ci-dessus sont volontairement listées sans US détaillées tant que le socle pédagogique n’est pas stabilisé.
+Les US ci-dessous couvrent les features prioritaires (P1). Les features P2/P3 (préférences IA, modération, abonnement, multi-utilisateur) seront cadrées ultérieurement.
+
+### E15-US1 — Créer un compte
+
+En tant que nouvel utilisateur, je veux créer un compte afin d’accéder à mon espace personnel et de commencer à apprendre.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Compte utilisateur | Identité personnelle permettant d’accéder au produit et de retrouver ses données. |
+| Inscription | Processus de création d’un compte. |
+| Identifiants | Couple email + mot de passe ou identité fournie par un SSO. |
+| SSO | Connexion via un fournisseur externe comme Google, Apple ou Microsoft. |
+| Vérification d’email | Étape confirmant que l’adresse email saisie appartient à l’utilisateur. |
+| Acceptation des conditions | Étape obligatoire de validation des CGU et de la politique de confidentialité. |
+
+**Règles de structure**
+
+- Un compte ne peut être créé qu’avec une adresse email vérifiable ou un fournisseur SSO supporté.
+- L’acceptation des CGU et de la politique de confidentialité est obligatoire à l’inscription.
+- Le mot de passe doit respecter une politique de robustesse minimale (longueur, diversité de caractères).
+- Le compte est créé désactivé tant que l’email n’est pas vérifié.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut s’inscrire avec une adresse email et un mot de passe.
+- L’utilisateur peut s’inscrire via un fournisseur SSO supporté.
+- Un email de vérification est envoyé après inscription.
+- Le compte est activé après clic sur le lien de vérification.
+- Les CGU et la politique de confidentialité doivent être acceptées avant validation.
+- Un workspace personnel (E13) est créé automatiquement après activation du compte.
+
+### E15-US2 — Me connecter
+
+En tant qu’utilisateur, je veux me connecter à mon compte afin de retrouver mes connaissances, mes révisions et ma progression.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Connexion | Action permettant à un utilisateur authentifié d’accéder à son espace. |
+| Session | Période durant laquelle l’utilisateur est authentifié. |
+| Déconnexion | Action mettant fin à la session active. |
+| Échec d’authentification | Tentative refusée pour identifiants invalides ou compte non vérifié. |
+| Verrouillage temporaire | Blocage d’une tentative de connexion après plusieurs échecs consécutifs. |
+
+**Règles de structure**
+
+- La session est invalidée après une période d’inactivité prolongée.
+- Plusieurs échecs consécutifs déclenchent un verrouillage temporaire pour limiter les attaques par force brute.
+- L’utilisateur peut se déconnecter à tout moment.
+- L’utilisateur peut consulter la liste de ses sessions actives et révoquer une session distante.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut se connecter avec ses identifiants email + mot de passe.
+- L’utilisateur peut se connecter via un fournisseur SSO supporté.
+- Une connexion réussie ouvre une session et affiche le tableau de bord (E13).
+- Une connexion échouée affiche un message clair sans dévoiler quel champ est incorrect.
+- L’utilisateur peut se déconnecter manuellement.
+- Le système verrouille temporairement après plusieurs échecs consécutifs.
+
+### E15-US3 — Récupérer mon mot de passe
+
+En tant qu’utilisateur ayant oublié mon mot de passe, je veux pouvoir le réinitialiser afin de retrouver l’accès à mon compte.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Demande de réinitialisation | Action déclenchée par l’utilisateur depuis l’écran de connexion. |
+| Lien de réinitialisation | URL à durée de validité limitée envoyée par email. |
+| Nouveau mot de passe | Mot de passe choisi par l’utilisateur en remplacement de l’ancien. |
+| Invalidation de sessions | Déconnexion automatique de toutes les sessions actives après changement. |
+
+**Règles de structure**
+
+- Le lien de réinitialisation a une durée de validité limitée et ne peut être utilisé qu’une seule fois.
+- La page de demande de réinitialisation ne révèle pas si l’email saisi existe ou non dans le système.
+- Après changement de mot de passe, toutes les sessions actives sont invalidées.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut demander une réinitialisation depuis l’écran de connexion.
+- Un email contenant un lien de réinitialisation est envoyé si l’adresse correspond à un compte.
+- Le lien expire après un délai défini.
+- L’utilisateur peut définir un nouveau mot de passe respectant la politique de robustesse.
+- Toutes les sessions actives sont invalidées après changement.
+
+### E15-US4 — Consulter et modifier mes données personnelles
+
+En tant qu’utilisateur, je veux consulter et modifier mes données personnelles afin de garder mon profil à jour et exercer mes droits.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Profil | Ensemble des données personnelles associées à un compte. |
+| Donnée personnelle | Information identifiant directement ou indirectement l’utilisateur. |
+| Modification de profil | Action permettant de mettre à jour une donnée personnelle. |
+| Changement d’email | Modification de l’adresse principale du compte, soumise à vérification. |
+| Changement de mot de passe | Modification soumise à confirmation du mot de passe actuel. |
+
+**Règles de structure**
+
+- Le changement d’adresse email nécessite une vérification de la nouvelle adresse.
+- Le changement de mot de passe nécessite la saisie du mot de passe actuel.
+- Toute modification d’une donnée sensible déclenche une notification email à l’utilisateur.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut consulter ses données personnelles depuis son espace.
+- L’utilisateur peut modifier son nom, son email, son mot de passe et ses préférences de communication.
+- Le changement d’email est effectif uniquement après vérification.
+- L’utilisateur reçoit une confirmation par email après chaque modification sensible.
+
+### E15-US5 — Exporter mes données
+
+En tant qu’utilisateur, je veux exporter l’ensemble de mes données afin d’en conserver une copie ou de les réutiliser ailleurs (RGPD, droit à la portabilité).
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Export de données | Génération d’un fichier contenant l’intégralité des données personnelles et pédagogiques de l’utilisateur. |
+| Format d’export | Format machine-lisible utilisé pour l’export (JSON, CSV ou archive). |
+| Périmètre d’export | Ensemble des données incluses : profil, domaines, cours, notes, fiches, scores, historique. |
+| Lien de téléchargement | URL temporaire et sécurisée permettant à l’utilisateur de récupérer son export. |
+
+**Règles de structure**
+
+- L’export couvre l’ensemble des données pédagogiques (E1 à E14) et des données de compte (E15).
+- L’export est généré de manière asynchrone si le volume est important.
+- Le lien de téléchargement est temporaire et expire après un délai défini.
+- Les données sensibles comme le mot de passe ne sont jamais incluses dans l’export.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut demander un export depuis son espace.
+- Le système génère un fichier dans un format machine-lisible.
+- L’utilisateur reçoit une notification dès que l’export est prêt.
+- L’utilisateur peut télécharger l’export via un lien temporaire.
+- L’export contient l’intégralité des données pédagogiques et de profil de l’utilisateur.
+
+### E15-US6 — Supprimer mon compte
+
+En tant qu’utilisateur, je veux pouvoir supprimer mon compte et mes données afin d’exercer mon droit à l’effacement.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Suppression de compte | Effacement définitif du compte et de ses données associées. |
+| Confirmation de suppression | Étape explicite obligatoire avant suppression effective. |
+| Délai de grâce | Période durant laquelle la suppression peut être annulée. |
+| Donnée résiduelle | Donnée conservée après suppression pour des obligations légales (facturation, journaux de sécurité). |
+| Anonymisation | Transformation rendant une donnée non rattachable à une personne identifiable. |
+
+**Règles de structure**
+
+- La suppression nécessite une confirmation explicite (saisie d’un mot ou du mot de passe).
+- Un délai de grâce peut être appliqué avant suppression définitive.
+- Certaines données peuvent être conservées sous forme anonymisée pour des obligations légales documentées.
+- L’utilisateur reçoit un email de confirmation après suppression effective.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut demander la suppression de son compte depuis son espace.
+- Le système exige une confirmation explicite.
+- Toutes les données pédagogiques de l’utilisateur sont supprimées au terme du processus.
+- Les éventuelles données résiduelles sont documentées et anonymisées si possible.
+- L’utilisateur reçoit une confirmation par email à l’issue de la suppression.
+
+### E15-US7 — Recevoir des notifications de révision
+
+En tant qu’utilisateur, je veux recevoir des notifications quand j’ai des notions à réviser afin de ne pas oublier ma session du jour et maintenir ma mémoire dans le temps.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Notification de révision | Message envoyé à l’utilisateur pour l’inviter à lancer une session de révision. |
+| Canal de notification | Moyen de diffusion : email, push mobile, push web ou in-app. |
+| Préférence de notification | Paramètre utilisateur indiquant quels canaux et fréquences sont activés. |
+| Fenêtre horaire | Plage horaire durant laquelle l’utilisateur accepte d’être notifié. |
+| Désinscription | Action permettant de désactiver totalement ou partiellement les notifications. |
+
+**Règles de structure**
+
+- L’utilisateur peut activer ou désactiver chaque canal indépendamment.
+- L’utilisateur peut définir une fenêtre horaire et une fréquence maximale.
+- Le contenu de la notification est généré à partir du planning de révision (E7).
+- Les notifications respectent les choix d’opt-in liés au RGPD et la politique de communication.
+- Une notification doit toujours proposer un lien de désinscription ou de gestion des préférences.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut activer ou désactiver chaque canal de notification.
+- L’utilisateur peut définir une fenêtre horaire de réception.
+- Le système envoie les notifications selon les préférences et le planning E7.
+- Chaque notification permet d’ouvrir directement la session de révision concernée.
+- L’utilisateur peut se désinscrire à tout moment depuis le message ou son espace.
+
+### E15-US8 — Suivre ma consommation IA et mes quotas
+
+En tant qu’utilisateur, je veux suivre ma consommation IA et connaître mes quotas afin de garder la maîtrise de mon usage et anticiper d’éventuels blocages.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Quota IA | Limite d’usage IA accordée à un utilisateur sur une période donnée. |
+| Consommation IA | Volume d’usage IA effectivement réalisé sur la période courante. |
+| Période de quota | Intervalle de temps sur lequel le quota est mesuré (jour, mois, cycle d’abonnement). |
+| Action consommatrice | Opération qui décompte du quota : génération de cours, chat IA, évaluation, enrichissement. |
+| Seuil d’alerte | Pourcentage de consommation déclenchant une notification préventive. |
+| Plafond bloquant | Niveau de consommation à partir duquel les actions IA sont temporairement refusées. |
+
+**Règles de structure**
+
+- Chaque action consommatrice décompte du quota selon une grille de coûts définie par le système.
+- L’utilisateur peut consulter sa consommation à tout moment.
+- Un seuil d’alerte déclenche une notification avant l’atteinte du plafond.
+- Une fois le plafond atteint, les actions IA sont temporairement refusées avec un message clair.
+- Le quota est réinitialisé à chaque période.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut consulter sa consommation IA et son quota dans son espace.
+- Le système décompte la consommation après chaque action IA.
+- Une notification est envoyée à l’atteinte du seuil d’alerte.
+- Les actions IA sont refusées avec un message explicite une fois le plafond atteint.
+- Le quota est réinitialisé automatiquement à chaque nouvelle période.
 
 ---
 
