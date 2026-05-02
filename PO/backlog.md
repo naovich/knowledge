@@ -1410,7 +1410,11 @@ Cadrer les fondations SaaS du produit : compte, authentification, conformité l�
 
 ## Description
 
-Cette épique recouvre tout ce qui n’est pas pédagogique mais qui conditionne un SaaS exploitable : cycle de vie du compte, sécurité, conformité RGPD, activation de la révision via notifications, contrôle des coûts IA et personnalisation du modèle ou du ton.
+Cette épique recouvre tout ce qui n’est pas pédagogique mais qui conditionne un SaaS exploitable : cycle de vie du compte, sécurité, conformité RGPD, activation de la révision via notifications, modèle d’abonnement et personnalisation IA.
+
+## Modèle d’affaires
+
+L’objectif est de proposer un abonnement simple, mensuel ou annuel, sans facturation à l’usage. Le suivi de consommation par action et la facturation des dépassements ne sont pas exposés à l’utilisateur tant que cela peut être évité. Une limite interne d’usage raisonnable (fair use) peut exister côté plateforme pour se protéger des abus, sans être présentée comme un compteur quotidien à l’utilisateur. Une facturation au dépassement reste une option de repli envisageable uniquement si l’abonnement seul ne permet pas d’équilibrer les coûts.
 
 ## Frontières avec d’autres épiques
 
@@ -1428,11 +1432,12 @@ Cette épique recouvre tout ce qui n’est pas pédagogique mais qui conditionne
 | E15-F5 | Export des données utilisateur (RGPD) | P1 | À cadrer |
 | E15-F6 | Suppression du compte et des données | P1 | À cadrer |
 | E15-F7 | Notifications de révision (email, push, in-app) | P1 | À cadrer |
-| E15-F8 | Quotas d’usage IA | P1 | À cadrer |
-| E15-F9 | Préférences IA (modèle, ton, langue) | P2 | Extension |
-| E15-F10 | Modération et signalement de contenu IA | P2 | Extension |
-| E15-F11 | Plans d’abonnement et facturation | P3 | Extension |
-| E15-F12 | Multi-utilisateur et rôles | P3 | Extension |
+| E15-F8 | Limite interne anti-abus (fair use, non exposée à l’utilisateur) | P1 | À cadrer |
+| E15-F9 | Plans d’abonnement mensuel et annuel | P1 | À cadrer |
+| E15-F10 | Préférences IA (modèle, ton, langue) | P2 | Extension |
+| E15-F11 | Modération et signalement de contenu IA | P2 | Extension |
+| E15-F12 | Facturation au dépassement (option de repli) | P3 | Extension |
+| E15-F13 | Multi-utilisateur et rôles | P3 | Extension |
 
 ## User stories
 
@@ -1640,36 +1645,36 @@ En tant qu’utilisateur, je veux recevoir des notifications quand j’ai des no
 - Chaque notification permet d’ouvrir directement la session de révision concernée.
 - L’utilisateur peut se désinscrire à tout moment depuis le message ou son espace.
 
-### E15-US8 — Suivre ma consommation IA et mes quotas
+### E15-US8 — Souscrire à un abonnement mensuel ou annuel
 
-En tant qu’utilisateur, je veux suivre ma consommation IA et connaître mes quotas afin de garder la maîtrise de mon usage et anticiper d’éventuels blocages.
+En tant qu’utilisateur, je veux souscrire à un abonnement mensuel ou annuel afin d’accéder au produit selon une logique simple, sans avoir à suivre une consommation à l’usage.
 
 **Mots-clés / vocabulaire codifié**
 
 | Mot-clé | Définition produit |
 |---|---|
-| Quota IA | Limite d’usage IA accordée à un utilisateur sur une période donnée. |
-| Consommation IA | Volume d’usage IA effectivement réalisé sur la période courante. |
-| Période de quota | Intervalle de temps sur lequel le quota est mesuré (jour, mois, cycle d’abonnement). |
-| Action consommatrice | Opération qui décompte du quota : génération de cours, chat IA, évaluation, enrichissement. |
-| Seuil d’alerte | Pourcentage de consommation déclenchant une notification préventive. |
-| Plafond bloquant | Niveau de consommation à partir duquel les actions IA sont temporairement refusées. |
+| Abonnement | Contrat récurrent permettant l’accès au produit pendant une période donnée. |
+| Période d’abonnement | Durée couverte par un paiement : mensuelle ou annuelle. |
+| Renouvellement automatique | Reconduction de l’abonnement à l’échéance, sauf désactivation par l’utilisateur. |
+| Résiliation | Action permettant à l’utilisateur d’arrêter le renouvellement automatique. |
+| Limite interne de fair use | Garde-fou technique côté plateforme pour prévenir les abus, non exposé comme compteur à l’utilisateur. |
+| Mode dégradé temporaire | Réponse possible en cas de dépassement de fair use : ralentissement ou message d’attente, sans facturation surprise. |
 
 **Règles de structure**
 
-- Chaque action consommatrice décompte du quota selon une grille de coûts définie par le système.
-- L’utilisateur peut consulter sa consommation à tout moment.
-- Un seuil d’alerte déclenche une notification avant l’atteinte du plafond.
-- Une fois le plafond atteint, les actions IA sont temporairement refusées avec un message clair.
-- Le quota est réinitialisé à chaque période.
+- L’abonnement est mensuel ou annuel, sans suivi de consommation présenté à l’utilisateur.
+- La limite interne de fair use n’est pas affichée comme un compteur ; elle sert uniquement à se protéger d’usages anormalement intensifs.
+- En cas de dépassement de fair use, le système privilégie un mode dégradé temporaire à un blocage brutal ou à une facturation au dépassement.
+- La facturation au dépassement (E15-F12) reste une option de repli, à n’activer que si l’abonnement seul ne permet pas d’équilibrer les coûts. Dans ce cas, elle ferait l’objet d’une US dédiée et d’un consentement explicite.
+- L’utilisateur peut résilier son abonnement à tout moment ; l’accès reste actif jusqu’à la fin de la période en cours.
 
 **Critères d’acceptation**
 
-- L’utilisateur peut consulter sa consommation IA et son quota dans son espace.
-- Le système décompte la consommation après chaque action IA.
-- Une notification est envoyée à l’atteinte du seuil d’alerte.
-- Les actions IA sont refusées avec un message explicite une fois le plafond atteint.
-- Le quota est réinitialisé automatiquement à chaque nouvelle période.
+- L’utilisateur peut souscrire un abonnement mensuel ou annuel.
+- L’utilisateur peut consulter le statut et l’échéance de son abonnement.
+- L’utilisateur peut résilier le renouvellement automatique sans perdre l’accès jusqu’à l’échéance.
+- Aucun compteur de consommation par action n’est exposé à l’utilisateur tant que ce n’est pas nécessaire.
+- En cas d’usage anormalement intensif, le système peut appliquer un mode dégradé temporaire avec un message explicite, sans facturer de dépassement.
 
 ---
 
@@ -1712,7 +1717,7 @@ Créer une connaissance
 | E12 | Knowledge graph avancé, relations typées, prérequis, trous de connaissance, parcours recommandés |
 | E13 | Workspace, préférences d’apprentissage, objectifs, tableau de bord, historique, logique SaaS |
 | E14 | XP, badges, quêtes, boss-récompense, streak, thèmes de gamification, grades thématiques, carte de progression interactive, pièces, boutique de décoration, personnalisation cosmétique |
-| E15 | Compte, authentification, RGPD, export et suppression de données, notifications de révision, quotas IA, préférences IA, modération, abonnement, multi-utilisateur |
+| E15 | Compte, authentification, RGPD, export et suppression de données, notifications de révision, abonnement mensuel et annuel, fair use interne, préférences IA, modération, multi-utilisateur |
 
 ---
 
