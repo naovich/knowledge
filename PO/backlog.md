@@ -966,44 +966,36 @@ En tant qu’utilisateur, je veux garder une trace des annotations afin de compr
 
 ---
 
-# Épique 10 — Gamification et progression
+# Épique 10 — Maîtrise et progression
 
 ## Objectif
 
-Rendre l’apprentissage motivant, lisible et mesurable sans tomber dans une gamification superficielle.
+Définir et exposer le moteur de maîtrise du produit : score, niveau, pourcentage, état de maîtrise et statut de validation. Cette épique est le moteur transverse utilisé par E5 (correction), E6 (évaluation), E7 (révision), E12 (graphe) et E14 (gamification).
 
-La gamification doit pouvoir être habillée par différents thèmes visuels et narratifs : médiéval, futuriste, militaire, aventure, exploration, etc. Ces thèmes ne changent pas la logique pédagogique de fond, mais modifient la manière de représenter la progression, les grades, les cartes, les défis et les récompenses.
+## Description
 
-L’application peut également proposer une carte de progression interactive, inspirée des cartes de jeux d’aventure : l’utilisateur peut voir ses domaines, cours, chapitres ou notions sous forme de territoires, zones, bases, planètes, régions ou autres représentations adaptées au thème choisi. Cette carte peut être globale, zoomable, et permettre d’accéder directement à l’apprentissage, aux évaluations ou aux révisions.
-
-La gamification peut aussi intégrer une monnaie interne gagnée par l’apprentissage. L’utilisateur peut gagner des pièces en progressant, en révisant, en réussissant des évaluations ou en validant des défis. Ces pièces peuvent ensuite être utilisées pour acheter des éléments de décoration liés au thème choisi, par exemple personnaliser une carte, améliorer un espace thématique ou enrichir un espace personnel.
+E10 modélise comment une notion ou un chapitre passe de « non commencé » à « maîtrisé », comment ce score est calculé, mis à jour et affiché. La gamification, les récompenses, les thèmes et la carte interactive sont gérés séparément par l’épique 14.
 
 ## Frontières avec d’autres épiques
 
-- **Boss de chapitre (E6 vs E10)** : E6 définit le boss comme évaluation. E10 récompense sa validation (XP, badge, statut « chapitre validé »).
-- **Arbre (E1) vs Carte (E10)** : la carte de progression est une visualisation gamifiée de l’arbre pédagogique de E1, pas une nouvelle hiérarchie.
+- **E10 vs E14** : E10 = moteur de maîtrise (mesure pédagogique). E14 = gamification et personnalisation (habillage, récompenses, thèmes).
+- **Boss de chapitre (E6 vs E10)** : E6 définit le boss comme évaluation. E10 met à jour le score et le statut « chapitre validé » à la suite du boss. Les XP, badges et récompenses associés sont gérés par E14.
+- **Arbre (E1) vs Carte (E14)** : E10 fournit les valeurs (score, état) que E1 affiche dans l’arbre et que E14 habille dans la carte gamifiée.
 
 ## Features
 
 | ID | Feature | Priorité | Statut |
 |---|---|---:|---|
-| E10-F1 | Afficher un score de maîtrise | P0 | À réaliser |
-| E10-F2 | Afficher un niveau par notion | P0 | À réaliser |
-| E10-F3 | Afficher une progression par cours | P0 | À réaliser |
-| E10-F4 | Ajouter des XP | P1 | À cadrer |
-| E10-F5 | Ajouter des badges | P2 | Extension |
-| E10-F6 | Ajouter des quêtes quotidiennes | P2 | Extension |
-| E10-F7 | Récompenser la validation d’un boss de chapitre | P1 | À cadrer |
-| E10-F8 | Ajouter un streak souple | P2 | Extension |
-| E10-F9 | Ajouter un mode survie mémoire | P3 | Extension |
-| E10-F10 | Afficher une carte ou arbre de progression | P1 | À découper |
-| E10-F11 | Choisir un thème de gamification | P2 | Extension |
-| E10-F12 | Afficher une carte de progression interactive | P2 | Extension |
-| E10-F13 | Adapter les grades et récompenses au thème choisi | P2 | Extension |
-| E10-F14 | Cadrer des épiques dédiées par thème | P3 | Extension |
-| E10-F15 | Gagner des pièces pendant l’apprentissage | P2 | Extension |
-| E10-F16 | Dépenser des pièces dans une boutique de décoration | P2 | Extension |
-| E10-F17 | Personnaliser un espace avec des éléments de décoration | P2 | Extension |
+| E10-F1 | Calculer un score de maîtrise par notion | P0 | À découper |
+| E10-F2 | Afficher un score de maîtrise | P0 | À réaliser |
+| E10-F3 | Afficher un niveau par notion | P0 | À réaliser |
+| E10-F4 | Afficher un pourcentage de maîtrise | P0 | À réaliser |
+| E10-F5 | Gérer l’état de maîtrise (non commencé, découverte, fragile, en progression, maîtrisé, avancé) | P0 | À découper |
+| E10-F6 | Distinguer lu, compris, appliqué, maîtrisé | P0 | À cadrer |
+| E10-F7 | Agréger une progression par chapitre, cours et domaine | P0 | À réaliser |
+| E10-F8 | Identifier les notions fragiles | P0 | À réaliser |
+| E10-F9 | Statuer un chapitre validé après seuil | P1 | À cadrer |
+| E10-F10 | Historiser l’évolution du score | P0 | À réaliser |
 
 ## User stories
 
@@ -1031,125 +1023,26 @@ En tant qu’utilisateur, je veux voir mon niveau de maîtrise afin de savoir o�
 - Les couleurs représentent visuellement l’état de maîtrise.
 - Le système distingue lu, compris, appliqué et maîtrisé.
 
-### E10-US2 — Valider un boss de chapitre
+### E10-US2 — Valider un chapitre via un boss
 
-En tant qu’utilisateur, je veux passer un boss de chapitre afin de valider que je maîtrise un ensemble de notions.
+En tant qu’utilisateur, je veux qu’un chapitre passe au statut « validé » lorsque je réussis son boss afin de matérialiser ma maîtrise.
 
 **Mots-clés / vocabulaire codifié**
 
 | Mot-clé | Définition produit |
 |---|---|
-| Boss de chapitre | Évaluation finale et plus exigeante d’un chapitre. |
+| Boss de chapitre | Évaluation finale et plus exigeante d’un chapitre, définie dans l’épique 6. |
 | Chapitre validé | Statut indiquant qu’un chapitre est considéré comme maîtrisé. |
+| Score suffisant | Seuil minimal permettant de valider un chapitre. |
 | Forces | Notions ou compétences bien maîtrisées. |
 | Faiblesses | Notions ou compétences à revoir. |
-| Score suffisant | Seuil minimal permettant de valider un chapitre. |
 
 **Critères d’acceptation**
 
-- Le boss couvre les notions principales du chapitre.
-- Le boss mélange plusieurs types de questions.
-- Le résultat indique les forces et faiblesses.
-- Le chapitre peut passer au statut “Chapitre validé” si le score est suffisant.
-
-### E10-US3 — Choisir un thème de gamification
-
-En tant qu’utilisateur, je veux choisir un thème de gamification afin de personnaliser l’univers visuel et narratif de ma progression d’apprentissage.
-
-**Mots-clés / vocabulaire codifié**
-
-| Mot-clé | Définition produit |
-|---|---|
-| Thème de gamification | Habillage visuel et narratif appliqué à la progression, aux grades, aux cartes, aux défis et aux récompenses. |
-| Thème médiéval | Thème inspiré d’un univers médiéval avec grades, chevaliers, royaumes, quêtes ou autres représentations adaptées. |
-| Thème futuriste | Thème inspiré d’un univers technologique, spatial ou cybernétique. |
-| Thème militaire | Thème inspiré d’un univers de grades, missions, bases, unités et campagnes. |
-| Grade | Niveau symbolique associé à la progression de l’utilisateur dans un thème donné. |
-| Récompense thématique | Élément de récompense dont la représentation dépend du thème choisi. |
-
-**Règles de structure**
-
-- Le thème de gamification ne change pas la structure pédagogique réelle : domaine, cours, module, chapitre, section et notion restent les références principales.
-- Le thème modifie la représentation visuelle, les noms de grades, les récompenses et certains éléments narratifs.
-- Chaque thème pourra être cadré plus tard dans une épique dédiée.
-- L’utilisateur doit pouvoir comprendre sa progression même si le thème est désactivé ou changé.
-
-**Critères d’acceptation**
-
-- L’utilisateur peut choisir un thème de gamification.
-- Le système peut adapter les grades, récompenses et représentations visuelles au thème choisi.
-- Le changement de thème ne modifie pas les données pédagogiques de l’utilisateur.
-- Le système peut proposer un thème par défaut.
-- Les thèmes peuvent être cadrés et enrichis progressivement.
-
-### E10-US4 — Explorer une carte de progression interactive
-
-En tant qu’utilisateur, je veux explorer une carte de progression interactive afin de visualiser mes domaines, cours, chapitres ou notions sous forme d’univers navigable et accéder rapidement à l’apprentissage, aux tests ou aux révisions.
-
-**Mots-clés / vocabulaire codifié**
-
-| Mot-clé | Définition produit |
-|---|---|
-| Carte de progression | Représentation visuelle et interactive de l’avancement de l’utilisateur dans ses connaissances. |
-| Carte globale | Carte de grande échelle regroupant plusieurs domaines, cours, chapitres ou notions. |
-| Zone | Partie de la carte représentant un domaine, un cours, un chapitre ou un groupe de notions. |
-| Point d’apprentissage | Élément de la carte permettant d’accéder à un contenu à apprendre. |
-| Point d’évaluation | Élément de la carte permettant d’accéder à une évaluation, un boss ou un test. |
-| Point de révision | Élément de la carte permettant d’accéder à une session de révision. |
-| Zoom de carte | Mécanisme permettant de passer d’une vue globale à une vue plus détaillée. |
-
-**Règles de structure**
-
-- La carte de progression est une représentation visuelle de la progression, pas une nouvelle hiérarchie pédagogique.
-- La carte peut représenter différents niveaux selon le contexte : domaines, cours, chapitres, sections ou notions.
-- L’utilisateur peut zoomer ou naviguer dans la carte pour accéder à des contenus plus précis.
-- Les éléments de carte peuvent changer d’apparence selon le thème choisi.
-- Les représentations visuelles peuvent varier selon le thème choisi.
-- Un même élément pédagogique peut être représenté différemment selon le thème sans changer sa nature réelle.
-- Les représentations propres à chaque thème seront cadrées dans des épiques dédiées.
-
-**Critères d’acceptation**
-
-- L’utilisateur peut consulter une carte de progression.
-- La carte peut afficher des domaines, cours, chapitres ou notions selon le niveau de zoom.
-- L’utilisateur peut zoomer pour passer d’une vue globale à une vue détaillée.
-- L’utilisateur peut sélectionner un point de la carte pour apprendre, tester ou réviser.
-- La carte affiche l’état de maîtrise ou de progression des éléments représentés.
-- L’apparence de la carte peut s’adapter au thème de gamification choisi.
-
-### E10-US5 — Gagner des pièces et acheter des décorations
-
-En tant qu’utilisateur, je veux gagner des pièces en apprenant, révisant et réussissant des évaluations afin de pouvoir acheter des éléments de décoration et personnaliser mon univers d’apprentissage.
-
-**Mots-clés / vocabulaire codifié**
-
-| Mot-clé | Définition produit |
-|---|---|
-| Pièce | Monnaie interne gagnée par l’utilisateur grâce à ses actions d’apprentissage, de révision ou d’évaluation. |
-| Gain de pièces | Attribution de pièces après une action utile : apprendre, réviser, réussir une évaluation, valider un boss ou maintenir une régularité. |
-| Boutique de décoration | Espace où l’utilisateur peut dépenser ses pièces pour obtenir des éléments de décoration. |
-| Élément de décoration | Objet visuel utilisé pour personnaliser un espace, une carte ou un univers selon le thème choisi. |
-| Espace personnel | Zone personnalisable représentant l’univers d’apprentissage de l’utilisateur. |
-| Décoration thématique | Élément de décoration adapté au thème choisi, par exemple médiéval, futuriste, militaire ou aventure. |
-
-**Règles de structure**
-
-- Les pièces sont une récompense de gamification, pas une mesure de maîtrise pédagogique.
-- Le gain de pièces doit encourager les actions utiles : apprentissage, révision, évaluation, régularité et validation de défis.
-- Les pièces ne doivent pas remplacer le score de maîtrise, le niveau de maîtrise ou l’état de maîtrise.
-- Les éléments de décoration sont cosmétiques : ils personnalisent l’expérience sans modifier la progression pédagogique réelle.
-- Les décorations peuvent dépendre du thème choisi.
-- Chaque thème pourra avoir ses propres éléments de décoration dans une épique dédiée.
-
-**Critères d’acceptation**
-
-- L’utilisateur peut gagner des pièces en réalisant des actions d’apprentissage utiles.
-- Le système peut attribuer des pièces après une révision, une évaluation réussie, un boss validé ou une progression significative.
-- L’utilisateur peut consulter son nombre de pièces.
-- L’utilisateur peut accéder à une boutique de décoration.
-- L’utilisateur peut acheter des éléments de décoration avec ses pièces.
-- Les éléments achetés peuvent être utilisés pour personnaliser un espace, une carte ou un univers d’apprentissage.
-- Les éléments de décoration peuvent varier selon le thème de gamification choisi.
+- À l’issue d’un boss, le système met à jour le score de maîtrise des notions concernées.
+- Si le score atteint le seuil, le chapitre passe au statut « chapitre validé ».
+- Le résultat indique les forces et les faiblesses.
+- Les éventuelles récompenses (XP, badge) sont gérées par l’épique 14.
 
 ---
 
@@ -1377,6 +1270,138 @@ En tant qu’utilisateur, je veux voir un tableau de bord afin de savoir quoi ap
 
 ---
 
+# Épique 14 — Gamification et personnalisation
+
+## Objectif
+
+Rendre l’apprentissage motivant et personnalisable sans tomber dans une gamification superficielle. Cette épique habille la maîtrise pédagogique (E10) avec des récompenses, des thèmes, une carte interactive, une monnaie interne et une boutique de décoration.
+
+La gamification doit pouvoir être habillée par différents thèmes visuels et narratifs : médiéval, futuriste, militaire, aventure, exploration, etc. Ces thèmes ne changent pas la logique pédagogique de fond, mais modifient la manière de représenter la progression, les grades, les cartes, les défis et les récompenses.
+
+## Frontières avec d’autres épiques
+
+- **E10 vs E14** : E10 fournit le moteur de maîtrise (score, niveau, état, validation). E14 le récompense et le met en scène.
+- **Boss de chapitre (E6, E10, E14)** : E6 définit le boss. E10 met à jour le score et le statut « chapitre validé ». E14 attribue XP, badge ou récompense thématique.
+- **Arbre (E1) vs Carte (E14)** : la carte interactive de E14 est une visualisation gamifiée de l’arbre pédagogique de E1.
+
+## Features
+
+| ID | Feature | Priorité | Statut |
+|---|---|---:|---|
+| E14-F1 | Ajouter des XP | P1 | À cadrer |
+| E14-F2 | Ajouter des badges | P2 | Extension |
+| E14-F3 | Ajouter des quêtes quotidiennes | P2 | Extension |
+| E14-F4 | Récompenser la validation d’un boss de chapitre | P1 | À cadrer |
+| E14-F5 | Ajouter un streak souple | P2 | Extension |
+| E14-F6 | Ajouter un mode survie mémoire | P3 | Extension |
+| E14-F7 | Choisir un thème de gamification | P2 | Extension |
+| E14-F8 | Adapter les grades et récompenses au thème choisi | P2 | Extension |
+| E14-F9 | Cadrer des épiques dédiées par thème | P3 | Extension |
+| E14-F10 | Afficher une carte de progression interactive | P2 | Extension |
+| E14-F11 | Gagner des pièces pendant l’apprentissage | P2 | Extension |
+| E14-F12 | Dépenser des pièces dans une boutique de décoration | P2 | Extension |
+| E14-F13 | Personnaliser un espace avec des éléments de décoration | P2 | Extension |
+
+## User stories
+
+### E14-US1 — Choisir un thème de gamification
+
+En tant qu’utilisateur, je veux choisir un thème de gamification afin de personnaliser l’univers visuel et narratif de ma progression d’apprentissage.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Thème de gamification | Habillage visuel et narratif appliqué à la progression, aux grades, aux cartes, aux défis et aux récompenses. |
+| Thème médiéval | Thème inspiré d’un univers médiéval avec grades, chevaliers, royaumes, quêtes ou autres représentations adaptées. |
+| Thème futuriste | Thème inspiré d’un univers technologique, spatial ou cybernétique. |
+| Thème militaire | Thème inspiré d’un univers de grades, missions, bases, unités et campagnes. |
+| Grade | Niveau symbolique associé à la progression de l’utilisateur dans un thème donné. |
+| Récompense thématique | Élément de récompense dont la représentation dépend du thème choisi. |
+
+**Règles de structure**
+
+- Le thème de gamification ne change pas la structure pédagogique réelle : domaine, cours, module, chapitre, section et notion restent les références principales.
+- Le thème modifie la représentation visuelle, les noms de grades, les récompenses et certains éléments narratifs.
+- Chaque thème pourra être cadré plus tard dans une épique dédiée.
+- L’utilisateur doit pouvoir comprendre sa progression même si le thème est désactivé ou changé.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut choisir un thème de gamification.
+- Le système peut adapter les grades, récompenses et représentations visuelles au thème choisi.
+- Le changement de thème ne modifie pas les données pédagogiques de l’utilisateur.
+- Le système peut proposer un thème par défaut.
+- Les thèmes peuvent être cadrés et enrichis progressivement.
+
+### E14-US2 — Explorer une carte de progression interactive
+
+En tant qu’utilisateur, je veux explorer une carte de progression interactive afin de visualiser mes domaines, cours, chapitres ou notions sous forme d’univers navigable et accéder rapidement à l’apprentissage, aux tests ou aux révisions.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Carte de progression | Représentation visuelle et interactive de l’avancement de l’utilisateur dans ses connaissances. |
+| Carte globale | Carte de grande échelle regroupant plusieurs domaines, cours, chapitres ou notions. |
+| Zone | Partie de la carte représentant un domaine, un cours, un chapitre ou un groupe de notions. |
+| Point d’apprentissage | Élément de la carte permettant d’accéder à un contenu à apprendre. |
+| Point d’évaluation | Élément de la carte permettant d’accéder à une évaluation, un boss ou un test. |
+| Point de révision | Élément de la carte permettant d’accéder à une session de révision. |
+| Zoom de carte | Mécanisme permettant de passer d’une vue globale à une vue plus détaillée. |
+
+**Règles de structure**
+
+- La carte de progression est une représentation visuelle de la progression, pas une nouvelle hiérarchie pédagogique.
+- La carte peut représenter différents niveaux selon le contexte : domaines, cours, chapitres, sections ou notions.
+- L’utilisateur peut zoomer ou naviguer dans la carte pour accéder à des contenus plus précis.
+- Les éléments de carte peuvent changer d’apparence selon le thème choisi.
+- Un même élément pédagogique peut être représenté différemment selon le thème sans changer sa nature réelle.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut consulter une carte de progression.
+- La carte peut afficher des domaines, cours, chapitres ou notions selon le niveau de zoom.
+- L’utilisateur peut zoomer pour passer d’une vue globale à une vue détaillée.
+- L’utilisateur peut sélectionner un point de la carte pour apprendre, tester ou réviser.
+- La carte affiche l’état de maîtrise ou de progression des éléments représentés (issus de E10).
+- L’apparence de la carte peut s’adapter au thème de gamification choisi.
+
+### E14-US3 — Gagner des pièces et acheter des décorations
+
+En tant qu’utilisateur, je veux gagner des pièces en apprenant, révisant et réussissant des évaluations afin de pouvoir acheter des éléments de décoration et personnaliser mon univers d’apprentissage.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Pièce | Monnaie interne gagnée par l’utilisateur grâce à ses actions d’apprentissage, de révision ou d’évaluation. |
+| Gain de pièces | Attribution de pièces après une action utile : apprendre, réviser, réussir une évaluation, valider un boss ou maintenir une régularité. |
+| Boutique de décoration | Espace où l’utilisateur peut dépenser ses pièces pour obtenir des éléments de décoration. |
+| Élément de décoration | Objet visuel utilisé pour personnaliser un espace, une carte ou un univers selon le thème choisi. |
+| Espace personnel | Zone personnalisable représentant l’univers d’apprentissage de l’utilisateur. |
+| Décoration thématique | Élément de décoration adapté au thème choisi, par exemple médiéval, futuriste, militaire ou aventure. |
+
+**Règles de structure**
+
+- Les pièces sont une récompense de gamification, pas une mesure de maîtrise pédagogique.
+- Le gain de pièces doit encourager les actions utiles : apprentissage, révision, évaluation, régularité et validation de défis.
+- Les pièces ne doivent pas remplacer le score, le niveau ou l’état de maîtrise (gérés par E10).
+- Les éléments de décoration sont cosmétiques : ils personnalisent l’expérience sans modifier la progression pédagogique réelle.
+- Les décorations peuvent dépendre du thème choisi.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut gagner des pièces en réalisant des actions d’apprentissage utiles.
+- Le système peut attribuer des pièces après une révision, une évaluation réussie, un boss validé ou une progression significative.
+- L’utilisateur peut consulter son nombre de pièces.
+- L’utilisateur peut accéder à une boutique de décoration.
+- L’utilisateur peut acheter des éléments de décoration avec ses pièces.
+- Les éléments achetés peuvent être utilisés pour personnaliser un espace, une carte ou un univers d’apprentissage.
+- Les éléments de décoration peuvent varier selon le thème de gamification choisi.
+
+---
+
 # Périmètre de l’application finale
 
 ## Objectif produit
@@ -1411,10 +1436,11 @@ Créer une connaissance
 | E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale |
 | E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, cadrage de recherche, comparaison avec l’existant, validation, nouveautés à réviser |
 | E9 | Annotations critiques, obsolescence, contradictions, comparaison ancienne / nouvelle approche |
-| E10 | Progression, niveaux, pourcentages, XP, badges, quêtes, boss, streak, pièces, boutique de décoration, personnalisation cosmétique, thèmes de gamification, grades thématiques, arbre de compétence, carte de progression interactive |
+| E10 | Score, niveau, pourcentage, état de maîtrise, notion fragile, chapitre validé, agrégation par chapitre/cours/domaine, historique d’évolution |
 | E11 | Mode livre complet, mode apprentissage ciblé, extraction de notions, identification des notions déjà maîtrisées, inconnues ou fragiles, intégration dans la base de connaissances, progression de lecture |
 | E12 | Knowledge graph avancé, relations typées, prérequis, trous de connaissance, parcours recommandés |
 | E13 | Workspace, préférences d’apprentissage, objectifs, tableau de bord, historique, logique SaaS |
+| E14 | XP, badges, quêtes, boss-récompense, streak, thèmes de gamification, grades thématiques, carte de progression interactive, pièces, boutique de décoration, personnalisation cosmétique |
 
 ---
 
