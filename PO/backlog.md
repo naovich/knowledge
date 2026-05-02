@@ -706,21 +706,25 @@ Maintenir les cours vivants, récents et enrichis avec de nouvelles informations
 
 L’IA peut rechercher régulièrement de nouvelles informations, mais elle doit filtrer, qualifier, comparer avec l’existant et proposer des ajouts traçables. L’utilisateur doit pouvoir voir ce qui est nouveau, ce qui est à valider et ce qui est à réviser.
 
+L’utilisateur peut aussi demander explicitement un ajout à l’IA à partir de quelques mots, d’une notion, d’un titre ou d’une phrase courte. Dans ce cas, l’IA doit d’abord vérifier si l’information existe déjà, puis éventuellement cadrer la demande avec l’utilisateur avant de rechercher, classer et proposer une intégration en mode validation manuelle.
+
 ## Features
 
 | ID | Feature | Priorité | Statut |
 |---|---|---:|---|
 | E8-F1 | Lancer un enrichissement manuel | P1 | À cadrer |
-| E8-F2 | Programmer un enrichissement régulier | P2 | Extension |
-| E8-F3 | Rechercher des informations par domaine | P2 | Extension |
-| E8-F4 | Comparer avec les connaissances existantes | P1 | À découper |
-| E8-F5 | Détecter les informations déjà étudiées | P1 | À découper |
-| E8-F6 | Juger la pertinence d’un ajout | P1 | À cadrer |
-| E8-F7 | Créer une proposition d’ajout | P1 | À cadrer |
-| E8-F8 | Gérer les statuts d’ajout | P1 | À cadrer |
-| E8-F9 | Marquer un ajout comme “nouveau à réviser” | P1 | À cadrer |
-| E8-F10 | Générer des questions liées aux ajouts | P1 | À cadrer |
-| E8-F11 | Traçabilité des sources d’enrichissement | P1 | À cadrer |
+| E8-F2 | Demander un ajout à l’IA | P1 | À cadrer |
+| E8-F3 | Programmer un enrichissement régulier | P2 | Extension |
+| E8-F4 | Rechercher des informations par domaine | P2 | Extension |
+| E8-F5 | Comparer avec les connaissances existantes | P1 | À découper |
+| E8-F6 | Détecter les informations déjà étudiées | P1 | À découper |
+| E8-F7 | Juger la pertinence d’un ajout | P1 | À cadrer |
+| E8-F8 | Créer une proposition d’ajout | P1 | À cadrer |
+| E8-F9 | Gérer les statuts d’ajout | P1 | À cadrer |
+| E8-F10 | Marquer un ajout comme “nouveau à réviser” | P1 | À cadrer |
+| E8-F11 | Générer des questions liées aux ajouts | P1 | À cadrer |
+| E8-F12 | Traçabilité des sources d’enrichissement | P1 | À cadrer |
+| E8-F13 | Cadrer une demande d’ajout avant recherche | P1 | À cadrer |
 
 ## Décisions IA possibles
 
@@ -734,6 +738,7 @@ L’IA peut rechercher régulièrement de nouvelles informations, mais elle doit
 | Approfondissement | Information utile mais trop avancée pour le niveau actuel |
 
 ## User stories
+
 
 ### E8-US1 — Proposer un enrichissement
 
@@ -764,6 +769,42 @@ En tant qu’utilisateur, je veux que l’IA me propose des ajouts pertinents af
 - En mode enrichissement automatique, l’IA peut intégrer directement certains ajouts pertinents.
 - Les ajouts automatiques restent identifiables comme ajouts IA.
 - L’utilisateur peut consulter, modifier ou supprimer un ajout automatique après son intégration.
+
+### E8-US1bis — Demander un ajout à l’IA
+
+En tant qu’utilisateur, je veux demander à l’IA d’ajouter une information à un cours à partir de quelques mots, d’une notion ou d’un titre afin d’enrichir manuellement un contenu sans devoir structurer moi-même la recherche.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Demande d’ajout | Demande formulée par l’utilisateur pour enrichir un cours avec une information, une notion ou un sujet précis. |
+| Intention d’ajout | Idée exprimée par l’utilisateur sous forme de mots-clés, titre, phrase courte ou notion. |
+| Cadrage de recherche | Échange permettant à l’IA de préciser la demande avant de lancer une recherche ou de proposer un ajout. |
+| Vérification d’existence | Contrôle permettant de savoir si l’information demandée existe déjà dans le cours ou la base de connaissances. |
+| Recherche ciblée | Recherche lancée par l’IA après cadrage de la demande utilisateur. |
+| Proposition d’intégration | Proposition indiquant où et comment l’information pourrait être ajoutée dans le cours ou l’arbre de progression. |
+
+**Règles de structure**
+
+- Une demande d’ajout est déclenchée explicitement par l’utilisateur.
+- Une demande d’ajout fonctionne en mode validation manuelle.
+- L’IA doit vérifier si l’information existe déjà dans le cours ou la base de connaissances avant de proposer un ajout.
+- L’IA peut poser des questions de cadrage à l’utilisateur avant de lancer une recherche.
+- L’IA ne doit pas lancer une recherche large si la demande est trop vague.
+- L’IA doit proposer un emplacement d’intégration dans le cours, une section, une notion ou l’arbre de progression.
+- L’utilisateur garde la décision finale avant intégration.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut demander un ajout à partir de quelques mots, d’un titre, d’une phrase courte ou d’une notion.
+- L’IA vérifie si l’information demandée est déjà présente dans le cours ou la base de connaissances.
+- Si l’information existe déjà, l’IA indique où elle se trouve et peut proposer de la renforcer plutôt que de créer un doublon.
+- Si la demande est trop vague, l’IA peut poser une ou plusieurs questions de cadrage.
+- Après cadrage, l’IA peut rechercher ou identifier les informations pertinentes.
+- L’IA classe les informations trouvées et propose où les intégrer.
+- L’IA crée une proposition d’ajout en mode validation manuelle.
+- L’utilisateur peut valider, modifier ou rejeter la proposition avant intégration.
 
 ### E8-US2 — Détecter le déjà étudié
 
@@ -879,6 +920,12 @@ En tant qu’utilisateur, je veux garder une trace des annotations afin de compr
 
 Rendre l’apprentissage motivant, lisible et mesurable sans tomber dans une gamification superficielle.
 
+La gamification doit pouvoir être habillée par différents thèmes visuels et narratifs : médiéval, futuriste, militaire, aventure, exploration, etc. Ces thèmes ne changent pas la logique pédagogique de fond, mais modifient la manière de représenter la progression, les grades, les cartes, les défis et les récompenses.
+
+L’application peut également proposer une carte de progression interactive, inspirée des cartes de jeux d’aventure : l’utilisateur peut voir ses domaines, cours, chapitres ou notions sous forme de territoires, zones, bases, planètes, régions ou autres représentations adaptées au thème choisi. Cette carte peut être globale, zoomable, et permettre d’accéder directement à l’apprentissage, aux évaluations ou aux révisions.
+
+La gamification peut aussi intégrer une monnaie interne gagnée par l’apprentissage. L’utilisateur peut gagner des pièces en progressant, en révisant, en réussissant des évaluations ou en validant des défis. Ces pièces peuvent ensuite être utilisées pour acheter des éléments de décoration liés au thème choisi, par exemple personnaliser une carte, améliorer un espace thématique ou enrichir un espace personnel.
+
 ## Features
 
 | ID | Feature | Priorité | Statut |
@@ -893,6 +940,13 @@ Rendre l’apprentissage motivant, lisible et mesurable sans tomber dans une gam
 | E10-F8 | Ajouter un streak souple | P2 | Extension |
 | E10-F9 | Ajouter un mode survie mémoire | P3 | Extension |
 | E10-F10 | Afficher une carte ou arbre de progression | P1 | À découper |
+| E10-F11 | Choisir un thème de gamification | P2 | Extension |
+| E10-F12 | Afficher une carte de progression interactive | P2 | Extension |
+| E10-F13 | Adapter les grades et récompenses au thème choisi | P2 | Extension |
+| E10-F14 | Cadrer des épiques dédiées par thème | P3 | Extension |
+| E10-F15 | Gagner des pièces pendant l’apprentissage | P2 | Extension |
+| E10-F16 | Dépenser des pièces dans une boutique de décoration | P2 | Extension |
+| E10-F17 | Personnaliser un espace avec des éléments de décoration | P2 | Extension |
 
 ## User stories
 
@@ -940,6 +994,105 @@ En tant qu’utilisateur, je veux passer un boss de chapitre afin de valider que
 - Le boss mélange plusieurs types de questions.
 - Le résultat indique les forces et faiblesses.
 - Le chapitre peut passer au statut “Chapitre validé” si le score est suffisant.
+
+### E10-US3 — Choisir un thème de gamification
+
+En tant qu’utilisateur, je veux choisir un thème de gamification afin de personnaliser l’univers visuel et narratif de ma progression d’apprentissage.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Thème de gamification | Habillage visuel et narratif appliqué à la progression, aux grades, aux cartes, aux défis et aux récompenses. |
+| Thème médiéval | Thème inspiré d’un univers médiéval avec grades, chevaliers, royaumes, quêtes ou autres représentations adaptées. |
+| Thème futuriste | Thème inspiré d’un univers technologique, spatial ou cybernétique. |
+| Thème militaire | Thème inspiré d’un univers de grades, missions, bases, unités et campagnes. |
+| Grade | Niveau symbolique associé à la progression de l’utilisateur dans un thème donné. |
+| Récompense thématique | Élément de récompense dont la représentation dépend du thème choisi. |
+
+**Règles de structure**
+
+- Le thème de gamification ne change pas la structure pédagogique réelle : domaine, cours, module, chapitre, section et notion restent les références principales.
+- Le thème modifie la représentation visuelle, les noms de grades, les récompenses et certains éléments narratifs.
+- Chaque thème pourra être cadré plus tard dans une épique dédiée.
+- L’utilisateur doit pouvoir comprendre sa progression même si le thème est désactivé ou changé.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut choisir un thème de gamification.
+- Le système peut adapter les grades, récompenses et représentations visuelles au thème choisi.
+- Le changement de thème ne modifie pas les données pédagogiques de l’utilisateur.
+- Le système peut proposer un thème par défaut.
+- Les thèmes peuvent être cadrés et enrichis progressivement.
+
+### E10-US4 — Explorer une carte de progression interactive
+
+En tant qu’utilisateur, je veux explorer une carte de progression interactive afin de visualiser mes domaines, cours, chapitres ou notions sous forme d’univers navigable et accéder rapidement à l’apprentissage, aux tests ou aux révisions.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Carte de progression | Représentation visuelle et interactive de l’avancement de l’utilisateur dans ses connaissances. |
+| Carte globale | Carte de grande échelle regroupant plusieurs domaines, cours, chapitres ou notions. |
+| Zone | Partie de la carte représentant un domaine, un cours, un chapitre ou un groupe de notions. |
+| Point d’apprentissage | Élément de la carte permettant d’accéder à un contenu à apprendre. |
+| Point d’évaluation | Élément de la carte permettant d’accéder à une évaluation, un boss ou un test. |
+| Point de révision | Élément de la carte permettant d’accéder à une session de révision. |
+| Zoom de carte | Mécanisme permettant de passer d’une vue globale à une vue plus détaillée. |
+
+**Règles de structure**
+
+- La carte de progression est une représentation visuelle de la progression, pas une nouvelle hiérarchie pédagogique.
+- La carte peut représenter différents niveaux selon le contexte : domaines, cours, chapitres, sections ou notions.
+- L’utilisateur peut zoomer ou naviguer dans la carte pour accéder à des contenus plus précis.
+- Les éléments de carte peuvent changer d’apparence selon le thème choisi.
+- Les représentations visuelles peuvent varier selon le thème choisi.
+- Un même élément pédagogique peut être représenté différemment selon le thème sans changer sa nature réelle.
+- Les représentations propres à chaque thème seront cadrées dans des épiques dédiées.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut consulter une carte de progression.
+- La carte peut afficher des domaines, cours, chapitres ou notions selon le niveau de zoom.
+- L’utilisateur peut zoomer pour passer d’une vue globale à une vue détaillée.
+- L’utilisateur peut sélectionner un point de la carte pour apprendre, tester ou réviser.
+- La carte affiche l’état de maîtrise ou de progression des éléments représentés.
+- L’apparence de la carte peut s’adapter au thème de gamification choisi.
+
+### E10-US5 — Gagner des pièces et acheter des décorations
+
+En tant qu’utilisateur, je veux gagner des pièces en apprenant, révisant et réussissant des évaluations afin de pouvoir acheter des éléments de décoration et personnaliser mon univers d’apprentissage.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Pièce | Monnaie interne gagnée par l’utilisateur grâce à ses actions d’apprentissage, de révision ou d’évaluation. |
+| Gain de pièces | Attribution de pièces après une action utile : apprendre, réviser, réussir une évaluation, valider un boss ou maintenir une régularité. |
+| Boutique de décoration | Espace où l’utilisateur peut dépenser ses pièces pour obtenir des éléments de décoration. |
+| Élément de décoration | Objet visuel utilisé pour personnaliser un espace, une carte ou un univers selon le thème choisi. |
+| Espace personnel | Zone personnalisable représentant l’univers d’apprentissage de l’utilisateur. |
+| Décoration thématique | Élément de décoration adapté au thème choisi, par exemple médiéval, futuriste, militaire ou aventure. |
+
+**Règles de structure**
+
+- Les pièces sont une récompense de gamification, pas une mesure de maîtrise pédagogique.
+- Le gain de pièces doit encourager les actions utiles : apprentissage, révision, évaluation, régularité et validation de défis.
+- Les pièces ne doivent pas remplacer le score de maîtrise, le niveau de maîtrise ou l’état de maîtrise.
+- Les éléments de décoration sont cosmétiques : ils personnalisent l’expérience sans modifier la progression pédagogique réelle.
+- Les décorations peuvent dépendre du thème choisi.
+- Chaque thème pourra avoir ses propres éléments de décoration dans une épique dédiée.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut gagner des pièces en réalisant des actions d’apprentissage utiles.
+- Le système peut attribuer des pièces après une révision, une évaluation réussie, un boss validé ou une progression significative.
+- L’utilisateur peut consulter son nombre de pièces.
+- L’utilisateur peut accéder à une boutique de décoration.
+- L’utilisateur peut acheter des éléments de décoration avec ses pièces.
+- Les éléments achetés peuvent être utilisés pour personnaliser un espace, une carte ou un univers d’apprentissage.
+- Les éléments de décoration peuvent varier selon le thème de gamification choisi.
 
 ---
 
@@ -1195,9 +1348,10 @@ Créer une connaissance
 | E5 | Assistant IA contextualisé, explication, reformulation, correction, mode socratique, oral, examen oral |
 | E6 | QCM, vrai/faux, réponses courtes, questions ouvertes, cas pratiques, exercices adaptés au domaine, schémas, correction IA |
 | E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale |
-| E8 | Auto-enrichissement IA, veille, recherche, comparaison avec l’existant, validation, nouveautés à réviser |
+| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, cadrage de recherche, comparaison avec l’existant, validation, nouveautés à réviser |
 | E9 | Annotations critiques, obsolescence, contradictions, comparaison ancienne / nouvelle approche |
-| E10 | Progression, niveaux, pourcentages, XP, badges, quêtes, boss, streak, arbre de compétence |
+| E10 | Progression, niveaux, pourcentages, XP, badges, quêtes, boss, streak, thèmes de gamification, grades thématiques, arbre de compétence, carte de progression interactive |
+| E10 | Progression, niveaux, pourcentages, XP, badges, quêtes, boss, streak, pièces, boutique de décoration, personnalisation cosmétique, thèmes de gamification, grades thématiques, arbre de compétence, carte de progression interactive |
 | E11 | Mode livre complet, mode apprentissage ciblé, extraction de notions, identification des notions déjà maîtrisées, inconnues ou fragiles, intégration dans la base de connaissances, progression de lecture |
 | E12 | Knowledge graph avancé, relations typées, prérequis, trous de connaissance, parcours recommandés |
 | E13 | Workspace, préférences d’apprentissage, objectifs, tableau de bord, historique, logique SaaS |
@@ -1265,6 +1419,8 @@ Objectif : rendre les connaissances vivantes.
 - Import avancé.
 - Mode livre avec lecture complète et apprentissage ciblé.
 - Auto-enrichissement IA.
+- Demande d’ajout utilisateur.
+- Cadrage de recherche avant enrichissement.
 - Recherche régulière.
 - Détection du déjà étudié.
 - Propositions d’ajout.
@@ -1279,6 +1435,12 @@ Objectif : finaliser l’expérience produit complète.
 - Knowledge graph avancé.
 - Cartographie visuelle.
 - Arbre de compétences.
+- Carte de progression interactive.
+- Thèmes de gamification.
+- Grades thématiques.
+- Pièces gagnées par l’apprentissage.
+- Boutique de décoration.
+- Personnalisation cosmétique de l’univers d’apprentissage.
 - XP.
 - Badges.
 - Quêtes.
@@ -1300,6 +1462,9 @@ Objectif : finaliser l’expérience produit complète.
 - Comment gérer les domaines très différents comme langues, code, histoire ou maths ?
 - Quel niveau d’automatisation laisser à l’IA ?
 - Quels contenus doivent toujours être validés par l’utilisateur ?
+- Quels thèmes de gamification doivent être cadrés en premier : médiéval, futuriste, militaire ou aventure ?
+- Quelles actions doivent permettre de gagner des pièces sans encourager une gamification superficielle ?
+- Quels éléments de décoration doivent être communs à tous les thèmes et lesquels doivent être spécifiques à un thème ?
 
 ## Questions pédagogiques
 
@@ -1323,6 +1488,8 @@ Objectif : finaliser l’expérience produit complète.
 - Comment rendre le tableau de bord immédiatement utile ?
 - Comment faire comprendre les niveaux de maîtrise ?
 - Comment présenter les ajouts IA de manière claire ?
+- Comment représenter une carte de progression zoomable sans masquer la structure pédagogique réelle ?
+- Comment afficher les pièces, la boutique et les décorations sans distraire de l’apprentissage ?
 - Comment rendre le mode lecture agréable ?
 
 ---
