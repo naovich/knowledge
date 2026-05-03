@@ -249,6 +249,7 @@ En tant qu’utilisateur, je veux ajouter des tags aux contenus afin de les retr
 | Portée de tag | Contexte dans lequel un tag est défini : globale, domaine, cours ou autre périmètre choisi par le produit. |
 | Homonymie de tag | Cas où deux tags ont le même libellé mais désignent des concepts différents selon leur domaine ou leur contexte. |
 | Fusion de tags | Action consistant à remplacer plusieurs tags distincts par un seul tag final, en rattachant au tag final tous les contenus associés aux tags fusionnés. |
+| Fusion automatique de tags | Fusion déclenchée par l’IA en mode automatique uniquement lorsque l’équivalence de sens est très fiable. Elle doit être tracée, notifiée et réversible. |
 | Filtre par tag | Vue ou recherche affichant uniquement les contenus associés à un tag précis, en tenant compte de son identifiant et de sa portée, pas seulement de son libellé. |
 | Regroupement transverse | Ensemble de contenus reliés par un même tag contextualisé, même s’ils appartiennent à des domaines ou cours différents. |
 
@@ -261,6 +262,7 @@ En tant qu’utilisateur, je veux ajouter des tags aux contenus afin de les retr
 - Deux tags peuvent avoir le même libellé tout en restant distincts si leur sens ou leur portée diffère.
 - Un regroupement transverse doit utiliser l’identifiant du tag, pas seulement son libellé, afin d’éviter de fusionner des homonymes.
 - La fusion de deux tags homonymes doit être explicite et validée par l’utilisateur.
+- Toute fusion de tags doit conserver un historique permettant de comprendre quels tags ont été remplacés.
 
 **Critères d’acceptation**
 
@@ -271,6 +273,7 @@ En tant qu’utilisateur, je veux ajouter des tags aux contenus afin de les retr
 - L’utilisateur peut filtrer ou rechercher les contenus par tag.
 - Si plusieurs tags ont le même libellé, l’interface doit permettre de distinguer leur portée ou leur contexte.
 - L’utilisateur peut confirmer ou refuser une proposition de fusion de tags.
+- L’utilisateur peut consulter l’historique d’une fusion de tags.
 - La suppression d’un tag retire l’étiquette des contenus associés sans supprimer les contenus eux-mêmes.
 
 ---
@@ -450,7 +453,9 @@ En tant qu’utilisateur, je veux saisir un sujet afin que l’IA me propose un 
 - Si une partie du contenu repose sur une connaissance générée par l’IA plutôt que sur une source externe, cette origine IA reste identifiable.
 - L’IA peut créer un cours structuré dans un domaine existant, avec modules, chapitres, sections, notions, tags et liens simples entre notions.
 - Quand l’IA ajoute un tag, elle respecte le modèle de tags défini par E1 : elle cherche les tags existants, réutilise un tag si le sens correspond, crée un tag contextualisé si nécessaire, ou propose une fusion si une fusion semble possible mais incertaine.
-- L’IA ne fusionne jamais automatiquement deux tags existants.
+- En mode validation manuelle, l’IA ne fusionne pas deux tags existants sans confirmation utilisateur.
+- En mode intégration automatique, l’IA peut fusionner automatiquement deux tags existants uniquement si l’équivalence de sens est très fiable.
+- Toute fusion automatique de tags est tracée, notifiée à l’utilisateur et réversible.
 - En mode validation manuelle, l’utilisateur peut accepter, modifier ou rejeter le plan avant intégration.
 - En mode intégration automatique, l’IA peut intégrer le contenu généré puis notifier l’utilisateur.
 - Tout contenu ajouté automatiquement par l’IA reste identifiable comme ajout IA.
@@ -917,7 +922,9 @@ En tant qu’utilisateur, je veux que l’IA me propose des ajouts pertinents af
 - L’utilisateur peut consulter, masquer, modifier ou supprimer un ajout automatique après son intégration.
 - L’IA peut ajouter des tags aux contenus enrichis.
 - Quand l’IA ajoute un tag d’enrichissement, elle respecte le modèle de tags défini par E1 : elle cherche les tags existants, réutilise un tag si le sens correspond, crée un tag contextualisé si nécessaire, ou propose une fusion si une fusion semble possible mais incertaine.
-- L’IA ne fusionne jamais automatiquement deux tags existants.
+- En mode validation manuelle, l’IA ne fusionne pas deux tags existants sans confirmation utilisateur.
+- En mode enrichissement automatique, l’IA peut fusionner automatiquement deux tags existants uniquement si l’équivalence de sens est très fiable.
+- Toute fusion automatique de tags est tracée, notifiée à l’utilisateur et réversible.
 - L’utilisateur peut retirer un tag ajouté par l’IA sans supprimer le contenu associé.
 
 ### E8-US2 — Demander un ajout à l’IA
