@@ -69,11 +69,14 @@ Le moteur de maîtrise mesure l’apprentissage réel. Une notion ne doit pas ê
 
 Le backlog distingue :
 
-- `Score de maîtrise` : valeur calculée représentant la maîtrise d’un contenu ;
-- `Niveau de maîtrise` : niveau qualitatif d’apprentissage ;
-- `Pourcentage de maîtrise` : représentation chiffrée de la progression ;
+- `Niveau cible` : niveau de profondeur attendu pour un cours, une notion ou un objectif d’apprentissage ;
+- `Score de maîtrise` : valeur calculée représentant la maîtrise d’un contenu par rapport au niveau cible actuel ;
+- `Niveau de maîtrise` : niveau qualitatif d’apprentissage dérivé du score ;
+- `Pourcentage de maîtrise` : représentation chiffrée de la progression par rapport au niveau cible actuel ;
 - `État de maîtrise` : non commencé, découverte, fragile, en progression, maîtrisé, avancé ;
 - `Notion fragile` : notion dont la maîtrise est faible, instable ou en baisse.
+
+En V1, un contenu a un seul score de maîtrise actif, calculé par rapport au niveau cible actuel de l’utilisateur, du cours ou de l’objectif d’apprentissage.
 
 Le moteur de maîtrise est porté par l’épique 10. La gamification utilise ces données, mais ne les remplace pas.
 
@@ -161,9 +164,9 @@ Knowledge distingue plusieurs représentations :
 
 | Visualisation | Rôle | Épique |
 |---|---|---|
-| Arbre de progression | Représentation hiérarchique de la structure pédagogique. | E1 |
-| Cartographie relationnelle | Vue simple des liens non typés entre notions. | E1 |
-| Knowledge Graph | Graphe avancé avec relations typées, prérequis, trous de connaissance et parcours recommandés. | E12 |
+| Arbre de progression | Représentation hiérarchique de la structure pédagogique, affichable en vue globale de la bibliothèque ou en vue détaillée par domaine, cours, module ou chapitre. | E1 |
+| Cartographie relationnelle | Vue simple des liens entre notions. Elle montre quelles notions sont connectées, sans qualifier précisément la nature du lien. | E1 |
+| Knowledge Graph | Graphe de connaissance avec relations typées entre notions. Il indique la nature des liens et permet de calculer des prérequis, trous de connaissance et parcours recommandés. | E12 |
 | Carte de progression | Visualisation gamifiée de l’arbre, avec thème, zoom et points d’interaction. | E14 |
 
 ## 10. Gamification
@@ -190,14 +193,14 @@ Le score, le niveau, le pourcentage et l’état de maîtrise restent gérés pa
 
 | Épique | Fonctionnalités attendues |
 |---|---|
-| E1 | Domaines, cours, modules, chapitres, sections, notions, cartographie relationnelle simple, arbre de progression. |
+| E1 | Domaines, cours, modules, chapitres, sections, notions, tags, cartographie relationnelle simple, arbre de progression. |
 | E2 | Import texte, PDF, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances. |
-| E3 | Génération de plans, cours, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, audio, vidéo simple, cas pratiques. |
+| E3 | Génération de plans, cours structurés, modules, chapitres, sections, notions, tags, liens simples, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, audio, vidéo simple, cas pratiques. |
 | E4 | Lecture, notes, fiches modifiables, focus, audio, vidéo, arbre, carte mentale. |
 | E5 | Assistant IA contextualisé, explication, reformulation, correction, mode socratique, oral, examen oral. |
 | E6 | QCM, vrai/faux, réponses courtes, questions ouvertes, cas pratiques, exercices adaptés au domaine, schémas, correction IA. |
 | E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale. |
-| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, comparaison avec l’existant, validation, nouveautés à réviser. |
+| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, comparaison avec l’existant, validation, tags d’enrichissement, nouveautés à réviser. |
 | E9 | Annotations critiques, obsolescence, contradictions, comparaison ancienne / nouvelle approche. |
 | E10 | Score, niveau, pourcentage, état de maîtrise, notion fragile, chapitre validé, agrégation et historique d’évolution. |
 | E11 | Mode livre complet, apprentissage ciblé, extraction de notions, intégration dans la base de connaissances, progression de lecture. |

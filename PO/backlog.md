@@ -39,6 +39,7 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 | Cours | Contenu structuré rattaché à un domaine. | E1 |
 | Module / Chapitre / Section | Niveaux hiérarchiques d’un cours. | E1 |
 | Notion | Unité pédagogique minimale, apprenable, évaluable, révisable. | E1 |
+| Tag | Étiquette ajoutée à un contenu pour le classer, le filtrer ou le retrouver en dehors de la hiérarchie domaine/cours/module/chapitre/section/notion. | E1 |
 | Source | Document, livre, page, vidéo ou audio à l’origine d’un contenu. | E2 |
 | Livre | Source longue pouvant générer un parcours d’étude dédié. | E11 |
 | Parcours | Concept navigationnel : chemin de progression recommandé à travers un ou plusieurs cours. **N’est pas une entité stockée ni un niveau hiérarchique.** Peut être suggéré par l’IA ou matérialisé dans un contexte précis (E11 parcours livre, E12 parcours selon prérequis). | concept transverse |
@@ -47,10 +48,10 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 
 | Terme | Définition courte | Épique propriétaire |
 |---|---|---|
-| Note | Contenu personnel libre créé ou validé par l’utilisateur. | E4 |
+| Note | Contenu personnel autonome créé ou validé par l’utilisateur, lisible indépendamment du contenu auquel il peut être lié. | E4 |
 | Fiche | Contenu synthétique structuré généré par IA, modifiable. | E4 |
-| Flashcard | Carte recto/verso utilisée pour la mémorisation espacée. | E7 |
-| Annotation personnelle | Remarque libre de l’utilisateur sur un contenu. | E4 |
+| Flashcard | Objet d'apprentissage contenant une question, une réponse attendue, les réponses de l'utilisateur, un score de maîtrise et une prochaine date de révision. | E7 |
+| Annotation personnelle | Commentaire court ajouté par l’utilisateur sur un passage précis d’un contenu. Dépend du contenu annoté et sert à signaler une remarque, un doute, une nuance ou un repère local. | E4 |
 | Annotation critique | Remarque IA signalant obsolescence, contradiction ou nuance. | E9 |
 | Proposition d’ajout | Ajout suggéré par l’IA en mode validation manuelle. | E8 |
 
@@ -58,9 +59,10 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 
 | Terme | Définition courte | Épique propriétaire |
 |---|---|---|
-| Score de maîtrise | Valeur calculée représentant la maîtrise d’un contenu. | E10 |
-| Niveau de maîtrise | Niveau qualitatif d’apprentissage d’une notion. | E10 |
-| Pourcentage de maîtrise | Représentation chiffrée de la progression. | E10 |
+| Niveau cible | Niveau de profondeur attendu pour un cours, une notion ou un objectif d’apprentissage : débutant, intermédiaire, avancé ou expert. | E10 |
+| Score de maîtrise | Valeur calculée représentant la maîtrise d’un contenu par rapport au niveau cible actuel. | E10 |
+| Niveau de maîtrise | Niveau qualitatif d’apprentissage d’une notion, dérivé du score de maîtrise. | E10 |
+| Pourcentage de maîtrise | Représentation chiffrée indiquant à quel point l’utilisateur maîtrise un contenu par rapport au niveau cible actuel. | E10 |
 | État de maîtrise | Statut qualitatif lié au pourcentage : non commencé, découverte, fragile, en progression, maîtrisé, avancé. | E10 |
 | Notion fragile | Notion dont le niveau de maîtrise est faible ou en baisse. | E10 |
 
@@ -68,9 +70,9 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 
 | Terme | Définition courte | Épique propriétaire |
 |---|---|---|
-| Arbre de progression | Représentation hiérarchique de la structure pédagogique. | E1 |
-| Cartographie relationnelle | Vue en réseau des relations simples entre notions. | E1 |
-| Knowledge Graph | Exploitation avancée du graphe : relations typées, prérequis, parcours. | E12 |
+| Arbre de progression | Représentation hiérarchique de la structure pédagogique, affichable en vue globale de la bibliothèque ou en vue détaillée par domaine, cours, module ou chapitre. | E1 |
+| Cartographie relationnelle | Vue simple des liens entre notions. Elle montre quelles notions sont connectées, sans qualifier précisément la nature du lien. | E1 |
+| Knowledge Graph | Graphe de connaissance avec relations typées entre notions. Il indique la nature des liens et permet de calculer des prérequis, trous de connaissance et parcours recommandés. | E12 |
 | Carte de progression | Visualisation gamifiée de l’arbre, avec thème, zoom et points d’interaction. | E14 |
 
 ### Capacités transverses
@@ -79,7 +81,7 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 |---|---|---|
 | Comparaison sémantique | Capacité IA à comparer le sens entre deux contenus. | E2 (doublons), E8 (déjà étudié) |
 | Validation manuelle / Enrichissement automatique | Modes de gouvernance des ajouts IA. | E8 |
-| Traçabilité de source | Conservation du lien entre contenu généré et source d’origine. | E2, E8, E9, E11 |
+| Traçabilité de source | Lien conservé entre une information du système et la source précise qui la justifie : document, livre, page web, vidéo, audio, passage, chapitre ou extrait. | E2, E8, E9, E11 |
 
 ---
 
@@ -106,7 +108,7 @@ L’utilisateur doit pouvoir créer des domaines, cours, modules, chapitres, sec
 | E1-F2 | Créer un cours dans un domaine | P0 | À réaliser |
 | E1-F3 | Créer des modules, chapitres, sections et notions | P0 | À réaliser |
 | E1-F4 | Modifier, déplacer et supprimer les éléments de connaissance | P0 | À réaliser |
-| E1-F5 | Ajouter des tags aux contenus | P1 | À cadrer |
+| E1-F5 | Ajouter des tags aux contenus | P1 | À réaliser |
 | E1-F6 | Définir des liens entre notions | P1 | À découper |
 | E1-F7 | Afficher une cartographie relationnelle des connaissances | P1 | À découper |
 | E1-F8 | Afficher un arbre de progression des connaissances | P0 | À réaliser |
@@ -177,21 +179,36 @@ En tant qu’utilisateur, je veux voir mes connaissances sous forme d’arbre de
 
 | Mot-clé | Définition produit |
 |---|---|
-| Arbre de progression | Représentation hiérarchique et visuelle de l’avancement dans les connaissances. |
-| Branche | Partie de l’arbre représentant un domaine, un cours ou un groupe de notions. |
-| Nœud | Élément affiché dans l’arbre, comme un domaine, un cours, un chapitre ou une notion. |
-| Niveau de maîtrise | Niveau qualitatif indiquant l’état d’apprentissage d’un contenu. |
-| Pourcentage de maîtrise | Valeur chiffrée représentant la progression de maîtrise d’un contenu. |
+| Arbre de progression | Représentation hiérarchique et visuelle de l’avancement dans les connaissances, de la bibliothèque globale jusqu’aux notions. |
+| Vue globale | Vue de l’arbre affichant l’ensemble des domaines de la bibliothèque et leur progression. |
+| Vue contextuelle | Vue de l’arbre centrée sur un domaine, un cours, un module ou un chapitre précis. |
+| Branche | Partie de l’arbre représentant un domaine, un cours, un module, un chapitre, une section ou un groupe de notions. |
+| Nœud | Élément affiché dans l’arbre, comme un domaine, un cours, un module, un chapitre, une section ou une notion. |
+| Niveau cible | Niveau de profondeur attendu pour le contenu affiché : débutant, intermédiaire, avancé ou expert. |
+| Niveau de maîtrise | Niveau qualitatif indiquant l’état d’apprentissage d’un contenu par rapport au niveau cible actuel. |
+| Pourcentage de maîtrise | Valeur chiffrée représentant la progression de maîtrise d’un contenu par rapport au niveau cible actuel. |
 | État de maîtrise | Statut qualitatif lié au pourcentage de maîtrise et au contexte d’apprentissage : non commencé, découverte, fragile, en progression, maîtrisé ou avancé. |
+
+**Règles de structure**
+
+- L’arbre de progression est global à la bibliothèque : il peut afficher tous les domaines de l’utilisateur.
+- L’utilisateur peut ouvrir un domaine, un cours, un module ou un chapitre pour afficher une vue plus détaillée.
+- L’arbre respecte la hiérarchie E1 : domaine, cours, module, chapitre, section, notion.
+- Une vue contextuelle ne crée pas un nouvel arbre : elle affiche une partie de l’arbre global.
+- La notion reste le niveau le plus fin affiché dans l’arbre.
+- Le niveau et le pourcentage de maîtrise affichés dans l’arbre sont calculés par rapport au niveau cible actuel du cours ou de l’objectif d’apprentissage.
 
 **Critères d’acceptation**
 
-- L’arbre affiche la hiérarchie des domaines, cours, chapitres et notions.
+- L’arbre peut afficher une vue globale de la bibliothèque avec tous les domaines de l’utilisateur.
+- L’arbre peut afficher une vue détaillée centrée sur un domaine, un cours, un module ou un chapitre.
+- L’arbre affiche la hiérarchie des domaines, cours, modules, chapitres, sections et notions.
 - Les branches permettent de comprendre la progression dans un domaine ou un cours.
 - Chaque nœud affiche un niveau de maîtrise.
 - Chaque nœud affiche un pourcentage de maîtrise.
+- L’arbre indique le niveau cible utilisé pour interpréter les scores quand il est nécessaire de lever l’ambiguïté.
 - Les couleurs indiquent l’état de maîtrise : non commencé, découverte, fragile, en progression, maîtrisé ou avancé.
-- L’utilisateur peut cliquer sur un nœud pour ouvrir la notion ou le cours.
+- L’utilisateur peut cliquer sur un nœud pour ouvrir le domaine, le cours, le module, le chapitre, la section ou la notion correspondant.
 
 ### E1-US4 — Visualiser une cartographie relationnelle simple
 
@@ -201,7 +218,7 @@ En tant qu’utilisateur, je veux visualiser les liens simples entre notions afi
 
 | Mot-clé | Définition produit |
 |---|---|
-| Cartographie relationnelle | Vue en réseau permettant de visualiser les relations simples entre notions. |
+| Cartographie relationnelle | Vue simple des liens entre notions. Elle montre quelles notions sont connectées, sans qualifier précisément la nature du lien. |
 | Nœud | Élément représenté dans la cartographie, généralement une notion. |
 | Lien simple | Relation non typée entre deux notions, indiquant une connexion sans préciser sa nature. |
 | Source associée | Document, livre, page web, vidéo ou ressource liée à une notion. |
@@ -217,6 +234,36 @@ En tant qu’utilisateur, je veux visualiser les liens simples entre notions afi
 - Les liens entre notions sont représentés sans typage avancé.
 - L’utilisateur peut sélectionner une notion pour voir ses relations directes.
 - Les sources associées à une notion sont consultables quand elles existent.
+
+### E1-US5 — Organiser les contenus avec des tags
+
+En tant qu’utilisateur, je veux ajouter des tags aux contenus afin de les retrouver, filtrer et regrouper en dehors de la hiérarchie principale.
+
+**Mots-clés / vocabulaire codifié**
+
+| Mot-clé | Définition produit |
+|---|---|
+| Tag | Étiquette ajoutée à un contenu pour le classer, le filtrer ou le retrouver en dehors de la hiérarchie domaine/cours/module/chapitre/section/notion. |
+| Contenu taggable | Domaine, cours, module, chapitre, section, notion, fiche ou note pouvant recevoir un ou plusieurs tags. |
+| Filtre par tag | Vue ou recherche affichant uniquement les contenus associés à un tag donné. |
+| Regroupement transverse | Ensemble de contenus reliés par un même tag, même s’ils appartiennent à des domaines ou cours différents. |
+
+**Règles de structure**
+
+- Les tags ne modifient pas la hiérarchie pédagogique principale.
+- Un contenu peut avoir zéro, un ou plusieurs tags.
+- Un même tag peut être utilisé sur plusieurs types de contenus.
+- Un tag peut regrouper des contenus provenant de plusieurs domaines ou cours.
+- Les tags ajoutés par l’IA utilisent le même modèle que les tags ajoutés manuellement.
+
+**Critères d’acceptation**
+
+- L’utilisateur peut créer un tag.
+- L’utilisateur peut renommer ou supprimer un tag.
+- L’utilisateur peut associer un ou plusieurs tags à un contenu taggable.
+- L’utilisateur peut retirer un tag d’un contenu.
+- L’utilisateur peut filtrer ou rechercher les contenus par tag.
+- La suppression d’un tag retire l’étiquette des contenus associés sans supprimer les contenus eux-mêmes.
 
 ---
 
@@ -331,16 +378,17 @@ En tant qu’utilisateur, je veux que le système détecte les connaissances dé
 
 ## Objectif
 
-Permettre à l’IA de générer un parcours pédagogique à partir d’un sujet ou d’une source.
+Permettre à l’IA de générer un cours structuré à partir d’un sujet ou d’une source.
 
 ## Description
 
-L’IA doit pouvoir créer un plan de cours, des sections, des explications, des exemples, des fiches et des questions. Elle peut aussi générer différents modes d’apprentissage à partir d’un même contenu : mode lecture, mode audio et mode vidéo simple.
+L’IA doit pouvoir créer un cours dans un domaine existant en utilisant la structure définie par E1 : modules, chapitres, sections, notions, tags et liens simples entre notions. Elle peut aussi générer des explications, des exemples, des fiches, des questions et différents modes d’apprentissage à partir d’un même contenu : mode lecture, mode audio et mode vidéo simple.
 
 Le mode vidéo simple correspond à un format d’apprentissage composé de visuels explicatifs accompagnés d’une voix. Il ne s’agit pas nécessairement d’une vidéo complexe avec montage avancé, avatar ou animation lourde.
 
 ## Frontières avec d’autres épiques
 
+- **Structure manuelle (E1) vs création assistée par IA (E3)** : E1 définit les objets de connaissance et les actions manuelles possibles. E3 utilise ces mêmes objets, mais l’action est effectuée par l’IA à la demande de l’utilisateur. L’IA peut créer un cours, ses modules, chapitres, sections et notions, ajouter des tags et définir des liens simples entre notions. Selon le mode choisi, l’intégration peut être validée avant ajout ou effectuée automatiquement avec notification utilisateur, contenu identifiable comme ajouté par IA et possibilité de masquer, modifier ou supprimer ce contenu.
 - **Génération (E3) vs Consommation (E4)** : E3 produit les formats audio et vidéo simple. E4 les consomme dans l’expérience d’apprentissage.
 
 ## Features
@@ -349,16 +397,17 @@ Le mode vidéo simple correspond à un format d’apprentissage composé de visu
 |---|---|---:|---|
 | E3-F1 | Générer un plan de cours depuis un sujet | P0 | À réaliser |
 | E3-F2 | Générer un plan de cours depuis une source | P0 | À réaliser |
-| E3-F3 | Générer un cours en mode compréhension initiale | P0 | À réaliser |
-| E3-F4 | Générer un cours en mode 80/20 | P0 | À réaliser |
-| E3-F5 | Générer un cours approfondi | P1 | À cadrer |
-| E3-F6 | Adapter le contenu au niveau utilisateur | P1 | À découper |
-| E3-F7 | Générer des exemples | P0 | À réaliser |
-| E3-F8 | Générer des fiches de révision | P1 | À cadrer |
-| E3-F9 | Générer des images pédagogiques | P2 | Extension |
-| E3-F10 | Générer un mode audio | P2 | Extension |
-| E3-F11 | Générer un mode vidéo simple | P2 | Extension |
-| E3-F12 | Générer des cas pratiques | P1 | À découper |
+| E3-F3 | Générer et intégrer une structure de cours avec modules, chapitres, sections, notions, tags et liens simples | P0 | À réaliser |
+| E3-F4 | Générer un cours en mode compréhension initiale | P0 | À réaliser |
+| E3-F5 | Générer un cours en mode 80/20 | P0 | À réaliser |
+| E3-F6 | Générer un cours approfondi | P1 | À cadrer |
+| E3-F7 | Adapter le contenu au niveau utilisateur | P1 | À découper |
+| E3-F8 | Générer des exemples | P0 | À réaliser |
+| E3-F9 | Générer des fiches de révision | P1 | À cadrer |
+| E3-F10 | Générer des images pédagogiques | P2 | Extension |
+| E3-F11 | Générer un mode audio | P2 | Extension |
+| E3-F12 | Générer un mode vidéo simple | P2 | Extension |
+| E3-F13 | Générer des cas pratiques | P1 | À découper |
 
 ## User stories
 
@@ -372,6 +421,9 @@ En tant qu’utilisateur, je veux saisir un sujet afin que l’IA me propose un 
 |---|---|
 | Sujet | Thème saisi par l’utilisateur pour démarrer une création de cours. |
 | Plan d’apprentissage | Structure proposée pour apprendre progressivement un sujet. |
+| Structure de cours générée | Ensemble composé d’un domaine de rattachement, d’un cours, de modules, chapitres, sections, notions, tags et liens simples créés ou ajoutés par l’IA en utilisant le modèle E1. |
+| Mode validation manuelle | Mode dans lequel l’utilisateur valide, modifie ou rejette la structure proposée par l’IA avant son intégration. |
+| Mode intégration automatique | Mode dans lequel l’IA ajoute directement la structure générée, puis notifie l’utilisateur. Le contenu ajouté reste identifiable, masquable, modifiable et supprimable. |
 | Niveau de départ | Niveau initial choisi par l’utilisateur avant génération du contenu. |
 | Génération de cours | Création assistée par IA d’un contenu pédagogique structuré. |
 
@@ -380,7 +432,12 @@ En tant qu’utilisateur, je veux saisir un sujet afin que l’IA me propose un 
 - L’utilisateur saisit un sujet.
 - L’utilisateur choisit un niveau de départ.
 - L’IA propose un plan d’apprentissage.
-- L’utilisateur peut accepter, modifier ou rejeter le plan.
+- L’IA peut créer un cours structuré dans un domaine existant, avec modules, chapitres, sections, notions, tags et liens simples entre notions.
+- En mode validation manuelle, l’utilisateur peut accepter, modifier ou rejeter le plan avant intégration.
+- En mode intégration automatique, l’IA peut intégrer le contenu généré puis notifier l’utilisateur.
+- Tout contenu ajouté automatiquement par l’IA reste identifiable comme ajout IA.
+- L’utilisateur peut masquer, modifier ou supprimer un contenu ajouté automatiquement par l’IA.
+- L’utilisateur peut retirer un tag ajouté par l’IA sans supprimer le contenu associé.
 
 ### E3-US2 — Démarrer au niveau 0
 
@@ -517,9 +574,9 @@ En tant qu’utilisateur, je veux prendre des notes pendant que j’apprends afi
 
 | Mot-clé | Définition produit |
 |---|---|
-| Note | Contenu personnel libre créé ou validé par l’utilisateur pendant son apprentissage. |
+| Note | Contenu personnel autonome créé ou validé par l’utilisateur pendant son apprentissage. |
 | Note liée | Note rattachée à un domaine, cours, chapitre, section, notion, livre, réponse IA ou correction d’évaluation. |
-| Annotation personnelle | Remarque personnelle ajoutée par l’utilisateur sur un contenu. |
+| Annotation personnelle | Commentaire court ajouté par l’utilisateur sur un passage précis d’un contenu. |
 | Transformation en note | Action permettant de convertir une réponse IA, un passage, une correction ou un élément de cours en note personnelle. |
 | Fiche | Contenu synthétique et structuré généré par l’IA pour faciliter la révision, que l’utilisateur peut modifier. |
 | Transformation en fiche | Action permettant de convertir une note, une réponse IA, un passage ou une correction en fiche de révision. |
@@ -764,7 +821,7 @@ Maintenir les cours vivants, récents et enrichis avec de nouvelles informations
 
 ## Description
 
-L’IA peut rechercher régulièrement de nouvelles informations, mais elle doit filtrer, qualifier, comparer avec l’existant et proposer des ajouts traçables. L’utilisateur doit pouvoir voir ce qui est nouveau, ce qui est à valider et ce qui est à réviser.
+L’IA peut rechercher régulièrement de nouvelles informations, mais elle doit filtrer, qualifier, comparer avec l’existant et proposer ou intégrer des ajouts traçables. Elle peut aussi ajouter des tags aux contenus enrichis pour faciliter leur classement et leur recherche. L’utilisateur doit pouvoir voir ce qui est nouveau, ce qui est à valider et ce qui est à réviser.
 
 L’utilisateur peut aussi demander explicitement un ajout à l’IA à partir de quelques mots, d’une notion, d’un titre ou d’une phrase courte. Dans ce cas, l’IA doit d’abord vérifier si l’information existe déjà, puis éventuellement cadrer la demande avec l’utilisateur avant de rechercher, classer et proposer une intégration en mode validation manuelle.
 
@@ -789,6 +846,7 @@ L’utilisateur peut aussi demander explicitement un ajout à l’IA à partir d
 | E8-F11 | Générer des questions liées aux ajouts | P1 | À cadrer |
 | E8-F12 | Traçabilité des sources d’enrichissement | P1 | À cadrer |
 | E8-F13 | Cadrer une demande d’ajout avant recherche | P1 | À cadrer |
+| E8-F14 | Ajouter des tags aux contenus enrichis | P1 | À cadrer |
 
 ## Décisions IA possibles
 
@@ -816,11 +874,13 @@ En tant qu’utilisateur, je veux que l’IA me propose des ajouts pertinents af
 | Ajout pertinent | Nouvelle information jugée utile pour un cours ou une notion. |
 | Cours mis à jour | Cours enrichi avec des informations récentes, fiables et utiles. |
 | Proposition d’ajout | Ajout suggéré par l’IA lorsque le mode validation manuelle est activé. |
-| Ajout automatique | Ajout intégré directement par l’IA lorsque le mode enrichissement automatique est activé. |
+| Ajout automatique | Ajout intégré directement par l’IA lorsque le mode enrichissement automatique est activé, puis signalé à l’utilisateur. |
+| Tag d’enrichissement | Tag ajouté par l’IA à un contenu enrichi pour faciliter son classement, son filtrage ou sa recherche. |
 | Mode validation manuelle | Configuration dans laquelle l’IA propose un ajout avant intégration et l’utilisateur décide de le valider ou non. |
-| Mode enrichissement automatique | Configuration dans laquelle l’IA peut intégrer directement certains ajouts, que l’utilisateur découvre ensuite. |
+| Mode enrichissement automatique | Configuration dans laquelle l’IA peut intégrer directement certains ajouts, puis notifier l’utilisateur. Les ajouts restent identifiables, masquables, modifiables et supprimables. |
 | Validation d’ajout | Décision utilisateur d’accepter une proposition d’ajout en mode validation manuelle. |
 | Rejet d’ajout | Décision utilisateur de refuser une proposition d’ajout en mode validation manuelle. |
+| Masquage d’ajout | Action permettant à l’utilisateur de cacher un ajout IA sans le supprimer définitivement. |
 | Suppression d’ajout | Action permettant à l’utilisateur de supprimer un ajout intégré automatiquement ou validé précédemment. |
 
 **Critères d’acceptation**
@@ -830,9 +890,11 @@ En tant qu’utilisateur, je veux que l’IA me propose des ajouts pertinents af
 - L’IA explique pourquoi l’ajout est pertinent.
 - L’utilisateur peut choisir un mode validation manuelle ou un mode enrichissement automatique.
 - En mode validation manuelle, l’IA crée une proposition d’ajout que l’utilisateur peut valider, modifier ou rejeter avant intégration.
-- En mode enrichissement automatique, l’IA peut intégrer directement certains ajouts pertinents.
+- En mode enrichissement automatique, l’IA peut intégrer directement certains ajouts pertinents puis notifier l’utilisateur.
 - Les ajouts automatiques restent identifiables comme ajouts IA.
-- L’utilisateur peut consulter, modifier ou supprimer un ajout automatique après son intégration.
+- L’utilisateur peut consulter, masquer, modifier ou supprimer un ajout automatique après son intégration.
+- L’IA peut ajouter des tags aux contenus enrichis.
+- L’utilisateur peut retirer un tag ajouté par l’IA sans supprimer le contenu associé.
 
 ### E8-US2 — Demander un ajout à l’IA
 
@@ -986,7 +1048,7 @@ Définir et exposer le moteur de maîtrise du produit : score, niveau, pourcenta
 
 ## Description
 
-E10 modélise comment une notion ou un chapitre passe de « non commencé » à « maîtrisé », comment ce score est calculé, mis à jour et affiché. La gamification, les récompenses, les thèmes et la carte interactive sont gérés séparément par l’épique 14.
+E10 modélise comment une notion ou un chapitre passe de « non commencé » à « maîtrisé », comment ce score est calculé, mis à jour et affiché. Le score est calculé par rapport au niveau cible actuel du cours ou de l’objectif d’apprentissage, par exemple débutant, intermédiaire, avancé ou expert. La gamification, les récompenses, les thèmes et la carte interactive sont gérés séparément par l’épique 14.
 
 ## Frontières avec d’autres épiques
 
@@ -1019,9 +1081,10 @@ En tant qu’utilisateur, je veux voir mon niveau de maîtrise afin de savoir o�
 
 | Mot-clé | Définition produit |
 |---|---|
-| Niveau de maîtrise | Niveau qualitatif indiquant l’état d’apprentissage d’une notion. |
-| Score de maîtrise | Valeur calculée représentant la maîtrise d’un contenu. |
-| Pourcentage de maîtrise | Représentation chiffrée de la progression. |
+| Niveau cible | Niveau de profondeur attendu pour un cours, une notion ou un objectif d’apprentissage : débutant, intermédiaire, avancé ou expert. |
+| Niveau de maîtrise | Niveau qualitatif indiquant l’état d’apprentissage d’une notion par rapport au niveau cible actuel. |
+| Score de maîtrise | Valeur calculée représentant la maîtrise d’un contenu par rapport au niveau cible actuel. |
+| Pourcentage de maîtrise | Représentation chiffrée indiquant à quel point l’utilisateur maîtrise un contenu par rapport au niveau cible actuel. |
 | État de maîtrise | Statut qualitatif lié au pourcentage de maîtrise et au contexte d’apprentissage. Il peut être représenté visuellement par une couleur ou un indicateur graphique. |
 | Lu | État indiquant qu’un contenu a été consulté. |
 | Compris | État indiquant qu’un contenu peut être expliqué simplement. |
@@ -1030,8 +1093,10 @@ En tant qu’utilisateur, je veux voir mon niveau de maîtrise afin de savoir o�
 
 **Critères d’acceptation**
 
+- Chaque notion a un seul score de maîtrise actif pour le niveau cible actuel.
 - Chaque notion affiche un niveau.
 - Chaque notion affiche un pourcentage.
+- Le niveau cible utilisé pour interpréter le score est connu du système.
 - Les couleurs représentent visuellement l’état de maîtrise.
 - Le système distingue lu, compris, appliqué et maîtrisé.
 
@@ -1720,14 +1785,14 @@ Créer une connaissance
 
 | Épique | Fonctionnalités attendues |
 |---|---|
-| E1 | Domaines, cours, modules, chapitres, sections, notions, cartographie relationnelle simple, arbre de progression |
+| E1 | Domaines, cours, modules, chapitres, sections, notions, tags, cartographie relationnelle simple, arbre de progression |
 | E2 | Import texte, PDF, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances |
-| E3 | Génération de plans, cours, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, mode audio, mode vidéo simple, cas pratiques |
+| E3 | Génération de plans, cours structurés, modules, chapitres, sections, notions, tags, liens simples, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, mode audio, mode vidéo simple, cas pratiques |
 | E4 | Lecture, notes, fiches modifiables, focus, audio, vidéo, arbre, carte mentale |
 | E5 | Assistant IA contextualisé, explication, reformulation, correction, mode socratique, oral, examen oral |
 | E6 | QCM, vrai/faux, réponses courtes, questions ouvertes, cas pratiques, exercices adaptés au domaine, schémas, correction IA |
 | E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale |
-| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, cadrage de recherche, comparaison avec l’existant, validation, nouveautés à réviser |
+| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, cadrage de recherche, comparaison avec l’existant, validation, tags d’enrichissement, nouveautés à réviser |
 | E9 | Annotations critiques, obsolescence, contradictions, comparaison ancienne / nouvelle approche |
 | E10 | Score, niveau, pourcentage, état de maîtrise, notion fragile, chapitre validé, agrégation par chapitre/cours/domaine, historique d’évolution |
 | E11 | Mode livre complet, mode apprentissage ciblé, extraction de notions, identification des notions déjà maîtrisées, inconnues ou fragiles, intégration dans la base de connaissances, progression de lecture |
