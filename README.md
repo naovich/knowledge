@@ -19,7 +19,7 @@ C’est une plateforme complète qui transforme des sources brutes en contenus d
 Le système doit permettre de :
 
 - structurer un domaine en cours, modules, chapitres, sections et notions ;
-- importer des sources comme des PDF, livres, textes, pages web, vidéos, audios ou images ;
+- importer des sources comme des PDF, DOC/DOCX, livres, textes, pages web, vidéos, audios ou images ;
 - générer des contenus pédagogiques avec l’IA ;
 - apprendre via lecture, fiche, audio, vidéo, carte mentale ou arbre de progression ;
 - poser des questions à un assistant IA contextualisé ;
@@ -57,7 +57,7 @@ Module : Architecture
 Chapitre : Event-driven architecture
 Section : Message broker
 Notion : Idempotence
-Sources : PDF, article, vidéo, schéma
+Sources : PDF, DOC/DOCX, article, vidéo, schéma
 Évaluations : QCM, question ouverte, cas pratique
 Révisions : flashcards, oral, cas pratique, rappel intelligent
 Parcours recommandé : Développement Backend
@@ -122,7 +122,7 @@ Elle doit pouvoir :
 - challenger le raisonnement de l’utilisateur ;
 - détecter les incompréhensions ;
 - proposer quoi réviser ensuite ;
-- transformer une source en cours ;
+- transformer une ou plusieurs sources en cours ;
 - enrichir un cours existant.
 
 Le chat IA doit toujours être contextualisé.
@@ -194,13 +194,13 @@ Le score, le niveau, le pourcentage et l’état de maîtrise restent gérés pa
 | Épique | Fonctionnalités attendues |
 |---|---|
 | E1 | Domaines, cours, modules, chapitres, sections, notions, tags, cartographie relationnelle simple, arbre de progression. |
-| E2 | Import texte, PDF, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances. |
-| E3 | Génération de plans, cours structurés, modules, chapitres, sections, notions, tags, liens simples, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, audio, vidéo simple, cas pratiques. |
+| E2 | Import texte, PDF, DOC/DOCX, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances. |
+| E3 | Génération de plans et cours structurés depuis un sujet ou plusieurs sources, modules, chapitres, sections, notions, tags, liens simples, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, audio, vidéo simple, cas pratiques. |
 | E4 | Lecture, notes, fiches modifiables, focus, audio, vidéo, arbre, carte mentale. |
 | E5 | Assistant IA contextualisé, explication, reformulation, correction, mode socratique, oral, examen oral. |
 | E6 | QCM, vrai/faux, réponses courtes, questions ouvertes, cas pratiques, exercices adaptés au domaine, schémas, correction IA. |
 | E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale. |
-| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, comparaison avec l’existant, validation, tags d’enrichissement, nouveautés à réviser. |
+| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche d’approfondissement, comparaison avec l’existant, validation, tags d’enrichissement, nouveautés à réviser. |
 | E9 | Annotations critiques, obsolescence, contradictions, comparaison ancienne / nouvelle approche. |
 | E10 | Score, niveau, pourcentage, état de maîtrise, notion fragile, chapitre validé, agrégation et historique d’évolution. |
 | E11 | Mode livre complet, apprentissage ciblé, extraction de notions, intégration dans la base de connaissances, progression de lecture. |

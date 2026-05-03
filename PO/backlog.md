@@ -39,8 +39,8 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 | Cours | Contenu structuré rattaché à un domaine. | E1 |
 | Module / Chapitre / Section | Niveaux hiérarchiques d’un cours. | E1 |
 | Notion | Unité pédagogique minimale, apprenable, évaluable, révisable. | E1 |
-| Tag | Étiquette ajoutée à un contenu pour le classer, le filtrer ou le retrouver en dehors de la hiérarchie domaine/cours/module/chapitre/section/notion. | E1 |
-| Source | Document, livre, page, vidéo ou audio à l’origine d’un contenu. | E2 |
+| Tag | Étiquette contextualisée ajoutée à un contenu pour le classer, le filtrer ou le retrouver en dehors de la hiérarchie domaine/cours/module/chapitre/section/notion. | E1 |
+| Source | Origine d’un contenu : document, livre, page web, vidéo, audio, ressource externe ou connaissance générée par l’IA. | E2 |
 | Livre | Source longue pouvant générer un parcours d’étude dédié. | E11 |
 | Parcours | Concept navigationnel : chemin de progression recommandé à travers un ou plusieurs cours. **N’est pas une entité stockée ni un niveau hiérarchique.** Peut être suggéré par l’IA ou matérialisé dans un contexte précis (E11 parcours livre, E12 parcours selon prérequis). | concept transverse |
 
@@ -81,7 +81,7 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 |---|---|---|
 | Comparaison sémantique | Capacité IA à comparer le sens entre deux contenus. | E2 (doublons), E8 (déjà étudié) |
 | Validation manuelle / Enrichissement automatique | Modes de gouvernance des ajouts IA. | E8 |
-| Traçabilité de source | Lien conservé entre une information du système et la source précise qui la justifie : document, livre, page web, vidéo, audio, passage, chapitre ou extrait. | E2, E8, E9, E11 |
+| Traçabilité de source | Lien conservé entre une information du système et la source précise qui la justifie : document, livre, page web, vidéo, audio, passage, chapitre, extrait ou connaissance générée par l’IA. | E2, E8, E9, E11 |
 
 ---
 
@@ -221,12 +221,13 @@ En tant qu’utilisateur, je veux visualiser les liens simples entre notions afi
 | Cartographie relationnelle | Vue simple des liens entre notions. Elle montre quelles notions sont connectées, sans qualifier précisément la nature du lien. |
 | Nœud | Élément représenté dans la cartographie, généralement une notion. |
 | Lien simple | Relation non typée entre deux notions, indiquant une connexion sans préciser sa nature. |
-| Source associée | Document, livre, page web, vidéo ou ressource liée à une notion. |
+| Source associée | Origine liée à une notion : document, livre, page web, vidéo, ressource externe ou connaissance générée par l’IA. |
 
 **Règles de structure**
 
 - E1-US4 ne couvre que des relations simples, non typées.
 - Les relations typées (prérequis, dépendance, contradiction, approfondissement, etc.), la détection des trous de connaissance et les parcours selon prérequis sont gérés par l’épique 12.
+- Une connaissance générée par l’IA peut être une source associée, mais elle doit rester identifiable comme origine IA.
 
 **Critères d’acceptation**
 
@@ -243,10 +244,13 @@ En tant qu’utilisateur, je veux ajouter des tags aux contenus afin de les retr
 
 | Mot-clé | Définition produit |
 |---|---|
-| Tag | Étiquette ajoutée à un contenu pour le classer, le filtrer ou le retrouver en dehors de la hiérarchie domaine/cours/module/chapitre/section/notion. |
+| Tag | Étiquette contextualisée ajoutée à un contenu pour le classer, le filtrer ou le retrouver en dehors de la hiérarchie domaine/cours/module/chapitre/section/notion. |
 | Contenu taggable | Domaine, cours, module, chapitre, section, notion, fiche ou note pouvant recevoir un ou plusieurs tags. |
-| Filtre par tag | Vue ou recherche affichant uniquement les contenus associés à un tag donné. |
-| Regroupement transverse | Ensemble de contenus reliés par un même tag, même s’ils appartiennent à des domaines ou cours différents. |
+| Portée de tag | Contexte dans lequel un tag est défini : globale, domaine, cours ou autre périmètre choisi par le produit. |
+| Homonymie de tag | Cas où deux tags ont le même libellé mais désignent des concepts différents selon leur domaine ou leur contexte. |
+| Fusion de tags | Action consistant à remplacer plusieurs tags distincts par un seul tag final, en rattachant au tag final tous les contenus associés aux tags fusionnés. |
+| Filtre par tag | Vue ou recherche affichant uniquement les contenus associés à un tag précis, en tenant compte de son identifiant et de sa portée, pas seulement de son libellé. |
+| Regroupement transverse | Ensemble de contenus reliés par un même tag contextualisé, même s’ils appartiennent à des domaines ou cours différents. |
 
 **Règles de structure**
 
@@ -254,7 +258,9 @@ En tant qu’utilisateur, je veux ajouter des tags aux contenus afin de les retr
 - Un contenu peut avoir zéro, un ou plusieurs tags.
 - Un même tag peut être utilisé sur plusieurs types de contenus.
 - Un tag peut regrouper des contenus provenant de plusieurs domaines ou cours.
-- Les tags ajoutés par l’IA utilisent le même modèle que les tags ajoutés manuellement.
+- Deux tags peuvent avoir le même libellé tout en restant distincts si leur sens ou leur portée diffère.
+- Un regroupement transverse doit utiliser l’identifiant du tag, pas seulement son libellé, afin d’éviter de fusionner des homonymes.
+- La fusion de deux tags homonymes doit être explicite et validée par l’utilisateur.
 
 **Critères d’acceptation**
 
@@ -263,6 +269,8 @@ En tant qu’utilisateur, je veux ajouter des tags aux contenus afin de les retr
 - L’utilisateur peut associer un ou plusieurs tags à un contenu taggable.
 - L’utilisateur peut retirer un tag d’un contenu.
 - L’utilisateur peut filtrer ou rechercher les contenus par tag.
+- Si plusieurs tags ont le même libellé, l’interface doit permettre de distinguer leur portée ou leur contexte.
+- L’utilisateur peut confirmer ou refuser une proposition de fusion de tags.
 - La suppression d’un tag retire l’étiquette des contenus associés sans supprimer les contenus eux-mêmes.
 
 ---
@@ -275,7 +283,7 @@ Transformer des sources brutes en contenus pédagogiques exploitables.
 
 ## Description
 
-L’utilisateur doit pouvoir importer des PDF, livres, textes, pages web, vidéos, audios, images ou notes personnelles. Le système doit analyser ces sources, détecter les structures et proposer une intégration dans la base de connaissances.
+L’utilisateur doit pouvoir importer des PDF, fichiers DOC/DOCX, livres, textes, pages web, vidéos, audios, images ou notes personnelles. Le système doit analyser ces sources, détecter les structures et proposer une intégration dans la base de connaissances.
 
 ## Frontières avec d’autres épiques
 
@@ -288,16 +296,17 @@ L’utilisateur doit pouvoir importer des PDF, livres, textes, pages web, vidéo
 |---|---|---:|---|
 | E2-F1 | Importer du texte brut | P0 | À réaliser |
 | E2-F2 | Importer un PDF | P0 | À réaliser |
-| E2-F3 | Extraire le contenu d’un document | P0 | À réaliser |
+| E2-F3 | Extraire le contenu d’une source importée | P0 | À réaliser |
 | E2-F4 | Détecter les chapitres et sections | P1 | À découper |
 | E2-F5 | Détecter les notions importantes | P0 | À réaliser |
 | E2-F6 | Générer un résumé depuis une source | P0 | À réaliser |
 | E2-F7 | Rattacher une source à un cours existant | P1 | À cadrer |
 | E2-F8 | Détecter les doublons avec les connaissances existantes | P1 | À cadrer |
 | E2-F9 | Conserver le lien entre contenu généré et source originale | P0 | À réaliser |
-| E2-F10 | Importer une page web | P2 | Extension |
-| E2-F11 | Importer une vidéo ou un audio | P2 | Extension |
-| E2-F12 | Importer une image ou un schéma | P2 | Extension |
+| E2-F10 | Importer un fichier DOC ou DOCX | P1 | À cadrer |
+| E2-F11 | Importer une page web | P2 | Extension |
+| E2-F12 | Importer une vidéo ou un audio | P2 | Extension |
+| E2-F13 | Importer une image ou un schéma | P2 | Extension |
 
 ## User stories
 
@@ -313,7 +322,7 @@ En tant qu’utilisateur, je veux coller un texte afin que Knowledge le transfor
 | Source originale | Contenu initial fourni par l’utilisateur avant traitement. |
 | Contenu d’apprentissage | Contenu transformé pour être lu, compris, évalué ou révisé. |
 | Résumé | Version synthétique d’une source. |
-| Proposition IA | Résultat suggéré par l’IA avant validation utilisateur. |
+| Résultat IA | Contenu produit par l’IA à partir d’une source, consultable, modifiable, supprimable ou intégrable par l’utilisateur. |
 | Arbre des notions à apprendre | Représentation hiérarchique des notions détectées dans une source que l’utilisateur ne connaît pas encore ou ne maîtrise pas suffisamment. |
 | Rattachement à l’arbre de progression | Action consistant à relier les notions détectées dans une source à l’arbre de progression existant. |
 | Notion inconnue | Notion détectée dans une source mais absente de la base de connaissances ou jamais étudiée par l’utilisateur. |
@@ -328,7 +337,7 @@ En tant qu’utilisateur, je veux coller un texte afin que Knowledge le transfor
 - L’IA distingue les notions déjà connues, inconnues ou non maîtrisées par l’utilisateur.
 - L’IA propose un arbre des notions à apprendre à partir des notions inconnues ou non maîtrisées.
 - L’IA peut proposer un rattachement des notions détectées à l’arbre de progression existant.
-- L’utilisateur peut valider, modifier ou rejeter la proposition avant intégration.
+- L’utilisateur peut modifier, supprimer ou intégrer le résultat IA.
 
 ### E2-US2 — Importer un PDF
 
@@ -339,10 +348,11 @@ En tant qu’utilisateur, je veux importer un PDF afin de le transformer en cour
 | Mot-clé | Définition produit |
 |---|---|
 | PDF | Document importé au format PDF. |
-| Extraction de contenu | Processus permettant de récupérer le texte exploitable d’un document. |
+| Source importée | Fichier, texte, document, page web, média ou note personnelle ajouté au système afin d’être analysé et transformé en connaissances exploitables. |
+| Extraction de contenu | Processus permettant de récupérer le contenu exploitable d’une source importée : texte, structure, passages, transcription, éléments visuels ou métadonnées utiles selon le type de source. |
 | Structure de cours | Organisation proposée en modules, chapitres, sections et notions. |
 | Support de révision | Contenu destiné à être relu, testé ou mémorisé. |
-| Validation utilisateur | Action par laquelle l’utilisateur accepte ou modifie une proposition IA. |
+| Contrôle utilisateur | Actions permettant à l’utilisateur de modifier, supprimer ou intégrer une structure proposée par le système. |
 
 **Critères d’acceptation**
 
@@ -350,7 +360,7 @@ En tant qu’utilisateur, je veux importer un PDF afin de le transformer en cour
 - Le système extrait le texte exploitable.
 - L’IA détecte les parties importantes.
 - Le système propose une structure de cours.
-- L’utilisateur peut valider la structure avant intégration.
+- L’utilisateur peut modifier, supprimer ou intégrer la structure proposée.
 
 ### E2-US3 — Détecter les doublons
 
@@ -378,11 +388,11 @@ En tant qu’utilisateur, je veux que le système détecte les connaissances dé
 
 ## Objectif
 
-Permettre à l’IA de générer un cours structuré à partir d’un sujet ou d’une source.
+Permettre à l’IA de générer un cours structuré à partir d’un sujet, d’une source ou de plusieurs sources.
 
 ## Description
 
-L’IA doit pouvoir créer un cours dans un domaine existant en utilisant la structure définie par E1 : modules, chapitres, sections, notions, tags et liens simples entre notions. Elle peut aussi générer des explications, des exemples, des fiches, des questions et différents modes d’apprentissage à partir d’un même contenu : mode lecture, mode audio et mode vidéo simple.
+L’IA doit pouvoir créer un cours dans un domaine existant en utilisant la structure définie par E1 : modules, chapitres, sections, notions, tags et liens simples entre notions. Elle peut utiliser une ou plusieurs sources importées, par exemple plusieurs PDF, fichiers DOC/DOCX, pages web, livres ou notes personnelles, ainsi que la connaissance générée par l’IA quand elle est identifiée comme telle. Elle peut aussi générer des explications, des exemples, des fiches, des questions et différents modes d’apprentissage à partir d’un même contenu : mode lecture, mode audio et mode vidéo simple.
 
 Le mode vidéo simple correspond à un format d’apprentissage composé de visuels explicatifs accompagnés d’une voix. Il ne s’agit pas nécessairement d’une vidéo complexe avec montage avancé, avatar ou animation lourde.
 
@@ -390,13 +400,14 @@ Le mode vidéo simple correspond à un format d’apprentissage composé de visu
 
 - **Structure manuelle (E1) vs création assistée par IA (E3)** : E1 définit les objets de connaissance et les actions manuelles possibles. E3 utilise ces mêmes objets, mais l’action est effectuée par l’IA à la demande de l’utilisateur. L’IA peut créer un cours, ses modules, chapitres, sections et notions, ajouter des tags et définir des liens simples entre notions. Selon le mode choisi, l’intégration peut être validée avant ajout ou effectuée automatiquement avec notification utilisateur, contenu identifiable comme ajouté par IA et possibilité de masquer, modifier ou supprimer ce contenu.
 - **Génération (E3) vs Consommation (E4)** : E3 produit les formats audio et vidéo simple. E4 les consomme dans l’expérience d’apprentissage.
+- **Sources fournies (E3) vs recherche et critique (E8/E9)** : E3 génère un cours à partir du sujet et des sources disponibles. Si l’IA doit rechercher sur internet pour approfondir, vérifier une information potentiellement obsolète ou ajouter une connaissance récente, cette recherche relève de E8. Les remarques d’obsolescence, contradiction ou nuance sont affichées comme annotations critiques par E9.
 
 ## Features
 
 | ID | Feature | Priorité | Statut |
 |---|---|---:|---|
 | E3-F1 | Générer un plan de cours depuis un sujet | P0 | À réaliser |
-| E3-F2 | Générer un plan de cours depuis une source | P0 | À réaliser |
+| E3-F2 | Générer un plan de cours depuis une ou plusieurs sources | P0 | À réaliser |
 | E3-F3 | Générer et intégrer une structure de cours avec modules, chapitres, sections, notions, tags et liens simples | P0 | À réaliser |
 | E3-F4 | Générer un cours en mode compréhension initiale | P0 | À réaliser |
 | E3-F5 | Générer un cours en mode 80/20 | P0 | À réaliser |
@@ -420,6 +431,7 @@ En tant qu’utilisateur, je veux saisir un sujet afin que l’IA me propose un 
 | Mot-clé | Définition produit |
 |---|---|
 | Sujet | Thème saisi par l’utilisateur pour démarrer une création de cours. |
+| Corpus de sources | Ensemble de sources utilisées ensemble pour générer un cours : PDF, DOC/DOCX, livre, page web, texte, note personnelle, média ou connaissance générée par l’IA. |
 | Plan d’apprentissage | Structure proposée pour apprendre progressivement un sujet. |
 | Structure de cours générée | Ensemble composé d’un domaine de rattachement, d’un cours, de modules, chapitres, sections, notions, tags et liens simples créés ou ajoutés par l’IA en utilisant le modèle E1. |
 | Mode validation manuelle | Mode dans lequel l’utilisateur valide, modifie ou rejette la structure proposée par l’IA avant son intégration. |
@@ -430,9 +442,15 @@ En tant qu’utilisateur, je veux saisir un sujet afin que l’IA me propose un 
 **Critères d’acceptation**
 
 - L’utilisateur saisit un sujet.
+- L’utilisateur peut fournir une ou plusieurs sources pour générer le cours.
 - L’utilisateur choisit un niveau de départ.
 - L’IA propose un plan d’apprentissage.
+- L’IA peut générer un plan ou un cours à partir de plusieurs sources combinées.
+- Le système conserve le lien entre les contenus générés et les sources utilisées quand elles existent.
+- Si une partie du contenu repose sur une connaissance générée par l’IA plutôt que sur une source externe, cette origine IA reste identifiable.
 - L’IA peut créer un cours structuré dans un domaine existant, avec modules, chapitres, sections, notions, tags et liens simples entre notions.
+- Quand l’IA ajoute un tag, elle respecte le modèle de tags défini par E1 : elle cherche les tags existants, réutilise un tag si le sens correspond, crée un tag contextualisé si nécessaire, ou propose une fusion si une fusion semble possible mais incertaine.
+- L’IA ne fusionne jamais automatiquement deux tags existants.
 - En mode validation manuelle, l’utilisateur peut accepter, modifier ou rejeter le plan avant intégration.
 - En mode intégration automatique, l’IA peut intégrer le contenu généré puis notifier l’utilisateur.
 - Tout contenu ajouté automatiquement par l’IA reste identifiable comme ajout IA.
@@ -817,11 +835,11 @@ En tant qu’utilisateur, je veux réviser une notion fragile afin d’améliore
 
 ## Objectif
 
-Maintenir les cours vivants, récents et enrichis avec de nouvelles informations pertinentes.
+Maintenir les cours vivants, récents et enrichis avec de nouvelles informations pertinentes, notamment lorsqu’un contenu généré depuis des sources existantes doit être approfondi ou vérifié.
 
 ## Description
 
-L’IA peut rechercher régulièrement de nouvelles informations, mais elle doit filtrer, qualifier, comparer avec l’existant et proposer ou intégrer des ajouts traçables. Elle peut aussi ajouter des tags aux contenus enrichis pour faciliter leur classement et leur recherche. L’utilisateur doit pouvoir voir ce qui est nouveau, ce qui est à valider et ce qui est à réviser.
+L’IA peut rechercher régulièrement de nouvelles informations ou lancer une recherche ciblée pour approfondir un cours généré depuis une ou plusieurs sources. Elle doit filtrer, qualifier, comparer avec l’existant et proposer ou intégrer des ajouts traçables. Elle peut aussi ajouter des tags aux contenus enrichis pour faciliter leur classement et leur recherche. L’utilisateur doit pouvoir voir ce qui est nouveau, ce qui est à valider et ce qui est à réviser.
 
 L’utilisateur peut aussi demander explicitement un ajout à l’IA à partir de quelques mots, d’une notion, d’un titre ou d’une phrase courte. Dans ce cas, l’IA doit d’abord vérifier si l’information existe déjà, puis éventuellement cadrer la demande avec l’utilisateur avant de rechercher, classer et proposer une intégration en mode validation manuelle.
 
@@ -847,6 +865,7 @@ L’utilisateur peut aussi demander explicitement un ajout à l’IA à partir d
 | E8-F12 | Traçabilité des sources d’enrichissement | P1 | À cadrer |
 | E8-F13 | Cadrer une demande d’ajout avant recherche | P1 | À cadrer |
 | E8-F14 | Ajouter des tags aux contenus enrichis | P1 | À cadrer |
+| E8-F15 | Approfondir un cours par recherche ciblée | P1 | À cadrer |
 
 ## Décisions IA possibles
 
@@ -871,11 +890,12 @@ En tant qu’utilisateur, je veux que l’IA me propose des ajouts pertinents af
 | Mot-clé | Définition produit |
 |---|---|
 | Enrichissement IA | Processus par lequel l’IA propose ou intègre des informations pour améliorer ou compléter un contenu. |
+| Recherche d’approfondissement | Recherche ciblée lancée pour compléter un cours, une section ou une notion à partir de sources externes ou de connaissances IA traçables. |
 | Ajout pertinent | Nouvelle information jugée utile pour un cours ou une notion. |
 | Cours mis à jour | Cours enrichi avec des informations récentes, fiables et utiles. |
 | Proposition d’ajout | Ajout suggéré par l’IA lorsque le mode validation manuelle est activé. |
 | Ajout automatique | Ajout intégré directement par l’IA lorsque le mode enrichissement automatique est activé, puis signalé à l’utilisateur. |
-| Tag d’enrichissement | Tag ajouté par l’IA à un contenu enrichi pour faciliter son classement, son filtrage ou sa recherche. |
+| Tag d’enrichissement | Tag contextualisé ajouté par l’IA à un contenu enrichi pour faciliter son classement, son filtrage ou sa recherche sans fusionner des homonymes. |
 | Mode validation manuelle | Configuration dans laquelle l’IA propose un ajout avant intégration et l’utilisateur décide de le valider ou non. |
 | Mode enrichissement automatique | Configuration dans laquelle l’IA peut intégrer directement certains ajouts, puis notifier l’utilisateur. Les ajouts restent identifiables, masquables, modifiables et supprimables. |
 | Validation d’ajout | Décision utilisateur d’accepter une proposition d’ajout en mode validation manuelle. |
@@ -887,13 +907,17 @@ En tant qu’utilisateur, je veux que l’IA me propose des ajouts pertinents af
 
 - L’IA analyse le cours existant.
 - L’IA recherche ou identifie une nouvelle information.
+- L’IA peut lancer une recherche d’approfondissement pour compléter un cours généré depuis une ou plusieurs sources.
 - L’IA explique pourquoi l’ajout est pertinent.
+- L’IA distingue une information issue d’une source externe, d’une recherche web ou d’une connaissance générée par l’IA.
 - L’utilisateur peut choisir un mode validation manuelle ou un mode enrichissement automatique.
 - En mode validation manuelle, l’IA crée une proposition d’ajout que l’utilisateur peut valider, modifier ou rejeter avant intégration.
 - En mode enrichissement automatique, l’IA peut intégrer directement certains ajouts pertinents puis notifier l’utilisateur.
 - Les ajouts automatiques restent identifiables comme ajouts IA.
 - L’utilisateur peut consulter, masquer, modifier ou supprimer un ajout automatique après son intégration.
 - L’IA peut ajouter des tags aux contenus enrichis.
+- Quand l’IA ajoute un tag d’enrichissement, elle respecte le modèle de tags défini par E1 : elle cherche les tags existants, réutilise un tag si le sens correspond, crée un tag contextualisé si nécessaire, ou propose une fusion si une fusion semble possible mais incertaine.
+- L’IA ne fusionne jamais automatiquement deux tags existants.
 - L’utilisateur peut retirer un tag ajouté par l’IA sans supprimer le contenu associé.
 
 ### E8-US2 — Demander un ajout à l’IA
@@ -982,6 +1006,8 @@ En tant qu’utilisateur, je veux voir les nouvelles connaissances ajoutées afi
 
 Permettre au système de signaler les informations anciennes, discutables, contextuelles ou obsolètes.
 
+E9 intervient notamment après une génération ou un enrichissement IA lorsqu’une information issue d’une source importée, d’une recherche web ou d’une connaissance générée par l’IA peut être dépassée, contradictoire ou à nuancer.
+
 ## Features
 
 | ID | Feature | Priorité | Statut |
@@ -1008,13 +1034,14 @@ En tant qu’utilisateur, je veux que l’IA signale les pratiques anciennes afi
 | Information dépassée | Information devenue obsolète, incomplète ou moins pertinente. |
 | Annotation critique | Note ajoutée pour contextualiser, nuancer ou corriger une information. |
 | Alternative moderne | Approche actuelle proposée en remplacement ou complément. |
-| Passage concerné | Extrait précis d’une source ou d’un cours visé par l’annotation. |
+| Passage concerné | Extrait précis d’une source, d’un cours, d’un résultat de recherche ou d’une connaissance générée par l’IA visé par l’annotation. |
 
 **Critères d’acceptation**
 
 - L’IA identifie le passage concerné.
 - L’IA explique pourquoi la pratique est ancienne.
 - L’IA propose une alternative moderne.
+- L’annotation indique si elle concerne une source importée, une recherche web ou une connaissance générée par l’IA.
 - L’utilisateur peut valider ou ignorer l’annotation.
 
 ### E9-US2 — Conserver une trace critique
@@ -1273,7 +1300,7 @@ En tant qu’utilisateur, je veux voir les connaissances sous forme de graphe av
 | Dépendance | Relation indiquant qu’une notion s’appuie sur une autre. |
 | Contradiction | Relation indiquant une opposition ou tension entre deux informations. |
 | Approfondissement | Relation indiquant qu’une notion en développe une autre. |
-| Source associée | Document, livre ou ressource justifiant une relation. |
+| Source associée | Origine justifiant une relation : document, livre, ressource externe ou connaissance générée par l’IA. |
 | Nœud | Élément du graphe représentant une notion ou un concept. |
 
 **Critères d’acceptation**
@@ -1283,6 +1310,7 @@ En tant qu’utilisateur, je veux voir les connaissances sous forme de graphe av
 - Les types de liens sont visuellement reconnaissables.
 - Le niveau de maîtrise est visible (issu de E10).
 - Les sources associées aux relations sont consultables.
+- Une relation justifiée par une connaissance générée par l’IA indique clairement cette origine IA.
 
 ---
 
@@ -1786,13 +1814,13 @@ Créer une connaissance
 | Épique | Fonctionnalités attendues |
 |---|---|
 | E1 | Domaines, cours, modules, chapitres, sections, notions, tags, cartographie relationnelle simple, arbre de progression |
-| E2 | Import texte, PDF, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances |
-| E3 | Génération de plans, cours structurés, modules, chapitres, sections, notions, tags, liens simples, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, mode audio, mode vidéo simple, cas pratiques |
+| E2 | Import texte, PDF, DOC/DOCX, livres, pages web, vidéos, audios, images, extraction et rattachement aux connaissances |
+| E3 | Génération de plans et cours structurés depuis un sujet ou plusieurs sources, modules, chapitres, sections, notions, tags, liens simples, mode compréhension initiale, mode 80/20, mode approfondi, exemples, fiches, mode audio, mode vidéo simple, cas pratiques |
 | E4 | Lecture, notes, fiches modifiables, focus, audio, vidéo, arbre, carte mentale |
 | E5 | Assistant IA contextualisé, explication, reformulation, correction, mode socratique, oral, examen oral |
 | E6 | QCM, vrai/faux, réponses courtes, questions ouvertes, cas pratiques, exercices adaptés au domaine, schémas, correction IA |
 | E7 | Révision espacée, planning, détection d’oubli, historique, entretien long terme, révision orale |
-| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, cadrage de recherche, comparaison avec l’existant, validation, tags d’enrichissement, nouveautés à réviser |
+| E8 | Auto-enrichissement IA, demande d’ajout utilisateur, veille, recherche, recherche d’approfondissement, cadrage de recherche, comparaison avec l’existant, validation, tags d’enrichissement, nouveautés à réviser |
 | E9 | Annotations critiques, obsolescence, contradictions, comparaison ancienne / nouvelle approche |
 | E10 | Score, niveau, pourcentage, état de maîtrise, notion fragile, chapitre validé, agrégation par chapitre/cours/domaine, historique d’évolution |
 | E11 | Mode livre complet, mode apprentissage ciblé, extraction de notions, identification des notions déjà maîtrisées, inconnues ou fragiles, intégration dans la base de connaissances, progression de lecture |
