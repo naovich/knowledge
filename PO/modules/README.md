@@ -16,9 +16,9 @@ Objectif : transformer chaque module réutilisable en backlog PO autonome, explo
 
 | Module | Dossier | Statut |
 |---|---|---|
-| S1 — Document Intelligence API | `s1-document-intelligence-api` | Prioritaire |
-| S2 — Semantic Index API | `s2-semantic-index-api` | Prioritaire |
-| S3 — Learning Content API | `s3-learning-content-api` | Prioritaire |
+| S1 — Document Preparation API | `s1-document-preparation-api` | Prioritaire |
+| S2 — Semantic Analysis API | `s2-semantic-analysis-api` | Prioritaire |
+| S3 — Learning Context API | `s3-learning-context-api` | Prioritaire |
 | S4 — Research & Critique API | `s4-research-critique-api` | Plus tard |
 | S5 — Media Generation API | `s5-media-generation-api` | Optionnel |
 

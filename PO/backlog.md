@@ -27,6 +27,22 @@ Knowledge est une plateforme d’apprentissage, de révision et de mémorisation
 | À réaliser | Fonctionnalité attendue dans l’application finale |
 | Extension | Fonctionnalité avancée ou future de l’application finale |
 
+
+### Couverture module externe
+
+La colonne `Module externe` indique si une feature s'appuie sur une capacité réutilisable identifiée dans `PO/modules-techniques-codex.md`.
+
+| Valeur | Signification |
+|---|---|
+| Aucun | La feature reste couverte par l'application Knowledge. |
+| S1 | Document Preparation API. |
+| S2 | Semantic Analysis API. |
+| S3 | Learning Context API. |
+| S4 | Research & Critique API. |
+| S5 | Media Generation API. |
+| Sx + Sy | Plusieurs modules externes participent à la feature. |
+| Sx optionnel | Le module peut aider, mais la feature reste principalement applicative. |
+
 ## 3. Glossaire transverse
 
 Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les définitions précises restent dans chaque US concernée.
@@ -79,7 +95,8 @@ Ce glossaire centralise les concepts qui traversent plusieurs épiques. Les déf
 
 | Terme | Définition courte | Utilisée dans |
 |---|---|---|
-| Comparaison sémantique | Capacité IA à comparer le sens entre deux contenus. | E2 (doublons), E8 (déjà étudié) |
+| Analyse sémantique agnostique | Capacité IA à résumer, extraire des idées clés, notions candidates, tags candidats et liens simples sans connaître Knowledge. | E2, E11 |
+| Contextualisation pédagogique | Capacité IA à interpréter une analyse sémantique par rapport aux cours, notions, tags, objectifs et maîtrise utilisateur. | E2, E3, E8, E11 |
 | Validation manuelle / Enrichissement automatique | Modes de gouvernance des ajouts IA. | E8 |
 | Traçabilité de source | Lien conservé entre une information du système et la source précise qui la justifie : document, livre, page web, vidéo, audio, passage, chapitre, extrait ou connaissance générée par l’IA. | E2, E8, E9, E11 |
 
@@ -102,18 +119,18 @@ L’utilisateur doit pouvoir créer des domaines, cours, modules, chapitres, sec
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E1-F1 | Créer un domaine | P0 | À réaliser |
-| E1-F2 | Créer un cours dans un domaine | P0 | À réaliser |
-| E1-F3 | Créer des modules, chapitres, sections et notions | P0 | À réaliser |
-| E1-F4 | Modifier, déplacer et supprimer les éléments de connaissance | P0 | À réaliser |
-| E1-F5 | Ajouter des tags aux contenus | P1 | À réaliser |
-| E1-F6 | Définir des liens entre notions | P1 | À découper |
-| E1-F7 | Afficher une cartographie relationnelle des connaissances | P1 | À découper |
-| E1-F8 | Afficher un arbre de progression des connaissances | P0 | À réaliser |
-| E1-F9 | Afficher le niveau de maîtrise par notion | P0 | À réaliser |
-| E1-F10 | Afficher les notions fragiles ou à revoir | P0 | À réaliser |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E1-F1 | Créer un domaine | P0 | À réaliser | Aucun |
+| E1-F2 | Créer un cours dans un domaine | P0 | À réaliser | Aucun |
+| E1-F3 | Créer des modules, chapitres, sections et notions | P0 | À réaliser | Aucun |
+| E1-F4 | Modifier, déplacer et supprimer les éléments de connaissance | P0 | À réaliser | Aucun |
+| E1-F5 | Ajouter des tags aux contenus | P1 | À réaliser | S2 + S3 optionnel |
+| E1-F6 | Définir des liens entre notions | P1 | À découper | Aucun |
+| E1-F7 | Afficher une cartographie relationnelle des connaissances | P1 | À découper | Aucun |
+| E1-F8 | Afficher un arbre de progression des connaissances | P0 | À réaliser | Aucun |
+| E1-F9 | Afficher le niveau de maîtrise par notion | P0 | À réaliser | Aucun |
+| E1-F10 | Afficher les notions fragiles ou à revoir | P0 | À réaliser | Aucun |
 
 ## User stories
 
@@ -290,26 +307,27 @@ L’utilisateur doit pouvoir importer des PDF, fichiers DOC/DOCX, livres, textes
 
 ## Frontières avec d’autres épiques
 
-- **Comparaison sémantique (transverse)** : la détection de doublons (E2) et la détection du déjà étudié (E8) reposent sur la même capacité transverse de comparaison sémantique. E2 l’utilise à l’import, E8 l’utilise à l’enrichissement.
+- **Analyse sémantique vs contextualisation pédagogique** : S2 extrait les notions, idées clés, tags et liens candidats depuis une source préparée. S3 utilise ces résultats avec le contexte Knowledge pour qualifier les notions, proposer des rapprochements et suggérer des rattachements.
 - **Livre (E11)** : l’import d’un livre passe par E2 mais son étude comme parcours est gérée par l’épique 11.
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E2-F1 | Importer du texte brut | P0 | À réaliser |
-| E2-F2 | Importer un PDF | P0 | À réaliser |
-| E2-F3 | Extraire le contenu d’une source importée | P0 | À réaliser |
-| E2-F4 | Détecter les chapitres et sections | P1 | À découper |
-| E2-F5 | Détecter les notions importantes | P0 | À réaliser |
-| E2-F6 | Générer un résumé depuis une source | P0 | À réaliser |
-| E2-F7 | Rattacher une source à un cours existant | P1 | À cadrer |
-| E2-F8 | Détecter les doublons avec les connaissances existantes | P1 | À cadrer |
-| E2-F9 | Conserver le lien entre contenu généré et source originale | P0 | À réaliser |
-| E2-F10 | Importer un fichier DOC ou DOCX | P1 | À cadrer |
-| E2-F11 | Importer une page web | P2 | Extension |
-| E2-F12 | Importer une vidéo ou un audio | P2 | Extension |
-| E2-F13 | Importer une image ou un schéma | P2 | Extension |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E2-F1 | Importer du texte brut | P0 | À réaliser | S1 |
+| E2-F2 | Importer un PDF | P0 | À réaliser | S1 |
+| E2-F3 | Afficher le contenu extrait d’une source importée | P0 | À réaliser | S1 |
+| E2-F4 | Détecter les chapitres et sections | P1 | À découper | S1 |
+| E2-F5 | Afficher les notions importantes détectées après analyse de source | P0 | À réaliser | S2 + S3 |
+| E2-F6 | Générer un résumé depuis une source | P0 | À réaliser | S2 |
+| E2-F7 | Rattacher une source à un élément de connaissance existant | P1 | À cadrer | Aucun |
+| E2-F8 | Qualifier les notions détectées par rapport aux connaissances existantes | P1 | Capacité contextualisée utilisée par E2-US05 et E2-US13 | S3 |
+| E2-F9 | Conserver le lien entre contenu généré et source originale | P0 | À réaliser | S1 |
+| E2-F10 | Importer un fichier DOC ou DOCX | P1 | À cadrer | S1 |
+| E2-F11 | Importer une page web | P2 | Extension | S1 |
+| E2-F12 | Importer une vidéo ou un audio | P2 | Extension | S1 |
+| E2-F13 | Importer une image ou un schéma | P2 | Extension | S1 |
+| E2-F14 | Proposer le rattachement des notions détectées aux cours existants | P1 | À cadrer | S3 |
 
 ## User stories
 
@@ -365,25 +383,27 @@ En tant qu’utilisateur, je veux importer un PDF afin de le transformer en cour
 - Le système propose une structure de cours.
 - L’utilisateur peut modifier, supprimer ou intégrer la structure proposée.
 
-### E2-US3 — Détecter les doublons
+### Capacité interne E2 — Qualifier les notions détectées avec le contexte Knowledge
 
-En tant qu’utilisateur, je veux que le système détecte les connaissances déjà présentes afin d’éviter les répétitions inutiles.
+Cette capacité est utilisée pendant l’affichage des notions détectées et pendant la proposition de rattachement afin de produire un résultat contextualisé.
 
 **Mots-clés / vocabulaire codifié**
 
 | Mot-clé | Définition produit |
 |---|---|
-| Doublon | Information ou notion déjà présente dans la base de connaissances. |
+| Notion déjà présente | Notion détectée dans une source et correspondant à une notion déjà enregistrée. |
+| Notion proche | Notion détectée dans une source et proche d’une notion existante sans être strictement équivalente. |
 | Connaissance existante | Notion, cours ou contenu déjà enregistré dans Knowledge. |
-| Fusion | Action de regrouper deux contenus jugés équivalents ou très proches. |
-| Ignorer | Action de ne pas intégrer une proposition jugée redondante ou inutile. |
-| Ajouter quand même | Action d’intégrer une information malgré une similarité détectée. |
+| Analyse sémantique agnostique | Résultat S2 contenant résumé, idées clés, notions candidates, tags candidats ou liens candidats. |
+| Contextualisation pédagogique | Résultat S3 interprétant les notions candidates par rapport à l’existant Knowledge. |
+| Résultat de comparaison | Statut affichable sur une notion détectée : nouvelle, proche, déjà présente ou incertaine. |
 
 **Critères d’acceptation**
 
-- L’IA compare les nouvelles notions avec les notions existantes.
-- Le système indique si une notion semble déjà connue.
-- L’utilisateur peut fusionner, ignorer ou ajouter quand même.
+- Pendant `E2-US05`, S3 peut retourner pour chaque notion candidate un statut : nouvelle, proche, déjà présente ou incertaine.
+- Pendant `E2-US13`, S3 peut proposer le bon emplacement de rattachement.
+- Le résultat contextualisé indique la connaissance existante la plus proche quand elle existe.
+- Knowledge consomme le résultat retourné par S3.
 
 ---
 
@@ -407,21 +427,21 @@ Le mode vidéo simple correspond à un format d’apprentissage composé de visu
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E3-F1 | Générer un plan de cours depuis un sujet | P0 | À réaliser |
-| E3-F2 | Générer un plan de cours depuis une ou plusieurs sources | P0 | À réaliser |
-| E3-F3 | Générer et intégrer une structure de cours avec modules, chapitres, sections, notions, tags et liens simples | P0 | À réaliser |
-| E3-F4 | Générer un cours en mode compréhension initiale | P0 | À réaliser |
-| E3-F5 | Générer un cours en mode 80/20 | P0 | À réaliser |
-| E3-F6 | Générer un cours approfondi | P1 | À cadrer |
-| E3-F7 | Adapter le contenu au niveau utilisateur | P1 | À découper |
-| E3-F8 | Générer des exemples | P0 | À réaliser |
-| E3-F9 | Générer des fiches de révision | P1 | À cadrer |
-| E3-F10 | Générer des images pédagogiques | P2 | Extension |
-| E3-F11 | Générer un mode audio | P2 | Extension |
-| E3-F12 | Générer un mode vidéo simple | P2 | Extension |
-| E3-F13 | Générer des cas pratiques | P1 | À découper |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E3-F1 | Générer un plan de cours depuis un sujet | P0 | À réaliser | S3 |
+| E3-F2 | Générer un plan de cours depuis une ou plusieurs sources | P0 | À réaliser | S1 + S2 + S3 |
+| E3-F3 | Générer et intégrer une structure de cours avec modules, chapitres, sections, notions, tags et liens simples | P0 | À réaliser | S3 |
+| E3-F4 | Générer un cours en mode compréhension initiale | P0 | À réaliser | S3 |
+| E3-F5 | Générer un cours en mode 80/20 | P0 | À réaliser | S3 |
+| E3-F6 | Générer un cours approfondi | P1 | À cadrer | S3 |
+| E3-F7 | Adapter le contenu au niveau utilisateur | P1 | À découper | S3 |
+| E3-F8 | Générer des exemples | P0 | À réaliser | S3 |
+| E3-F9 | Générer des fiches de révision | P1 | À cadrer | S3 |
+| E3-F10 | Générer des images pédagogiques | P2 | Extension | S5 |
+| E3-F11 | Générer un mode audio | P2 | Extension | S5 |
+| E3-F12 | Générer un mode vidéo simple | P2 | Extension | S5 |
+| E3-F13 | Générer des cas pratiques | P1 | À découper | S3 |
 
 ## User stories
 
@@ -553,16 +573,16 @@ Permettre à l’utilisateur d’apprendre selon plusieurs formats de consommati
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E4-F1 | Mode lecture | P0 | À réaliser |
-| E4-F2 | Mode fiche | P1 | À cadrer |
-| E4-F3 | Mode focus | P1 | À cadrer |
-| E4-F4 | Mode audio | P2 | Extension |
-| E4-F5 | Mode vidéo | P3 | Extension |
-| E4-F6 | Mode carte mentale | P2 | Extension |
-| E4-F7 | Mode arbre de connaissance | P0 | À réaliser |
-| E4-F8 | Prendre des notes pendant l’apprentissage | P1 | À cadrer |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E4-F1 | Mode lecture | P0 | À réaliser | Aucun |
+| E4-F2 | Mode fiche | P1 | À cadrer | Aucun |
+| E4-F3 | Mode focus | P1 | À cadrer | Aucun |
+| E4-F4 | Mode audio | P2 | Extension | S5 |
+| E4-F5 | Mode vidéo | P3 | Extension | S5 |
+| E4-F6 | Mode carte mentale | P2 | Extension | Aucun |
+| E4-F7 | Mode arbre de connaissance | P0 | À réaliser | Aucun |
+| E4-F8 | Prendre des notes pendant l’apprentissage | P1 | À cadrer | Aucun |
 
 > Le mode livre est géré par l’épique 11. Le mode chat contextualisé est géré par l’épique 5.
 
@@ -632,19 +652,19 @@ Créer un tuteur IA capable d’expliquer, reformuler, questionner, corriger et 
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E5-F1 | Chat IA contextualisé | P0 | À réaliser |
-| E5-F2 | Explication simple | P0 | À réaliser |
-| E5-F3 | Reformulation par niveau | P0 | À réaliser |
-| E5-F4 | Analogies et exemples | P0 | À réaliser |
-| E5-F5 | Questions de compréhension | P0 | À réaliser |
-| E5-F6 | Correction intelligente d’une réponse | P0 | À réaliser |
-| E5-F7 | Mode socratique | P1 | À cadrer |
-| E5-F8 | Détection des incompréhensions | P1 | À découper |
-| E5-F9 | Proposition de révision suivante | P1 | À cadrer |
-| E5-F10 | Mode oral | P2 | Extension |
-| E5-F11 | Mode examen oral | P2 | Extension |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E5-F1 | Chat IA contextualisé | P0 | À réaliser | S3 |
+| E5-F2 | Explication simple | P0 | À réaliser | S3 |
+| E5-F3 | Reformulation par niveau | P0 | À réaliser | S3 |
+| E5-F4 | Analogies et exemples | P0 | À réaliser | S3 |
+| E5-F5 | Questions de compréhension | P0 | À réaliser | S3 |
+| E5-F6 | Correction intelligente d’une réponse | P0 | À réaliser | S3 |
+| E5-F7 | Mode socratique | P1 | À cadrer | S3 |
+| E5-F8 | Détection des incompréhensions | P1 | À découper | S3 |
+| E5-F9 | Proposition de révision suivante | P1 | À cadrer | S3 |
+| E5-F10 | Mode oral | P2 | Extension | S3 + S5 |
+| E5-F11 | Mode examen oral | P2 | Extension | S3 + S5 |
 
 ## User stories
 
@@ -702,18 +722,18 @@ Mesurer la compréhension réelle de l’utilisateur à travers plusieurs formes
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E6-F1 | Générer des QCM | P0 | À réaliser |
-| E6-F2 | Générer des questions vrai/faux | P0 | À réaliser |
-| E6-F3 | Générer des réponses courtes | P0 | À réaliser |
-| E6-F4 | Générer des questions ouvertes | P0 | À réaliser |
-| E6-F5 | Corriger les réponses ouvertes avec IA | P0 | À réaliser |
-| E6-F6 | Générer des cas pratiques | P1 | À découper |
-| E6-F7 | Générer des exercices | P1 | À cadrer |
-| E6-F8 | Évaluer une réponse orale | P2 | Extension |
-| E6-F9 | Évaluer une image ou un schéma | P2 | Extension |
-| E6-F10 | Créer un boss de chapitre | P1 | À cadrer |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E6-F1 | Générer des QCM | P0 | À réaliser | S3 |
+| E6-F2 | Générer des questions vrai/faux | P0 | À réaliser | S3 |
+| E6-F3 | Générer des réponses courtes | P0 | À réaliser | S3 |
+| E6-F4 | Générer des questions ouvertes | P0 | À réaliser | S3 |
+| E6-F5 | Corriger les réponses ouvertes avec IA | P0 | À réaliser | S3 |
+| E6-F6 | Générer des cas pratiques | P1 | À découper | S3 |
+| E6-F7 | Générer des exercices | P1 | À cadrer | S3 |
+| E6-F8 | Évaluer une réponse orale | P2 | Extension | S3 |
+| E6-F9 | Évaluer une image ou un schéma | P2 | Extension | S1 + S3 |
+| E6-F10 | Créer un boss de chapitre | P1 | À cadrer | S3 |
 
 > Le boss de chapitre se répartit sur trois épiques : E6 définit l’évaluation (questions, mécanique). E10 statue la validation pédagogique du chapitre (score atteint → « chapitre validé »). E14 attribue les récompenses (XP, badge, animation, cosmétique).
 
@@ -777,18 +797,18 @@ Aider l’utilisateur à ne pas oublier les notions importantes.
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E7-F1 | Générer un planning de révision | P0 | À réaliser |
-| E7-F2 | Identifier les notions à revoir | P0 | À réaliser |
-| E7-F3 | Générer des flashcards | P1 | À cadrer |
-| E7-F4 | Générer des questions ouvertes de révision | P0 | À réaliser |
-| E7-F5 | Historiser les réponses | P0 | À réaliser |
-| E7-F6 | Utiliser l’évolution de maîtrise (E10) pour recalculer les révisions | P0 | À réaliser |
-| E7-F7 | Mode avant examen | P1 | À cadrer |
-| E7-F8 | Mode entretien long terme | P1 | À cadrer |
-| E7-F9 | Révision orale | P2 | Extension |
-| E7-F10 | Détection d’oubli | P1 | À découper |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E7-F1 | Générer un planning de révision | P0 | À réaliser | Aucun |
+| E7-F2 | Identifier les notions à revoir | P0 | À réaliser | Aucun |
+| E7-F3 | Générer des flashcards | P1 | À cadrer | S3 |
+| E7-F4 | Générer des questions ouvertes de révision | P0 | À réaliser | S3 |
+| E7-F5 | Historiser les réponses | P0 | À réaliser | Aucun |
+| E7-F6 | Utiliser l’évolution de maîtrise (E10) pour recalculer les révisions | P0 | À réaliser | Aucun |
+| E7-F7 | Mode avant examen | P1 | À cadrer | S3 optionnel |
+| E7-F8 | Mode entretien long terme | P1 | À cadrer | S3 optionnel |
+| E7-F9 | Révision orale | P2 | Extension | S3 + S5 |
+| E7-F10 | Détection d’oubli | P1 | À découper | Aucun |
 
 ## User stories
 
@@ -850,27 +870,27 @@ L’utilisateur peut aussi demander explicitement un ajout à l’IA à partir d
 
 ## Frontières avec d’autres épiques
 
-- **Comparaison sémantique (transverse)** : E8 partage avec E2 (import) la capacité de comparaison sémantique. E8 l’utilise pour détecter le « déjà étudié ».
+- **Analyse et contextualisation** : S2 analyse les informations trouvées de manière agnostique. S3 les contextualise avec les cours et notions existants pour décider si une information est nouvelle, déjà étudiée, à remplacer ou à annoter.
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E8-F1 | Lancer un enrichissement manuel | P1 | À cadrer |
-| E8-F2 | Demander un ajout à l’IA | P1 | À cadrer |
-| E8-F3 | Programmer un enrichissement régulier | P2 | Extension |
-| E8-F4 | Rechercher des informations par domaine | P2 | Extension |
-| E8-F5 | Comparer avec les connaissances existantes | P1 | À découper |
-| E8-F6 | Détecter les informations déjà étudiées | P1 | À découper |
-| E8-F7 | Juger la pertinence d’un ajout | P1 | À cadrer |
-| E8-F8 | Créer une proposition d’ajout | P1 | À cadrer |
-| E8-F9 | Gérer les statuts d’ajout | P1 | À cadrer |
-| E8-F10 | Marquer un ajout comme “nouveau à réviser” | P1 | À cadrer |
-| E8-F11 | Générer des questions liées aux ajouts | P1 | À cadrer |
-| E8-F12 | Traçabilité des sources d’enrichissement | P1 | À cadrer |
-| E8-F13 | Cadrer une demande d’ajout avant recherche | P1 | À cadrer |
-| E8-F14 | Ajouter des tags aux contenus enrichis | P1 | À cadrer |
-| E8-F15 | Approfondir un cours par recherche ciblée | P1 | À cadrer |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E8-F1 | Lancer un enrichissement manuel | P1 | À cadrer | S4 |
+| E8-F2 | Demander un ajout à l’IA | P1 | À cadrer | S4 + S2 + S3 |
+| E8-F3 | Programmer un enrichissement régulier | P2 | Extension | S4 |
+| E8-F4 | Rechercher des informations par domaine | P2 | Extension | S4 |
+| E8-F5 | Contextualiser avec les connaissances existantes | P1 | À découper | S3 |
+| E8-F6 | Détecter les informations déjà étudiées | P1 | À découper | S3 |
+| E8-F7 | Juger la pertinence d’un ajout | P1 | À cadrer | S4 |
+| E8-F8 | Créer une proposition d’ajout | P1 | À cadrer | S4 + S2 + S3 |
+| E8-F9 | Gérer les statuts d’ajout | P1 | À cadrer | Aucun |
+| E8-F10 | Marquer un ajout comme “nouveau à réviser” | P1 | À cadrer | Aucun |
+| E8-F11 | Générer des questions liées aux ajouts | P1 | À cadrer | S3 |
+| E8-F12 | Traçabilité des sources d’enrichissement | P1 | À cadrer | S4 |
+| E8-F13 | Cadrer une demande d’ajout avant recherche | P1 | À cadrer | S4 |
+| E8-F14 | Ajouter des tags aux contenus enrichis | P1 | À cadrer | S2 + S3 optionnel |
+| E8-F15 | Approfondir un cours par recherche ciblée | P1 | À cadrer | S4 |
 
 ## Décisions IA possibles
 
@@ -1017,15 +1037,15 @@ E9 intervient notamment après une génération ou un enrichissement IA lorsqu�
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E9-F1 | Détecter une pratique ancienne | P1 | À cadrer |
-| E9-F2 | Détecter une information potentiellement obsolète | P1 | À cadrer |
-| E9-F3 | Proposer une annotation critique | P1 | À cadrer |
-| E9-F4 | Comparer ancienne approche et approche moderne | P1 | À cadrer |
-| E9-F5 | Gérer le statut d’une annotation | P1 | À cadrer |
-| E9-F6 | Afficher les annotations dans le cours | P1 | À cadrer |
-| E9-F7 | Transformer une annotation en question de révision | P2 | Extension |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E9-F1 | Détecter une pratique ancienne | P1 | À cadrer | S4 |
+| E9-F2 | Détecter une information potentiellement obsolète | P1 | À cadrer | S4 |
+| E9-F3 | Proposer une annotation critique | P1 | À cadrer | S4 |
+| E9-F4 | Comparer ancienne approche et approche moderne | P1 | À cadrer | S4 |
+| E9-F5 | Gérer le statut d’une annotation | P1 | À cadrer | Aucun |
+| E9-F6 | Afficher les annotations dans le cours | P1 | À cadrer | Aucun |
+| E9-F7 | Transformer une annotation en question de révision | P2 | Extension | S3 |
 
 ## User stories
 
@@ -1092,18 +1112,18 @@ E10 modélise comment une notion ou un chapitre passe de « non commencé » à 
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E10-F1 | Calculer un score de maîtrise par notion | P0 | À découper |
-| E10-F2 | Afficher un score de maîtrise | P0 | À réaliser |
-| E10-F3 | Afficher un niveau par notion | P0 | À réaliser |
-| E10-F4 | Afficher un pourcentage de maîtrise | P0 | À réaliser |
-| E10-F5 | Gérer l’état de maîtrise (non commencé, découverte, fragile, en progression, maîtrisé, avancé) | P0 | À découper |
-| E10-F6 | Distinguer lu, compris, appliqué, maîtrisé | P0 | À cadrer |
-| E10-F7 | Agréger une progression par chapitre, cours et domaine | P0 | À réaliser |
-| E10-F8 | Identifier les notions fragiles | P0 | À réaliser |
-| E10-F9 | Statuer un chapitre validé après seuil | P1 | À cadrer |
-| E10-F10 | Historiser l’évolution du score | P0 | À réaliser |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E10-F1 | Calculer un score de maîtrise par notion | P0 | À découper | Aucun |
+| E10-F2 | Afficher un score de maîtrise | P0 | À réaliser | Aucun |
+| E10-F3 | Afficher un niveau par notion | P0 | À réaliser | Aucun |
+| E10-F4 | Afficher un pourcentage de maîtrise | P0 | À réaliser | Aucun |
+| E10-F5 | Gérer l’état de maîtrise (non commencé, découverte, fragile, en progression, maîtrisé, avancé) | P0 | À découper | Aucun |
+| E10-F6 | Distinguer lu, compris, appliqué, maîtrisé | P0 | À cadrer | Aucun |
+| E10-F7 | Agréger une progression par chapitre, cours et domaine | P0 | À réaliser | Aucun |
+| E10-F8 | Identifier les notions fragiles | P0 | À réaliser | Aucun |
+| E10-F9 | Statuer un chapitre validé après seuil | P1 | À cadrer | Aucun |
+| E10-F10 | Historiser l’évolution du score | P0 | À réaliser | Aucun |
 
 ## User stories
 
@@ -1167,21 +1187,21 @@ Le livre n’est pas un niveau hiérarchique placé entre le domaine, le cours, 
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E11-F1 | Préparer un livre importé pour l’étude (l’import lui-même est géré par E2) | P1 | À cadrer |
-| E11-F2 | Détecter la structure du livre | P1 | À cadrer |
-| E11-F3 | Créer un parcours basé sur le livre | P1 | À découper |
-| E11-F4 | Générer un résumé par chapitre | P1 | À cadrer |
-| E11-F5 | Générer des questions par chapitre | P1 | À cadrer |
-| E11-F6 | Extraire les notions du livre | P1 | À cadrer |
-| E11-F7 | Intégrer certaines notions dans la base de connaissances | P1 | À cadrer |
-| E11-F8 | Ajouter des annotations critiques sur le livre | P1 | À cadrer |
-| E11-F9 | Suivre la progression de lecture | P1 | À cadrer |
-| E11-F10 | Proposer un mode lecture complète du livre | P1 | À cadrer |
-| E11-F11 | Proposer un mode apprentissage ciblé du livre | P1 | À cadrer |
-| E11-F12 | Identifier les notions déjà maîtrisées dans un livre | P1 | À cadrer |
-| E11-F13 | Identifier les notions inconnues ou fragiles dans un livre | P1 | À cadrer |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E11-F1 | Préparer un livre importé pour l’étude (l’import lui-même est géré par E2) | P1 | À cadrer | S1 + S2 + S3 |
+| E11-F2 | Détecter la structure du livre | P1 | À cadrer | S1 |
+| E11-F3 | Créer un parcours basé sur le livre | P1 | À découper | S3 |
+| E11-F4 | Générer un résumé par chapitre | P1 | À cadrer | S2 |
+| E11-F5 | Générer des questions par chapitre | P1 | À cadrer | S3 |
+| E11-F6 | Extraire les notions du livre | P1 | À cadrer | S2 |
+| E11-F7 | Intégrer certaines notions dans la base de connaissances | P1 | À cadrer | Aucun |
+| E11-F8 | Ajouter des annotations critiques sur le livre | P1 | À cadrer | S4 |
+| E11-F9 | Suivre la progression de lecture | P1 | À cadrer | Aucun |
+| E11-F10 | Proposer un mode lecture complète du livre | P1 | À cadrer | Aucun |
+| E11-F11 | Proposer un mode apprentissage ciblé du livre | P1 | À cadrer | S3 |
+| E11-F12 | Identifier les notions déjà maîtrisées dans un livre | P1 | À cadrer | S3 |
+| E11-F13 | Identifier les notions inconnues ou fragiles dans un livre | P1 | À cadrer | S3 |
 
 ## User stories
 
@@ -1258,16 +1278,16 @@ Construire une représentation relationnelle des connaissances pour visualiser l
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E12-F1 | Créer des nœuds de connaissance | P1 | À découper |
-| E12-F2 | Créer des relations typées entre notions | P1 | À découper |
-| E12-F3 | Afficher un graphe visuel | P2 | Extension |
-| E12-F4 | Afficher les prérequis d’une notion | P1 | À cadrer |
-| E12-F5 | Détecter les trous de connaissance | P2 | Extension |
-| E12-F6 | Proposer un parcours selon les prérequis | P2 | Extension |
-| E12-F7 | Afficher les relations avec les sources | P1 | À cadrer |
-| E12-F8 | Afficher les relations avec les évaluations | P1 | À cadrer |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E12-F1 | Créer des nœuds de connaissance | P1 | À découper | Aucun |
+| E12-F2 | Créer des relations typées entre notions | P1 | À découper | Aucun |
+| E12-F3 | Afficher un graphe visuel | P2 | Extension | Aucun |
+| E12-F4 | Afficher les prérequis d’une notion | P1 | À cadrer | Aucun |
+| E12-F5 | Détecter les trous de connaissance | P2 | Extension | Aucun |
+| E12-F6 | Proposer un parcours selon les prérequis | P2 | Extension | Aucun |
+| E12-F7 | Afficher les relations avec les sources | P1 | À cadrer | Aucun |
+| E12-F8 | Afficher les relations avec les évaluations | P1 | À cadrer | Aucun |
 
 ## User stories
 
@@ -1329,17 +1349,17 @@ Préparer le produit comme un SaaS propre, même si la première version est uti
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E13-F1 | Onboarding utilisateur | P1 | À cadrer |
-| E13-F2 | Création d’un workspace personnel | P0 | À réaliser |
-| E13-F3 | Paramètres de préférences d’apprentissage | P1 | À cadrer |
-| E13-F4 | Choix du niveau de départ | P0 | À réaliser |
-| E13-F5 | Choix des objectifs d’apprentissage | P1 | À cadrer |
-| E13-F6 | Tableau de bord personnel | P0 | À réaliser |
-| E13-F7 | Historique d’activité | P1 | À cadrer |
-| E13-F8 | Préparation multi-utilisateur | P2 | Extension |
-| E13-F9 | Préparation abonnement / plan SaaS | P3 | Extension |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E13-F1 | Onboarding utilisateur | P1 | À cadrer | Aucun |
+| E13-F2 | Création d’un workspace personnel | P0 | À réaliser | Aucun |
+| E13-F3 | Paramètres de préférences d’apprentissage | P1 | À cadrer | Aucun |
+| E13-F4 | Choix du niveau de départ | P0 | À réaliser | Aucun |
+| E13-F5 | Choix des objectifs d’apprentissage | P1 | À cadrer | Aucun |
+| E13-F6 | Tableau de bord personnel | P0 | À réaliser | Aucun |
+| E13-F7 | Historique d’activité | P1 | À cadrer | Aucun |
+| E13-F8 | Préparation multi-utilisateur | P2 | Extension | Aucun |
+| E13-F9 | Préparation abonnement / plan SaaS | P3 | Extension | Aucun |
 
 ## User stories
 
@@ -1403,21 +1423,21 @@ La gamification doit pouvoir être habillée par différents thèmes visuels et 
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E14-F1 | Ajouter des XP | P1 | À cadrer |
-| E14-F2 | Ajouter des badges | P2 | Extension |
-| E14-F3 | Ajouter des quêtes quotidiennes | P2 | Extension |
-| E14-F4 | Récompenser la validation d’un boss de chapitre | P1 | À cadrer |
-| E14-F5 | Ajouter un streak souple | P2 | Extension |
-| E14-F6 | Ajouter un mode survie mémoire | P3 | Extension |
-| E14-F7 | Choisir un thème de gamification | P2 | Extension |
-| E14-F8 | Adapter les grades et récompenses au thème choisi | P2 | Extension |
-| E14-F9 | Cadrer des épiques dédiées par thème | P3 | Extension |
-| E14-F10 | Afficher une carte de progression interactive | P2 | Extension |
-| E14-F11 | Gagner des pièces pendant l’apprentissage | P2 | Extension |
-| E14-F12 | Dépenser des pièces dans une boutique de décoration | P2 | Extension |
-| E14-F13 | Personnaliser un espace avec des éléments de décoration | P2 | Extension |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E14-F1 | Ajouter des XP | P1 | À cadrer | Aucun |
+| E14-F2 | Ajouter des badges | P2 | Extension | Aucun |
+| E14-F3 | Ajouter des quêtes quotidiennes | P2 | Extension | Aucun |
+| E14-F4 | Récompenser la validation d’un boss de chapitre | P1 | À cadrer | Aucun |
+| E14-F5 | Ajouter un streak souple | P2 | Extension | Aucun |
+| E14-F6 | Ajouter un mode survie mémoire | P3 | Extension | Aucun |
+| E14-F7 | Choisir un thème de gamification | P2 | Extension | Aucun |
+| E14-F8 | Adapter les grades et récompenses au thème choisi | P2 | Extension | Aucun |
+| E14-F9 | Cadrer des épiques dédiées par thème | P3 | Extension | Aucun |
+| E14-F10 | Afficher une carte de progression interactive | P2 | Extension | Aucun |
+| E14-F11 | Gagner des pièces pendant l’apprentissage | P2 | Extension | Aucun |
+| E14-F12 | Dépenser des pièces dans une boutique de décoration | P2 | Extension | Aucun |
+| E14-F13 | Personnaliser un espace avec des éléments de décoration | P2 | Extension | Aucun |
 
 ## User stories
 
@@ -1540,21 +1560,21 @@ L’objectif est de proposer un abonnement simple, mensuel ou annuel, sans factu
 
 ## Features
 
-| ID | Feature | Priorité | Statut |
-|---|---|---:|---|
-| E15-F1 | Compte utilisateur | P1 | À cadrer |
-| E15-F2 | Authentification (login, mot de passe, SSO) | P1 | À cadrer |
-| E15-F3 | Récupération de mot de passe | P1 | À cadrer |
-| E15-F4 | Gestion des données personnelles | P1 | À cadrer |
-| E15-F5 | Export des données utilisateur (RGPD) | P1 | À cadrer |
-| E15-F6 | Suppression du compte et des données | P1 | À cadrer |
-| E15-F7 | Notifications de révision (email, push, in-app) | P1 | À cadrer |
-| E15-F8 | Limite interne anti-abus (fair use, non exposée à l’utilisateur) | P1 | À cadrer |
-| E15-F9 | Plans d’abonnement mensuel et annuel | P1 | À cadrer |
-| E15-F10 | Préférences IA (modèle, ton, langue) | P2 | Extension |
-| E15-F11 | Modération et signalement de contenu IA | P2 | Extension |
-| E15-F12 | Facturation au dépassement (option de repli) | P3 | Extension |
-| E15-F13 | Multi-utilisateur et rôles | P3 | Extension |
+| ID | Feature | Priorité | Statut | Module externe |
+|---|---|---:|---|---|
+| E15-F1 | Compte utilisateur | P1 | À cadrer | Aucun |
+| E15-F2 | Authentification (login, mot de passe, SSO) | P1 | À cadrer | Aucun |
+| E15-F3 | Récupération de mot de passe | P1 | À cadrer | Aucun |
+| E15-F4 | Gestion des données personnelles | P1 | À cadrer | Aucun |
+| E15-F5 | Export des données utilisateur (RGPD) | P1 | À cadrer | Aucun |
+| E15-F6 | Suppression du compte et des données | P1 | À cadrer | Aucun |
+| E15-F7 | Notifications de révision (email, push, in-app) | P1 | À cadrer | Aucun |
+| E15-F8 | Limite interne anti-abus (fair use, non exposée à l’utilisateur) | P1 | À cadrer | Aucun |
+| E15-F9 | Plans d’abonnement mensuel et annuel | P1 | À cadrer | Aucun |
+| E15-F10 | Préférences IA (modèle, ton, langue) | P2 | Extension | Aucun |
+| E15-F11 | Modération et signalement de contenu IA | P2 | Extension | Aucun |
+| E15-F12 | Facturation au dépassement (option de repli) | P3 | Extension | Aucun |
+| E15-F13 | Multi-utilisateur et rôles | P3 | Extension | Aucun |
 
 ## User stories
 
