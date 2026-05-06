@@ -89,7 +89,10 @@ POST /v1/document/prepare
 }
 ```
 
-L’équivalent `multipart/form-data` accepte une partie `source` (champ JSON décrivant `kind`, `mimeType`, `filename`, `url` ou `text`), une partie `file` (binaire) quand le `kind` correspond à un upload, et une partie `options` (champ JSON optionnel).
+L’équivalent `multipart/form-data` accepte deux formes :
+
+- pour `file`, `image`, `audio` ou `video` : une partie `source` décrivant la source, une partie `file` obligatoire contenant le binaire, et une partie `options` optionnelle ;
+- pour `url` ou `text` : une partie `source` décrivant la source et une partie `options` optionnelle.
 
 ## Options de sortie
 
@@ -204,7 +207,6 @@ La même valeur `assetId` est utilisée dans :
       | "image"
       | "transcript"
       | "other",
-    text?: string,
     fullTextRange?: {
       start: number,
       end: number,
@@ -241,7 +243,8 @@ La même valeur `assetId` est utilisée dans :
 
 type SourceRef = {
   page?: number,
-  index?: number,
+  elementType?: "paragraph" | "image" | "table" | "block" | "segment" | "other",
+  elementNumber?: number,
   url?: string,
   timestampStartSec?: number,
   timestampEndSec?: number,
@@ -262,7 +265,6 @@ type SourceRef = {
 | `blocks.blockId` | Identifiant stable d’un bloc documentaire. |
 | `blocks.order` | Position du bloc dans l’ordre documentaire retourné. |
 | `blocks.kind` | Type documentaire du bloc. La valeur `other` est utilisée quand le bloc ne correspond à aucun type prévu. |
-| `blocks.text` | Texte du bloc quand le bloc contient du texte. |
 | `blocks.fullTextRange` | Position du contenu du bloc dans `fullText`, quand `fullText` et `blocks` sont retournés ensemble et que la position peut être déterminée. Pour un asset, cette plage correspond à la référence `asset://...` ou `[asset:...]` insérée dans `fullText`. |
 | `blocks.assetId` | Identifiant de l’asset associé au bloc, par exemple une image extraite ou une vidéo référencée. |
 | `blocks.sourceRef` | Repère d’origine du bloc dans la source originale. Le format est défini par `SourceRef`. |
@@ -304,7 +306,8 @@ Les `blockId` et `assetId` ne sont pas globalement uniques : ils n’ont de sens
 | Champ | Description |
 |---|---|
 | `page` | Page concernée quand la source est paginée. |
-| `index` | Position de l’élément dans la page ou dans la source : paragraphe, image, tableau, bloc ou segment. |
+| `elementType` | Type d’élément localisé dans la source : paragraphe, image, tableau, bloc, segment ou autre. |
+| `elementNumber` | Numéro de cet élément dans la page ou dans la source. |
 | `url` | URL d’origine quand la source ou l’élément vient du web. |
 | `timestampStartSec` / `timestampEndSec` | Début et fin en secondes pour une source audio ou vidéo. |
 | `area` | Zone ou repère visuel simple quand il est utile, par exemple `haut de page`, `colonne droite`, `zone centrale`. |
@@ -314,8 +317,8 @@ Quand la source ne possède pas de repère d’origine pertinent, par exemple `k
 Exemples :
 
 ```ts
-{ page: 12, index: 3 }
-{ page: 12, index: 1, area: "image au centre de la page" }
+{ page: 12, elementType: "paragraph", elementNumber: 3 }
+{ page: 12, elementType: "image", elementNumber: 1, area: "centre de la page" }
 { url: "https://example.com/article" }
 { timestampStartSec: 42.5, timestampEndSec: 58.0 }
 { page: 3, area: "colonne droite" }

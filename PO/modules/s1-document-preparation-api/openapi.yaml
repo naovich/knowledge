@@ -1,0 +1,679 @@
+openapi: 3.1.0
+
+info:
+  title: Document Preparation API (S1)
+  version: 1.0.0
+  description: |
+    S1 transforms a raw source (file, URL, text, image, audio, video) into a
+    prepared document: extracted full text, structural blocks, table of contents,
+    extracted assets and processing limits.
+
+    The API is stateless and one-shot: each call returns a self-contained
+    response. The `documentId` is a deterministic hash of the source and
+    processing options, so calling with identical inputs yields the same
+    `documentId`.
+
+    Authentication is intentionally omitted at this stage. The API is private
+    and the authentication strategy (JWT, API key) will be specified in a
+    later phase.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+
+servers:
+  - url: /v1
+    description: Base path for the v1 API.
+
+security: []
+
+tags:
+  - name: Document Preparation
+    description: Prepare a raw source into a structured, traceable document.
+
+paths:
+  /document/prepare:
+    post:
+      operationId: prepareDocument
+      tags: [Document Preparation]
+      summary: Prepare a raw source into a structured document.
+      description: |
+        Accepts a single source as either a JSON payload (with bytes encoded in
+        Base64 when applicable) or a multipart upload (binary file uploaded
+        through the `file` part). Returns the prepared document with the
+        outputs requested in `options.outputs`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrepareDocumentJsonRequest'
+            examples:
+              urlSource:
+                summary: Prepare a web page
+                value:
+                  source:
+                    kind: url
+                    url: https://example.com/article
+                  options:
+                    outputs: [fullText, blocks, tableOfContents]
+                    textFormat: markdown
+              textSource:
+                summary: Prepare raw text
+                value:
+                  source:
+                    kind: text
+                    text: "Lorem ipsum dolor sit amet..."
+                    title: My note
+              fileSource:
+                summary: Prepare a PDF (Base64-encoded, truncated example)
+                value:
+                  source:
+                    kind: file
+                    bytes: JVBERi0xLjQK
+                    mimeType: application/pdf
+                    filename: report.pdf
+                  options:
+                    assetDelivery: inline
+                    scannedDocumentMode: ocr_and_page_images
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PrepareDocumentMultipartRequest'
+            encoding:
+              source:
+                contentType: application/json
+              options:
+                contentType: application/json
+              file:
+                contentType: application/octet-stream
+      responses:
+        '200':
+          description: Document prepared successfully. Partial degradations, if any, are reported in `processingLimits`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentPreparationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+
+  responses:
+
+    BadRequest:
+      description: The request is invalid (empty source, malformed JSON, missing required field, ...).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    PayloadTooLarge:
+      description: The request payload exceeds the maximum accepted size.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    UnsupportedMediaType:
+      description: The HTTP `Content-Type` of the request is not supported. Concerns the HTTP transport, not the source `mimeType`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    InternalError:
+      description: Unrecoverable server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+
+    # ============================================================
+    # Request schemas
+    # ============================================================
+
+    PrepareDocumentJsonRequest:
+      type: object
+      additionalProperties: false
+      required: [source]
+      properties:
+        source:
+          $ref: '#/components/schemas/Source'
+        options:
+          $ref: '#/components/schemas/PrepareOptions'
+
+    PrepareDocumentMultipartRequest:
+      oneOf:
+        - $ref: '#/components/schemas/PrepareDocumentMultipartBinaryRequest'
+        - $ref: '#/components/schemas/PrepareDocumentMultipartTextOrUrlRequest'
+
+    PrepareDocumentMultipartBinaryRequest:
+      type: object
+      additionalProperties: false
+      required: [source, file]
+      properties:
+        source:
+          $ref: '#/components/schemas/SourceBinaryMultipart'
+        file:
+          type: string
+          format: binary
+          description: |
+            Binary payload required when `source.kind` is `file`, `image`, `audio`
+            or `video`.
+        options:
+          $ref: '#/components/schemas/PrepareOptions'
+
+    PrepareDocumentMultipartTextOrUrlRequest:
+      type: object
+      additionalProperties: false
+      required: [source]
+      properties:
+        source:
+          $ref: '#/components/schemas/SourceTextOrUrl'
+        options:
+          $ref: '#/components/schemas/PrepareOptions'
+
+    # ---- JSON source variants (Base64-encoded bytes) ----
+
+    Source:
+      oneOf:
+        - $ref: '#/components/schemas/SourceFile'
+        - $ref: '#/components/schemas/SourceUrl'
+        - $ref: '#/components/schemas/SourceText'
+        - $ref: '#/components/schemas/SourceImage'
+        - $ref: '#/components/schemas/SourceAudio'
+        - $ref: '#/components/schemas/SourceVideo'
+      discriminator:
+        propertyName: kind
+        mapping:
+          file: '#/components/schemas/SourceFile'
+          url: '#/components/schemas/SourceUrl'
+          text: '#/components/schemas/SourceText'
+          image: '#/components/schemas/SourceImage'
+          audio: '#/components/schemas/SourceAudio'
+          video: '#/components/schemas/SourceVideo'
+
+    SourceFile:
+      type: object
+      additionalProperties: false
+      required: [kind, bytes, mimeType, filename]
+      properties:
+        kind:
+          type: string
+          enum: [file]
+        bytes:
+          type: string
+          format: byte
+          description: Base64-encoded file content.
+        mimeType:
+          type: string
+        filename:
+          type: string
+
+    SourceUrl:
+      type: object
+      additionalProperties: false
+      required: [kind, url]
+      properties:
+        kind:
+          type: string
+          enum: [url]
+        url:
+          type: string
+          format: uri
+
+    SourceText:
+      type: object
+      additionalProperties: false
+      required: [kind, text]
+      properties:
+        kind:
+          type: string
+          enum: [text]
+        text:
+          type: string
+        title:
+          type: string
+
+    SourceImage:
+      type: object
+      additionalProperties: false
+      required: [kind, bytes, mimeType]
+      properties:
+        kind:
+          type: string
+          enum: [image]
+        bytes:
+          type: string
+          format: byte
+        mimeType:
+          type: string
+        filename:
+          type: string
+
+    SourceAudio:
+      type: object
+      additionalProperties: false
+      required: [kind, bytes, mimeType]
+      properties:
+        kind:
+          type: string
+          enum: [audio]
+        bytes:
+          type: string
+          format: byte
+        mimeType:
+          type: string
+        filename:
+          type: string
+
+    SourceVideo:
+      type: object
+      additionalProperties: false
+      required: [kind, bytes, mimeType]
+      properties:
+        kind:
+          type: string
+          enum: [video]
+        bytes:
+          type: string
+          format: byte
+        mimeType:
+          type: string
+        filename:
+          type: string
+
+    SourceTextOrUrl:
+      oneOf:
+        - $ref: '#/components/schemas/SourceUrl'
+        - $ref: '#/components/schemas/SourceText'
+      discriminator:
+        propertyName: kind
+        mapping:
+          url: '#/components/schemas/SourceUrl'
+          text: '#/components/schemas/SourceText'
+
+    # ---- Multipart source variants (bytes uploaded via the `file` part) ----
+
+    SourceBinaryMultipart:
+      oneOf:
+        - $ref: '#/components/schemas/SourceFileMultipart'
+        - $ref: '#/components/schemas/SourceImageMultipart'
+        - $ref: '#/components/schemas/SourceAudioMultipart'
+        - $ref: '#/components/schemas/SourceVideoMultipart'
+      discriminator:
+        propertyName: kind
+        mapping:
+          file: '#/components/schemas/SourceFileMultipart'
+          image: '#/components/schemas/SourceImageMultipart'
+          audio: '#/components/schemas/SourceAudioMultipart'
+          video: '#/components/schemas/SourceVideoMultipart'
+
+    SourceFileMultipart:
+      type: object
+      additionalProperties: false
+      required: [kind, mimeType, filename]
+      properties:
+        kind:
+          type: string
+          enum: [file]
+        mimeType:
+          type: string
+        filename:
+          type: string
+
+    SourceImageMultipart:
+      type: object
+      additionalProperties: false
+      required: [kind, mimeType]
+      properties:
+        kind:
+          type: string
+          enum: [image]
+        mimeType:
+          type: string
+        filename:
+          type: string
+
+    SourceAudioMultipart:
+      type: object
+      additionalProperties: false
+      required: [kind, mimeType]
+      properties:
+        kind:
+          type: string
+          enum: [audio]
+        mimeType:
+          type: string
+        filename:
+          type: string
+
+    SourceVideoMultipart:
+      type: object
+      additionalProperties: false
+      required: [kind, mimeType]
+      properties:
+        kind:
+          type: string
+          enum: [video]
+        mimeType:
+          type: string
+        filename:
+          type: string
+
+    # ---- Processing options ----
+
+    PrepareOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        language:
+          type: string
+          description: Preferred extraction language hint, BCP 47 (e.g. `en`, `fr`, `en-US`).
+        outputs:
+          type: array
+          description: |
+            Outputs to include in the response. If absent, S1 returns every
+            output it can produce for the given source. The value `all` is
+            equivalent to omitting `outputs`.
+          items:
+            type: string
+            enum:
+              - metadata
+              - fullText
+              - blocks
+              - tableOfContents
+              - assets
+              - processingLimits
+              - all
+        textFormat:
+          type: string
+          enum: [plain, markdown, html]
+          description: Requested format for `fullText`.
+        scannedDocumentMode:
+          type: string
+          enum: [detect_only, ocr, page_images, ocr_and_page_images]
+          default: detect_only
+          description: |
+            Behavior for scanned images or PDFs.
+              - `detect_only`: report scanned status without OCR or page rendering.
+              - `ocr`: attempt to produce text via OCR.
+              - `page_images`: return page or zone images as assets.
+              - `ocr_and_page_images`: return both.
+        assetDelivery:
+          type: string
+          enum: [inline, metadata_only]
+          default: inline
+          description: |
+            Delivery mode for binary assets extracted by S1.
+              - `inline`: bytes returned in `assets[].bytes` (Base64).
+              - `metadata_only`: only metadata; the client may re-submit the source to retrieve bytes (the deterministic `documentId` keeps responses consistent).
+            Does not affect external assets (role `external_reference`), which are always returned via `assets[].url`.
+
+    # ============================================================
+    # Response schemas
+    # ============================================================
+
+    DocumentPreparationResult:
+      type: object
+      required: [documentId, sourceType, metadata, processingLimits]
+      properties:
+        documentId:
+          type: string
+          description: Stable 16-character hexadecimal hash deterministically derived from the source and processing options.
+          pattern: '^[0-9a-f]{16}$'
+          example: a1b2c3d4e5f60718
+        sourceType:
+          type: string
+          enum: [pdf, doc, docx, web, text, audio, video, image, book, other]
+        metadata:
+          $ref: '#/components/schemas/Metadata'
+        fullText:
+          type: string
+          description: Extracted and normalized text in the requested format. Asset references are inlined when assets are present in the document flow.
+        fullTextFormat:
+          type: string
+          enum: [plain, markdown, html]
+        blocks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Block'
+        assets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Asset'
+        tableOfContents:
+          type: array
+          items:
+            $ref: '#/components/schemas/TableOfContentsEntry'
+        processingLimits:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProcessingLimit'
+
+    Metadata:
+      type: object
+      properties:
+        title:
+          type: string
+        author:
+          type: string
+        language:
+          type: string
+          description: Detected or declared language, BCP 47.
+        pageCount:
+          type: integer
+          minimum: 0
+        durationSec:
+          type: number
+          minimum: 0
+          description: Duration in seconds for audio or video sources.
+        wordCount:
+          type: integer
+          minimum: 0
+
+    Block:
+      type: object
+      required: [blockId, order, kind]
+      properties:
+        blockId:
+          type: string
+          description: Document-scoped identifier (`b{order:04d}`, e.g. `b0001`).
+          pattern: '^b\d{4,}$'
+          example: b0001
+        order:
+          type: integer
+          minimum: 0
+        kind:
+          type: string
+          enum:
+            - cover
+            - title
+            - chapter_title
+            - section_title
+            - paragraph
+            - list
+            - table
+            - quote
+            - footnote
+            - bibliography
+            - appendix
+            - page_break
+            - image
+            - transcript
+            - other
+        fullTextRange:
+          $ref: '#/components/schemas/FullTextRange'
+        assetId:
+          type: string
+        sourceRef:
+          $ref: '#/components/schemas/SourceRef'
+
+    FullTextRange:
+      type: object
+      required: [start, end, unit, format]
+      properties:
+        start:
+          type: integer
+          minimum: 0
+          description: Inclusive character index in `fullText`.
+        end:
+          type: integer
+          minimum: 0
+          description: Exclusive character index in `fullText`.
+        unit:
+          type: string
+          enum: [character]
+        format:
+          type: string
+          enum: [plain, markdown, html]
+
+    Asset:
+      type: object
+      required: [assetId, kind]
+      properties:
+        assetId:
+          type: string
+          description: Document-scoped identifier (`a{order:03d}`, e.g. `a001`).
+          pattern: '^a\d{3,}$'
+          example: a001
+        kind:
+          type: string
+          enum: [image, audio, video, document, external_url, other]
+        role:
+          type: string
+          enum: [embedded_asset, page_image, external_reference, source_snapshot, other]
+          description: |
+            Functional role of the asset in the response.
+              - `embedded_asset`: resource embedded in the source.
+              - `page_image`: image rendered by S1 to represent a scanned page or zone.
+              - `external_reference`: external resource referenced by URL in the source.
+              - `source_snapshot`: preserved copy of the original source.
+        mimeType:
+          type: string
+        filename:
+          type: string
+        bytes:
+          type: string
+          format: byte
+          description: |
+            Base64-encoded asset bytes. Present only for binary assets extracted
+            by S1 (roles `embedded_asset`, `page_image`, `source_snapshot`) and
+            only when `options.assetDelivery` is `inline`.
+        url:
+          type: string
+          format: uri
+          description: |
+            URL of an externally referenced asset (role `external_reference`)
+            or, when the source provides a stable URL, the original location.
+        caption:
+          type: string
+          description: Caption explicitly attached to the asset in the source, when available.
+        sourceRef:
+          $ref: '#/components/schemas/SourceRef'
+
+    TableOfContentsEntry:
+      type: object
+      required: [kind]
+      properties:
+        title:
+          type: string
+        kind:
+          type: string
+          enum: [cover, chapter, section, page, appendix, timestamp_segment, other]
+        level:
+          type: integer
+          minimum: 0
+        blockId:
+          type: string
+        sourceRef:
+          $ref: '#/components/schemas/SourceRef'
+
+    ProcessingLimit:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - SCANNED_DOCUMENT_DETECTED
+            - OCR_PARTIAL
+            - OCR_UNAVAILABLE
+            - TRANSCRIPTION_PARTIAL
+            - UNREADABLE_ZONE
+            - UNSUPPORTED_FORMAT
+        message:
+          type: string
+        sourceRef:
+          $ref: '#/components/schemas/SourceRef'
+
+    SourceRef:
+      type: object
+      description: |
+        Locates an element inside the original source. May be absent for raw
+        text sources without pagination or URL.
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          description: Page number for paginated sources.
+        elementType:
+          type: string
+          enum: [paragraph, image, table, block, segment, other]
+          description: Type of element located in the original source.
+        elementNumber:
+          type: integer
+          minimum: 1
+          description: Number of this element type within the page or source.
+        url:
+          type: string
+          format: uri
+          description: Origin URL for web sources.
+        timestampStartSec:
+          type: number
+          minimum: 0
+          description: Start time in seconds for audio or video sources.
+        timestampEndSec:
+          type: number
+          minimum: 0
+          description: End time in seconds for audio or video sources.
+        area:
+          type: string
+          description: Visual zone hint, e.g. `top of page`, `right column`, `center area`.
+
+    # ============================================================
+    # Error schema
+    # ============================================================
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/Error'
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - EMPTY_SOURCE
+            - INVALID_REQUEST
+            - PAYLOAD_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+            - INTERNAL_ERROR
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+          description: Optional contextual data (offending field, received size, specific reason, etc.).
