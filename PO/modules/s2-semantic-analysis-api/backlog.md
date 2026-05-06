@@ -16,6 +16,7 @@ S2 reçoit un document préparé par S1 et produit des éléments de compréhens
 | Idées clés | Extraire les idées importantes sans les rattacher à un cours. |
 | Concepts candidats | Repérer les concepts et notions présents dans le contenu. |
 | Définitions et exemples | Identifier les définitions, exemples et cas concrets présents dans la source. |
+| Descriptions d’images | Décrire en texte les images fournies avec le document préparé. |
 | Tags candidats | Proposer des libellés de classement sans vérifier les tags existants. |
 | Relations simples candidates | Proposer des liens non typés entre concepts du même contenu. |
 | Ambiguïtés internes | Signaler les termes ambigus dans le contenu analysé. |
@@ -40,10 +41,11 @@ S2 reçoit un document préparé par S1 et produit des éléments de compréhens
 | S2-F2 | Extraire les idées clés | P0 | À réaliser |
 | S2-F3 | Détecter les concepts ou notions candidates | P0 | À réaliser |
 | S2-F4 | Identifier définitions, exemples et cas concrets | P1 | À réaliser |
-| S2-F5 | Proposer des tags candidats | P1 | À réaliser |
-| S2-F6 | Proposer des relations simples candidates | P1 | À réaliser |
-| S2-F7 | Signaler les ambiguïtés internes au contenu | P1 | À réaliser |
-| S2-F8 | Conserver la traçabilité vers les blocs sources | P0 | À réaliser |
+| S2-F5 | Décrire les images du document | P1 | À réaliser |
+| S2-F6 | Proposer des tags candidats | P1 | À réaliser |
+| S2-F7 | Proposer des relations simples candidates | P1 | À réaliser |
+| S2-F8 | Signaler les ambiguïtés internes au contenu | P1 | À réaliser |
+| S2-F9 | Conserver la traçabilité vers les blocs sources | P0 | À réaliser |
 
 ## Épiques
 
@@ -63,7 +65,8 @@ POST /semantic/analyze
     documentId: string,
     text?: string,
     blocks?: Array<object>,
-    visibleStructure?: Array<object>,
+    assets?: Array<object>,
+    tableOfContents?: Array<object>,
     metadata?: object
   },
   options?: {
@@ -71,6 +74,7 @@ POST /semantic/analyze
     extractKeyIdeas?: boolean,
     extractConcepts?: boolean,
     extractDefinitions?: boolean,
+    describeImages?: boolean,
     suggestTags?: boolean,
     suggestSimpleLinks?: boolean,
     preserveSourceRefs?: boolean
@@ -105,6 +109,12 @@ POST /semantic/analyze
   examples?: Array<{
     label?: string,
     text: string,
+    sourceRefs?: object[]
+  }>,
+  imageDescriptions?: Array<{
+    assetId: string,
+    description: string,
+    visibleText?: string,
     sourceRefs?: object[]
   }>,
   tagCandidates?: Array<{
@@ -171,6 +181,17 @@ En tant que consommateur d’API, je veux repérer les définitions et exemples 
 - Les définitions détectées indiquent le terme concerné.
 - Les exemples détectés indiquent le passage source.
 - Les résultats restent liés au document analysé.
+
+### S2-E2-US3 — Décrire les images du document
+
+En tant que consommateur d’API, je veux recevoir une description textuelle des images fournies avec le document afin de rendre leur contenu exploitable.
+
+**Critères d’acceptation**
+
+- Chaque description d’image est reliée à l’identifiant de l’image concernée.
+- La description indique ce qui est visible dans l’image.
+- Le texte visible déjà fourni dans le document préparé peut être repris séparément.
+- La description conserve les références source disponibles.
 
 ## S2-E3 — Tags et relations candidates
 

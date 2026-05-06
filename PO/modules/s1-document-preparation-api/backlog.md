@@ -6,47 +6,38 @@ Transformer une source brute en document exploitable, lisible et traçable.
 
 ## Positionnement
 
-S1 est le module le moins interprétatif de la chaîne. Il prépare techniquement une source pour qu’un autre module puisse l’analyser. Il ne résume pas, ne détecte pas les notions et ne décide pas ce qui est important à apprendre.
+S1 transforme une source brute en document préparé.
+
+Le module reçoit une source, identifie sa nature, extrait son contenu exploitable, le normalise, le segmente et attribue à chaque bloc un repère d’origine quand ce repère existe dans la source.
+
+Le résultat attendu est un document stable, lisible, structuré et traçable, utilisable tel quel par une application cliente.
 
 ## Responsabilités
 
 | Responsabilité | Description |
 |---|---|
-| Réception de source | Accepter un fichier, une URL ou un texte brut. |
+| Réception de source | Accepter un fichier, une URL ou un texte brut, y compris document, image, audio ou vidéo. |
 | Identification | Déterminer le type de source, la langue et les métadonnées disponibles. |
 | Extraction brute | Récupérer le texte exploitable depuis la source. |
 | Normalisation | Nettoyer et ordonner le texte dans un format stable. |
-| Segmentation | Découper le contenu en blocs stables et citables. |
-| Structure visible | Repérer les titres, pages, paragraphes, tableaux, sections ou horodatages présents dans la source. |
-| Références source | Conserver les liens entre blocs et source d’origine. |
+| Segmentation documentaire | Découper le contenu selon sa structure documentaire observable : couverture, titre, chapitre, section, paragraphe, liste, tableau, citation, note, image, page ou segment horodaté. |
+| Sommaire | Produire une navigation structurée de la source à partir de son organisation observable : couverture, chapitres, sections, pages, annexes ou segments horodatés. |
+| Repères d’origine | Indiquer, quand c’est possible, où se trouve chaque bloc dans la source : page, URL, titre visible, paragraphe, zone, horodatage ou numéro d’image. |
 | Limites techniques | Retourner les erreurs, zones illisibles, OCR approximatif, transcription partielle ou format non supporté. |
-
-## Hors responsabilité
-
-| Élément | Module concerné |
-|---|---|
-| Résumé | S2 |
-| Idées clés | S2 |
-| Notions ou concepts candidats | S2 |
-| Tags candidats | S2 |
-| Liens simples candidats | S2 |
-| Sélection pédagogique | S3 |
-| Comparaison avec les cours ou notions existantes | S3 |
-| Rattachement dans Knowledge | S3 propose, Knowledge applique |
 
 ## Features
 
 | ID | Feature | Priorité | Statut |
 |---|---|---:|---|
-| S1-F1 | Recevoir une source fichier, URL ou texte | P0 | À réaliser |
+| S1-F1 | Recevoir une source fichier, URL, texte, image, audio ou vidéo | P0 | À réaliser |
 | S1-F2 | Identifier le type de source et ses métadonnées | P0 | À réaliser |
 | S1-F3 | Extraire le texte exploitable | P0 | À réaliser |
 | S1-F4 | Normaliser le texte extrait | P0 | À réaliser |
-| S1-F5 | Produire des blocs citables stables | P0 | À réaliser |
-| S1-F6 | Détecter la structure visible de la source | P0 | À réaliser |
-| S1-F7 | Conserver les références source | P0 | À réaliser |
-| S1-F8 | Transcrire audio ou vidéo en texte horodaté | P2 | Extension |
-| S1-F9 | Extraire le texte d’une image ou d’un PDF scanné | P2 | Extension |
+| S1-F5 | Produire des blocs documentaires stables | P0 | À réaliser |
+| S1-F6 | Produire le sommaire de la source | P0 | À réaliser |
+| S1-F7 | Conserver les repères d’origine des blocs | P0 | À réaliser |
+| S1-F8 | Préparer une source audio ou vidéo en transcription horodatée | P2 | Extension |
+| S1-F9 | Préparer les images et PDF scannés | P2 | Extension |
 | S1-F10 | Retourner les limites techniques de traitement | P0 | À réaliser |
 
 ## Épiques
@@ -55,7 +46,7 @@ S1 est le module le moins interprétatif de la chaîne. Il prépare techniquemen
 |---|---|---|
 | S1-E1 | Réception et identification de source | Recevoir une source et identifier son type réel. |
 | S1-E2 | Extraction et normalisation | Produire un texte exploitable, stable et lisible. |
-| S1-E3 | Blocs citables et références | Découper le contenu et conserver les liens avec la source. |
+| S1-E3 | Blocs documentaires et repères d’origine | Découper le contenu selon la structure documentaire observable et localiser les blocs dans la source. |
 | S1-E4 | Sources multimodales et limites techniques | Gérer OCR, transcription, erreurs partielles et formats difficiles. |
 
 ## Contrat API principal
@@ -66,24 +57,99 @@ POST /document/prepare
   source:
     | { kind: "file"; bytes: Base64; mimeType: string; filename: string }
     | { kind: "url"; url: string }
-    | { kind: "text"; text: string; title?: string },
+    | { kind: "text"; text: string; title?: string }
+    | { kind: "image"; bytes: Base64; mimeType: string; filename?: string }
+    | { kind: "audio"; bytes: Base64; mimeType: string; filename?: string }
+    | { kind: "video"; bytes: Base64; mimeType: string; filename?: string },
   options?: {
     language?: string,
-    extractText?: boolean,
-    detectVisibleStructure?: boolean,
-    preserveSourceRefs?: boolean,
-    transcribeMedia?: boolean,
-    ocrImages?: boolean
+    outputs?: Array<
+      | "metadata"
+      | "fullText"
+      | "blocks"
+      | "tableOfContents"
+      | "assets"
+      | "processingLimits"
+      | "all"
+    >,
+    textFormat?: "plain" | "markdown" | "html",
+    scannedDocumentMode?: "detect_only" | "ocr" | "page_images" | "ocr_and_page_images"
   }
 }
 ```
+
+## Options de sortie
+
+| Option | Sortie demandée |
+|---|---|
+| `metadata` | Métadonnées disponibles : titre, auteur, langue, nombre de pages, durée ou nombre de mots. |
+| `fullText` | Texte complet extrait dans le format demandé : texte brut, Markdown ou HTML. C’est la sortie principale de S1 et elle contient les références aux assets présents dans le flux documentaire. |
+| `blocks` | Découpage documentaire optionnel du `fullText` : titres, chapitres, paragraphes, tableaux, assets, transcriptions. Demander `blocks` implique le retour de `fullText`. |
+| `tableOfContents` | Sommaire ou navigation structurée de la source : couverture, chapitres, sections, pages, annexes ou segments horodatés. |
+| `assets` | Fichiers, médias ou ressources référencées : images, audios, vidéos, documents, visuels ou ressources externes récupérées dans la source. |
+| `processingLimits` | Limites techniques rencontrées pendant la préparation : page illisible, OCR partiel, transcription partielle, format non supporté. |
+| `all` | Toutes les sorties que S1 peut produire pour la source donnée. |
+
+Si `outputs` est absent, S1 retourne toutes les sorties qu’il peut produire pour la source donnée.
+
+## Options de traitement
+
+| Option | Description |
+|---|---|
+| `language` | Langue attendue ou préférée pour l’extraction quand elle est connue. |
+| `textFormat` | Format demandé pour `fullText` : texte brut, Markdown ou HTML. |
+| `scannedDocumentMode` | Traitement demandé pour une image ou un document scanné : détection seule, OCR, pages rendues en images, ou les deux. Par défaut : `detect_only`. |
+
+Valeurs de `scannedDocumentMode` :
+
+| Valeur | Comportement |
+|---|---|
+| `detect_only` | S1 signale que la source est scannée ou majoritairement scannée, sans faire d’OCR et sans retourner les pages comme images. |
+| `ocr` | S1 tente de produire du texte exploitable à partir de l’image ou du document scanné. |
+| `page_images` | S1 retourne les pages ou zones scannées comme assets image, sans exiger de texte reconnu. |
+| `ocr_and_page_images` | S1 retourne le texte reconnu quand il existe et les pages ou zones scannées comme assets image. |
+
+Les sorties demandées déterminent les traitements nécessaires :
+
+- `fullText` est la représentation texte principale du document préparé ;
+- `blocks` est une structuration optionnelle rattachée au `fullText` ;
+- si `outputs` contient `blocks`, S1 retourne aussi `fullText` et `fullTextFormat` ;
+- si `outputs` contient `fullText`, le `fullText` retourné doit contenir les références aux assets présents dans le flux documentaire ;
+- si `outputs` contient `fullText` et que le `fullText` référence des assets, S1 retourne automatiquement les entrées `assets` nécessaires, même si `assets` n’a pas été demandé explicitement ;
+- si une source audio ou vidéo demande `fullText`, S1 produit une transcription horodatée ;
+- si une image ou un PDF scanné demande `fullText`, S1 suit `scannedDocumentMode` pour savoir s’il doit faire de l’OCR, retourner les pages en images, ou les deux ;
+- si `scannedDocumentMode` est absent, S1 utilise `detect_only` comme comportement par défaut pour une image ou un document scanné ;
+- si `scannedDocumentMode` vaut `detect_only`, S1 signale l’état scanné dans `processingLimits` sans produire de texte OCR ni d’assets de pages ;
+- si `scannedDocumentMode` vaut `page_images`, S1 retourne les pages ou zones scannées comme assets image et ne garantit pas de `fullText` textuel ;
+- si `assets` est demandé, S1 retourne les fichiers, médias ou ressources référencées quand ils existent ;
+- quand un asset est présent dans le flux documentaire et que `fullText` est demandé, S1 insère dans `fullText` une référence stable vers l’asset ;
+- quand `fullText` contient une référence à un asset, S1 retourne l’entrée `assets` correspondante pour que la référence soit résoluble ;
+- les repères d’origine sont retournés quand ils existent dans les sorties concernées.
+
+## Références d’assets dans `fullText`
+
+Quand `fullText` contient une image ou un asset extrait, S1 utilise l’identifiant stable de l’asset.
+
+| Format demandé | Représentation dans `fullText` |
+|---|---|
+| `plain` | `[asset:image:asset_001]` |
+| `markdown` | `![Légende ou image](asset://asset_001)` |
+| `html` | `<img src="asset://asset_001" alt="Légende ou image">` |
+
+La même valeur `assetId` est utilisée dans :
+
+- le bloc documentaire correspondant ;
+- l’entrée correspondante dans `assets` ;
+- la référence insérée dans `fullText`.
+
+`sourceRef` localise l’asset dans la source originale. `fullTextRange` localise la référence à l’asset dans le `fullText` retourné.
 
 ## Sortie attendue
 
 ```ts
 {
   documentId: string,
-  sourceType: "pdf" | "doc" | "docx" | "web" | "text" | "audio" | "video" | "image" | "book",
+  sourceType: "pdf" | "doc" | "docx" | "web" | "text" | "audio" | "video" | "image" | "book" | "other",
   metadata: {
     title?: string,
     author?: string,
@@ -92,25 +158,150 @@ POST /document/prepare
     durationSec?: number,
     wordCount?: number
   },
-  text?: string,
+  fullText?: string,
+  fullTextFormat?: "plain" | "markdown" | "html",
   blocks?: Array<{
     blockId: string,
-    kind: "title" | "paragraph" | "list" | "table" | "image" | "transcript",
+    order: number,
+    kind:
+      | "cover"
+      | "title"
+      | "chapter_title"
+      | "section_title"
+      | "paragraph"
+      | "list"
+      | "table"
+      | "quote"
+      | "footnote"
+      | "bibliography"
+      | "appendix"
+      | "page_break"
+      | "image"
+      | "transcript"
+      | "other",
     text?: string,
-    sourceRef?: object
+    fullTextRange?: {
+      start: number,
+      end: number,
+      unit: "character",
+      format: "plain" | "markdown" | "html"
+    },
+    assetId?: string,
+    sourceRef?: SourceRef
   }>,
-  visibleStructure?: Array<{
-    title: string,
+  assets?: Array<{
+    assetId: string,
+    kind: "image" | "audio" | "video" | "document" | "external_url" | "other",
+    role?: "embedded_asset" | "page_image" | "external_reference" | "source_snapshot" | "other",
+    mimeType?: string,
+    filename?: string,
+    url?: string,
+    caption?: string,
+    sourceRef?: SourceRef
+  }>,
+  tableOfContents?: Array<{
+    title?: string,
+    kind: "cover" | "chapter" | "section" | "page" | "appendix" | "timestamp_segment" | "other",
     level?: number,
-    sourceRef?: object
+    blockId?: string,
+    sourceRef?: SourceRef
   }>,
   processingLimits: Array<{
     code: string,
     message: string,
-    sourceRef?: object
+    sourceRef?: SourceRef
   }>
 }
+
+type SourceRef = {
+  page?: number,
+  index?: number,
+  url?: string,
+  timestampStartSec?: number,
+  timestampEndSec?: number,
+  area?: string
+}
 ```
+
+## Paramètres de sortie
+
+| Paramètre | Description |
+|---|---|
+| `documentId` | Identifiant stable du document préparé par S1. |
+| `sourceType` | Type de source reconnu : PDF, DOC/DOCX, page web, texte, audio, vidéo, image, livre ou autre type supporté. |
+| `metadata` | Métadonnées disponibles dans la source ou déduites techniquement : titre, auteur, langue, nombre de pages, durée ou nombre de mots. |
+| `fullText` | Texte complet extrait et normalisé dans le format demandé. C’est la sortie principale. Quand un asset est présent dans le flux documentaire, `fullText` contient une référence stable à l’asset correspondant. |
+| `fullTextFormat` | Format réel de `fullText` : texte brut, Markdown ou HTML. |
+| `blocks` | Découpage documentaire optionnel du `fullText` en éléments stables : titres, chapitres, paragraphes, listes, tableaux, assets, transcription ou autre bloc. |
+| `blocks.blockId` | Identifiant stable d’un bloc documentaire. |
+| `blocks.order` | Position du bloc dans l’ordre documentaire retourné. |
+| `blocks.kind` | Type documentaire du bloc. La valeur `other` est utilisée quand le bloc ne correspond à aucun type prévu. |
+| `blocks.text` | Texte du bloc quand le bloc contient du texte. |
+| `blocks.fullTextRange` | Position du contenu du bloc dans `fullText`, quand `fullText` et `blocks` sont retournés ensemble et que la position peut être déterminée. Pour un asset, cette plage correspond à la référence `asset://...` ou `[asset:...]` insérée dans `fullText`. |
+| `blocks.assetId` | Identifiant de l’asset associé au bloc, par exemple une image extraite ou une vidéo référencée. |
+| `blocks.sourceRef` | Repère d’origine du bloc dans la source originale. Le format est défini par `SourceRef`. |
+| `assets` | Ressources extraites ou référencées dans la source, par exemple image, audio, vidéo, document ou URL externe. |
+| `assets.assetId` | Identifiant stable de l’asset. |
+| `assets.kind` | Type d’asset. La valeur `external_url` est utilisée pour une ressource distante référencée par URL. La valeur `other` est utilisée si l’asset ne correspond pas à un type prévu. |
+| `assets.role` | Fonction de l’asset dans la sortie S1. Le rôle explique pourquoi l’asset est présent, indépendamment de son type. |
+| `assets.mimeType` | Type MIME de l’asset quand il est connu. |
+| `assets.filename` | Nom de fichier proposé pour l’asset extrait quand il est disponible. |
+| `assets.url` | URL de l’asset quand la ressource est distante ou référencée sans être copiée dans la réponse. |
+| `assets.caption` | Légende ou texte associé à l’asset quand cette information existe explicitement dans la source. |
+| `assets.sourceRef` | Repère d’origine de l’asset dans la source originale. Le format est défini par `SourceRef`. |
+| `tableOfContents` | Sommaire ou navigation structurée de la source. |
+| `tableOfContents.title` | Titre affichable de l’entrée de sommaire quand il existe. |
+| `tableOfContents.kind` | Type d’entrée de sommaire. La valeur `other` est utilisée quand l’entrée ne correspond à aucun type prévu. |
+| `tableOfContents.level` | Niveau hiérarchique de l’entrée quand il existe. |
+| `tableOfContents.blockId` | Bloc documentaire correspondant à l’entrée de sommaire quand ce lien peut être établi. |
+| `tableOfContents.sourceRef` | Repère d’origine de l’entrée de sommaire. Le format est défini par `SourceRef`. |
+| `processingLimits` | Limites techniques rencontrées pendant la préparation. |
+| `processingLimits.code` | Code stable de limite technique. |
+| `processingLimits.message` | Message lisible décrivant la limite rencontrée. |
+| `processingLimits.sourceRef` | Repère d’origine concerné par la limite quand il existe. Le format est défini par `SourceRef`. |
+
+## Format `SourceRef`
+
+`SourceRef` indique où se trouve un élément dans la source originale. Le format reste volontairement simple.
+
+| Champ | Description |
+|---|---|
+| `page` | Page concernée quand la source est paginée. |
+| `index` | Position de l’élément dans la page ou dans la source : paragraphe, image, tableau, bloc ou segment. |
+| `url` | URL d’origine quand la source ou l’élément vient du web. |
+| `timestampStartSec` / `timestampEndSec` | Début et fin en secondes pour une source audio ou vidéo. |
+| `area` | Zone ou repère visuel simple quand il est utile, par exemple `haut de page`, `colonne droite`, `zone centrale`. |
+
+Exemples :
+
+```ts
+{ page: 12, index: 3 }
+{ page: 12, index: 1, area: "image au centre de la page" }
+{ url: "https://example.com/article" }
+{ timestampStartSec: 42.5, timestampEndSec: 58.0 }
+{ page: 3, area: "colonne droite" }
+```
+
+## Rôles d’assets
+
+| Rôle | Description |
+|---|---|
+| `embedded_asset` | Ressource présente à l’intérieur de la source, par exemple une image dans un PDF, un schéma dans un DOCX ou une vidéo intégrée dans une page web. |
+| `page_image` | Image générée par S1 pour représenter une page ou une zone scannée. Elle sert à conserver une version visuelle exploitable du document scanné. |
+| `external_reference` | Ressource externe pointée par une URL dans la source, par exemple une vidéo YouTube, un fichier distant ou une image hébergée ailleurs. |
+| `source_snapshot` | Copie ou représentation conservée de la source originale, par exemple le fichier PDF d’entrée ou une capture de page web. |
+| `other` | Rôle non couvert par les valeurs précédentes. |
+
+Codes de limites techniques attendus :
+
+| Code | Signification |
+|---|---|
+| `SCANNED_DOCUMENT_DETECTED` | La source est scannée ou majoritairement scannée, sans traitement OCR ni rendu image demandé. |
+| `OCR_PARTIAL` | Le texte OCR a été reconnu partiellement. |
+| `OCR_UNAVAILABLE` | L’OCR n’a pas pu être effectué. |
+| `TRANSCRIPTION_PARTIAL` | La transcription audio ou vidéo est partielle. |
+| `UNREADABLE_ZONE` | Une zone de la source est illisible. |
+| `UNSUPPORTED_FORMAT` | Le format de source n’est pas supporté. |
 
 ## User stories détaillées
 
@@ -118,7 +309,7 @@ POST /document/prepare
 
 ### S1-E1-US1 — Recevoir une source brute
 
-En tant que consommateur d’API, je veux envoyer un fichier, une URL ou un texte afin d’obtenir un document préparé.
+En tant que consommateur d’API, je veux envoyer un fichier, une URL, un texte, une image, un audio ou une vidéo afin d’obtenir un document préparé.
 
 **Règles**
 
@@ -146,7 +337,7 @@ En tant que consommateur d’API, je veux recevoir un état clair quand la sourc
 
 ### S1-E2-US1 — Extraire le texte exploitable
 
-En tant que consommateur d’API, je veux récupérer le texte lisible d’une source afin de pouvoir l’afficher ou l’envoyer à un module d’analyse.
+En tant que consommateur d’API, je veux récupérer le texte lisible d’une source afin de pouvoir l’afficher, le rechercher ou le traiter.
 
 **Critères d’acceptation**
 
@@ -161,36 +352,49 @@ En tant que consommateur d’API, je veux recevoir un texte stable afin que les 
 **Critères d’acceptation**
 
 - Le texte est retourné dans un format stable.
+- Le format de texte demandé est respecté quand il est supporté : texte brut, Markdown ou HTML.
+- Le Markdown conserve l’organisation documentaire visible avec des titres, listes, tableaux et paragraphes.
+- Le HTML conserve l’organisation documentaire visible avec des balises structurantes simples.
+- Les assets présents dans le flux documentaire sont représentés dans `fullText` par une référence stable à leur `assetId`.
+- Si `fullText` référence un asset, l’entrée correspondante est retournée dans `assets`.
 - Les tableaux ou listes détectables sont représentés de manière lisible.
-- Le résultat conserve les références source disponibles.
+- Le résultat conserve les repères d’origine disponibles.
 
-## S1-E3 — Blocs citables et références
+## S1-E3 — Blocs documentaires et repères d’origine
 
-### S1-E3-US1 — Produire des blocs citables
+### S1-E3-US1 — Produire des blocs documentaires
 
-En tant que consommateur d’API, je veux recevoir des blocs stables afin de relier un contenu dérivé à un passage précis.
+En tant que consommateur d’API, je veux recevoir des blocs documentaires stables afin de manipuler le contenu sans perdre son organisation d’origine.
 
 **Critères d’acceptation**
 
 - Chaque bloc possède un identifiant stable.
-- Chaque bloc indique son type.
-- Un bloc peut porter une référence source.
+- Chaque bloc possède un ordre explicite dans le document préparé.
+- Chaque bloc indique son type documentaire : couverture, titre, titre de chapitre, titre de section, paragraphe, liste, tableau, citation, note, bibliographie, annexe, saut de page, image ou transcription.
+- Les blocs sont rattachés au `fullText` retourné.
+- Un bloc peut porter un repère d’origine.
+- Le découpage suit la structure documentaire observable de la source.
+- Un bloc indique sa position dans le `fullText` avec `fullTextRange` quand cette position peut être déterminée.
+- Pour un bloc associé à un asset, `fullTextRange` indique la position de la référence à l’asset dans le `fullText`.
+- `fullTextRange.start` est inclusif et `fullTextRange.end` est exclusif.
+- `fullTextRange.format` correspond au format exact du `fullText` retourné.
 
-### S1-E3-US2 — Détecter la structure visible
+### S1-E3-US2 — Produire le sommaire
 
-En tant que consommateur d’API, je veux récupérer la structure visible d’une source afin d’en comprendre l’organisation documentaire.
+En tant que consommateur d’API, je veux récupérer le sommaire d’une source afin de naviguer dans son organisation observable.
 
 **Critères d’acceptation**
 
 - Les titres et niveaux visibles sont retournés quand ils existent.
-- Les pages, sections ou horodatages disponibles sont conservés comme références.
-- La structure visible ne transforme pas la source en plan pédagogique.
+- Les pages, sections ou horodatages disponibles sont conservés comme repères d’origine.
+- Le sommaire reprend l’organisation observée dans la source.
+- Une entrée de sommaire peut référencer le bloc documentaire correspondant avec `blockId`.
 
 ## S1-E4 — Sources multimodales et limites techniques
 
 ### S1-E4-US1 — Préparer une source audio ou vidéo
 
-En tant que consommateur d’API, je veux recevoir une transcription horodatée afin de traiter un média comme un document textuel.
+En tant que consommateur d’API, je veux envoyer une source audio ou vidéo afin de recevoir une transcription horodatée.
 
 **Critères d’acceptation**
 
@@ -198,12 +402,21 @@ En tant que consommateur d’API, je veux recevoir une transcription horodatée 
 - Les blocs peuvent contenir des horodatages.
 - Les limites de transcription sont retournées.
 
-### S1-E4-US2 — Préparer une image ou un PDF scanné
+### S1-E4-US2 — Préparer les images, PDF scannés et ressources visuelles
 
-En tant que consommateur d’API, je veux récupérer le texte lisible d’une image ou d’un PDF scanné.
+En tant que consommateur d’API, je veux récupérer les images, ressources visuelles et texte lisible issus d’une image, d’un PDF scanné ou d’une source contenant des médias.
 
 **Critères d’acceptation**
 
-- Le texte reconnu est retourné quand il existe.
+- Les images ou ressources détectées sont retournées comme assets.
+- Chaque asset retourné possède un identifiant stable.
+- Le même `assetId` est utilisé dans `assets`, dans le bloc correspondant et dans la référence insérée dans `fullText` quand `fullText` est demandé.
+- Chaque asset retourné conserve son repère d’origine quand il existe.
+- Une légende présente dans la source peut être retournée avec l’asset.
+- Une vidéo ou ressource distante peut être retournée comme asset avec une URL.
+- Si `scannedDocumentMode` vaut `detect_only`, S1 signale que la source est scannée ou majoritairement scannée sans lancer d’OCR ni produire d’assets de pages.
+- Si `scannedDocumentMode` vaut `ocr`, le texte reconnu est retourné quand il existe.
+- Si `scannedDocumentMode` vaut `page_images`, les pages ou zones scannées sont retournées comme assets image avec le rôle `page_image`.
+- Si `scannedDocumentMode` vaut `ocr_and_page_images`, le texte reconnu et les pages ou zones scannées sont retournés quand ils existent.
 - Les zones illisibles sont signalées dans les limites techniques.
 - Le résultat conserve la source originale.
