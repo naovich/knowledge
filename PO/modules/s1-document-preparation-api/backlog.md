@@ -227,7 +227,7 @@ type SourceRef = {
 
 | Paramètre | Description |
 |---|---|
-| `documentId` | Identifiant stable du document préparé par S1. |
+| `documentId` | Identifiant stable du document préparé par S1, dérivé de manière déterministe de la source et des options de traitement : un même appel produit le même `documentId`. |
 | `sourceType` | Type de source reconnu : PDF, DOC/DOCX, page web, texte, audio, vidéo, image, livre ou autre type supporté. |
 | `metadata` | Métadonnées disponibles dans la source ou déduites techniquement : titre, auteur, langue, nombre de pages, durée ou nombre de mots. |
 | `fullText` | Texte complet extrait et normalisé dans le format demandé. C’est la sortie principale. Quand un asset est présent dans le flux documentaire, `fullText` contient une référence stable à l’asset correspondant. |
@@ -271,6 +271,8 @@ type SourceRef = {
 | `url` | URL d’origine quand la source ou l’élément vient du web. |
 | `timestampStartSec` / `timestampEndSec` | Début et fin en secondes pour une source audio ou vidéo. |
 | `area` | Zone ou repère visuel simple quand il est utile, par exemple `haut de page`, `colonne droite`, `zone centrale`. |
+
+Quand la source ne possède pas de repère d’origine pertinent, par exemple `kind: "text"` brut sans URL ni pagination, `sourceRef` peut être absent.
 
 Exemples :
 
@@ -330,7 +332,7 @@ En tant que consommateur d’API, je veux recevoir un état clair quand la sourc
 **Critères d’acceptation**
 
 - Une source vide retourne une erreur structurée.
-- Un format non supporté retourne une erreur structurée.
+- Un format non supporté retourne une réponse contenant `UNSUPPORTED_FORMAT` dans `processingLimits`.
 - Une source partiellement exploitable retourne les données disponibles et les limites techniques associées.
 
 ## S1-E2 — Extraction et normalisation
@@ -342,8 +344,6 @@ En tant que consommateur d’API, je veux récupérer le texte lisible d’une s
 **Critères d’acceptation**
 
 - Le texte extrait respecte l’ordre de lecture principal.
-- Les artefacts techniques détectables sont limités.
-- Le texte extrait peut être utilisé sans ouvrir la source originale.
 
 ### S1-E2-US2 — Normaliser le texte
 
