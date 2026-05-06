@@ -49,10 +49,20 @@ Le résultat attendu est un document stable, lisible, structuré et traçable, u
 | S1-E3 | Blocs documentaires et repères d’origine | Découper le contenu selon la structure documentaire observable et localiser les blocs dans la source. |
 | S1-E4 | Sources multimodales et limites techniques | Gérer OCR, transcription, erreurs partielles et formats difficiles. |
 
+## API HTTP et sécurité
+
+| Élément | Décision |
+|---|---|
+| Versionnement | URI versionnée. Toutes les routes S1 sont préfixées par `/v1`. |
+| Content-Type acceptés en requête | `application/json` (source en URL, texte ou bytes Base64) et `multipart/form-data` (upload binaire direct pour fichiers, images, audios, vidéos). |
+| Content-Type retourné en réponse | `application/json`. |
+| Sécurité | API privée. La stratégie d’authentification (JWT, API key) sera précisée dans une phase ultérieure. En phase de développement, l’API peut être accessible sans authentification ou via un mécanisme provisoire. |
+| Langue de la spec OpenAPI | Anglais pour les noms de routes, paramètres, descriptions et codes. Les valeurs `language` suivent la convention BCP 47 (`en`, `fr`, `en-US`, etc.). |
+
 ## Contrat API principal
 
 ```ts
-POST /document/prepare
+POST /v1/document/prepare
 {
   source:
     | { kind: "file"; bytes: Base64; mimeType: string; filename: string }
@@ -73,10 +83,13 @@ POST /document/prepare
       | "all"
     >,
     textFormat?: "plain" | "markdown" | "html",
-    scannedDocumentMode?: "detect_only" | "ocr" | "page_images" | "ocr_and_page_images"
+    scannedDocumentMode?: "detect_only" | "ocr" | "page_images" | "ocr_and_page_images",
+    assetDelivery?: "inline" | "metadata_only"
   }
 }
 ```
+
+L’équivalent `multipart/form-data` accepte une partie `source` (champ JSON décrivant `kind`, `mimeType`, `filename`, `url` ou `text`), une partie `file` (binaire) quand le `kind` correspond à un upload, et une partie `options` (champ JSON optionnel).
 
 ## Options de sortie
 
@@ -99,6 +112,16 @@ Si `outputs` est absent, S1 retourne toutes les sorties qu’il peut produire po
 | `language` | Langue attendue ou préférée pour l’extraction quand elle est connue. |
 | `textFormat` | Format demandé pour `fullText` : texte brut, Markdown ou HTML. |
 | `scannedDocumentMode` | Traitement demandé pour une image ou un document scanné : détection seule, OCR, pages rendues en images, ou les deux. Par défaut : `detect_only`. |
+| `assetDelivery` | Mode de livraison des assets binaires extraits par S1. Valeurs : `inline` (bytes en Base64 dans la réponse) ou `metadata_only` (réponse sans bytes, uniquement les métadonnées de l’asset). Par défaut : `inline`. |
+
+Valeurs de `assetDelivery` :
+
+| Valeur | Comportement |
+|---|---|
+| `inline` | Les assets binaires extraits par S1 sont retournés avec leurs bytes en Base64 dans `assets[].bytes`. La réponse est auto-suffisante : le client peut afficher ou exploiter le contenu sans appel supplémentaire. |
+| `metadata_only` | Les assets binaires extraits ne contiennent pas de bytes. Seuls `assetId`, `mimeType`, `filename`, `caption`, `sourceRef` et le rôle sont retournés. Le client qui souhaite les bytes peut re-soumettre la source à S1 (le `documentId` déterministe garantit la cohérence). |
+
+`assetDelivery` n’affecte pas les assets référencés par URL externe (rôle `external_reference`) : ils sont retournés via `assets[].url` indépendamment du mode.
 
 Valeurs de `scannedDocumentMode` :
 
@@ -130,11 +153,13 @@ Les sorties demandées déterminent les traitements nécessaires :
 
 Quand `fullText` contient une image ou un asset extrait, S1 utilise l’identifiant stable de l’asset.
 
-| Format demandé | Représentation dans `fullText` |
-|---|---|
-| `plain` | `[asset:image:asset_001]` |
-| `markdown` | `![Légende ou image](asset://asset_001)` |
-| `html` | `<img src="asset://asset_001" alt="Légende ou image">` |
+| Format demandé | Représentation sans légende source | Représentation avec légende source |
+|---|---|---|
+| `plain` | `[asset:image:asset_001]` | `[asset:image:asset_001]` |
+| `markdown` | `![](asset://asset_001)` | `![Légende source](asset://asset_001)` |
+| `html` | `<img src="asset://asset_001" alt="">` | `<img src="asset://asset_001" alt="Légende source">` |
+
+S1 n’invente pas de légende. Si la source ne fournit pas de légende explicite pour l’asset, l’`alt` Markdown ou HTML est vide. La légende reste retournée séparément dans `assets[].caption` quand elle existe, pour que le client choisisse comment l’afficher.
 
 La même valeur `assetId` est utilisée dans :
 
@@ -195,6 +220,7 @@ La même valeur `assetId` est utilisée dans :
     role?: "embedded_asset" | "page_image" | "external_reference" | "source_snapshot" | "other",
     mimeType?: string,
     filename?: string,
+    bytes?: Base64,
     url?: string,
     caption?: string,
     sourceRef?: SourceRef
@@ -246,7 +272,8 @@ type SourceRef = {
 | `assets.role` | Fonction de l’asset dans la sortie S1. Le rôle explique pourquoi l’asset est présent, indépendamment de son type. |
 | `assets.mimeType` | Type MIME de l’asset quand il est connu. |
 | `assets.filename` | Nom de fichier proposé pour l’asset extrait quand il est disponible. |
-| `assets.url` | URL de l’asset quand la ressource est distante ou référencée sans être copiée dans la réponse. |
+| `assets.bytes` | Bytes de l’asset binaire encodés en Base64. Présent uniquement pour les assets binaires extraits par S1 (rôles `embedded_asset`, `page_image`, `source_snapshot`) et seulement quand `assetDelivery` vaut `inline`. |
+| `assets.url` | URL de l’asset quand la ressource est distante ou référencée sans être copiée dans la réponse. Utilisé pour les assets référencés par URL externe (rôle `external_reference`). |
 | `assets.caption` | Légende ou texte associé à l’asset quand cette information existe explicitement dans la source. |
 | `assets.sourceRef` | Repère d’origine de l’asset dans la source originale. Le format est défini par `SourceRef`. |
 | `tableOfContents` | Sommaire ou navigation structurée de la source. |
@@ -259,6 +286,16 @@ type SourceRef = {
 | `processingLimits.code` | Code stable de limite technique. |
 | `processingLimits.message` | Message lisible décrivant la limite rencontrée. |
 | `processingLimits.sourceRef` | Repère d’origine concerné par la limite quand il existe. Le format est défini par `SourceRef`. |
+
+## Identifiants
+
+| Identifiant | Format | Portée | Détermination |
+|---|---|---|---|
+| `documentId` | Hash hexadécimal de 16 caractères (SHA-256 tronqué) | Globale | Calculé de manière déterministe à partir de la source et des options de traitement. Un même appel produit le même `documentId`. |
+| `blockId` | `b{ordre:04d}` (par exemple `b0001`, `b0042`) | Locale au document | Suit l’ordre du bloc dans la sortie. Stable pour un même `documentId`. |
+| `assetId` | `a{ordre:03d}` (par exemple `a001`, `a042`) | Locale au document | Suit l’ordre d’apparition de l’asset dans la sortie. Stable pour un même `documentId`. |
+
+Les `blockId` et `assetId` ne sont pas globalement uniques : ils n’ont de sens que dans le contexte du `documentId` qui les retourne. La combinaison `(documentId, blockId)` ou `(documentId, assetId)` est, elle, unique.
 
 ## Format `SourceRef`
 
@@ -304,6 +341,48 @@ Codes de limites techniques attendus :
 | `TRANSCRIPTION_PARTIAL` | La transcription audio ou vidéo est partielle. |
 | `UNREADABLE_ZONE` | Une zone de la source est illisible. |
 | `UNSUPPORTED_FORMAT` | Le format de source n’est pas supporté. |
+
+## Codes HTTP de réponse
+
+| Code | Quand | Exemple |
+|---|---|---|
+| `200 OK` | La préparation a été effectuée, même partiellement. Les éventuelles dégradations sont signalées dans `processingLimits`. | OCR partiel, format de source non supporté (`UNSUPPORTED_FORMAT`), zone illisible, transcription partielle. |
+| `400 Bad Request` | La requête est invalide côté client. | `source` absente, `kind` inconnu, JSON malformé, `bytes` vides ou tronqués. |
+| `413 Payload Too Large` | Le payload dépasse la taille maximale acceptée. | Fichier au-delà de la limite serveur. |
+| `415 Unsupported Media Type` | Le `Content-Type` HTTP de la requête n’est pas géré. Concerne le transport HTTP, pas le `mimeType` de la source. | Le client envoie autre chose que `application/json` ou `multipart/form-data`. |
+| `500 Internal Server Error` | Erreur serveur non récupérable. | Bug, dépendance externe en panne. |
+
+Un format de source non géré (`mimeType` non reconnu par S1) reste un cas `200` avec `UNSUPPORTED_FORMAT` dans `processingLimits`. Il ne déclenche pas un `415`.
+
+## Schéma d’erreur
+
+Toute réponse HTTP non-200 utilise le même schéma d’erreur.
+
+```ts
+{
+  error: {
+    code: string,
+    message: string,
+    details?: object
+  }
+}
+```
+
+| Champ | Description |
+|---|---|
+| `error.code` | Code stable identifiant l’erreur, en `UPPER_SNAKE_CASE`. Cohérent avec les codes utilisés dans `processingLimits` quand un même cas peut apparaître à la fois en limite et en erreur. |
+| `error.message` | Message lisible décrivant l’erreur. Destiné au diagnostic, pas à l’affichage utilisateur final. |
+| `error.details` | Objet libre, optionnel, contenant un contexte supplémentaire spécifique à l’erreur (champ fautif, taille reçue, raison précise, etc.). |
+
+Codes d’erreur attendus :
+
+| Code | Code HTTP | Signification |
+|---|---|---|
+| `EMPTY_SOURCE` | 400 | La source fournie est vide ou ne contient pas de contenu exploitable. |
+| `INVALID_REQUEST` | 400 | La requête est mal formée ou un champ obligatoire est manquant ou invalide. |
+| `PAYLOAD_TOO_LARGE` | 413 | Le payload dépasse la taille maximale acceptée. |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | Le `Content-Type` HTTP n’est pas géré. |
+| `INTERNAL_ERROR` | 500 | Erreur serveur non récupérable. |
 
 ## User stories détaillées
 
