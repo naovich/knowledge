@@ -139,6 +139,31 @@ async function browserChecks(){
     await expect(panel().getByText('Module 1 : Module partiel',{exact:true})).toBeVisible();
     assert.deepEqual((await load(path)).filter(n=>n.kind==='module').map(n=>n.id),modules.toReversed());
     console.log('Chrome structure: create nested and partial nodes, duplicate labels discernible, reorder survives reload, stale mutation alerts and reloads actual order.');
+    const top=page.getByRole('heading',{name:course.name,exact:true}).locator('..');
+    await top.getByRole('button',{name:'Modifier le cours'}).click();
+    const courseEditor=page.getByRole('region',{name:'Édition du cours'});
+    await courseEditor.getByLabel('Niveau cible').selectOption('advanced');
+    await expect.poll(async()=>(await json(courseRoot(domain.id)+'/'+course.id,200)).course.level).toBe('advanced');
+    const changed=[['Module 1 : Module partiel','module','du module'],
+      ['Chapitre 1 : Saisons','chapter','du chapitre'],['Section 1 : Observation','section','de la section']];
+    const original=await load(path);
+    for(const [name,kind,label] of changed){
+      const suffix=kind==='module'?'le module':kind==='chapter'?'le chapitre':'la section';
+      await row(name).getByRole('button',{name:'Modifier '+suffix}).click();
+      const editor=panel().getByRole('region',{name:'Édition '+label}).first();
+      const input=editor.getByLabel('Description',{exact:true});
+      const newDescription='Description persistée '+kind;
+      await input.fill(newDescription);
+      await expect.poll(async()=>(await load(path)).some(node=>node.kind===kind&&node.description===newDescription)).toBe(true);
+      await expect(editor.getByRole('status')).toContainText('enregistr', {ignoreCase:true});
+      if(kind==='section')await expect(editor.getByLabel('Objectif',{exact:true})).toHaveCount(0);
+    }
+    const edited=await load(path);
+    assert.deepEqual(edited.map(n=>[n.id,n.parentId,n.position]),original.map(n=>[n.id,n.parentId,n.position]));
+    await page.reload();
+    await openStructure();
+    await expect(panel().getByText('Description persistée section',{exact:true})).toBeVisible();
+    console.log('Chrome hierarchy edition: course level, module/chapter/section autosave, reload, unchanged order and parent.');
   }finally{await session.close();await browser.close();}
 }
 await apiChecks();
