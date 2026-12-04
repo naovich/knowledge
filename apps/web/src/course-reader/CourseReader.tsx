@@ -6,6 +6,7 @@ import { targetLevels } from '../domains/course-model';
 import { markAsRead,orderedTree,readCourse,selectionPath,type ReaderScope,type ReaderSearch,type ReadingTarget } from './model';
 import './reader.css';
 import {StudyNotesPanel} from './StudyNotesPanel';
+import {NotionLearningEvidence} from './NotionLearningEvidence';
 import {NotionStudyCard} from './NotionStudyCard';
 import {CourseMindMap} from '../course-mind-map/CourseMindMap';
 import {blockAnchor,courseBranches,notionBranches} from '../course-mind-map/model';
@@ -29,14 +30,14 @@ function outline(tree:ReturnType<typeof orderedTree>,scope:ReaderScope,selected:
   </li>)}</ol>;
 }
 
-function ReadingMark({target}:{target:ReadingTarget}){
+function ReadingMark({target,onRecorded}:{target:ReadingTarget;onRecorded?:()=>void}){
   const [state,setState]=useState<'ready'|'busy'|'done'>('ready'),[error,setError]=useState('');
   const active=useRef<AbortController|null>(null);
   useEffect(()=>()=>{active.current?.abort();},[]);
   async function submit(){
     if(active.current||state==='done')return;
     const abort=new AbortController();active.current=abort;setError('');setState('busy');
-    try{await markAsRead(target,abort.signal);if(!abort.signal.aborted)setState('done');}
+    try{await markAsRead(target,abort.signal);if(!abort.signal.aborted){setState('done');onRecorded?.();}}
     catch(cause){if(!abort.signal.aborted){setError(failure(cause));setState('ready');}}
     finally{if(active.current===abort)active.current=null;}
   }
@@ -64,6 +65,8 @@ function Block({block}:{block:NotionBlock}){
 function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;scope:ReaderScope;sectionId:string;focus:boolean;fiche?:boolean}){
   const id=useId();
   const heading=useRef<HTMLHeadingElement>(null);
+  const [evidenceVersion,setEvidenceVersion]=useState(0);
+  const target={...scope,kind:'notion' as const,sectionId,notionId:notion.id};
   const hash=useLocation({select:location=>location.hash});
   useEffect(()=>{
     const target=!fiche&&/^notion-reading-block-[0-9]+$/u.test(hash)?document.getElementById(hash):null;
@@ -92,8 +95,9 @@ function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;sc
         :!focus&&<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,fiche:true}}>Consulter en mode fiche</ReaderLink>}
       <Link to={editorRoute} params={{...scope,sectionId,notionId:notion.id}}>Ouvrir l’éditeur de cette notion</Link>
       {!focus&&!fiche&&<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,focus:true}}>Se concentrer sur cette notion</ReaderLink>}
-      <ReadingMark key={notion.id} target={{...scope,kind:'notion',sectionId,notionId:notion.id}}/>
+      <ReadingMark key={notion.id} target={target} onRecorded={()=>setEvidenceVersion(version=>version+1)}/>
     </div>
+    <NotionLearningEvidence key={notion.id} target={target} version={evidenceVersion}/>
     <StudyNotesPanel key={notion.id} target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name}/>
   </article>;
 }
