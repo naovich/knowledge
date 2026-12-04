@@ -1,7 +1,7 @@
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
-import {errorMessage,importPdf,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
+import {errorMessage,importPdf,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
 import './style.css';
 
@@ -229,6 +229,9 @@ function SourceDetail(){
 function DocumentReader({id,scope}:{id:string;scope:string}){
   const [doc,setDoc]=useState<Load<Source>>({state:'loading'});
   const [reload,setReload]=useState(0),[preparing,setPreparing]=useState(false),[failure,setFailure]=useState('');
+  const [outline,setOutline]=useState<'summary'|'consult'|'ignored'>('summary');
+  const [outlineFocus,setOutlineFocus]=useState(0);
+  const outlineHeading=useRef<HTMLHeadingElement>(null),detectButton=useRef<HTMLButtonElement>(null);
   const refreshList=useContext(refreshContext);
   const alive=useRef(false);
   const heading=useRef<HTMLHeadingElement>(null);
@@ -246,16 +249,31 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
   },[id,scope,reload]);
   const loaded=doc.state==='ready';
   useEffect(()=>{if(loaded)heading.current?.focus({preventScroll:true});},[loaded]);
+  useEffect(()=>{if(outlineFocus)outlineHeading.current?.focus();},[outlineFocus]);
   async function retry(){
     if(preparing)return;
     setFailure('');
     setPreparing(true);
     try{
       const result=await prepareSource(id);
-      if(alive.current)setDoc({state:'ready',value:result});
+      if(alive.current){
+        if(scope&&result.context!==scope)setDoc({state:'error',message:'Cette source ne fait pas partie du contexte affiché.'});
+        else setDoc({state:'ready',value:result});
+      }
       refreshList();
     }catch(error){if(alive.current)setFailure(errorMessage(error));}
     finally{if(alive.current)setPreparing(false);}
+  }
+  async function detectOutline(force=false){
+    if(doc.state!=='ready'||preparing)return;
+    const needsPreparation=force||!doc.value.prepared;
+    setOutline('consult');
+    if(needsPreparation)await retry();
+    if(alive.current)setOutlineFocus(count=>count+1);
+  }
+  function ignoreOutline(){
+    setOutline('ignored');
+    detectButton.current?.focus();
   }
   if(doc.state==='loading')return <section className="panel reader"><Loading>Chargement du document…</Loading></section>;
   if(doc.state==='error')return <section className="panel reader">
@@ -272,6 +290,8 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
       <div className="reader-actions">
         <a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':'Consulter le PDF original'} <Icon kind="external"/></a>
         <button className="secondary" type="button" disabled={preparing} onClick={()=>void retry()}>{preparing?'Préparation en cours…':'Relancer la préparation'}</button>
+        <button className="secondary" type="button" ref={detectButton} aria-controls="plan-source" disabled={preparing}
+          onClick={()=>void detectOutline()}>Détecter les chapitres et sections</button>
       </div>
     </div>
     {preparing&&<Loading>Préparation du document en cours…</Loading>}
@@ -280,6 +300,19 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
     {source.status==='partial'&&<div className="notice notice-warning" role="status">La préparation est partielle. Voici le contenu disponible.</div>}
     {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':'Le PDF original reste consultable.'}</div>}
     {isText&&<OriginalTextPanel id={source.id}/>}
+    {source.prepared||outline!=='summary'?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
+      <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>
+      {outline==='ignored'?<><p className="assist-note">Structure mise de côté pour cette consultation. La source et le résultat S1 sont conservés.</p>
+        <button className="text-button" type="button" onClick={()=>void detectOutline()}>Revoir la structure</button></>:<>
+        <p className="assist-note">Plan transmis par S1. Aucun chapitre ni aucune section du cours n’est créé automatiquement.</p>
+        {preparing&&outline==='consult'&&!source.prepared?<p role="status" className="assist-note">Détection de structure en cours…</p>
+          :<DetectedOutline source={source}/>}
+        {outline==='consult'&&<div className="reader-actions">
+          <button className="secondary" type="button" disabled={preparing} onClick={()=>void detectOutline(true)}>Relancer la détection</button>
+          <button className="text-button" type="button" disabled={preparing} onClick={ignoreOutline}>Ignorer la structure</button>
+        </div>}
+      </>}
+    </section>:null}
     {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared}/>}
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;
@@ -313,8 +346,42 @@ function validPage(page:unknown):page is number{
 function PageReference({id,page}:{id:string;page:unknown}){
   return validPage(page)?<a className="reference" href={sourceOriginal(id,page)} target="_blank" rel="noopener noreferrer">Page {page}<Icon kind="external"/></a>:null;
 }
+type OutlineNode={entry:OutlineEntry;level:number;order:number;children:OutlineNode[]};
+function outlineHierarchy(entries:OutlineEntry[]){
+  const root:OutlineNode[]=[], stack:OutlineNode[]=[];
+  for(const [order,entry] of entries.entries()){
+    const raw=entry.level;
+    const level=typeof raw==='number'&&Number.isSafeInteger(raw)&&raw>0?Math.min(raw,6):1;
+    const node:OutlineNode={entry,level,order,children:[]};
+    while(stack.length&&stack[stack.length-1]!.level>=level)stack.pop();
+    const parent=stack[stack.length-1];
+    (parent?parent.children:root).push(node);
+    stack.push(node);
+  }
+  return root;
+}
+function blockTarget(id:string){return 'source-block-'+encodeURIComponent(id);}
+function DetectedOutline({source}:{source:Source}){
+  const entries=source.prepared?.tableOfContents;
+  if(!entries?.length)return <p className="assist-note">Aucune structure n’a été renvoyée par S1. Tu peux examiner l’original ou relancer la détection.</p>;
+  const blocks=new Set(source.prepared?.blocks?.map(block=>block.blockId));
+  function group(nodes:OutlineNode[]){
+    return <ol className="outline">{nodes.map(({entry,order,children})=>{
+      const type=kindLabels[entry.kind??''];
+      return <li key={order}><div className="outline-entry">
+        <span><strong>{entry.title||type||'Élément sans titre'}</strong>{entry.title&&type&&<small>{type}</small>}</span>
+        {validPage(entry.sourceRef?.page)?<PageReference id={source.id} page={entry.sourceRef.page}/>
+          :entry.blockId&&blocks.has(entry.blockId)?<button className="reference" type="button" onClick={()=>{
+            const target=document.getElementById(blockTarget(entry.blockId!));
+            target?.focus();
+          }}>Consulter le bloc {entry.blockId}</button>:null}
+      </div>{children.length>0&&group(children)}</li>;
+    })}</ol>;
+  }
+  return group(outlineHierarchy(entries));
+}
 function PreparedSections({id,prepared}:{id:string;prepared:PreparedDocument}){
-  const {tableOfContents:table,fullText:text,blocks,processingLimits:limits}=prepared;
+  const {fullText:text,blocks,processingLimits:limits}=prepared;
   const textBox=useRef<HTMLDivElement>(null);
   function rangeIsUsable(range:TextRange|undefined):range is TextRange{
     return !!text&&!!range&&range.unit==='character'&&Number.isSafeInteger(range.start)&&Number.isSafeInteger(range.end)
@@ -340,12 +407,6 @@ function PreparedSections({id,prepared}:{id:string;prepared:PreparedDocument}){
         <PageReference id={id} page={limit.sourceRef?.page}/>
       </li>)}</ul>
     </section>}
-    <section aria-labelledby="plan-titre">
-      <h3 id="plan-titre">Structure détectée</h3>
-      {table?.length?<ol className="outline">{table.map((entry,i)=><li key={entry.blockId??i} data-level={entry.level===2?2:entry.level&&entry.level>2?3:1}>
-        <span>{entry.title||kindLabels[entry.kind??'']||'Élément sans titre'}</span><PageReference id={id} page={entry.sourceRef?.page}/>
-      </li>)}</ol>:<p className="assist-note">Aucune structure n’a été renvoyée.</p>}
-    </section>
     <section aria-labelledby="texte-titre">
       <h3 id="texte-titre">Texte extrait</h3>
       {typeof prepared.metadata?.wordCount==='number'&&Number.isSafeInteger(prepared.metadata.wordCount)&&prepared.metadata.wordCount>=0
@@ -355,7 +416,7 @@ function PreparedSections({id,prepared}:{id:string;prepared:PreparedDocument}){
     </section>
     <section aria-labelledby="blocs-titre">
       <h3 id="blocs-titre">Blocs et références</h3>
-      {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i}>
+      {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i} id={blockTarget(block.blockId)} tabIndex={-1}>
         <div><code>{block.blockId}</code>{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/>
           {!validPage(block.sourceRef?.page)&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
             onClick={()=>showPassage(block.fullTextRange!)}>Repérer le passage dans le texte extrait</button>}</div>

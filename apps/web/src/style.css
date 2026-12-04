@@ -147,3 +147,12 @@ button:disabled{opacity:.64;cursor:progress}
 .original-text>div{margin-top:.65rem}
 
 button.reference{background:none;border:0;padding:0;cursor:pointer}
+.document-outline{display:grid;gap:.55rem;border-top:1px solid var(--line);padding-top:1rem}
+.document-outline>h3{font-size:1.07rem;font-weight:700;letter-spacing:-.025em}
+.document-outline>.outline{padding:.75rem .85rem}
+.document-outline li{display:block;padding:0}
+.document-outline li>.outline{padding:.15rem 0 0 .65rem;margin-left:.35rem;border:0;border-left:1px solid var(--line);border-radius:0;background:transparent}
+.outline-entry{@apply flex justify-between items-baseline gap-2;overflow-wrap:anywhere}
+.outline-entry>span{display:grid;min-width:0}
+.outline-entry small{color:var(--muted)}
+.outline-entry .reference{flex-shrink:0}
