@@ -1,0 +1,145 @@
+/* E1-US04 acceptance: disposable loopback Knowledge instance only.
+ * Defaults web :5173/api :4320; supports KNOWLEDGE_ORIGIN,
+ * KNOWLEDGE_API_ORIGIN, KNOWLEDGE_ACCEPTANCE_API_ONLY and CHROMIUM_PATH.
+ */
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+
+function loopback(value){
+  const u=new URL(value);
+  assert(u.protocol==='http:'&&['127.0.0.1','[::1]','localhost'].includes(u.hostname)&&!u.username&&!u.password);
+  return u.origin;
+}
+const web=loopback(process.env.KNOWLEDGE_ORIGIN??'http://127.0.0.1:5173');
+const api=loopback(process.env.KNOWLEDGE_API_ORIGIN??'http://127.0.0.1:4320');
+const timeout=Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000);
+const nameSuffix=randomUUID().slice(0,8);
+const base='/api/domains';
+async function json(path,want,method='GET',body){
+  const response=await fetch(api+path,{method,redirect:'error',signal:AbortSignal.timeout(timeout),
+    ...(body===undefined?{}:{headers:{'content-type':'application/json'},body:JSON.stringify(body)}),
+  });
+  const result=await response.json();
+  assert.equal(response.status,want,method+' '+path+' returned '+response.status+' '+JSON.stringify(result));
+  return result;
+}
+const courseRoot=domainId=>base+'/'+domainId+'/courses';
+const endpoint=(domainId,courseId)=>courseRoot(domainId)+'/'+courseId+'/structure';
+const createDomain=async name=>(await json(base,201,'POST',{name})).domain;
+const createCourse=async (domain,name)=>(await json(courseRoot(domain.id),201,'POST',{name,level:'beginner'})).course;
+const load=async path=>(await json(path,200)).nodes;
+const makeNode=async (path,kind,parentId,name,details={})=>(await json(path,201,'POST',{kind,parentId,name,...details})).node;
+const errorCode=async (path,want,method,body,code)=>assert.equal((await json(path,want,method,body)).error.code,code);
+
+async function apiChecks(){
+  const domain=await createDomain('Géologie API '+nameSuffix);
+  const a=await createCourse(domain,'Géologie synthétique A');
+  const b=await createCourse(domain,'Géologie synthétique B');
+  const path=endpoint(domain.id,a.id),other=endpoint(domain.id,b.id);
+  assert.deepEqual(await load(path),[]);
+  await errorCode(path,400,'POST',{parentId:a.id,kind:'chapter',name:'Chapitre sans module'},'INVALID_STRUCTURE_PARENT');
+  await errorCode(path,400,'POST',{parentId:a.id,kind:'notion',name:'Hors périmètre'},'INVALID_STRUCTURE_FIELDS');
+  await errorCode(path,400,'POST',{parentId:a.id,kind:'module',name:'  '},'STRUCTURE_NAME_REQUIRED');
+  const foreign=await makeNode(other,'module',b.id,'Hors cours');
+  await errorCode(path,400,'POST',{parentId:foreign.id,kind:'chapter',name:'Mauvais cours'},'INVALID_STRUCTURE_PARENT');
+  const empty=await makeNode(path,'module',a.id,'Module vide');
+  const module=await makeNode(path,'module',a.id,'Module actif',{goal:'Comprendre les roches'});
+  assert.deepEqual((await load(path)).map(n=>n.id),[empty.id,module.id],'Empty and partial modules are valid');
+  await errorCode(path,400,'POST',{parentId:module.id,kind:'section',name:'Saut de niveau'},'INVALID_STRUCTURE_PARENT');
+  const chapter=await makeNode(path,'chapter',module.id,'Le volcanisme');
+  assert.deepEqual((await load(path)).map(n=>n.id),[empty.id,module.id,chapter.id],'A chapter can remain empty');
+  await errorCode(path,400,'POST',{parentId:chapter.id,kind:'section',name:'Section avec objectif',goal:'Non applicable'},'INVALID_STRUCTURE_FIELDS');
+  const first=await makeNode(path,'section',chapter.id,'Étude',{description:'Cas A'});
+  const second=await makeNode(path,'section',chapter.id,'Étude',{description:'Cas B'});
+  assert.notEqual(first.id,second.id);
+  const reordered=(await json(path+'/order',200,'PATCH',{
+    parentId:chapter.id,expectedOrder:[first.id,second.id],order:[second.id,first.id],
+  })).nodes;
+  assert.deepEqual(reordered.map(n=>n.id),[empty.id,module.id,chapter.id,second.id,first.id]);
+  assert.deepEqual(reordered.slice(-2).map(n=>[n.parentId,n.position,n.description]),
+    [[chapter.id,0,'Cas B'],[chapter.id,1,'Cas A']]);
+  await errorCode(path+'/order',409,'PATCH',{
+    parentId:chapter.id,expectedOrder:[first.id,second.id],order:[second.id,first.id],
+  },'STALE_ORDER');
+  assert.deepEqual(await load(path),reordered);
+  const foreignDomain=await createDomain('Autre domaine API '+nameSuffix);
+  await errorCode(endpoint(foreignDomain.id,a.id),404,'GET',undefined,'COURSE_NOT_FOUND');
+  console.log('API structure: strict hierarchy, cross-course/domain isolation, partial tree, distinct duplicates, persisted order, stale refusal.');
+}
+
+async function browserChecks(){
+  const {chromium,expect}=await import('@playwright/test');
+  const domain=await createDomain('Astronomie navigateur '+nameSuffix);
+  const course=await createCourse(domain,'Cours synthétique '+nameSuffix);
+  const path=endpoint(domain.id,course.id);
+  const browser=await chromium.launch({headless:true,
+    ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+  const session=await browser.newContext();
+  try{
+    await session.route('**/*',route=>{
+      try{if([api,web].includes(loopback(route.request().url())))return route.continue();}catch{/* block */}
+      return route.abort();
+    });
+    const page=await session.newPage();
+    page.setDefaultTimeout(timeout);
+    function panel(){return page.getByRole('region',{name:'Structure du cours « '+course.name+' »'});}
+    async function openStructure(){
+      const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
+      await card.getByRole('button',{name:'Modifier le domaine'}).click();
+      const courseCard=card.getByRole('heading',{name:course.name,exact:true}).locator('..');
+      await courseCard.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
+      await expect(panel().getByRole('button',{name:'Ajouter un module'})).toBeVisible();
+    }
+    function row(name){return panel().getByText(name,{exact:true}).locator('../..');}
+    async function add(button,label,name,submit,description=''){
+      await button.click();
+      const form=panel().getByRole('form',{name:/^Ajouter/});
+      await form.getByLabel(label).fill(name);
+      if(description)await form.getByLabel(/^Description/).fill(description);
+      await form.getByRole('button',{name:submit}).click();
+      await expect(form).toHaveCount(0);
+    }
+    await page.goto(web+'/domains');
+    await openStructure();
+    await expect(panel().getByText('Aucun module pour le moment.')).toBeVisible();
+    await expect(panel().getByRole('button',{name:'Ajouter un chapitre'})).toHaveCount(0);
+    await expect(panel().getByRole('button',{name:'Ajouter une section'})).toHaveCount(0);
+
+    await panel().getByRole('button',{name:'Ajouter un module'}).click();
+    const invalid=panel().getByRole('form',{name:/Ajouter un module/});
+    await invalid.getByLabel(/^Nom du module/).fill('  ');
+    await invalid.getByRole('button',{name:'Enregistrer le module'}).click();
+    await expect(invalid.getByRole('alert')).toBeVisible();
+    assert.deepEqual(await load(path),[]);
+    await invalid.getByLabel(/^Nom du module/).fill('Module principal');
+    await invalid.getByRole('button',{name:'Enregistrer le module'}).click();
+    await expect(invalid).toHaveCount(0);
+    await add(panel().getByRole('button',{name:'Ajouter un module'}),/^Nom du module/,'Module partiel','Enregistrer le module');
+    await expect(row('Module 2 : Module partiel').getByRole('button',{name:'Ajouter une section'})).toHaveCount(0);
+
+    await add(row('Module 1 : Module principal').getByRole('button',{name:'Ajouter un chapitre'}),/^Nom du chapitre/,'Saisons','Enregistrer le chapitre');
+    await add(row('Chapitre 1 : Saisons').getByRole('button',{name:'Ajouter une section'}),/^Nom de la section/,'Observation','Enregistrer la section','Détail A');
+    await add(row('Chapitre 1 : Saisons').getByRole('button',{name:'Ajouter une section'}),/^Nom de la section/,'Observation','Enregistrer la section','Détail B');
+    await expect(row('Section 1 : Observation').getByText('Détail A')).toBeVisible();
+    await expect(row('Section 2 : Observation').getByText('Détail B')).toBeVisible();
+    await row('Section 2 : Observation').getByRole('button',{name:'Monter Section 2 : Observation'}).click();
+    await expect(row('Section 1 : Observation').getByText('Détail B')).toBeVisible();
+
+    await page.reload();
+    await openStructure();
+    await expect(row('Section 1 : Observation').getByText('Détail B')).toBeVisible();
+    await expect(row('Section 2 : Observation').getByText('Détail A')).toBeVisible();
+    const tree=await load(path),modules=tree.filter(node=>node.kind==='module').map(node=>node.id);
+    // Simulate another session reordering after this browser loaded.
+    await json(path+'/order',200,'PATCH',{parentId:course.id,expectedOrder:modules,order:modules.toReversed()});
+    const rejected=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/order'&&r.request().method()==='PATCH',{timeout});
+    await row('Module 2 : Module partiel').getByRole('button',{name:'Monter Module 2 : Module partiel'}).click();
+    assert.equal((await rejected).status(),409);
+    await expect(panel().getByRole('alert')).toContainText('L’ordre a changé dans une autre session');
+    await expect(panel().getByText('Module 1 : Module partiel',{exact:true})).toBeVisible();
+    assert.deepEqual((await load(path)).filter(n=>n.kind==='module').map(n=>n.id),modules.toReversed());
+    console.log('Chrome structure: create nested and partial nodes, duplicate labels discernible, reorder survives reload, stale mutation alerts and reloads actual order.');
+  }finally{await session.close();await browser.close();}
+}
+await apiChecks();
+if(process.env.KNOWLEDGE_ACCEPTANCE_API_ONLY!=='1')await browserChecks();
