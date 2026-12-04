@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { makeApi } from '../src/server.ts';
-import { feedbackVersion } from '../src/summary-feedback.ts';
+import { feedbackVersion, makeSummarySourceReservations } from '../src/summary-feedback.ts';
 import { makeSourceStore } from '../src/storage.ts';
 import type { Summary } from '../src/summaries.ts';
 
@@ -29,14 +29,20 @@ const failure=async(response:Response,status:number,code:string)=>{
 const original='TEXTE SOURCE SYNTHÉTIQUE : deux notions distinctes à préparer.';
 const resultOne='SORTIE S2 SYNTHÉTIQUE un.';
 const resultTwo='SORTIE S2 SYNTHÉTIQUE deux.';
+function gate(){
+  const entered=Promise.withResolvers<void>(),released=Promise.withResolvers<void>();
+  return {entered:entered.promise,release:released.resolve,pause:async()=>{entered.resolve();await released.promise;}};
+}
 
 test('full-source feedback binds to the displayed current version, persists privately and never triggers S2',async()=>{
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-summary-feedback-'));
   let s1:Server|undefined,s2:Server|undefined,api:Server|undefined;
   try {
     let calls=0,text=resultOne,empty=false;
+    let pauseS1:(()=>Promise<void>)|undefined,pauseS2:(()=>Promise<void>)|undefined;
     s1=await listen(createServer(async(req,res)=>{
       for await(const _ of req){/* only consume local input */}
+      await pauseS1?.();
       res.setHeader('content-type','application/json');
       res.end(JSON.stringify({sourceKind:'text',documentId:'ab123cd456ef7890',fullText:original,processingLimits:[],
         blocks:[{blockId:'b0001',kind:'paragraph',fullTextRange:{start:0,end:original.length,unit:'character',format:'plain'}}]}));
@@ -46,6 +52,7 @@ test('full-source feedback binds to the displayed current version, persists priv
       for await(const bytes of req)chunks.push(bytes);
       const input=JSON.parse(Buffer.concat(chunks).toString()) as {document:{documentId:string}};
       calls++;
+      await pauseS2?.();
       assert.equal(req.headers['x-execution-mode'],'mock');
       res.setHeader('content-type','application/json');
       res.end(JSON.stringify({documentId:input.document.documentId,processingLimits:[],
@@ -96,10 +103,35 @@ test('full-source feedback binds to the displayed current version, persists priv
     await close(api);api=await listen(await makeApi(config));
     assert.deepEqual(await json(await call(feedbackPath,'POST',input),201),a);
     assert.equal(calls,1);
+    const sibling=await json<{source:{id:string}}>(await call('/api/sources/text','POST',{text:original}),201);
+    const siblingPath='/api/sources/'+sibling.source.id;
+
     text=resultTwo;
-    const {summary:second}=await json<{summary:WireSummary}>(await call(summaryPath,'POST',{}),200);
+    const s2Gate=gate();pauseS2=s2Gate.pause;
+    const regeneration=call(summaryPath,'POST',{});
+    let second:WireSummary;
+    try {
+      await s2Gate.entered;
+      await failure(await call(feedbackPath,'POST',{...input,comment:'Nouvelle tentative'}),409,'SUMMARY_SOURCE_BUSY');
+      await failure(await call(source+'/prepare','POST'),409,'SUMMARY_SOURCE_BUSY');
+      await failure(await call(summaryPath,'POST',{}),409,'SUMMARY_IN_PROGRESS');
+      await json(await call(siblingPath+'/prepare','POST'),200);
+    }finally{pauseS2=undefined;s2Gate.release();}
+    second=(await json<{summary:WireSummary}>(await regeneration,200)).summary;
     assert.notEqual(second.feedbackVersion,version);
-    await failure(await call(feedbackPath,'POST',input),409,'STALE_SUMMARY_VERSION');
+    assert.deepEqual(await json(await call(feedbackPath,'POST',input),201),a);
+    await failure(await call(feedbackPath,'POST',{...input,comment:'Nouveau commentaire'}),409,'STALE_SUMMARY_VERSION');
+    await failure(await call(siblingPath+'/summary/feedback','POST',input),404,'SUMMARY_NOT_FOUND');
+
+    const s1Gate=gate();pauseS1=s1Gate.pause;
+    const preparation=call(source+'/prepare','POST');
+    try{
+      await s1Gate.entered;
+      await failure(await call(feedbackPath,'POST',{version:second.feedbackVersion,reason:'off_topic'}),409,'SUMMARY_SOURCE_BUSY');
+      await failure(await call(summaryPath,'POST',{}),409,'SUMMARY_SOURCE_BUSY');
+    }finally{pauseS1=undefined;s1Gate.release();}
+    await json(await preparation,200);
+
     assert.equal(await readFile(logPath,'utf8'),stored);
     await chmod(logPath,0o644);
     await failure(await call(feedbackPath,'POST',{version:second.feedbackVersion,reason:'off_topic'}),422,'SUMMARY_FEEDBACK_UNREADABLE');
@@ -110,6 +142,8 @@ test('full-source feedback binds to the displayed current version, persists priv
     assert.equal(noContent.status,'empty');
     assert(!Object.hasOwn(noContent,'feedbackVersion'));
     await failure(await call(feedbackPath,'POST',{version:second.feedbackVersion,reason:'off_topic'}),404,'SUMMARY_NOT_FOUND');
+    assert.deepEqual(await json(await call(feedbackPath,'POST',input),201),a);
+    assert.equal(await readFile(logPath,'utf8'),stored);
     assert.equal(calls,3);
     const store=await makeSourceStore(dataDir);
     assert.equal((await store.get(inserted.source.id)).prepared?.fullText,original);
@@ -117,4 +151,23 @@ test('full-source feedback binds to the displayed current version, persists priv
     if(api)await close(api);if(s2)await close(s2);if(s1)await close(s1);
     await rm(dataDir,{recursive:true,force:true});
   }
+});
+
+
+test('same-source feedback reservations remain held through the last in-flight commit and release on failure',async()=>{
+  const reserving=makeSummarySourceReservations(()=>false),a=gate(),b=gate(),source='A';
+  const first=reserving.run(source,'feedback',async()=>{await a.pause();return 'first';});
+  const second=reserving.run(source,'feedback',async()=>{await b.pause();throw new Error('test persistence failure');});
+  const expectedRejection=assert.rejects(second,/test persistence failure/);
+  try{
+    await Promise.all([a.entered,b.entered]);
+    assert.throws(()=>reserving.assertCanPrepare(source),{code:'SUMMARY_SOURCE_BUSY'});
+    await assert.rejects(reserving.run(source,'summary',async()=>0),{code:'SUMMARY_SOURCE_BUSY'});
+    assert.equal(await reserving.run('B','summary',async()=>1),1);
+    a.release();assert.equal(await first,'first');
+    assert.throws(()=>reserving.assertCanPrepare(source),{code:'SUMMARY_SOURCE_BUSY'});
+  }finally{a.release();b.release();}
+  await expectedRejection;
+  assert.doesNotThrow(()=>reserving.assertCanPrepare(source));
+  assert.equal(await reserving.run(source,'summary',async()=>2),2);
 });

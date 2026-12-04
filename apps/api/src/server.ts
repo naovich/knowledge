@@ -33,7 +33,7 @@ import { handleStudyReviewRequest, makeStudyReviewStore } from './study-reviews.
 import { prepareSource } from './s1.ts';
 import { makeBookSummaryStore } from './book-summaries.ts';
 import { makeSummaryStore } from './summaries.ts';
-import { attachFeedbackVersion, makeSummaryFeedbackStore } from './summary-feedback.ts';
+import { attachFeedbackVersion, makeSummaryFeedbackStore, makeSummarySourceReservations } from './summary-feedback.ts';
 import { makeS2RequestGuard,S2TemporarilyLimited } from './s2-request-guard.ts';
 import { makeConceptCandidateStore } from './concept-candidates.ts';
 import { imageUploadLimit, sniffImage } from './image.ts';
@@ -188,7 +188,7 @@ export async function makeApi(config: ApiConfig) {
   const bookManualStudy = await makeBookManualStudyStore(config.dataDir, books);
   const summaryOptions={port:config.s2Port,mode:config.s2Mode,timeoutMs:config.s2TimeoutMs,guard:makeS2RequestGuard()};
   const summaries = await makeSummaryStore(config.dataDir, store, summaryOptions);
-  const summaryFeedback = await makeSummaryFeedbackStore(config.dataDir, summaries.read);
+  const summaryFeedback = await makeSummaryFeedbackStore(config.dataDir, summaries.read, store.metadata);
   const bookSummaries=await makeBookSummaryStore(config.dataDir,books,summaryOptions);
   const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, summaryOptions);
   const structuralClock = createLibraryStructuralClock();
@@ -259,10 +259,12 @@ export async function makeApi(config: ApiConfig) {
   const maxMediaBytes = config.maxMediaBytes ?? defaultMediaSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
+  const summaryReservations=makeSummarySourceReservations(id=>jobs.has(id));
   const bookNotionReservations=new Set<string>();
   let uploads = 0;
 
   async function prepare(source: Source) {
+    summaryReservations.assertCanPrepare(source.id);
     if(bookNotionReservations.has(source.id))
       throw new ApiError(409,'BOOK_INTEGRATION_BUSY','Une notion est en cours d’intégration depuis ce livre. Réessaie ensuite.');
     const current = jobs.get(source.id);
@@ -518,7 +520,8 @@ export async function makeApi(config: ApiConfig) {
         let input:unknown;
         try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
         catch{throw new ApiError(400,'INVALID_SUMMARY_FEEDBACK','Le signalement ne contient pas un JSON valide.');}
-        sendJson(res,201,{feedback:await summaryFeedback.create(feedbackMatch[1]!,input)});
+        const id=feedbackMatch[1]!;
+        sendJson(res,201,{feedback:await summaryReservations.run(id,'feedback',()=>summaryFeedback.create(id,input))});
         return;
       }
       const summaryMatch = /^\/api\/sources\/([a-f0-9-]+)\/summary$/.exec(target);
@@ -534,7 +537,9 @@ export async function makeApi(config: ApiConfig) {
         let options: unknown;
         try { options = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
         catch { throw new ApiError(400, 'INVALID_SUMMARY_LENGTH', 'Les options du résumé ne sont pas un JSON valide.'); }
-        sendJson(res, 200, attachFeedbackVersion(summaryMatch[1]!,await summaries.generate(summaryMatch[1]!, options)));
+        const id=summaryMatch[1]!;
+        const result=await summaryReservations.run(id,'summary',()=>summaries.generate(id,options));
+        sendJson(res,200,attachFeedbackVersion(id,result));
         return;
       }
       const match = /^\/api\/sources\/([a-f0-9-]+)(?:\/(original|prepare))?$/.exec(target);

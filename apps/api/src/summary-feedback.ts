@@ -57,7 +57,31 @@ function isStored(value:unknown):value is Stored {
 const key=(row:Pick<Stored,'sourceId'|'version'|'reason'|'comment'>)=>JSON.stringify([row.sourceId,row.version,row.reason,row.comment??'']);
 function view({id,reason,createdAt}:Stored):Feedback{return {id,reason,createdAt,status:'recorded_locally'};}
 
-export async function makeSummaryFeedbackStore(dataDir:string,readSummary:(id:string)=>Promise<{summary:Summary|null}>){
+const sourceBusy=()=>new ApiError(409,'SUMMARY_SOURCE_BUSY','Cette source est en cours de préparation, de génération ou de signalement. Réessaie dans un instant.');
+type SourceAction='summary'|'feedback';
+/** The API shares this process-local reservation with its S1 preparation writer.
+ * Multiple feedback attempts for the same source may queue at the feedback store,
+ * but the final release remains after each durable commit. */
+export function makeSummarySourceReservations(isPreparing:(id:string)=>boolean){
+  const active=new Map<string,{action:SourceAction;count:number}>();
+  return {
+    assertCanPrepare(id:string){if(active.has(id))throw sourceBusy();},
+    async run<T>(id:string,action:SourceAction,run:()=>Promise<T>):Promise<T>{
+      const lock=active.get(id);
+      if(lock?.action==='summary'&&action==='summary')
+        throw new ApiError(409,'SUMMARY_IN_PROGRESS','Un résumé de cette source est déjà en cours.');
+      if(isPreparing(id)||(lock&&(lock.action!==action||lock.count>=8)))throw sourceBusy();
+      const reservation=lock??{action,count:0};
+      reservation.count++;
+      active.set(id,reservation);
+      try{return await run();}
+      finally{if(--reservation.count===0)active.delete(id);}
+    },
+  };
+}
+
+export async function makeSummaryFeedbackStore(dataDir:string,readSummary:(id:string)=>Promise<{summary:Summary|null}>,
+  requireSource:(id:string)=>Promise<unknown>){
   const dir=join(await realpath(dataDir),'summary-feedback');
   await mkdir(dir,{mode:0o700}).catch(error=>{if(!record(error)||error.code!=='EEXIST')throw error;});
   const stat=await lstat(dir);
@@ -101,15 +125,19 @@ export async function makeSummaryFeedbackStore(dataDir:string,readSummary:(id:st
     const input=normalizedInput(object);
     const pending=(queues.get(location)??Promise.resolve()).then(async()=>{
       const entries=await read();
+      const candidate={...input,sourceId:id};
+      const identity=key(candidate);
+      const duplicate=entries.find(item=>key(item)===identity);
+      if(duplicate){
+        // This only returns a previously accepted receipt for this exact source and payload.
+        await requireSource(id);
+        return view(duplicate);
+      }
       const {summary}=await readSummary(id);
       const current=summary?feedbackVersion(id,summary):undefined;
       if(!current)throw missing();
       if(current!==input.version)throw stale();
 
-      const candidate={...input,sourceId:id};
-      const identity=key(candidate);
-      const duplicate=entries.find(item=>key(item)===identity);
-      if(duplicate)return view(duplicate);
       const item:Stored={...candidate,id:randomUUID(),createdAt:new Date().toISOString()};
       await persist([...entries,item]);
       return view(item);
