@@ -69,7 +69,15 @@ async function browserChecks(){
   await expect(row.getByText('Note enregistrée : Note externe')).toBeVisible();
   await row.getByRole('button',{name:'Réappliquer ma note'}).click();
   await expect(row.getByRole('status')).toHaveText('Note enregistrée.');
-  await row.getByRole('link',{name:'Ouvrir '+homonym}).click();
+  await page.getByRole('link',{name:'Cartographie des notions',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Cartographie des notions'})).toBeVisible();
+  const listed=page.getByRole('list',{name:'Notions représentées'});
+  await expect(listed.getByRole('button')).toHaveCount(2);
+  await expect(page.locator('.relation-scroll line.highlight')).toHaveCount(1);
+  await expect(listed.getByRole('button',{name:/Boucle/})).toContainText('Écologie');
+  await listed.getByRole('button',{name:/Boucle/}).click();
+  await expect(page.getByRole('heading',{name:homonym,exact:true})).toBeVisible();
+  await page.getByRole('link',{name:'Ouvrir cette notion'}).click();
   await expect(page.getByRole('heading',{name:homonym,exact:true})).toBeVisible();
   await expect(relation.getByRole('link',{name:'Ouvrir Température'})).toBeVisible();
   await relation.getByRole('button',{name:'Supprimer le lien avec Température'}).click();
@@ -81,6 +89,9 @@ async function browserChecks(){
   assert.equal((await req(A.url+'/links',undefined,'GET',200)).links.length,0);
   assert.equal((await req(A.url,undefined,'GET',200)).notion.name,'Température');
   assert.equal((await req(B.url,undefined,'GET',200)).notion.name,homonym);
+  await page.getByRole('link',{name:'Cartographie des notions',exact:true}).click();
+  await expect(page.getByText('Aucun lien simple dans ce contexte.',{exact:false})).toBeVisible();
+  await expect(page.locator('.relation-scroll line')).toHaveCount(0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   console.log('Chrome 390px et API réelle : choix homonymes inter-domaines, lien aller-retour, autosave, conflit/réapplication, navigation, annulation et suppression sans perdre les notions.');
  }finally{await session.close();await browser.close();}
