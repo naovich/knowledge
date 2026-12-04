@@ -140,7 +140,7 @@ test('serves the domain HTTP contract and rejects invalid media and oversized wr
       assert.deepEqual(await (await call(endpoint)).json(), { domains: [] });
       const rejected = await call(endpoint, 'POST', {});
       assert.equal(rejected.status, 400);
-      assert.equal((await rejected.json()).error.code, 'DOMAIN_NAME_REQUIRED');
+      assert.equal((await rejected.json() as {error: {code: string}}).error.code, 'DOMAIN_NAME_REQUIRED');
       const created = await call(endpoint, 'POST', { name: 'Physique' });
       assert.equal(created.status, 201);
       assert.equal(created.headers.get('cache-control'), 'no-store');
@@ -148,13 +148,13 @@ test('serves the domain HTTP contract and rejects invalid media and oversized wr
       assert.deepEqual(await (await call(endpoint + '/' + domain.id)).json(), { domain });
       const duplicates = await call(endpoint, 'POST', { name: '  physique ' });
       assert.equal(duplicates.status, 409);
-      assert.equal((await duplicates.json()).error.code, 'DUPLICATE_DOMAIN');
+      assert.equal((await duplicates.json() as {error: {code: string}}).error.code, 'DUPLICATE_DOMAIN');
       const update = await call(endpoint + '/' + domain.id, 'PATCH', { name: 'Mathématiques', expectedRevision: domain.revision });
       assert.equal(update.status, 200);
       const stale = await call(endpoint + '/' + domain.id, 'PATCH', { name: 'Obsolète', expectedRevision: domain.revision });
       assert.equal(stale.status, 409);
-      assert.equal((await stale.json()).error.code, 'STALE_REVISION');
-      assert.equal((await (await call(endpoint + '/' + domain.id)).json()).domain.name, 'Mathématiques');
+      assert.equal((await stale.json() as {error: {code: string}}).error.code, 'STALE_REVISION');
+      assert.equal((await (await call(endpoint + '/' + domain.id)).json() as {domain: Domain}).domain.name, 'Mathématiques');
       const wrongMedia = await fetch(base + endpoint, { method: 'POST', body: 'name=Maths' });
       assert.equal(wrongMedia.status, 415);
       const chunk = new Uint8Array(24 * 1024);
@@ -165,7 +165,7 @@ test('serves the domain HTTP contract and rejects invalid media and oversized wr
         method: 'POST', headers: { 'content-type': 'application/json' }, body: stream, duplex: 'half',
       } as RequestInit & { duplex: 'half' });
       assert.equal(large.status, 413);
-      assert.equal((await large.json()).error.code, 'DOMAIN_BODY_TOO_LARGE');
+      assert.equal((await large.json() as {error: {code: string}}).error.code, 'DOMAIN_BODY_TOO_LARGE');
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
