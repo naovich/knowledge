@@ -21,7 +21,7 @@ elif [ "$mode" != native ]; then
   echo "Expected KNOWLEDGE_ACCEPTANCE_MODE=edge or native." >&2
   exit 2
 fi
-KNOWLEDGE_API_PORT="$api_port" KNOWLEDGE_S1_PORT="$s1_port" KNOWLEDGE_DATA_DIR="$tmp/data"   node apps/api/src/main.ts >"$tmp/api.log" 2>&1 &
+KNOWLEDGE_API_PORT="$api_port" KNOWLEDGE_WEB_PORT="$web_port" KNOWLEDGE_S1_PORT="$s1_port" KNOWLEDGE_DATA_DIR="$tmp/data"   node apps/api/src/main.ts >"$tmp/api.log" 2>&1 &
 pids+=("$!")
 KNOWLEDGE_API_ORIGIN="http://127.0.0.1:$api_port"   node apps/web/node_modules/vite/bin/vite.js apps/web --host 127.0.0.1 --port "$web_port" --strictPort >"$tmp/web.log" 2>&1 &
 pids+=("$!")
