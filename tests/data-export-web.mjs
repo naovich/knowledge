@@ -75,7 +75,7 @@ try{
   const excludes=panel.getByText('Non inclus dans ce pilote',{exact:true}).locator('..');
   await expect(includes.getByText(/Bibliothèque active.*provenance de livre/)).toBeVisible();
   await expect(includes.getByText('Annotations critiques des notions actives',{exact:true})).toBeVisible();
-  await expect(includes.getByText('Planning, séances et reports de révision des notions actives',{exact:true})).toBeVisible();
+  await expect(includes.getByText('Planning, séances, réponses personnelles et reports de révision des notions actives',{exact:true})).toBeVisible();
   await expect(excludes.getByText('Mots de passe, clés et jetons d’accès',{exact:true})).toBeVisible();
   await expect(excludes.getByText('Fichiers sources d’origine',{exact:true})).toBeVisible();
   await expect(excludes.getByText('Scores et évaluations',{exact:true})).toBeVisible();

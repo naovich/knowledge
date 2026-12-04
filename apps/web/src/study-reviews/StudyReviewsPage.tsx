@@ -4,7 +4,7 @@ import {DomainApiError} from '../domains/domain-model';
 import {getNotion} from '../domains/notion-model';
 import {normalizedSearch} from '../domains/notion-links-model';
 import {getTree} from '../library-tree/tree-model';
-import {assessments,formatDay,libraryCandidates,localAfter,phase,planReview,readPlans,reasons,recordSession,reviewsRoute,scopedTarget,targetKey,
+import {assessments,formatDay,libraryCandidates,localAfter,maxReviewResponseLength,phase,planReview,readPlans,reasons,recordSession,reviewsRoute,scopedTarget,targetKey,
   type Assessment,type Candidate,type ReviewPlan,type ReviewReason,type ReviewScope} from './model';
 import {PostponeReviewForm} from './PostponeReviewForm';
 import {ExamReviewPanel} from './ExamReviewPanel';
@@ -135,23 +135,35 @@ function PlanForm({scope,existing,onCancel,onSaved}:{scope:Fixed;existing:Set<st
 }
 
 const timeFormat=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
+type PendingSession={assessment:Assessment;nextDueDate:string;responseNote:string;previousIds:Set<string>};
 function ReviewCard({plan,today,onSaved,onPostponed,refresh}:{plan:ReviewPlan;today:string;onSaved:(plan:ReviewPlan)=>void;onPostponed:(plan:ReviewPlan)=>void;refresh:()=>void}){
   const prefix=useId();
   const [postponing,setPostponing]=useState(false);
   const [forming,setForming]=useState(false),[assessment,setAssessment]=useState<Assessment|''>(''),[next,setNext]=useState('');
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[conflictAt,setConflictAt]=useState<number|null>(null);
+  const [response,setResponse]=useState(''),[attempted,setAttempted]=useState<PendingSession|null>(null);
   const request=useRef<AbortController|null>(null);
   useEffect(()=>()=>request.current?.abort(),[]);
   const conflict=conflictAt===plan.revision;
   const suggested=(value:Assessment)=>localAfter(value==='again'?1:7);
   const maintenance=suggestMaintenanceReview(plan,assessment||null,today);
-  function open(){setAssessment('');setNext('');setError('');setConflictAt(null);setForming(true);}
+  const responseNote=response.trim();
+  const invalidResponse=response.length>maxReviewResponseLength||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ud800-\udfff]/u.test(response);
+  const alreadySaved=Boolean(attempted&&attempted.assessment===assessment&&attempted.nextDueDate===next&&attempted.responseNote===responseNote
+    &&plan.sessions.some(session=>!attempted.previousIds.has(session.id)&&session.assessment===assessment&&session.nextDueDate===next
+      &&(session.responseNote??'')===responseNote));
+  function open(){
+    setAssessment('');setNext('');setError('');setConflictAt(null);setResponse('');setAttempted(null);setForming(true);
+  }
   async function submit(event:FormEvent){
     event.preventDefault();
-    if(!assessment||!next||conflict||request.current)return;
+    if(!assessment||!next||next<today||invalidResponse||alreadySaved||conflict||request.current)return;
+    const previousIds=new Set(plan.sessions.map(session=>session.id));
+    setAttempted({assessment,nextDueDate:next,responseNote,previousIds});
     const controller=new AbortController();request.current=controller;setSaving(true);setError('');
     try{
-      const payload=await recordSession(plan.id,{assessment,nextDueDate:next,expectedRevision:plan.revision},controller.signal);
+      const payload=await recordSession(plan.id,{assessment,nextDueDate:next,expectedRevision:plan.revision,
+        ...(responseNote?{responseNote}:{})},controller.signal);
       if(!controller.signal.aborted){onSaved(payload.plan);setForming(false);setConflictAt(null);}
     }catch(error){
       if(!controller.signal.aborted){
@@ -189,10 +201,17 @@ function ReviewCard({plan,today,onSaved,onPostponed,refresh}:{plan:ReviewPlan;to
         </button>
       </div>}
       {assessment&&plan.reason!=='entretien'&&<p className="assist-note">Date proposée : {formatDay(suggested(assessment))}. Tu peux la modifier avant d’enregistrer.</p>}
-      {error&&<p role="alert">{error}</p>}
-      {conflict&&<button className="secondary" type="button" onClick={refresh}>Recharger l’état du planning</button>}
+      <label htmlFor={prefix+'response'}>Réponse personnelle (facultative)</label>
+      <textarea id={prefix+'response'} value={response} rows={4} maxLength={maxReviewResponseLength} disabled={saving}
+        aria-describedby={prefix+'response-help'} aria-invalid={invalidResponse}
+        onChange={event=>setResponse(event.currentTarget.value)}/>
+      <p className="assist-note" id={prefix+'response-help'}>Une note privée, conservée sur cet appareil dans l’historique de la séance et incluse si tu exportes tes données. Elle n’est ni notée ni envoyée à une IA. {response.length} / {maxReviewResponseLength}</p>
+      {invalidResponse&&<p role="alert">La réponse doit être un texte valide de {maxReviewResponseLength} caractères au maximum.</p>}
+      {alreadySaved&&<p role="status">Une séance identique figure déjà dans l’historique depuis ton dernier essai. Aucun nouvel enregistrement n’est nécessaire.</p>}
+      {error&&!alreadySaved&&<p role="alert">{error}</p>}
+      {(conflict||error)&&!alreadySaved&&<button className="secondary" type="button" disabled={saving} onClick={refresh}>Recharger l’état du planning</button>}
       <div className="reader-actions">
-        <button className="primary" type="submit" disabled={!assessment||!next||next<today||saving||conflict}>{saving?'Enregistrement…':'Enregistrer la séance'}</button>
+        <button className="primary" type="submit" disabled={!assessment||!next||next<today||saving||conflict||invalidResponse||alreadySaved}>{saving?'Enregistrement…':'Enregistrer la séance'}</button>
         <button className="secondary" type="button" disabled={saving} onClick={()=>setForming(false)}>Annuler</button>
       </div>
     </form>}
@@ -203,6 +222,7 @@ function ReviewCard({plan,today,onSaved,onPostponed,refresh}:{plan:ReviewPlan;to
         {plan.sessions.slice().sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt)).map(session=><li key={session.id}>
           <time dateTime={session.occurredAt}>{timeFormat.format(new Date(session.occurredAt))}</time>
           {' · '+assessments[session.assessment]+' · Prochaine date : '}<time dateTime={session.nextDueDate}>{formatDay(session.nextDueDate)}</time>
+          {session.responseNote&&<p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><strong>Réponse personnelle :</strong>{' '+session.responseNote}</p>}
         </li>)}
       </ul>}
     </details>

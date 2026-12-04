@@ -8,7 +8,8 @@ export const reasons={objectif:'Objectif personnel',echeance:'Échéance',entret
 export const assessments={again:'À revoir',recalled:'Je m’en souviens'} as const;
 export type ReviewReason=keyof typeof reasons;
 export type Assessment=keyof typeof assessments;
-export type ReviewSession={id:string;occurredAt:string;assessment:Assessment;nextDueDate:string};
+export const maxReviewResponseLength=1500;
+export type ReviewSession={id:string;occurredAt:string;assessment:Assessment;nextDueDate:string;responseNote?:string};
 export type ReviewAdjustment={id:string;occurredAt:string;previousDueDate:string;dueDate:string;atRevision:number};
 export type ReviewPlan={id:string;target:NotionIdentity;notionName:string;domainName:string;courseName:string;sectionName:string;dueDate:string;
   reason:ReviewReason;revision:number;createdAt:string;sessions:ReviewSession[];adjustments?:ReviewAdjustment[];available:boolean};
@@ -47,7 +48,7 @@ export function phase(date:string,today=localAfter(0)){
 export const readPlans=(signal:AbortSignal)=>domainRequest<{plans:ReviewPlan[]}>('/api/study-reviews',signal);
 export const planReview=(body:{target:NotionIdentity;reason:ReviewReason;dueDate:string},signal:AbortSignal)=>
   domainRequest<{plan:ReviewPlan}>('/api/study-reviews',signal,'POST',body);
-export const recordSession=(id:string,body:{expectedRevision:number;assessment:Assessment;nextDueDate:string},signal:AbortSignal)=>
+export const recordSession=(id:string,body:{expectedRevision:number;assessment:Assessment;nextDueDate:string;responseNote?:string},signal:AbortSignal)=>
   domainRequest<{plan:ReviewPlan}>('/api/study-reviews/'+encodeURIComponent(id)+'/session',signal,'POST',body);
 export const postponeReview=(id:string,body:{expectedRevision:number;dueDate:string},signal:AbortSignal)=>
   domainRequest<{plan:ReviewPlan}>('/api/study-reviews/'+encodeURIComponent(id),signal,'PATCH',body);

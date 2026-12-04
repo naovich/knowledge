@@ -8,7 +8,7 @@ const includedLabels={
   study_notes:'Notes personnelles',
   reading:'Historique des lectures explicitement consignées',
   critical_annotations:'Annotations critiques des notions actives',
-  revisions:'Planning, séances et reports de révision des notions actives',
+  revisions:'Planning, séances, réponses personnelles et reports de révision des notions actives',
 };
 const excludedLabels={
   source_originals:'Fichiers sources d’origine',
