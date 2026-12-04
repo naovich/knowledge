@@ -50,10 +50,9 @@ export function projectPrepared(raw: unknown, kind: 'pdf' | 'text' = 'pdf'): Pre
     if (!block || typeof block.blockId !== 'string' || !/^b\d{4,}$/.test(block.blockId) || ids.has(block.blockId))
       return [];
     ids.add(block.blockId);
-    if (!fullText || !range || !integer(range.start) || !integer(range.end) ||
-      range.start < 0 || range.end <= range.start || range.end > fullText.length) return [];
-    const text = fullText.slice(range.start, range.end).trim();
-    if (!text) return [];
+    const text = fullText && range && integer(range.start) && integer(range.end) &&
+      range.start >= 0 && range.end > range.start && range.end <= fullText.length
+      ? fullText.slice(range.start, range.end).trim() : '';
     const sourceRef = ref(block.sourceRef);
     normalizedSize += Buffer.byteLength(text);
     if (normalizedSize > normalizedLimit) throw new Error('Extrait S1 trop volumineux.');
@@ -148,7 +147,7 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
       throw new Error('S1 n’a pas accepté la source.');
     }
     const prepared = projectPrepared(await readS1Json(response), source.kind);
-    const hasText = Boolean(prepared.fullText?.trim() || prepared.blocks?.length);
+    const hasText = Boolean(prepared.fullText?.trim() || prepared.blocks?.some(block => block.text.trim()));
     const { error: _priorError, ...previous } = source;
     return {
       ...previous,
@@ -157,10 +156,9 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
     };
   } catch {
     return {
-      ...source, status: 'error', prepared: null,
-      error: source.kind === 'text'
-        ? 'Préparation S1 indisponible ou impossible. Le texte original est conservé ; tu peux réessayer.'
-        : 'Préparation S1 indisponible ou impossible. Le PDF original est conservé ; tu peux réessayer.',
+      ...source, status: 'error',
+      error: 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':'Le PDF')+
+        (source.prepared?' original et le dernier résultat sont conservés.':' original est conservé ; tu peux réessayer.'),
     };
   }
 }

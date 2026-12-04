@@ -88,7 +88,7 @@ test('stores the pasted bytes independently of S1, retries and preserves the exa
     await close(api);
     api = await makeApi({ dataDir: root, s1Port, webPort: 5173 });
     port = await listen(api);
-    assert.deepEqual(await (await fetch(url(port))).json(), { sources: [retry.source] });
+    assert.deepEqual(await (await fetch(url(port))).json(), { sources: [{ ...retry.source, prepared: null }] });
     assert.equal(await (await fetch(url(port) + '/' + source.id + '/original')).text(), raw);
   } finally {
     await close(api);
@@ -127,7 +127,7 @@ test('rejects malformed, blank and oversized Unicode text without creating a sou
   }
 });
 
-test('older PDF records without kind remain readable and served as PDF', async () => {
+test('legacy PDF and text migrate without losing kind, title, preparation or original', async () => {
   const root = await mkdtemp(join(tmpdir(), 'knowledge-pdf-legacy-'));
   const id = 'a80605fd-2f07-4817-8281-5d86510fdc99';
   const legacy: Source = {
@@ -137,6 +137,14 @@ test('older PDF records without kind remain readable and served as PDF', async (
   await writeFile(join(root, id, 'source.json'), JSON.stringify(legacy), { mode: 0o600 });
   const pdf = '%PDF-1.4\n%%EOF\n';
   await writeFile(join(root, id, 'original.pdf'), pdf, { mode: 0o600 });
+  const textId = 'c5aca454-b70f-4dcf-845b-fd3eba06022e';
+  const legacyText: Source = {
+    ...legacy, id: textId, filename: 'source.txt', kind: 'text', title: 'Titre hérité',
+    status: 'ready', prepared: { fullText: extracted },
+  };
+  await mkdir(join(root, textId), { mode: 0o700 });
+  await writeFile(join(root, textId, 'source.json'), JSON.stringify(legacyText), { mode: 0o600 });
+  await writeFile(join(root, textId, 'original.txt'), raw, { mode: 0o600 });
   const api = await makeApi({ dataDir: root, s1Port: 1, webPort: 5173 });
   try {
     const port = await listen(api);
@@ -144,6 +152,13 @@ test('older PDF records without kind remain readable and served as PDF', async (
     const res = await fetch(url(port) + '/' + id + '/original');
     assert.equal(res.headers.get('content-type'), 'application/pdf');
     assert.equal(await res.text(), pdf);
+    assert.deepEqual(await (await fetch(url(port) + '/' + textId)).json(), { source: legacyText });
+    const textRes = await fetch(url(port) + '/' + textId + '/original');
+    assert.equal(textRes.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(await textRes.text(), raw);
+    const list = await (await fetch(url(port))).json() as { sources: Source[] };
+    assert.deepEqual(list.sources.find(source => source.id === textId), { ...legacyText, prepared: null });
+    assert.deepEqual(list.sources.find(source => source.id === id), legacy);
   } finally {
     await close(api);
     await rm(root, { recursive: true, force: true });
