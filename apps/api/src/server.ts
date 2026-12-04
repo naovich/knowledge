@@ -38,6 +38,7 @@ import { makeSummaryStore } from './summaries.ts';
 import { attachFeedbackVersion, makeSummaryFeedbackStore, makeSummarySourceReservations } from './summary-feedback.ts';
 import { makeS2RequestGuard,S2TemporarilyLimited } from './s2-request-guard.ts';
 import { makeConceptCandidateStore } from './concept-candidates.ts';
+import { makeConceptAnalysisFeedbackStore } from './concept-analysis-feedback.ts';
 import { imageUploadLimit, sniffImage } from './image.ts';
 import { isDocxContainer } from './docx.ts';
 import { isMediaKind, isMp4Video, isPcmWave, mediaFormat, type MediaKind } from './local-media.ts';
@@ -195,6 +196,7 @@ export async function makeApi(config: ApiConfig) {
   const bookSummaries=await makeBookSummaryStore(config.dataDir,books,summaryOptions);
   const bookSummaryFeedback=await makeBookSummaryFeedbackStore(config.dataDir,bookSummaries,books);
   const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, summaryOptions);
+  const conceptAnalysisFeedback=await makeConceptAnalysisFeedbackStore(config.dataDir,conceptCandidates,store);
   const structuralClock = createLibraryStructuralClock();
   const domains = await makeDomainStore(config.dataDir, structuralClock);
   const workspace = await makeWorkspaceStore(config.dataDir, domains.list);
@@ -435,6 +437,19 @@ export async function makeApi(config: ApiConfig) {
         }
         return;
       }
+      const conceptFeedbackMatch=/^\/api\/sources\/([a-f0-9-]+)\/concept-candidates\/feedback$/.exec(target);
+      if(conceptFeedbackMatch&&req.method==='POST'){
+        const sourceId=conceptFeedbackMatch[1]!;
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie le signalement au format JSON.');
+        const bytes=await bodyBuffer(req,12*1024,()=>new ApiError(413,'SUMMARY_FEEDBACK_TOO_LARGE','Le signalement dépasse la taille maximale.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_SUMMARY_FEEDBACK','Le signalement ne contient pas un JSON valide.');}
+        const feedback=await summaryReservations.run(sourceId,'feedback',()=>conceptAnalysisFeedback.create(sourceId,input));
+        sendJson(res,201,{feedback});
+        return;
+      }
       const conceptsMatch = /^\/api\/sources\/([a-f0-9-]+)\/concept-candidates$/.exec(target);
       if (conceptsMatch && req.method === 'GET') {
         sendJson(res, 200, await conceptCandidates.read(conceptsMatch[1]!));
@@ -448,7 +463,8 @@ export async function makeApi(config: ApiConfig) {
         let options: unknown;
         try { options = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
         catch { throw new ApiError(400, 'INVALID_CONCEPTS_OPTIONS', 'La demande de notions n’est pas un JSON valide.'); }
-        sendJson(res, 200, await conceptCandidates.generate(conceptsMatch[1]!, options));
+        const sourceId=conceptsMatch[1]!;
+        sendJson(res,200,await summaryReservations.run(sourceId,'concepts',()=>conceptCandidates.generate(sourceId,options)));
         return;
       }
       if (await handleBookManualStudy(req, res, bookManualStudy, async request => {

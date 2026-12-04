@@ -60,7 +60,7 @@ function isStored<S extends SourceScope>(value:unknown,scopeFields:readonly stri
 function view({id,reason,createdAt}:Stored):Feedback{return {id,reason,createdAt,status:'recorded_locally'};}
 
 const sourceBusy=()=>new ApiError(409,'SUMMARY_SOURCE_BUSY','Cette source est en cours de préparation, de génération ou de signalement. Réessaie dans un instant.');
-type SourceAction='summary'|'feedback';
+type SourceAction='summary'|'concepts'|'feedback';
 /** The API shares this process-local reservation with its S1 preparation writer.
  * Multiple feedback attempts for the same source may queue at the feedback store,
  * but the final release remains after each durable commit. */
@@ -72,6 +72,8 @@ export function makeSummarySourceReservations(isPreparing:(id:string)=>boolean){
       const lock=active.get(id);
       if(lock?.action==='summary'&&action==='summary')
         throw new ApiError(409,'SUMMARY_IN_PROGRESS','Un résumé de cette source est déjà en cours.');
+      if(lock?.action==='concepts'&&action==='concepts')
+        throw new ApiError(409,'CONCEPTS_IN_PROGRESS','Une analyse de cette source est déjà en cours.');
       if(isPreparing(id)||(lock&&(lock.action!==action||lock.count>=8)))throw sourceBusy();
       const reservation=lock??{action,count:0};
       reservation.count++;
@@ -92,12 +94,15 @@ export async function makeSummaryFeedbackStore(dataDir:string,readSummary:(id:st
 }
 
 type Policy<S extends SourceScope>={
-  directory:'summary-feedback'|'book-summary-feedback';scopeFields:readonly string[];
+  directory:'summary-feedback'|'book-summary-feedback'|'concept-analysis-feedback';scopeFields:readonly string[];
   validScope:(value:Record<string,unknown>)=>boolean;
   keyOf:(value:S)=>Parameters<typeof feedbackVersion>[0];
-  readSummary:(value:S)=>Promise<{summary:Summary|null}>;
   requireScope:(value:S)=>Promise<unknown>;
-};
+  missingVersion?:()=>ApiError;staleVersion?:()=>ApiError;
+}&(
+  |{readSummary:(value:S)=>Promise<{summary:Summary|null}>;readVersion?:never}
+  |{readSummary?:never;readVersion:(value:S)=>Promise<string|undefined>}
+);
 export async function makeScopedSummaryFeedbackStore<S extends SourceScope>(dataDir:string,policy:Policy<S>){
   const key=(row:S&Input)=>JSON.stringify([policy.keyOf(row),row.version,row.reason,row.comment??'']);
   const dir=join(await realpath(dataDir),policy.directory);
@@ -152,10 +157,14 @@ export async function makeScopedSummaryFeedbackStore<S extends SourceScope>(data
         await policy.requireScope(scope);
         return view(duplicate);
       }
-      const {summary}=await policy.readSummary(scope);
-      const current=summary?feedbackVersion(policy.keyOf(scope),summary):undefined;
-      if(!current)throw missing();
-      if(current!==input.version)throw stale();
+      let current:string|undefined;
+      if(policy.readVersion)current=await policy.readVersion(scope);
+      else{
+        const {summary}=await policy.readSummary(scope);
+        if(summary)current=feedbackVersion(policy.keyOf(scope),summary);
+      }
+      if(!current)throw (policy.missingVersion??missing)();
+      if(current!==input.version)throw (policy.staleVersion??stale)();
 
       const item:Stored<S>={...candidate,id:randomUUID(),createdAt:new Date().toISOString()};
       await persist([...entries,item]);

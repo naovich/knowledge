@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,6 +12,19 @@ type Candidate = {label:string;definition?:string;aliases:string[];citations:S2C
 type Analysis = {
   status:'ready'|'partial'|'empty';candidates:Candidate[];flags:string[]; mode:S2Mode;createdAt:string;
 };
+function withFeedbackVersion(id:string,fingerprint:string|undefined,analysis:Analysis|null):(Analysis&{feedbackVersion?:string})|null{
+  if(!fingerprint||!analysis||analysis.status==='empty'||!analysis.candidates.length)return analysis;
+  const {status,candidates,flags,mode,createdAt}=analysis;
+  // Serialize every normalized field explicitly, including citation coordinates
+  // and display order. Scope binds the receipt to this import and preparation.
+  const feedbackVersion=createHash('sha256').update('knowledge-concept-analysis-feedback/v1\0').update(JSON.stringify([
+    id,fingerprint,status,candidates.map(({label,definition,aliases,citations,isInference})=>[
+      label,definition??null,aliases,citations.map(({blockId,page,timestampStartSec,timestampEndSec})=>
+        [blockId,page??null,timestampStartSec??null,timestampEndSec??null]),isInference,
+    ]),flags,mode,createdAt,
+  ])).digest('hex');
+  return {...analysis,feedbackVersion};
+}
 const isRecord=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
 const flags={
   s1:'La préparation S1 signale des limites.',
@@ -149,7 +162,7 @@ export async function makeConceptCandidateStore(dataDir:string,sources:SourceSto
         try{buildRequest(input);}
         catch(error){if(error instanceof ApiError&&error.code==='CONCEPTS_TOO_LARGE')reason='too_large';else throw error;}
       }
-      return {enabled,mode:enabled?mode:null,canAnalyze:reason===null,reason,analysis:await load(id,input)};
+      return {enabled,mode:enabled?mode:null,canAnalyze:reason===null,reason,analysis:withFeedbackVersion(id,input?.fingerprint,await load(id,input))};
     },
     async generate(id:string,request:unknown){
       if(!isRecord(request)||Object.keys(request).length!==0)throw invalid();
@@ -173,8 +186,10 @@ export async function makeConceptCandidateStore(dataDir:string,sources:SourceSto
         if(latest?.fingerprint!==input.fingerprint)
           throw new ApiError(409,'CONCEPTS_PREPARATION_CHANGED','La préparation S1 a changé. Relance l’analyse sur la nouvelle version.');
         await save(id,input,analysis);
-        return {enabled,mode,canAnalyze:true,reason:null,analysis};
+        return {enabled,mode,canAnalyze:true,reason:null,analysis:withFeedbackVersion(id,input.fingerprint,analysis)};
       }finally{jobs.delete(id);}
     },
   };
 }
+
+export type ConceptCandidateStore=Awaited<ReturnType<typeof makeConceptCandidateStore>>;
