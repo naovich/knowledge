@@ -1,0 +1,276 @@
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+
+import { ApiError } from './model.ts';
+
+export type StructureKind = 'module' | 'chapter' | 'section';
+export type StructureNode = {
+  id: string;
+  parentId: string;
+  kind: StructureKind;
+  name: string;
+  description: string;
+  goal: string;
+  position: number;
+};
+
+const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const uuid = (value: unknown): value is string => typeof value === 'string' && idPattern.test(value);
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const kind = (value: unknown): value is StructureKind =>
+  value === 'module' || value === 'chapter' || value === 'section';
+const invalid = (message: string) => new ApiError(400, 'INVALID_STRUCTURE_FIELDS', message);
+const invalidParent = () => new ApiError(400, 'INVALID_STRUCTURE_PARENT', 'Le parent n’appartient pas à ce cours ou ne peut pas contenir cet élément.');
+const missing = () => new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
+const stale = () => new ApiError(409, 'STALE_ORDER', 'Cet ordre a changé. Recharge la structure du cours avant de le modifier.');
+const required = () => new ApiError(400, 'STRUCTURE_NAME_REQUIRED', 'Renseigne un nom pour cet élément.');
+const tooLarge = () => new ApiError(413, 'STRUCTURE_BODY_TOO_LARGE', 'Les informations de structure dépassent la taille maximale.');
+const limit = 64 * 1024;
+const writes = new Map<string, Promise<void>>();
+
+function text(value: unknown, key: 'name' | 'description' | 'goal') {
+  if (typeof value !== 'string') throw invalid('Le nom, la description et l’objectif doivent être du texte.');
+  const result = value.normalize('NFC').trim();
+  if (key === 'name' && !result) throw required();
+  if (result.length > (key === 'name' ? 160 : 4000) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(result) ||
+    (key === 'name' && /[\r\n\t]/u.test(result)))
+    throw invalid('Le nom doit tenir sur une ligne (160 caractères). La description et l’objectif sont limités à 4 000 caractères chacun.');
+  return result;
+}
+
+function readNew(input: unknown) {
+  if (!record(input) || Object.keys(input).some(key => !['kind', 'parentId', 'name', 'description', 'goal'].includes(key)))
+    throw invalid('Les informations ne correspondent pas aux champs de structure autorisés.');
+  if (!kind(input.kind)) throw invalid('Choisis un module, un chapitre ou une section.');
+  if (!uuid(input.parentId)) throw invalidParent();
+  if (input.name === undefined) throw required();
+  if (input.kind === 'section' && Object.hasOwn(input, 'goal'))
+    throw invalid('Seuls les modules et chapitres peuvent avoir un objectif.');
+  return {
+    kind: input.kind, parentId: input.parentId, name: text(input.name, 'name'),
+    description: input.description === undefined ? '' : text(input.description, 'description'),
+    goal: input.goal === undefined ? '' : text(input.goal, 'goal'),
+  };
+}
+
+function readOrder(input: unknown) {
+  if (!record(input) || Object.keys(input).some(key => !['parentId', 'order', 'expectedOrder'].includes(key)))
+    throw invalid('Les informations de réorganisation ne sont pas valides.');
+  if (!uuid(input.parentId)) throw invalidParent();
+  const ids = (value: unknown): string[] => {
+    if (!Array.isArray(value) || !value.every(uuid) || new Set(value).size !== value.length)
+      throw invalid('La liste des éléments à réorganiser doit contenir des identifiants distincts.');
+    return value;
+  };
+  return { parentId: input.parentId, order: ids(input.order), expectedOrder: ids(input.expectedOrder) };
+}
+
+function typeForParent(courseId: string, parentId: string, nodes: StructureNode[]): StructureKind | undefined {
+  if (parentId === courseId) return 'module';
+  const parent = nodes.find(node => node.id === parentId);
+  return parent?.kind === 'module' ? 'chapter' : parent?.kind === 'chapter' ? 'section' : undefined;
+}
+
+function decodeNode(node: unknown): node is StructureNode {
+  return record(node) && uuid(node.id) && uuid(node.parentId) && kind(node.kind) &&
+    typeof node.name === 'string' && Boolean(node.name.trim()) && typeof node.description === 'string' &&
+    typeof node.goal === 'string' && (node.kind !== 'section' || node.goal === '') &&
+    Number.isSafeInteger(node.position) && Number(node.position) >= 0;
+}
+
+function flatten(nodes: StructureNode[], courseId: string) {
+  const groups = new Map<string, StructureNode[]>();
+  for (const node of nodes) {
+    const group = groups.get(node.parentId) ?? [];
+    group.push(node);
+    groups.set(node.parentId, group);
+  }
+  for (const group of groups.values()) group.sort((a, b) => a.position - b.position);
+  const out: StructureNode[] = [];
+  function descend(parentId: string, expected: StructureKind) {
+    for (const [position, node] of (groups.get(parentId) ?? []).entries()) {
+      if (node.kind !== expected || node.position !== position || node.id === courseId)
+        throw new Error('La structure du cours Knowledge est incohérente.');
+      out.push(node);
+      if (expected !== 'section') descend(node.id, expected === 'module' ? 'chapter' : 'section');
+    }
+  }
+  descend(courseId, 'module');
+  if (out.length !== nodes.length || new Set(out.map(node => node.id)).size !== nodes.length)
+    throw new Error('La structure du cours Knowledge est incohérente.');
+  return out;
+}
+
+async function ensurePrivateDir(directory: string) {
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const stat = await lstat(directory);
+  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0 ||
+    (process.getuid && stat.uid !== process.getuid()))
+    throw new Error('Choisis un dossier réservé aux données Knowledge (répertoire privé, mode 0700, sans lien symbolique).');
+}
+
+/** requireCourse resolves with the known course or throws the suitable DOMAIN_NOT_FOUND / COURSE_NOT_FOUND. */
+export async function makeCourseStructureStore(
+  dataDir: string, requireCourse: (domainId: string, courseId: string) => Promise<unknown>,
+) {
+  await ensurePrivateDir(dataDir);
+  const dir = join(await realpath(dataDir), 'course-structure');
+  await ensurePrivateDir(dir);
+
+  async function scope(domainId: string, courseId: string) {
+    if (!uuid(domainId) || !uuid(courseId)) throw missing();
+    await requireCourse(domainId, courseId);
+    return join(dir, domainId + '-' + courseId + '.json');
+  }
+
+  async function read(snapshot: string, courseId: string): Promise<StructureNode[]> {
+    try {
+      const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const stat = await file.stat();
+        if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
+          throw new Error('Le fichier de structure Knowledge doit être privé.');
+        const value: unknown = JSON.parse(await file.readFile('utf8'));
+        if (!record(value) || value.schemaVersion !== 1 || !Array.isArray(value.nodes) || !value.nodes.every(decodeNode))
+          throw new Error('Le fichier de structure Knowledge est invalide.');
+        return flatten(value.nodes, courseId);
+      } finally {
+        await file.close();
+      }
+    } catch (error) {
+      if (record(error) && error.code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  async function persist(snapshot: string, nodes: StructureNode[]) {
+    const temp = join(dir, '.structure-' + randomUUID());
+    try {
+      const file = await open(temp, 'wx', 0o600);
+      try {
+        await file.writeFile(JSON.stringify({ schemaVersion: 1, nodes }));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await rename(temp, snapshot);
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+
+  async function write<T>(domainId: string, courseId: string,
+    mutate: (nodes: StructureNode[]) => { value: T; changed: boolean },
+  ): Promise<T> {
+    const snapshot = await scope(domainId, courseId);
+    // Share the single pilot process's queue between stores for the same course.
+    const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
+      const nodes = await read(snapshot, courseId);
+      const { value, changed } = mutate(nodes);
+      if (changed) await persist(snapshot, nodes);
+      return value;
+    });
+    const tail = pending.then(() => undefined, () => undefined);
+    writes.set(snapshot, tail);
+    try { return await pending; }
+    finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
+  }
+
+  return {
+    async list(domainId: string, courseId: string) {
+      return await read(await scope(domainId, courseId), courseId);
+    },
+    async create(domainId: string, courseId: string, input: unknown) {
+      const fields = readNew(input);
+      return await write(domainId, courseId, nodes => {
+        if (typeForParent(courseId, fields.parentId, nodes) !== fields.kind) throw invalidParent();
+        const position = nodes.filter(node => node.parentId === fields.parentId).length;
+        const node = { id: randomUUID(), ...fields, position };
+        nodes.push(node);
+        return { value: node, changed: true };
+      });
+    },
+    async reorder(domainId: string, courseId: string, input: unknown) {
+      const { parentId, order, expectedOrder } = readOrder(input);
+      return await write(domainId, courseId, nodes => {
+        if (!typeForParent(courseId, parentId, nodes)) throw invalidParent();
+        const siblings = nodes.filter(node => node.parentId === parentId);
+        if (siblings.length !== expectedOrder.length || siblings.some((node, pos) => node.id !== expectedOrder[pos]))
+          throw stale();
+        const positions = new Map(order.map((id, position) => [id, position]));
+        if (order.length !== siblings.length || siblings.some(node => !positions.has(node.id)))
+          throw invalid('L’ordre proposé doit reprendre tous et seulement les éléments de ce parent.');
+        const changed = order.some((id, position) => expectedOrder[position] !== id);
+        if (changed) for (const sibling of siblings) sibling.position = positions.get(sibling.id)!;
+        return { value: flatten(nodes, courseId), changed };
+      });
+    },
+  };
+}
+
+export type CourseStructureStore = Awaited<ReturnType<typeof makeCourseStructureStore>>;
+
+async function json(req: IncomingMessage): Promise<unknown> {
+  const type = req.headers['content-type'] ?? '';
+  if (!/^application\/json(?:\s*;|$)/i.test(type))
+    throw new ApiError(415, 'JSON_REQUIRED', 'Envoie les informations de structure au format JSON.');
+  const length = req.headers['content-length'];
+  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > limit)) throw tooLarge();
+
+  const body = await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const clean = () => {
+      req.off('data', add);
+      req.off('end', finish);
+      req.off('error', abort);
+      req.off('aborted', abort);
+    };
+    const add = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) { req.pause(); clean(); reject(tooLarge()); }
+      else chunks.push(chunk);
+    };
+    const finish = () => { clean(); resolve(Buffer.concat(chunks, size)); };
+    const abort = () => { clean(); reject(invalid('Le transfert de la structure a été interrompu.')); };
+    req.on('end', finish);
+    req.on('error', abort);
+    req.on('aborted', abort);
+    req.on('data', add);
+  });
+
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)) as unknown; }
+  catch { throw invalid('Les informations de structure ne sont pas un JSON valide.'); }
+}
+
+function reply(res: ServerResponse, status: number, body: unknown) {
+  const buffer = Buffer.from(JSON.stringify(body));
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': buffer.length, 'cache-control': 'no-store' });
+  res.end(buffer);
+}
+
+/** Mount after the shared loopback Origin/Host check. */
+export async function handleCourseStructureRequest(
+  req: IncomingMessage, res: ServerResponse, store: CourseStructureStore,
+): Promise<boolean> {
+  const [, domainId, courseId, action] =
+    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order))?$/.exec(req.url ?? '') ?? [];
+  if (!domainId || !courseId) return false;
+  if (!action && req.method === 'GET') {
+    reply(res, 200, { nodes: await store.list(domainId, courseId) });
+    return true;
+  }
+  if (!action && req.method === 'POST') {
+    reply(res, 201, { node: await store.create(domainId, courseId, await json(req)) });
+    return true;
+  }
+  if (action === 'order' && req.method === 'PATCH') {
+    reply(res, 200, { nodes: await store.reorder(domainId, courseId, await json(req)) });
+    return true;
+  }
+  return false;
+}
