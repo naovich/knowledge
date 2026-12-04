@@ -6,6 +6,7 @@ import {normalizedSearch} from '../domains/notion-links-model';
 import {getTree} from '../library-tree/tree-model';
 import {assessments,formatDay,libraryCandidates,localAfter,phase,planReview,readPlans,reasons,recordSession,reviewsRoute,scopedTarget,targetKey,
   type Assessment,type Candidate,type ReviewPlan,type ReviewReason,type ReviewScope} from './model';
+import {PostponeReviewForm} from './PostponeReviewForm';
 import './study-reviews.css';
 
 const message=(error:unknown)=>error instanceof Error?error.message:'La révision est momentanément indisponible.';
@@ -48,7 +49,8 @@ export function StudyReviewsPage({scope}:{scope:ReviewScope}){
       {showingForm&&<PlanForm key={fixed?targetKey(fixed):'all'} scope={fixed} existing={new Set(all.filter(row=>row.available).map(row=>targetKey(row.target)))}
         onCancel={()=>setForming(false)} onSaved={plan=>{update(plan,'Révision planifiée.');setForming(false);}}/>}
       {plans.length>0&&<ul className="revision-plans" aria-label="Notions à réviser">{plans.map(plan=>
-        <ReviewCard key={plan.id} plan={plan} today={today} refresh={refresh} onSaved={newPlan=>update(newPlan,'Séance enregistrée et prochaine date mise à jour.')}/>
+        <ReviewCard key={plan.id} plan={plan} today={today} refresh={refresh} onSaved={newPlan=>update(newPlan,'Séance enregistrée et prochaine date mise à jour.')}
+          onPostponed={newPlan=>update(newPlan,'Révision reportée. Aucune séance ajoutée.')}/>
       )}</ul>}
     </>}
   </section>;
@@ -115,8 +117,9 @@ function PlanForm({scope,existing,onCancel,onSaved}:{scope:Fixed;existing:Set<st
 }
 
 const timeFormat=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
-function ReviewCard({plan,today,onSaved,refresh}:{plan:ReviewPlan;today:string;onSaved:(plan:ReviewPlan)=>void;refresh:()=>void}){
+function ReviewCard({plan,today,onSaved,onPostponed,refresh}:{plan:ReviewPlan;today:string;onSaved:(plan:ReviewPlan)=>void;onPostponed:(plan:ReviewPlan)=>void;refresh:()=>void}){
   const prefix=useId();
+  const [postponing,setPostponing]=useState(false);
   const [forming,setForming]=useState(false),[assessment,setAssessment]=useState<Assessment|''>(''),[next,setNext]=useState('');
   const [saving,setSaving]=useState(false),[error,setError]=useState(''),[conflictAt,setConflictAt]=useState<number|null>(null);
   const request=useRef<AbortController|null>(null);
@@ -145,7 +148,10 @@ function ReviewCard({plan,today,onSaved,refresh}:{plan:ReviewPlan;today:string;o
     {plan.available?<div className="reader-actions">
       <Link to="/domains/$domainId/courses/$courseId/read" params={{domainId:plan.target.domainId,courseId:plan.target.courseId}}
         search={{section:plan.target.sectionId,notion:plan.target.notionId,fiche:true}}>Ouvrir la fiche de révision</Link>
-      {!forming&&<button className="secondary" type="button" onClick={open}>Noter une séance</button>}
+      {!forming&&!postponing&&<>
+        <button className="secondary" type="button" onClick={open}>Noter une séance</button>
+        <button className="secondary" type="button" onClick={()=>setPostponing(true)}>Reporter</button>
+      </>}
     </div>:<p className="notice">Cette notion n’est plus disponible. Son planning et ses séances précédentes sont conservés sans nouvelle saisie.</p>}
     {forming&&plan.available&&<form className="revision-card" aria-label={'Séance : '+plan.notionName} onSubmit={submit}>
       <label htmlFor={prefix+'assessment'}>Comment s’est passée la révision ?</label>
@@ -165,6 +171,8 @@ function ReviewCard({plan,today,onSaved,refresh}:{plan:ReviewPlan;today:string;o
         <button className="secondary" type="button" disabled={saving} onClick={()=>setForming(false)}>Annuler</button>
       </div>
     </form>}
+    {postponing&&plan.available&&<PostponeReviewForm plan={plan} today={today} refresh={refresh} onCancel={()=>setPostponing(false)}
+      onSaved={newPlan=>{onPostponed(newPlan);setPostponing(false);}}/>}
     <details className="revision-history"><summary>Historique des séances</summary>
       {!plan.sessions.length?<p>Aucune séance enregistrée.</p>:<ul>
         {plan.sessions.slice().sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt)).map(session=><li key={session.id}>
@@ -173,5 +181,13 @@ function ReviewCard({plan,today,onSaved,refresh}:{plan:ReviewPlan;today:string;o
         </li>)}
       </ul>}
     </details>
+    {!!plan.adjustments?.length&&<details className="revision-history">
+      <summary>Historique des reports</summary>
+      <ul>{plan.adjustments.slice().reverse().map(adjustment=><li key={adjustment.id}>
+        <time dateTime={adjustment.occurredAt}>{timeFormat.format(new Date(adjustment.occurredAt))}</time>
+        {' · Du '}<time dateTime={adjustment.previousDueDate}>{formatDay(adjustment.previousDueDate)}</time>
+        {' au '}<time dateTime={adjustment.dueDate}>{formatDay(adjustment.dueDate)}</time>
+      </li>)}</ul>
+    </details>}
   </li>;
 }
