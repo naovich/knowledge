@@ -93,6 +93,9 @@ const endpoint=({domainId,courseId,sectionId}:NotionScope)=>path(domainId,course
 export async function listNotions(scope:NotionScope,signal:AbortSignal){
   return (await domainRequest<{notions:Notion[]}>(endpoint(scope),signal)).notions;
 }
+export async function reorderNotions(scope:NotionScope,expectedOrder:string[],orderedIds:string[],signal:AbortSignal){
+  return (await domainRequest<{notions:Notion[]}>(endpoint(scope)+'/order',signal,'PATCH',{expectedOrder,orderedIds})).notions;
+}
 export async function createNotion(scope:NotionScope,name:string,signal:AbortSignal){
   return (await domainRequest<{notion:Notion}>(endpoint(scope),signal,'POST',{name:clean(name)})).notion;
 }

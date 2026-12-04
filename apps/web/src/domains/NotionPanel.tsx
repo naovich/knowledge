@@ -4,8 +4,9 @@ import {ContentTags} from './TagPanels';
 import { useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent } from 'react';
 import { DomainApiError } from './domain-model';
 import { NotionEditor } from './NotionEditor';
-import { createNotion,listNotions,notionNameError,type Notion,type NotionScope } from './notion-model';
+import { createNotion,listNotions,notionNameError,reorderNotions,shift,type Notion,type NotionScope } from './notion-model';
 
+type OrderDraft={base:string[]; proposed:string[]};
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les notions. Réessaie.';
 
 export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScope&{sectionName:string}){
@@ -13,6 +14,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
   const [notions,setNotions]=useState<Notion[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [forming,setForming]=useState(false),[name,setName]=useState(''),[attempted,setAttempted]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[loadError,setLoadError]=useState(''),[notice,setNotice]=useState('');
+  const [order,setOrder]=useState<OrderDraft|null>(null),[orderBusy,setOrderBusy]=useState(false),[orderNotice,setOrderNotice]=useState('');
   const [opened,setOpened]=useState<string|null>(null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
   const request=useRef<AbortController|null>(null),nameInput=useRef<HTMLInputElement|null>(null);
   const tagged=useTagNavigation()?.target;
@@ -46,7 +48,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
     try{
       const notion=await createNotion(scope,name,abort.signal);
       if(!abort.signal.aborted){
-        setNotions(current=>[...current.filter(item=>item.id!==notion.id),notion]);
+        setNotions(current=>[notion,...current.filter(item=>item.id!==notion.id)]);
         setNotice('Notion « '+notion.name+' » créée.');cancel();
       }
     }catch(cause){
@@ -57,8 +59,43 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
     }finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setBusy(false);}}
   }
 
+  function startOrder(){
+    const base=notions.map(notion=>notion.id);
+    setOrderNotice('');setOrder({base,proposed:base});
+  }
+  function changeOrder(index:number,direction:-1|1){
+    if(!orderBusy)setOrder(current=>current?{...current,proposed:shift(current.proposed,index,direction)}:null);
+  }
+  const namesById=useMemo(()=>new Map(notions.map(notion=>[notion.id,notion.name])),[notions]);
+  const changedOrder=order?.proposed.some((id,i)=>id!==order.base[i])??false;
+  async function saveOrder(){
+    if(!order||!changedOrder||request.current)return;
+    const abort=new AbortController();
+    request.current=abort;setOrderBusy(true);setOrderNotice('');
+    try{
+      const saved=await reorderNotions(scope,order.base,order.proposed,abort.signal);
+      if(!abort.signal.aborted){
+        setNotions(current=>{
+          const byId=new Map(current.map(item=>[item.id,item]));
+          return saved.map(item=>{
+            const latest=byId.get(item.id);
+            return latest&&latest.revision>item.revision?latest:item;
+          });
+        });
+        setOrder(null);setOrderNotice('Ordre des notions enregistré.');
+      }
+    }catch(cause){
+      if(abort.signal.aborted)return;
+      if(cause instanceof DomainApiError&&cause.code==='STALE_NOTION_ORDER'){
+        setOrder(null);setOrderNotice('L’ordre a changé ailleurs. Reprends le réordonnancement à partir de la liste rechargée.');
+        setLoadError('');setLoading(true);setReload(n=>n+1);
+      }else setOrderNotice(failure(cause));
+    }finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setOrderBusy(false);}}
+  }
+
   return <section className="notions-panel" aria-labelledby={prefix+'heading'}>
     <h6 id={prefix+'heading'}>Notions de la section « {sectionName} »</h6>
+    {orderNotice&&<p role="status">{orderNotice}</p>}
     {loading&&<p role="status">Chargement des notions…</p>}
     {loadError&&<><p className="domains-error" role="alert">{loadError}</p><button type="button" onClick={()=>{setLoading(true);setLoadError('');setReload(n=>n+1);}}>Recharger les notions</button></>}
     {!loading&&!loadError&&<>
@@ -78,7 +115,27 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
           </div>
         </li>)}
       </ul>}
-      {!forming&&<button type="button" onClick={()=>{setNotice('');setForming(true);}}>Nouvelle notion</button>}
+      {!forming&&!order&&notions.length>1&&<button type="button" onClick={startOrder}>Réorganiser les notions</button>}
+      {order&&<fieldset>
+        <legend>Réorganiser les notions de cette section</legend>
+        <p>Les déplacements restent en brouillon jusqu’à la confirmation.</p>
+        <ol aria-label="Ordre proposé des notions">
+          {order.proposed.map((id,i)=>{
+            const label=namesById.get(id)??'Notion';
+            return <li key={id}><span>{label}</span>{' '}
+              <button type="button" aria-disabled={orderBusy||i===0} onClick={()=>changeOrder(i,-1)}>Monter {label}</button>{' '}
+              <button type="button" aria-disabled={orderBusy||i===order.proposed.length-1} onClick={()=>changeOrder(i,1)}>Descendre {label}</button>
+            </li>;
+          })}
+        </ol>
+        <div className="domains-actions">
+          <button type="button" disabled={orderBusy||!changedOrder} onClick={()=>{void saveOrder();}}>
+            {orderBusy?'Enregistrement de l’ordre…':'Confirmer et enregistrer l’ordre'}
+          </button>
+          <button type="button" disabled={orderBusy} onClick={()=>{setOrder(null);setOrderNotice('');}}>Annuler le réordonnancement</button>
+        </div>
+      </fieldset>}
+      {!forming&&!order&&<button type="button" onClick={()=>{setNotice('');setForming(true);}}>Nouvelle notion</button>}
       {forming&&<form className="domains-form" onSubmit={submit} aria-label="Créer une notion" noValidate>
         <label htmlFor={prefix+'name'}>Nom de la notion</label>
         <input id={prefix+'name'} ref={nameInput} value={name} onChange={event=>{setName(event.currentTarget.value);setError('');}}
