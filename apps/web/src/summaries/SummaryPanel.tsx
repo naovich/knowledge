@@ -72,7 +72,8 @@ export function SummaryPanel({sourceId,preparation,segment}:{sourceId:string;pre
   }
 
   const summary=state?.summary;
-  const feedbackVersion=!segment&&summary?.status!=='empty'&&summary?.text.trim()&&/^[a-f0-9]{64}$/.test(summary.feedbackVersion??'')?summary.feedbackVersion:undefined;
+  const feedbackVersion=summary?.status!=='empty'&&summary?.text.trim()&&/^[a-f0-9]{64}$/.test(summary.feedbackVersion??'')?summary.feedbackVersion:undefined;
+  const feedbackPath=path+'/feedback'+(version?'?'+new URLSearchParams({version}):'');
   return <section className="source-summary" aria-labelledby={prefix+'summary-title'} aria-busy={busy}>
     <h3 id={prefix+'summary-title'}>{segment?'Résumé du passage':'Résumé de la source'}</h3>
     {segment&&<p>Passage sélectionné : <strong>{segment.label}</strong>. Générer un résumé ne marque pas le passage comme lu.</p>}
@@ -124,7 +125,7 @@ export function SummaryPanel({sourceId,preparation,segment}:{sourceId:string;pre
         {summary.flags.filter(flag=>summary.length.withinTolerance||!/tolérance/i.test(flag)).map(flag=><li key={flag}>{flag}</li>)}
       </ul>}
     </div>}
-    {!segment&&<SummaryFeedback key={sourceId} sourceId={sourceId} version={feedbackVersion} disabled={busy}
-      refresh={()=>setRevision(n=>n+1)}/>}
+    <SummaryFeedback key={feedbackPath} endpoint={feedbackPath} version={feedbackVersion} disabled={busy||stale}
+      refresh={()=>setRevision(n=>n+1)} reloadPreparation={segment?.reloadBook}/>
   </section>;
 }

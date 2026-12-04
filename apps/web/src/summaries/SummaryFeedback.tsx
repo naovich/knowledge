@@ -6,11 +6,11 @@ const reasons={
 } as const;
 const commentLimit=1500;
 type Reason=keyof typeof reasons;
-type Draft={version:string;reason:Reason|'';comment:string;stale?:boolean};
+type Draft={version:string;reason:Reason|'';comment:string;stale?:'summary'|'preparation'};
 type Receipt={id:string;reason:Reason;createdAt:string;status:'recorded_locally'};
 
-export function SummaryFeedback({sourceId,version,disabled,refresh}:{
-  sourceId:string;version?:string;disabled:boolean;refresh:()=>void;
+export function SummaryFeedback({endpoint,version,disabled,refresh,reloadPreparation}:{
+  endpoint:string;version?:string;disabled:boolean;refresh:()=>void;reloadPreparation?:()=>void;
 }){
   const prefix=useId();
   const [draft,setDraft]=useState<Draft|null>(null),[receipt,setReceipt]=useState<{version:string;data:Receipt}|null>(null);
@@ -36,16 +36,20 @@ export function SummaryFeedback({sourceId,version,disabled,refresh}:{
     if(comment.length>commentLimit||(draft.reason==='other'&&!comment))return;
     const controller=new AbortController();pending.current=controller;setBusy(true);setError('');
     try{
-      const payload=await domainRequest<{feedback:Receipt}>('/api/sources/'+encodeURIComponent(sourceId)+'/summary/feedback',
-        controller.signal,'POST',{version:draft.version,reason:draft.reason,...(comment?{comment}:{})});
+      const payload=await domainRequest<{feedback:Receipt}>(endpoint,controller.signal,'POST',{version:draft.version,reason:draft.reason,...(comment?{comment}:{})});
       if(!controller.signal.aborted){
         setReceipt({version:draft.version,data:payload.feedback});setDraft(null);
       }
     }catch(cause){
       if(controller.signal.aborted)return;
-      if(cause instanceof DomainApiError&&['STALE_SUMMARY_VERSION','SUMMARY_NOT_FOUND','SOURCE_NOT_FOUND'].includes(cause.code)){
-        setDraft({...draft,stale:true});
-      }else setError('Impossible de confirmer l’enregistrement local. Ton brouillon est conservé.');
+      const code=cause instanceof DomainApiError?cause.code:'';
+      if(reloadPreparation&&['STALE_BOOK_VERSION','BOOK_SEGMENT_NOT_FOUND'].includes(code)){
+        setDraft({...draft,stale:'preparation'});
+      }else if(['STALE_SUMMARY_VERSION','SUMMARY_NOT_FOUND','SOURCE_NOT_FOUND'].includes(code)){
+        setDraft({...draft,stale:'summary'});
+      }else setError(code==='SUMMARY_SOURCE_BUSY'
+        ?'La source est en cours de préparation ou de modification. Ton brouillon est conservé ; réessaie quand elle sera prête.'
+        :'Impossible de confirmer l’enregistrement local. Ton brouillon est conservé.');
     }finally{
       if(pending.current===controller)pending.current=null;
       if(!controller.signal.aborted)setBusy(false);
@@ -78,7 +82,11 @@ export function SummaryFeedback({sourceId,version,disabled,refresh}:{
         disabled={disabled||busy||!draft.reason||(draft.reason==='other'&&!draft.comment.trim())}>
         {busy?'Enregistrement…':'Enregistrer le signalement'}
       </button>}
-      {draft.stale&&version===draft.version&&<button className="secondary" type="button" disabled={busy||disabled} onClick={refresh}>Actualiser le résumé</button>}
+      {draft.stale==='summary'&&version===draft.version&&<button className="secondary" type="button" disabled={busy||disabled} onClick={refresh}>Actualiser le résumé</button>}
+      {draft.stale==='preparation'&&reloadPreparation&&<>
+        {draft.comment&&<p>Copie le commentaire si tu souhaites le conserver avant de recharger le passage.</p>}
+        <button className="secondary" type="button" disabled={busy||disabled} onClick={reloadPreparation}>Recharger le passage</button>
+      </>}
       <button className="secondary" type="button" disabled={busy} onClick={discard}>Abandonner ce brouillon</button>
     </form>}
   </section>;
