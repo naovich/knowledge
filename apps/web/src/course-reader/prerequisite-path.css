@@ -1,0 +1,7 @@
+.reader-prerequisite-path{display:grid;gap:.45rem;min-width:0;margin-block:.6rem;padding:.7rem;border:1px solid var(--line);border-radius:.5rem}
+.reader-prerequisite-path h2{font-size:1.15rem;font-weight:650}
+.reader-prerequisite-path button{justify-self:start}
+.reader-prerequisite-path ol{margin:.5rem 0 0;padding-inline-start:1.45rem;list-style-type:decimal}
+.reader-prerequisite-path li{padding-block:.25rem;overflow-wrap:anywhere}
+.reader-prerequisite-path small{display:block;color:var(--muted)}
+.reader-prerequisite-path a{text-decoration:underline;text-underline-offset:.2rem}

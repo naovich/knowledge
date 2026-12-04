@@ -1,3 +1,4 @@
+import {PrerequisitePathPanel} from './PrerequisitePathPanel';
 import { Fragment,useEffect,useId,useMemo,useRef,useState,type ReactNode } from 'react';
 import { Link,useLocation } from '@tanstack/react-router';
 import { structureLabels,type StructureNode } from '../domains/structure-model';
@@ -102,6 +103,7 @@ function ReadNotion({notion,scope,sectionId,focus,fiche=false,noteId}:{notion:No
       <ReadingMark key={notion.id} target={target} onRecorded={()=>setEvidenceVersion(version=>version+1)}/>
     </div>
     <NotionLearningEvidence target={target} version={evidenceVersion}/>
+    {focus&&<PrerequisitePathPanel key={notion.id} scope={{...scope,sectionId,notionId:notion.id}}/>}
     {focus&&<CriticalAnnotationsPanel scope={{...scope,sectionId,notionId:notion.id}} notionName={notion.name}/>}
 
     <StudyNotesPanel key={'notes-'+notion.id} target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name} noteId={noteId}/>
