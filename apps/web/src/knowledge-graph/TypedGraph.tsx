@@ -5,6 +5,8 @@ import {hierarchy,identity,type NotionTarget} from '../domains/notion-links-mode
 import {relationLabels,relationSentence,type RelationType} from '../typed-relations/typed-relation-model';
 import {CreateGraphNode} from './CreateGraphNode';
 import type {Notion,NotionScope} from '../domains/notion-model';
+import {GraphRelationEvidence} from './GraphRelationEvidence';
+import {GraphNodeSources} from './GraphNodeSources';
 import './typed-graph.css';
 
 export const typedGraphRoute='/knowledge-graph' as const;
@@ -186,6 +188,7 @@ export function TypedGraph({scope}:{scope:Query}){
             search={{section:selected.sectionId,notion:selected.notionId}}>Lire cette notion</Link>
           {scope.notionId!==selected.notionId&&<TypedGraphLink scope={{...identity(selected),type:scope.type}} label="Centrer sur cette notion"/>}
         </div>
+        <GraphNodeSources key={[selected.domainId,selected.courseId,selected.sectionId,selected.notionId].join('/')} node={selected}/>
       </aside>}
       <ul className="typed-graph-notions" aria-label="Notions représentées">{nodes.map(node=><li key={node.notionId}>
         <button type="button" className="secondary" aria-pressed={selected?.notionId===node.notionId} onClick={()=>setChosen(node.notionId)}>
@@ -204,6 +207,7 @@ export function TypedGraph({scope}:{scope:Query}){
               <Link to={notionRoute} params={identity(from)}>Ouvrir « {from.name} »</Link>
               <Link to={notionRoute} params={identity(to)}>Ouvrir « {to.name} »</Link>
             </div>
+            <GraphRelationEvidence relationId={edge.id}/>
           </li>;
         })}</ul>
       </section>}
