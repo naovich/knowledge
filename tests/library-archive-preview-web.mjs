@@ -56,8 +56,8 @@ try{
   const select=panel.getByLabel('Élément concerné'),submit=panel.getByRole('button',{name:'Prévisualiser le retrait',exact:true});
   const result=panel.getByRole('region',{name:'Impact structurel'});
   await expect(submit).toBeDisabled();
-  await expect(select.getByRole('option',{name:new RegExp(primaryName+'.*'+courseName)})).toHaveCount(1);
-  await expect(select.getByRole('option',{name:new RegExp(otherName+'.*'+courseName)})).toHaveCount(1);
+  await expect(select.getByRole('option',{name:new RegExp('^Cours.*'+course.id.slice(0,8)+'.*'+primaryName+'.*'+courseName+'$')})).toHaveCount(1);
+  await expect(select.getByRole('option',{name:new RegExp('^Cours.*'+sibling.id.slice(0,8)+'.*'+otherName+'.*'+courseName+'$')})).toHaveCount(1);
   await select.selectOption('course:'+course.id);
   assert.deepEqual(requested,[],'Selection must not submit or mutate');
   const response=page.waitForResponse(item=>new URL(item.url()).pathname===preview);
@@ -77,7 +77,7 @@ try{
   stale=true;await submit.click();
   await expect(panel.getByRole('alert')).toBeVisible();await expect(result).toHaveCount(0);
   await panel.getByRole('button',{name:'Recharger les choix',exact:true}).click();
-  await expect(select.getByRole('option',{name:new RegExp(otherName+'.*'+courseName)})).toHaveCount(1);
+  await expect(select.getByRole('option',{name:new RegExp('^Cours.*'+sibling.id.slice(0,8)+'.*'+otherName+'.*'+courseName+'$')})).toHaveCount(1);
   assert.equal(requested.length,2,'Refreshing choices does not replay a preview');
   await select.selectOption('course:'+sibling.id);
   const second=page.waitForResponse(item=>new URL(item.url()).pathname===preview);
