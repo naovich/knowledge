@@ -21,6 +21,7 @@ import { tagCatalog } from './tag-catalog.ts';
 import { handleSourceAttachmentRequest, makeSourceAttachmentStore } from './source-attachments.ts';
 import { handleLibraryTreeRequest } from './library-tree.ts';
 import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
+import { handleStudyReviewRequest, makeStudyReviewStore } from './study-reviews.ts';
 import { prepareSource } from './s1.ts';
 import { makeSummaryStore } from './summaries.ts';
 import { makeConceptCandidateStore } from './concept-candidates.ts';
@@ -189,6 +190,10 @@ export async function makeApi(config: ApiConfig) {
     return section;
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
+  const studyReviews = await makeStudyReviewStore(config.dataDir, async input => {
+    const notion = await notionLinks.resolve(input);
+    return { notionName:notion.name, domainName:notion.domainName, courseName:notion.courseName, sectionName:notion.sectionName };
+  });
   const typedRelations = await makeTypedRelationStore(config.dataDir,notionLinks);
   const relationEvidence = await makeRelationEvidenceStore(config.dataDir,typedRelations,store);
   const typedMapLibrary={resolve:notionLinks.resolve,mapLibrary:notionLinks.mapLibrary,
@@ -262,6 +267,13 @@ export async function makeApi(config: ApiConfig) {
       if (await handleTypedNotionMapRequest(req,res,typedRelations,typedMapLibrary)) return;
       if (await handleLibraryTreeRequest(req, res, { domains, courses, structure: courseStructure, notions })) return;
       if (await handleStudyNoteRequest(req,res,studyNotes)) return;
+      if (await handleStudyReviewRequest(req,res,studyReviews,async request=>{
+        if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie les choix de révision au format JSON.');
+        const bytes=await bodyBuffer(request,4096,()=>new ApiError(413,'STUDY_REVIEW_BODY_TOO_LARGE','La demande de révision est trop volumineuse.'));
+        try { return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as unknown; }
+        catch { throw new ApiError(400,'INVALID_STUDY_REVIEW','Les choix de révision ne sont pas un JSON valide.'); }
+      })) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       const [relationPath,relationQuery]= (req.url??'').split(/\?(.*)/s);
       const evidenceMatch=/^\/api\/typed-relations\/([a-f0-9-]+)\/evidence$/.exec(relationPath!);
