@@ -1,3 +1,4 @@
+import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import {ContentTags} from './TagPanels';
 import { useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent } from 'react';
 import { DomainApiError } from './domain-model';
@@ -58,6 +59,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
       {notions.length>0&&<ul className="domains-list" aria-label="Liste des notions">
         {notions.map(notion=><li key={notion.id} className="domains-card">
           <p><strong>{notion.name}</strong></p>
+          <TargetAttachmentsPanel target={{kind:'notion',domainId,courseId,sectionId,id:notion.id}}/>
           <ContentTags target={{kind:'notion',id:notion.id,domainId,courseId,sectionId,label:notion.name}}/>
 
           <button type="button" aria-expanded={opened===notion.id} aria-controls={prefix+notion.id}

@@ -2,6 +2,7 @@ import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type R
 import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
 import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
+import {SourceAttachmentsPanel} from './source-attachments/Panels';
 import {DomainsPage} from './domains';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import './style.css';
@@ -308,6 +309,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
     {source.status==='error'&&<ErrorNotice>{cleanError(source.error)}</ErrorNotice>}
     {source.status==='partial'&&<div className="notice notice-warning" role="status">La préparation est partielle. Voici le contenu disponible.</div>}
     {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':'Le PDF original reste consultable.'}</div>}
+    <SourceAttachmentsPanel source={source}/>
     {isText&&<OriginalTextPanel id={source.id}/>}
     {source.prepared||outline!=='summary'?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
       <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>

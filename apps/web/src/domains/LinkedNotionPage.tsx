@@ -1,3 +1,4 @@
+import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {NotionEditor} from './NotionEditor';
@@ -28,6 +29,7 @@ export function LinkedNotionPage({identity}:{identity:NotionIdentity}){
     <h1 id="linked-notion-title" ref={title} tabIndex={-1}>{notion?.name??'Notion liée'}</h1>
     {error?<><p role="alert" className="domains-error">{error}</p><button type="button" onClick={()=>setRevision(value=>value+1)}>Réessayer</button></>
       :notion?<><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
+        <TargetAttachmentsPanel target={{kind:'notion',domainId,courseId,sectionId,id:notionId}}/>
         <NotionEditor notion={notion} scope={scope} onUpdated={setNotion}/></>
       :<p role="status">Chargement de la notion…</p>}
   </section>;

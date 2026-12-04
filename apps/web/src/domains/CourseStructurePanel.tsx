@@ -1,3 +1,4 @@
+import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import {ContentTags} from './TagPanels';
 import { NotionPanel } from './NotionPanel';
@@ -122,6 +123,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
           </div>
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
           {node.description&&<p>{node.description}</p>}
+          <TargetAttachmentsPanel target={{kind:node.kind,domainId,courseId,id:node.id}}/>
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
           <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}
             onClick={()=>{setEdited(current=>new Set([...current,node.id]));setEditing(current=>current===node.id?null:node.id);}}>

@@ -1,0 +1,10 @@
+.source-attachments-panel { margin-block: 1.25rem; padding-block: .8rem; border-block: 1px solid currentColor; }
+.target-attachments-panel { margin-block: .6rem; }
+.target-attachments-panel > summary { cursor: pointer; font-weight: 600; }
+.source-attachments-list { display: grid; gap: .6rem; padding-inline-start: 1.3rem; }
+.source-attachments-list > li > :not(:first-child) { display: block; }
+.source-attachment-role { font-weight: 600; }
+.source-attachment-form { display: grid; gap: .4rem; margin-block: .7rem; max-width: 39rem; }
+.source-attachment-form label { font-weight: 600; }
+.source-attachment-form select { width: 100%; padding: .5rem; border: 1px solid currentColor; border-radius: .4rem; background: Canvas; color: CanvasText; font: inherit; }
+.source-attachment-form :is(select,button):focus-visible,.target-attachments-panel > summary:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
