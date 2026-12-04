@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { lstat, mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, rename, rm } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import { ApiError } from '../src/model.ts';
 import { makeApi } from '../src/server.ts';
+import type { TaggedContent } from '../src/tag-catalog.ts';
 import { makeTagStore, type Tag } from '../src/tags.ts';
 
 async function start(root:string){
@@ -85,6 +86,35 @@ test('real API tags every available entity, distinguishes homonyms, preserves co
       const assigned=await (await api.call('GET',target+query)).json() as { tags:Tag[] };
       assert.deepEqual(assigned.tags.map((tag:{id:string})=>tag.id),[global.id,domainTag.id,described.id]);
     }
+    const filter=async(id:string)=>{
+      const r=await api.call('GET',tags+'/'+id+'/contents');
+      assert.equal(r.status,200);
+      return await r.json() as {tag:Tag;contents:TaggedContent[]};
+    };
+    const catalog=async()=>{
+      const r=await api.call('GET',tags);
+      assert.equal(r.status,200);
+      return await r.json() as {tags:Tag[];usage:Record<string,{count:number;examples:TaggedContent[]}>};
+    };
+    assert.deepEqual((await filter(courseTag.id)).contents,[]);
+    const query='?domainId='+domain.id+'&courseId='+course.id+'&sectionId='+section.id;
+    assert.equal((await api.call('PUT',assoc+'/notion/'+notion.id+'/'+courseTag.id+query)).status,200);
+    const globalFilter=await filter(global.id);
+    assert.deepEqual(globalFilter.contents.map(content=>content.kind),['domain','course','module','chapter','section','notion']);
+    assert.equal(globalFilter.tag.id,global.id);
+    const scopedFilter=await filter(courseTag.id);
+    assert.equal(scopedFilter.tag.id,courseTag.id);
+    assert.deepEqual(scopedFilter.contents.map(content=>content.id),[notion.id]);
+    assert.deepEqual(scopedFilter.contents[0]?.context,{
+      domain:{id:domain.id,name:'Sciences'},course:{id:course.id,name:'Physique'},
+      module:{id:mod.id,name:'Forces'},chapter:{id:chap.id,name:'Mouvement'},
+      section:{id:section.id,name:'Vecteurs'},
+    });
+    const usage=await catalog();
+    assert.equal(usage.usage[global.id]?.count,6);
+    assert.equal(usage.usage[global.id]?.examples.length,3);
+    assert.equal(usage.usage[courseTag.id]?.count,1);
+    assert.equal(usage.usage[courseTag.id]?.examples[0]?.id,notion.id);
     await error(await api.call('GET',assoc+'/chapter/'+mod.id+'?domainId='+domain.id+'&courseId='+course.id),404,'TAG_TARGET_NOT_FOUND');
     await error(await api.call('PUT',assoc+'/domain/'+other.id+'/'+domainTag.id),409,'TAG_SCOPE_MISMATCH');
     await error(await api.call('GET',assoc+'/domain/'+domain.id+'?courseId='+course.id),400,'INVALID_TAG_TARGET');
@@ -106,6 +136,7 @@ test('real API tags every available entity, distinguishes homonyms, preserves co
     assert.equal((await api.call('GET',tags+'/'+domainTag.id)).status,200);
     assert.equal((await api.call('DELETE',tags+'/'+global.id+'?expectedRevision='+tag.revision)).status,200);
     assert.equal((await api.call('GET',tags+'/'+global.id)).status,404);
+    await error(await api.call('GET',tags+'/'+global.id+'/contents'),404,'TAG_NOT_FOUND');
     assert.equal((await api.call('GET',notionPath+'/'+notion.id)).status,200);
     const path=join(root,'tags','library.json');
     assert.equal((await lstat(path)).mode&0o777,0o600);
@@ -114,8 +145,14 @@ test('real API tags every available entity, distinguishes homonyms, preserves co
     api=await start(root);
     for(const [kind,id,query] of contexts){
       const target=await (await api.call('GET',assoc+'/'+kind+'/'+id+query)).json() as {tags:Tag[]};
-      assert.deepEqual(target.tags.map((tag:{id:string})=>tag.id),kind==='notion'?[described.id]:[domainTag.id,described.id]);
+      assert.deepEqual(target.tags.map((tag:{id:string})=>tag.id),kind==='notion'?[courseTag.id,described.id]:[domainTag.id,described.id]);
     }
+    // Simulate content no longer active without a product notion-deletion route.
+    const snapshot=join(root,'notions',domain.id+'-'+course.id+'-'+section.id+'.json');
+    await rename(snapshot,snapshot+'.retired');
+    assert.deepEqual((await filter(courseTag.id)).contents,[]);
+    assert.deepEqual((await catalog()).usage[courseTag.id],{count:0,examples:[]});
+    assert.equal((await api.call('GET',notionPath+'/'+notion.id)).status,404);
     assert.equal((await api.call('POST',tags,{label:'x'.repeat(33*1024)})).status,413);
   }finally{await api.close();await rm(root,{force:true,recursive:true});}
 });

@@ -9,6 +9,7 @@ import { handleCourseStructureRequest, makeCourseStructureStore } from './course
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
+import { tagCatalog } from './tag-catalog.ts';
 import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
 
@@ -156,7 +157,7 @@ export async function makeApi(config: ApiConfig) {
     );
     if (!node) throw new ApiError(404, 'TAG_TARGET_NOT_FOUND', 'Cet élément n’existe pas dans ce cours.');
     return node;
-  });
+  }, tagCatalog({ domains, courses, courseStructure, notions }));
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();

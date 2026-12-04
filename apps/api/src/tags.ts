@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
+import { contentKey, type ContentIdentity, type TaggedContent } from './tag-catalog.ts';
 
 export type TagScope = {kind:'global'} | {kind:'domain';domainId:string} | {kind:'course';domainId:string;courseId:string};
 export type TagTarget =
@@ -103,7 +104,8 @@ function parseSnapshot(input:unknown):Snapshot{
   return {schemaVersion:1,tags,associations};
 }
 
-export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarget)=>Promise<unknown>){
+export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarget)=>Promise<unknown>,
+  resolveContents:(ids:ContentIdentity[])=>Promise<TaggedContent[]>=async()=>[]){
   const dir=join(await realpath(dataDir),'tags');
   await mkdir(dir,{mode:0o700,recursive:true});
   const stat=await lstat(dir);
@@ -167,8 +169,32 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
     return {tags:data.tags.filter(t=>ids.has(t.id)),availableTags:data.tags.filter(t=>fits(t.scope,target))};
   }
 
+  function selected(associations:Association[]){
+    return associations.map(a=>({kind:a.kind,id:a.targetId}));
+  }
+
   return {
     async list(){return (await read()).tags;},
+    async catalog(){
+      const data=await read();
+      const resolved=await resolveContents(selected(data.associations));
+      const byId=new Map(resolved.map(v=>[contentKey(v),v]));
+      const usage=Object.fromEntries(data.tags.map(tag=>[tag.id,{count:0,examples:[] as TaggedContent[]}]));
+      for(const a of data.associations){
+        const ref=byId.get(contentKey({kind:a.kind,id:a.targetId}));
+        const item=usage[a.tagId];
+        if(!ref||!item)continue;
+        item.count++;
+        if(item.examples.length<3)item.examples.push(ref);
+      }
+      return {tags:data.tags,usage};
+    },
+    async contents(id:string){
+      const data=await read();
+      const tag=data.tags[index(data,id)]!;
+      const contents=await resolveContents(selected(data.associations.filter(a=>a.tagId===tag.id)));
+      return {tag,contents};
+    },
     async get(id:string){const data=await read();return data.tags[index(data,id)]!;},
     async create(input:unknown){
       if(!record(input)||Object.keys(input).some(k=>!['label','description','color','scope'].includes(k)))
@@ -262,8 +288,12 @@ export async function handleTagRequest(req:IncomingMessage,res:ServerResponse,st
   const [path,rawQuery]=(req.url??'').split(/\?(.*)/s,2);
   const query=new URLSearchParams(rawQuery);
   if(path==='/api/tags'&&!rawQuery){
-    if(req.method==='GET'){send(res,200,{tags:await store.list()});return true;}
+    if(req.method==='GET'){send(res,200,await store.catalog());return true;}
     if(req.method==='POST'){send(res,201,{tag:await store.create(await readJson(req))});return true;}
+  }
+  const contents=/^\/api\/tags\/([a-f0-9-]+)\/contents$/.exec(path??'');
+  if(contents&&req.method==='GET'&&!rawQuery){
+    send(res,200,await store.contents(contents[1]!));return true;
   }
   const tag=/^\/api\/tags\/([a-f0-9-]+)$/.exec(path??'');
   if(tag){
