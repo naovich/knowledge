@@ -9,6 +9,7 @@ import {createServer as createVite} from '../apps/web/node_modules/vite/dist/nod
 import {makeApi} from '../apps/api/src/server.ts';
 import {makeSourceStore} from '../apps/api/src/storage.ts';
 import {makePdf} from './fixtures/pdf.mjs';
+import {allocateLoopbackPort} from './fixtures/loopback-port.mjs';
 
 const dataDir=await mkdtemp(join(tmpdir(),'knowledge-book-export-browser-'));
 const host='127.0.0.1';
@@ -33,11 +34,11 @@ try{
     ]}});
   }
   await prepare('synthétique ancien');
-  const config={dataDir,s1Port:65530,webPort:0};
+  const config={dataDir,s1Port:65530,webPort:await allocateLoopbackPort()};
   api=await makeApi(config);
   const apiOrigin='http://'+host+':'+await start(api);
   web=await createVite({root:webRoot,configFile:join(webRoot,'vite.config.ts'),
-    server:{host,port:0,strictPort:true,proxy:{'/api':{target:apiOrigin,changeOrigin:true}}}});
+    server:{host,port:config.webPort,strictPort:true,proxy:{'/api':{target:apiOrigin,changeOrigin:true}}}});
   await web.listen();config.webPort=web.httpServer.address().port;
   const webOrigin='http://'+host+':'+config.webPort;
   const root='/api/sources/'+source.id+'/book';
