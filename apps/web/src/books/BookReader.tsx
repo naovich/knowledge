@@ -3,6 +3,7 @@ import {Link} from '@tanstack/react-router';
 import {sourceOriginal,type Source} from '../api';
 import {SummaryPanel} from '../summaries/SummaryPanel';
 import {BookNotionForm,type BookNotionDraft} from './BookNotionForm';
+import {ManualStudyPanel} from './ManualStudyPanel';
 import './book-reader.css';
 
 export const bookReaderRoute='/sources/$sourceId/book' as const;
@@ -124,8 +125,13 @@ export function BookReader({sourceId,selection}:{sourceId:string;selection:BookS
       <section className="book-progress" aria-label="Progression de la lecture complète">
         <p><strong>{model.progress.completed} / {model.progress.total}</strong> passages marqués comme lus</p>
         {model.progress.total>0&&<progress aria-label="Progression de la lecture complète" value={model.progress.completed} max={model.progress.total}/>}
-        <p className="assist-note">Seules les validations manuelles sont comptées. L’apprentissage ciblé n’est pas disponible ici et ne partage pas cette progression.</p>
+        <p className="assist-note">Seules les validations manuelles sont comptées. L’apprentissage ciblé n’est pas disponible automatiquement. La sélection d’étude manuelle ne partage pas cette progression.</p>
       </section>
+    </>}
+    <ManualStudyPanel key={'manual-study:'+sourceId} sourceId={sourceId} version={version} context={context}
+      segments={model?.segments.map(segment=>({id:segment.id,label:sourceLabel(segment),page:segment.kind==='page'?undefined:segment.page}))??[]}
+      refreshBook={()=>refresh(value=>value+1)}/>
+    {model&&<>
       {feedback&&<p className="assist-note" role="status">{feedback}</p>}
       {model.status==='partial'&&<p className="notice notice-warning">La préparation comporte des limites. Consulte le PDF original pour les passages non couverts.</p>}
       {!!model.warnings.length&&<details className="book-warnings"><summary>Limites signalées par S1</summary>

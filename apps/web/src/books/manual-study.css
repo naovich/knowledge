@@ -1,0 +1,9 @@
+.manual-study{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.manual-study>section,.manual-study form,.manual-study fieldset{display:grid;justify-items:start;gap:.55rem;min-width:0}
+.manual-study>section{margin-block-start:.6rem}
+.manual-study fieldset{width:100%;border:1px solid var(--line);border-radius:var(--radius-control);padding:.6rem}
+.manual-study fieldset ul{display:grid;gap:.35rem;list-style:none;padding:0;margin:0}
+.manual-study fieldset label{display:flex;align-items:flex-start;gap:.45rem}
+.manual-study fieldset input[type=checkbox]{flex-shrink:0;margin-block-start:.25em}
+.manual-study fieldset a{display:inline-block;margin-inline-start:1.55rem}
+.manual-study input[type=search],.manual-study progress{width:min(100%,28rem)}
