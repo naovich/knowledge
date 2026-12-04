@@ -1,4 +1,5 @@
 import { useEffect,useId,useRef,useState,type FormEvent } from 'react';
+import { CourseStructurePanel } from './CourseStructurePanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { courseErrors,createCourse,listCourses,targetLevels,type Course,type CourseFields } from './course-model';
 
@@ -7,6 +8,7 @@ const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible 
 
 export function CoursePanel({domainId,domainName}:{domainId:string;domainName:string}){
   const id=useId();
+  const [structure,setStructure]=useState<string|null>(null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
   const [courses,setCourses]=useState<Course[]>([]),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
   const [reload,setReload]=useState(0),[forming,setForming]=useState(false),[busy,setBusy]=useState(false);
   const [draft,setDraft]=useState<CourseFields>(empty),[attempted,setAttempted]=useState(false);
@@ -68,6 +70,13 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
           <p><strong>Niveau cible :</strong> {targetLevels[course.level]}</p>
           {course.description&&<p>{course.description}</p>}
           {course.goal&&<p><strong>Objectif d’apprentissage :</strong> {course.goal}</p>}
+          <button type="button" aria-expanded={structure===course.id} aria-controls={id+'structure-'+course.id}
+            onClick={()=>{setVisited(current=>new Set([...current,course.id]));setStructure(current=>current===course.id?null:course.id);}}>
+            {structure===course.id?'Masquer la structure':'Ouvrir la structure du cours'}
+          </button>
+          <div id={id+'structure-'+course.id} hidden={structure!==course.id}>
+            {visited.has(course.id)&&<CourseStructurePanel key={course.id} domainId={domainId} courseId={course.id} courseName={course.name}/>}
+          </div>
         </li>)}
       </ul>}
       {!forming&&<button type="button" onClick={()=>{setNotice('');setForming(true);}}>Nouveau cours</button>}
