@@ -132,13 +132,15 @@ export async function makeApi(config: ApiConfig) {
   const jobs = new Map<string, Promise<Source>>();
   let uploads = 0;
 
-  async function prepare(source: Source) {
+  async function prepare(source: Source, preserveUnreadable = false) {
     const current = jobs.get(source.id);
     if (current) return await current;
     if (jobs.size >= 2)
       throw new ApiError(503, 'PREPARATION_BUSY', 'Deux préparations sont déjà en cours. Tu peux réessayer.');
     const job = prepareSource(store, source, config.s1Port, s1TimeoutMs)
-      .then(next => store.save(next))
+      .then(next => preserveUnreadable && next.status === 'error'
+        ? { ...next, error: 'La relance S1 a échoué. Le PDF et le résultat antérieur illisible sont conservés.' }
+        : store.save(next))
       .finally(() => jobs.delete(source.id));
     jobs.set(source.id, job);
     return await job;
@@ -206,13 +208,15 @@ export async function makeApi(config: ApiConfig) {
           if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
             throw new ApiError(400, 'UNEXPECTED_BODY', 'Relance la préparation sans envoyer de fichier.');
           let source: Source;
+          let preserveUnreadable = false;
           try { source = await store.get(id!); }
           catch (error) {
             if (!(error instanceof ApiError) || error.code !== 'SOURCE_UNREADABLE') throw error;
             // A damaged preparation can be rebuilt if the metadata and the original survive.
             source = await store.metadata(id!);
+            preserveUnreadable = true;
           }
-          sendJson(res, 200, { source: await prepare(source) });
+          sendJson(res, 200, { source: await prepare(source, preserveUnreadable) });
           return;
         }
         if (action === 'original' && req.method === 'GET') {

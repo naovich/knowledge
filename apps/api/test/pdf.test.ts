@@ -288,3 +288,48 @@ test('upgrades old records and lists only metadata, without reopening heavy prep
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('keeps an unreadable prior generation when a restart follows a failed S1 retry', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'knowledge-retry-preserve-'));
+  let fail = false;
+  const s1 = createServer((req, res) => {
+    req.resume();
+    req.once('end', () => {
+      if (fail) { res.writeHead(503).end(); return; }
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ sourceKind: 'file', fileFormat: 'pdf', fullText: text, processingLimits: [] }));
+    });
+  });
+  const s1Port = await listen(s1);
+  let api = await makeApi({ dataDir: root, s1Port, webPort: 5173 });
+  try {
+    let port = await listen(api);
+    const created = await fetch(url(port), { method: 'POST', body: upload() });
+    assert.equal(created.status, 201);
+    const { source } = await created.json() as { source: Source };
+    assert.equal(source.status, 'ready');
+    const dir = join(root, source.id);
+    const generation = (await readdir(dir)).find(name => /^prepared-[a-f0-9]{64}\.json$/.test(name));
+    assert(generation);
+    const prior = Buffer.from(JSON.stringify({ futureSchema: 2, fullText: { body: text } }));
+    await writeFile(join(dir, generation), prior);
+    assert.equal((await fetch(url(port, '/api/sources/' + source.id))).status, 422);
+    fail = true;
+    const retry = await fetch(url(port, '/api/sources/' + source.id + '/prepare'), { method: 'POST' });
+    assert.equal(retry.status, 200);
+    const { source: result } = await retry.json() as { source: Source };
+    assert.equal(result.status, 'error');
+    assert.match(result.error ?? '', /résultat antérieur illisible.*conservés/);
+    await close(api);
+    api = await makeApi({ dataDir: root, s1Port, webPort: 5173 });
+    port = await listen(api);
+    assert.deepEqual(await readFile(join(dir, generation)), prior);
+    assert.deepEqual(new Uint8Array(await (await fetch(url(port, '/api/sources/' + source.id + '/original'))).arrayBuffer()), bytes);
+    fail = false;
+    const repaired = await fetch(url(port, '/api/sources/' + source.id + '/prepare'), { method: 'POST' });
+    assert.equal(repaired.status, 200);
+    const { source: recovered } = await repaired.json() as { source: Source };
+    assert.equal(recovered.status, 'ready');
+    assert.equal(recovered.prepared?.fullText, text);
+  } finally { await close(api); await close(s1); await rm(root, { recursive: true, force: true }); }
+});
