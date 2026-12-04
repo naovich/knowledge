@@ -39,17 +39,17 @@ try{
   });
   const page=await session.newPage();page.setDefaultTimeout(timeout);
   const initial=(await body(eventsPath,200)).events;
-  const getPattern=url=>url.pathname===eventsPath&&url.searchParams.get('limit')==='50';
+  const getPattern=url=>url.pathname==='/api/activity-history'&&url.searchParams.get('limit')==='50'&&url.searchParams.get('kind')==='reading';
   if(initial.length){
     // Full suite may already have recorded readings in the disposable workspace.
     // The following branch isolates only the empty-state UI; lifecycle below stays real.
-    await page.route(getPattern,route=>route.fulfill({json:{events:[]}}),{times:1});
+    await page.route(getPattern,route=>route.fulfill({json:{events:[],truncated:false,partialKinds:[],unavailableKinds:['assessment','revision']}}),{times:1});
   }
-  await page.goto(web+'/learning-activity');
+  await page.goto(web+'/learning-activity?kind=reading');
   await expect(page.getByRole('heading',{name:'Historique d’activité'})).toBeVisible();
   await expect(page.getByText('Aucune lecture enregistrée pour le moment.')).toBeVisible();
   await expect(page.getByRole('link',{name:'Choisir un cours à lire'})).toHaveAttribute('href','/domains');
-  await expect(page.getByText(/notes, imports, évaluations et révisions ne sont pas encore suivis/)).toBeVisible();
+  await expect(page.getByText(/évaluations et les révisions ne sont pas encore suivies/)).toBeVisible();
   assert.deepEqual((await body(eventsPath,200)).events,initial,'Opening history must not record a reading');
 
   const target={domainId:domain.id,courseId:course.id};
