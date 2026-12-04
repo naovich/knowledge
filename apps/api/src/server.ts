@@ -9,6 +9,7 @@ import { handleDashboardRequest, makeDashboard } from './dashboard.ts';
 import { handleWorkspaceRequest, makeWorkspaceStore } from './workspace.ts';
 import { handleLearningActivityRequest, makeLearningActivityStore } from './learning-activity.ts';
 import { makeBookStore } from './book.ts';
+import { handleBookManualStudy, makeBookManualStudyStore } from './book-manual-study.ts';
 import { makeSourceStore } from './storage.ts';
 import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { handleCourseRequest, makeCourseStore } from './courses.ts';
@@ -184,6 +185,7 @@ export type ApiConfig = {
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
   const books = await makeBookStore(config.dataDir, store);
+  const bookManualStudy = await makeBookManualStudyStore(config.dataDir, books);
   const summaryOptions={port:config.s2Port,mode:config.s2Mode,timeoutMs:config.s2TimeoutMs,guard:makeS2RequestGuard()};
   const summaries = await makeSummaryStore(config.dataDir, store, summaryOptions);
   const summaryFeedback = await makeSummaryFeedbackStore(config.dataDir, summaries.read);
@@ -431,6 +433,22 @@ export async function makeApi(config: ApiConfig) {
         sendJson(res, 200, await conceptCandidates.generate(conceptsMatch[1]!, options));
         return;
       }
+      if (await handleBookManualStudy(req, res, bookManualStudy, async request => {
+        if (!/^application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/i.test(request.headers['content-type'] ?? ''))
+          throw new ApiError(415, 'JSON_REQUIRED', 'Envoie le parcours ciblé au format JSON UTF-8.');
+        const bytes = await bodyBuffer(request, 8 * 1024, () =>
+          new ApiError(413, 'MANUAL_STUDY_BODY_TOO_LARGE', 'Le parcours ciblé dépasse la taille maximale.'));
+        try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+        catch { throw new ApiError(400, 'INVALID_MANUAL_STUDY', 'Le parcours ciblé n’est pas un JSON valide.'); }
+      }, async (sourceId, run) => {
+        if (jobs.has(sourceId))
+          throw new ApiError(409, 'STALE_BOOK_VERSION', 'Une nouvelle préparation de ce livre est en cours. Recharge les passages après sa fin.');
+        if (bookNotionReservations.has(sourceId) || bookNotionReservations.size >= 2)
+          throw new ApiError(409, 'BOOK_INTEGRATION_BUSY', 'Une modification de livre est déjà en cours. Réessaie ensuite.');
+        bookNotionReservations.add(sourceId);
+        try { return await run(); }
+        finally { bookNotionReservations.delete(sourceId); }
+      })) return;
       const bookNotionMatch=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/notions$/.exec(target);
       if(bookNotionMatch&&req.method==='POST'){
         const bad=()=>new ApiError(400,'INVALID_BOOK_NOTION','Choisis un passage, une version et une section, puis donne un nom à la notion.');
