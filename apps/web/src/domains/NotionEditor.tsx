@@ -1,13 +1,13 @@
 import { useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
 import { DomainApiError } from './domain-model';
-import { asDraft,blockLabels,getNotion,normalizeNotion,notionCaps,notionChanges,safeSourceUrl,saveNotion,shift,sourceLabels,
+import { asDraft,blockLabels,getNotion,hasLocalNotionDraft,normalizeNotion,notionCaps,notionChanges,notionConflictFields,readNotionDraft,safeSourceUrl,saveNotion,shift,sourceLabels,storeNotionDraft,
   type BlockKind,type DraftBlock,type DraftSource,type Notion,type NotionBlock,type NotionDraft,type NotionScope,type NotionSource,type NotionTextKey,
 } from './notion-model';
 
 const fields:Record<NotionTextKey,string>={
   name:'Nom de la notion',title:'Titre de lecture (facultatif)',definition:'Définition courte',explanation:'Explication',example:'Exemple',caution:'Piège ou confusion fréquente',
 };
-const phaseLabels={saved:'Enregistré.',pending:'Modifications à enregistrer…',saving:'Enregistrement…',error:'Non enregistré.',conflict:'Conflit : modifications non enregistrées.'};
+const phaseLabels={saved:'Enregistré.',pending:'Modifications à enregistrer…',saving:'Enregistrement…',error:'Non enregistré.',conflict:'Conflit : modifications non enregistrées.',recovered:'Brouillon récupéré, non enregistré.'};
 const debounceMs=450;
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible d’enregistrer la notion. Réessaie.';
 const isCode=(error:unknown,code:string)=>error instanceof DomainApiError&&error.code===code;
@@ -37,25 +37,40 @@ function NotionPreview({blocks,sources}:{blocks:NotionBlock[];sources:NotionSour
 
 export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:NotionScope;onUpdated:(notion:Notion)=>void}){
   const prefix=useId();
-  const [saved,setSaved]=useState(notion),[draft,setDraft]=useState<NotionDraft>(()=>asDraft(notion));
-  const [phase,setPhase]=useState<keyof typeof phaseLabels>('saved'),[error,setError]=useState('');
-  const [remote,setRemote]=useState<Notion|null>(null),[checking,setChecking]=useState(false);
+  const [restored]=useState(()=>readNotionDraft(scope,notion));
+  const [saved,setSaved]=useState(restored?.baseline??notion),[draft,setDraft]=useState<NotionDraft>(()=>restored?.draft??asDraft(notion));
+  const [phase,setPhase]=useState<keyof typeof phaseLabels>(()=>!restored?'saved':saved.revision===notion.revision?'recovered':'conflict');
+  const [error,setError]=useState(''),[recoverable,setRecoverable]=useState(true);
+  const [remote,setRemote]=useState<Notion|null>(()=>phase==='conflict'?notion:null),[checking,setChecking]=useState(false);
+  const live=useRef(draft),baseline=useRef(saved);
   const [nextBlock,setNextBlock]=useState<BlockKind>('paragraph');
   const request=useRef<AbortController|null>(null),lookup=useRef<AbortController|null>(null);
   const result=useMemo(()=>normalizeNotion(draft),[draft]);
   const dirty=Object.keys(notionChanges(saved,result.values)).length>0,invalid=Object.keys(result.issues).length>0;
+  const overlaps=remote?notionConflictFields(saved,result.values,remote):[];
+  const localDirty=hasLocalNotionDraft(saved,draft);
   useEffect(()=>()=>{request.current?.abort();lookup.current?.abort();},[]);
+  useEffect(()=>{
+    if(recoverable||!localDirty)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[recoverable,localDirty]);
   useEffect(()=>{
     // Only one write can be in flight. Updates advance the baseline; typing is
     // never replaced by a response received after the user entered more text.
-    if(!dirty||invalid||phase==='saving'||phase==='error'||phase==='conflict')return;
+    if(!dirty||invalid||(phase!=='pending'&&phase!=='saved'))return;
     const timer=setTimeout(()=>{
       if(request.current)return;
       const abort=new AbortController();
       request.current=abort;setPhase('saving');setError('');
       void saveNotion(scope,saved.id,notionChanges(saved,result.values),saved.revision,abort.signal)
         .then(updated=>{
-          if(!abort.signal.aborted){setSaved(updated);onUpdated(updated);setPhase('saved');}
+          if(!abort.signal.aborted){
+            baseline.current=updated;
+            setRecoverable(storeNotionDraft(scope,updated,live.current));
+            setSaved(updated);onUpdated(updated);setPhase('saved');
+          }
         })
         .catch(cause=>{
           if(abort.signal.aborted)return;
@@ -67,8 +82,11 @@ export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:Notio
   },[dirty,invalid,phase,result,saved,scope,onUpdated]);
 
   function change(update:(previous:NotionDraft)=>NotionDraft){
-    setDraft(update);
-    if(phase!=='saving'&&phase!=='conflict'){setPhase('pending');setError('');}
+    const next=update(live.current);
+    live.current=next;
+    setRecoverable(storeNotionDraft(scope,baseline.current,next));
+    setDraft(next);
+    if(phase!=='saving'&&phase!=='conflict'&&phase!=='recovered'){setPhase('pending');setError('');}
   }
   async function loadRemote(){
     if(lookup.current)return;
@@ -81,9 +99,11 @@ export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:Notio
     finally{if(lookup.current===abort){lookup.current=null;if(!abort.signal.aborted)setChecking(false);}}
   }
   function reconcile(useMine:boolean){
-    if(!remote)return;
+    if(!remote||(useMine&&(invalid||overlaps.length>0)))return;
     const data=useMine?{...remote,...notionChanges(saved,result.values)}:remote;
-    setSaved(remote);onUpdated(remote);setDraft(asDraft(data));setPhase('saved');setRemote(null);setError('');
+    baseline.current=remote;live.current=asDraft(data);
+    setRecoverable(storeNotionDraft(scope,remote,live.current));
+    setSaved(remote);onUpdated(remote);setDraft(live.current);setPhase('saved');setRemote(null);setError('');
   }
   function patchBlock(key:string,update:Partial<Omit<DraftBlock,'key'>>){
     change(current=>({...current,blocks:current.blocks.map(block=>block.key===key?{...block,...update}:block)}));
@@ -91,7 +111,7 @@ export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:Notio
   function patchSource(key:string,update:Partial<Omit<DraftSource,'key'>>){
     change(current=>({...current,sources:current.sources.map(source=>source.key===key?{...source,...update}:source)}));
   }
-  const status=invalid&&phase!=='conflict'?'Modifications invalides non enregistrées.':phase==='saved'||phase==='pending'
+  const status=invalid&&(phase==='saved'||phase==='pending')?'Modifications invalides non enregistrées.':phase==='saved'||phase==='pending'
     ?(dirty?phaseLabels.pending:phaseLabels.saved):phaseLabels[phase];
 
   return <div className="notion-editor">
@@ -166,6 +186,16 @@ export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:Notio
       <p className="domains-error" role="alert">{error}</p>
       <button type="button" disabled={!dirty||invalid} onClick={()=>{setPhase('pending');setError('');}}>Réessayer l’enregistrement</button>
     </div>}
+    {!recoverable&&localDirty&&<p role="alert">Ce navigateur n’a pas pu conserver le brouillon. Copie tes saisies avant de quitter cette page.</p>}
+    {phase==='recovered'&&<div className="domains-conflict">
+      <p>Les saisies de cet onglet sont récupérées, sans nouvelle tentative automatique.</p>
+      <div className="domains-actions">
+        <button type="button" disabled={!dirty||invalid} onClick={()=>setPhase('pending')}>Reprendre l’enregistrement</button>
+        <button type="button" onClick={()=>{
+          live.current=asDraft(saved);setRecoverable(storeNotionDraft(scope,saved,live.current));setDraft(live.current);setPhase('saved');
+        }}>Abandonner le brouillon</button>
+      </div>
+    </div>}
     {phase==='conflict'&&<div className="domains-conflict">
       <p role="alert">Cette notion a été modifiée ailleurs. Tes saisies sont conservées et n’écrasent pas la version enregistrée.</p>
       {error&&<p>{error}</p>}
@@ -173,10 +203,16 @@ export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:Notio
         {checking?'Chargement…':'Voir la version enregistrée'}
       </button>:<>
         <p>Version enregistrée : <strong>{remote.name}</strong> · {remote.blocks.length} bloc(s), {remote.sources.length} source(s).</p>
-        <p>Réappliquer remplace les blocs ou les sources si tu les as modifiés ; les champs non modifiés sont conservés.</p>
+        {overlaps.length>0?<p>Modifiés des deux côtés : {overlaps.map(key=>key==='blocks'?'blocs de lecture':key==='sources'?'sources associées':fields[key]).join(', ')}.
+          La réapplication est bloquée pour ne pas effacer l’autre version. Tu peux copier tes saisies, garder la version enregistrée puis réunir les deux versions manuellement.</p>:
+          <p>Réappliquer conserve les champs modifiés ailleurs et n’envoie que tes modifications sans conflit.</p>}
+        <details><summary>Comparer avec le contenu enregistré</summary>
+          <dl>{(Object.keys(fields) as NotionTextKey[]).map(key=><div key={key}><dt>{fields[key]}</dt><dd>{remote[key]||'Non renseigné'}</dd></div>)}</dl>
+          <NotionPreview blocks={remote.blocks} sources={remote.sources}/>
+        </details>
         <div className="domains-actions">
           <button type="button" onClick={()=>reconcile(false)}>Garder la version enregistrée</button>
-          <button type="button" disabled={invalid} onClick={()=>reconcile(true)}>Réappliquer mes modifications</button>
+          <button type="button" disabled={invalid||overlaps.length>0} onClick={()=>reconcile(true)}>Réappliquer mes modifications</button>
         </div>
       </>}
     </div>}

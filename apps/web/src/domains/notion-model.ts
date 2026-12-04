@@ -101,3 +101,71 @@ export async function getNotion(scope:NotionScope,id:string,signal:AbortSignal){
 export async function saveNotion(scope:NotionScope,id:string,patch:Partial<NotionFields>,expectedRevision:number,signal:AbortSignal){
   return (await domainRequest<{notion:Notion}>(endpoint(scope)+'/'+encodeURIComponent(id),signal,'PATCH',{...patch,expectedRevision})).notion;
 }
+
+type NotionEditDraft={baseline:Notion;draft:NotionDraft};
+const maxStoredDraft=2*1024*1024;
+const draftKey=(scope:NotionScope,id:string)=>'knowledge:notion-draft:v1:'+endpoint(scope)+'/'+encodeURIComponent(id);
+const object=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
+const string=(value:unknown,max:number):value is string=>typeof value==='string'&&value.length<=max;
+const known=(value:unknown,choices:object):value is string=>typeof value==='string'&&Object.hasOwn(choices,value);
+const validKey=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value);
+
+function validLocal(value:unknown):value is NotionDraft {
+  if(!object(value)||!textKeys.every(key=>string(value[key],notionCaps[key]))||
+    !Array.isArray(value.blocks)||value.blocks.length>100||!Array.isArray(value.sources)||value.sources.length>30)return false;
+  const keys=new Set<string>();
+  const rowKey=(key:unknown)=>{
+    if(!validKey(key)||keys.has(key))return false;
+    keys.add(key);return true;
+  };
+  return value.blocks.every(row=>object(row)&&rowKey(row.key)&&known(row.kind,blockLabels)&&
+    string(row.value,row.kind==='list'?40039:4000))&&value.sources.every(row=>object(row)&&rowKey(row.key)&&
+    known(row.kind,sourceLabels)&&string(row.label,160)&&string(row.url,2048)&&string(row.locator,500));
+}
+function validBaseline(value:unknown):value is NotionFields {
+  if(!object(value)||!textKeys.every(key=>string(value[key],notionCaps[key]))||
+    !Array.isArray(value.blocks)||value.blocks.length>100||!Array.isArray(value.sources)||value.sources.length>30)return false;
+  return value.blocks.every(row=>object(row)&&known(row.kind,blockLabels)&&(row.kind==='list'
+    ?Array.isArray(row.items)&&row.items.length<=40&&row.items.every(item=>string(item,1000)):string(row.text,4000)))&&
+    value.sources.every(row=>object(row)&&known(row.kind,sourceLabels)&&string(row.label,160)&&
+      (row.url===undefined||string(row.url,2048))&&(row.locator===undefined||string(row.locator,500)));
+}
+
+export function readNotionDraft(scope:NotionScope,notion:Notion):NotionEditDraft|null {
+  try{
+    const raw=sessionStorage.getItem(draftKey(scope,notion.id));
+    if(!raw||raw.length>maxStoredDraft)return null;
+    const value:unknown=JSON.parse(raw);
+    if(!object(value)||!validLocal(value.draft)||!object(value.baseline))return null;
+    const baseline=value.baseline,revision=baseline.revision;
+    if(baseline.id!==notion.id||baseline.sectionId!==scope.sectionId||baseline.createdAt!==notion.createdAt||
+      typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1||
+      revision>notion.revision||!validBaseline(baseline))return null;
+    const fields=Object.fromEntries(markers.map(key=>[key,baseline[key]]));
+    return {baseline:{...notion,...fields,revision},draft:value.draft};
+  }catch{return null;}
+}
+
+export function hasLocalNotionDraft(baseline:NotionFields,draft:NotionDraft):boolean {
+  return textKeys.some(key=>baseline[key]!==draft[key])||
+    JSON.stringify(baseline.blocks.map(block=>[block.kind,block.kind==='list'?block.items.join('\n'):block.text]))!==
+      JSON.stringify(draft.blocks.map(block=>[block.kind,block.value]))||
+    JSON.stringify(baseline.sources.map(source=>[source.kind,source.label,source.url??'',source.locator??'']))!==
+      JSON.stringify(draft.sources.map(source=>[source.kind,source.label,source.url,source.locator]));
+}
+
+export function storeNotionDraft(scope:NotionScope,baseline:Notion,draft:NotionDraft):boolean {
+  try{
+    const key=draftKey(scope,baseline.id);
+    if(!hasLocalNotionDraft(baseline,draft)){sessionStorage.removeItem(key);return true;}
+    const raw=JSON.stringify({baseline,draft});
+    if(raw.length>maxStoredDraft)return false;
+    sessionStorage.setItem(key,raw);return true;
+  }catch{return false;}
+}
+
+/** Shared changes must be reconciled explicitly, not overwritten by rebasing. */
+export function notionConflictFields(base:NotionFields,mine:NotionFields,remote:NotionFields){
+  const localChanges=notionChanges(base,mine),remoteChanges=notionChanges(base,remote),difference=notionChanges(remote,mine);
+  return markers.filter(key=>Object.hasOwn(localChanges,key)&&Object.hasOwn(remoteChanges,key)&&Object.hasOwn(difference,key));
+}

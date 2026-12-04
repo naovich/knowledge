@@ -145,7 +145,51 @@ async function browserChecks(){
     await expect(editor.getByLabel(/^Bloc 2 : Titre/)).toHaveValue('Titre pédagogique interne');
     await panel.getByText('Aperçu des blocs et des sources',{exact:true}).click();
     await expect(panel.getByRole('link',{name:'Appui documentaire fictif'})).toHaveAttribute('href',api+'/api/health#page=2');
-    console.log('Chrome notions: create, edit, source citation, autosave, reorder and reload; only notion appears as a curriculum item.');
+    const notionId=notions[0].id,detail=path+'/'+notionId;
+    const writes=[];
+    page.on('request',req=>{if(new URL(req.url()).pathname===detail&&req.method()==='PATCH')writes.push(req.postDataJSON());});
+    const waiting=page.waitForRequest(req=>new URL(req.url()).pathname===detail&&req.method()==='PATCH',{timeout});
+    void waiting.catch(()=>{});
+    let cancel;
+    const gate=new Promise(resolve=>{cancel=resolve;});
+    await page.route('**'+detail,route=>route.request().method()==='PATCH'?gate.then(()=>route.abort().catch(()=>{})):route.continue(),{times:1});
+    const newBlock=editor.getByLabel(/^Bloc 1 : Paragraphe/);
+    try{
+      await newBlock.fill('Brouillon interrompu pendant la navigation.');
+      await waiting;
+      await page.goto(web+'/');
+    }finally{cancel();}
+    await page.goto(web+'/domains');
+    await openSection();await findEditor().click();
+    await expect(panel.getByText('Brouillon récupéré, non enregistré.',{exact:true})).toBeVisible();
+    await expect(newBlock).toHaveValue('Brouillon interrompu pendant la navigation.');
+    assert.equal(writes.length,1,'Recovery never retries an interrupted PATCH');
+    assert.deepEqual((await json(detail,200)).notion.blocks,notions[0].blocks);
+    await panel.getByRole('button',{name:'Reprendre l’enregistrement',exact:true}).click();
+    await expect(panel.getByText('Enregistré.',{exact:true})).toBeVisible();
+    const {notion:baseline}=await json(detail,200);
+    assert.equal(baseline.blocks[0].text,'Brouillon interrompu pendant la navigation.');
+
+    const remoteBlocks=[{kind:'paragraph',text:'Texte écrit dans l’autre onglet.'},baseline.blocks[1]];
+    const {notion:concurrent}=await json(detail,200,'PATCH',{expectedRevision:baseline.revision,blocks:remoteBlocks});
+    await newBlock.fill('Brouillon local en conflit.');
+    await expect(panel.getByText('Conflit : modifications non enregistrées.',{exact:true})).toBeVisible();
+    const beforeReload=writes.length;
+    await page.reload();await openSection();await findEditor().click();
+    await expect(panel.getByText('Conflit : modifications non enregistrées.',{exact:true})).toBeVisible();
+    await expect(newBlock).toHaveValue('Brouillon local en conflit.');
+    await expect(panel.getByText(/Modifiés des deux côtés : blocs de lecture/)).toBeVisible();
+    await expect(panel.getByRole('button',{name:'Réappliquer mes modifications',exact:true})).toBeDisabled();
+    assert.equal(writes.length,beforeReload,'The conflict draft is not replayed after reload');
+    assert.deepEqual((await json(detail,200)).notion,concurrent);
+    await panel.getByRole('button',{name:'Garder la version enregistrée',exact:true}).click();
+    await expect(newBlock).toHaveValue(remoteBlocks[0].text);
+    await expect(panel.getByText('Enregistré.',{exact:true})).toBeVisible();
+    await page.reload();await openSection();await findEditor().click();
+    await expect(newBlock).toHaveValue(remoteBlocks[0].text);
+    await expect(panel.getByText('Brouillon récupéré, non enregistré.',{exact:true})).toHaveCount(0);
+    assert.equal(writes.length,beforeReload,'Keeping the remote version does not write');
+    console.log('Chrome notions: authored content, scoped draft recovery, explicit resume, conflict protection and no implicit overwrite.');
   }finally{await session.close();await browser.close();}
 }
 await apiChecks();
