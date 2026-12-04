@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
 import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceRef,type SourceStatus,type TextRange} from './api';
 import {SourceAttachmentsPanel} from './source-attachments/Panels';
+import {DashboardPage} from './dashboard/DashboardPage';
 import {WorkspacePage} from './workspace/WorkspacePage';
 import {LibraryTreePage} from './library-tree/LibraryTreePage';
 import {readScope,scopeQuery} from './library-tree/tree-model';
@@ -92,6 +93,7 @@ const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',
 const activityRoute=createRoute({getParentRoute:()=>rootRoute,path:'/learning-activity',component:LearningActivityPage});
 const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',component:DomainsPage});
 const workspaceRoute=createRoute({getParentRoute:()=>rootRoute,path:'/workspace',component:WorkspacePage});
+const dashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/dashboard',component:DashboardPage});
 const libraryTreeRoute=createRoute({getParentRoute:()=>rootRoute,path:'/library-tree',validateSearch:readScope,component:LibraryTree});
 function LibraryTree(){
   const scope=libraryTreeRoute.useSearch();
@@ -109,7 +111,7 @@ function LinkedNotion(){
 }
 const relationMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/notion-map',validateSearch:mapSearch,component:RelationMapScreen});
 function RelationMapScreen(){return <RelationMap scope={relationMapRoute.useSearch()}/>;}
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,dashboardRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});
