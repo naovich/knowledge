@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
-import {lstat,mkdir,open,realpath,rename,rm} from 'node:fs/promises';
+import {lstat,mkdir,open,opendir,realpath,rename,rm,type FileHandle} from 'node:fs/promises';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {join} from 'node:path';
 
@@ -13,6 +13,8 @@ type Stored=Plan&{schemaVersion:1;sourceId:string};
 export type ManualStudy=Plan&{state:'empty'|'active'|'stale'};
 export type ManualStudyReservation=<T>(id:string,run:()=>Promise<T>)=>Promise<T>;
 const MAX_SELECTED=40,MAX_BYTES=8192;
+const MAX_EXPORT_SCAN=256;
+export type BookSnapshotExport={isActivePdf:(id:string)=>Promise<boolean>;readUtf8:(file:FileHandle)=>Promise<string>};
 const segment=/^(?:p[1-9]\d{0,15}|s\d{1,8})$/;
 const versionPattern=/^[a-f0-9]{64}$/;
 const writes=new Map<string,Promise<void>>();
@@ -52,28 +54,50 @@ function view(current:Projection,plan:Stored|null):ManualStudy{
     selected:current.segments.filter(id=>selected.has(id)),completed:current.segments.filter(id=>completed.has(id))};
 }
 
+export async function bookExportSnapshotIds(dir:string){
+  const current=await lstat(dir);
+  if(!current.isDirectory()||(current.mode&0o077)!==0||(process.getuid&&current.uid!==process.getuid()))throw corrupt();
+  const ids:string[]=[];
+  let scanned=0;
+  for await(const entry of await opendir(dir)){
+    if(++scanned>MAX_EXPORT_SCAN)throw new ApiError(413,'DATA_EXPORT_TOO_LARGE','Trop d’instantanés de livres pour cet export local.');
+    if(!entry.name.endsWith('.json'))continue;
+    const id=entry.name.slice(0,-5);
+    if(!sourceIdPattern.test(id))continue;
+    if(!entry.isFile())throw corrupt();
+    ids.push(id);
+  }
+  return ids.sort();
+}
+
 export async function makeBookManualStudyStore(dataDir:string,books:Books){
   const dir=join(await realpath(dataDir),'book-manual-study');
   await mkdir(dir,{mode:0o700}).catch(error=>{if(!record(error)||error.code!=='EEXIST')throw error;});
   const stat=await lstat(dir);
   if(!stat.isDirectory()||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))throw corrupt();
   const path=(id:string)=>join(dir,id+'.json');
-  async function read(id:string):Promise<Stored|null>{
+  async function read(id:string,budget?:BookSnapshotExport):Promise<Stored|null>{
     try {
       const file=await open(path(id),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
       try{
         const stat=await file.stat();
         if(!stat.isFile()||stat.size>MAX_BYTES||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))throw corrupt();
-        // Read a bounded buffer even if a different local process modifies the file after stat.
-        const bytes=Buffer.alloc(MAX_BYTES+1);
-        let filled=0;
-        while(filled<bytes.length){
-          const {bytesRead}=await file.read(bytes,filled,bytes.length-filled,filled);
-          if(!bytesRead)break;
-          filled+=bytesRead;
+        let text:string;
+        if(budget)text=await budget.readUtf8(file);
+        else{
+          // Read a bounded buffer even if a different local process modifies the file after stat.
+          const bytes=Buffer.alloc(MAX_BYTES+1);
+          let filled=0;
+          while(filled<bytes.length){
+            const {bytesRead}=await file.read(bytes,filled,bytes.length-filled,filled);
+            if(!bytesRead)break;
+            filled+=bytesRead;
+          }
+          if(filled>MAX_BYTES)throw corrupt();
+          text=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,filled));
         }
-        if(filled>MAX_BYTES)throw corrupt();
-        const restored:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,filled)));
+        if(Buffer.byteLength(text)>MAX_BYTES)throw corrupt();
+        const restored:unknown=JSON.parse(text);
         if(!stored(restored,id))throw corrupt();
         return restored;
       }finally{await file.close();}
@@ -96,6 +120,15 @@ export async function makeBookManualStudyStore(dataDir:string,books:Books){
   }
 
   return {
+    async *exportRows(scope:BookSnapshotExport){
+      for(const sourceId of await bookExportSnapshotIds(dir)){
+        if(!await scope.isActivePdf(sourceId))continue;
+        const plan=await read(sourceId,scope);
+        if(!plan)throw corrupt();
+        const {version,revision,selected,completed}=plan;
+        yield {sourceId,version,revision,selected,completed};
+      }
+    },
     async read(id:string){
       if(!sourceIdPattern.test(id))throw missing();
       return view(await books.manualStudyProjection(id),await read(id));

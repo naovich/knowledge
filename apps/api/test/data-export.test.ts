@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import { makeDataExport } from '../src/data-export.ts';
+import type { BookCriticalAnnotation } from '../src/book-critical-annotations.ts';
 import type { BookOrigin,Notion } from '../src/notions.ts';
 import { makeSourceStore } from '../src/storage.ts';
 import type { ReviewAdjustment,ReviewSession } from '../src/study-reviews.ts';
@@ -36,7 +37,7 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   };
   const create=async(path:string,body:unknown,key:string,status=201)=>(await result<Record<string,{id:string}>>(await request('POST',path,body),status))[key]!.id;
   const manifest=await result<{included:string[];excluded:string[];ttlSeconds:number}>(await request('GET',route),200);
-  assert.deepEqual(manifest.included,['workspace','library','study_notes','reading','critical_annotations','revisions']);
+  assert.deepEqual(manifest.included,['workspace','library','study_notes','reading','critical_annotations','revisions','book_study','book_critical_annotations']);
   assert(manifest.excluded.includes('credentials'));
   assert(!manifest.excluded.includes('revisions')&&!manifest.excluded.includes('critical_annotations'));
   assert.equal(manifest.ttlSeconds,600);
@@ -48,9 +49,9 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   assert.equal(empty.status,'ready');
   assert.match(empty.downloadPath,/^\/api\/data-export\/download\/[A-Za-z0-9_-]{43}$/);
   assert(Date.parse(empty.expiresAt)-Date.parse(empty.createdAt)>=600_000);
-  const manifestOnly=await result<{workspace:Workspace;library:unknown[];studyNotes:unknown[];readings:unknown[];criticalAnnotations:unknown[];reviews:unknown[]}>(await request('GET',empty.downloadPath),200);
+  const manifestOnly=await result<{workspace:Workspace;library:unknown[];studyNotes:unknown[];readings:unknown[];criticalAnnotations:unknown[];reviews:unknown[];bookStudy:unknown[];bookCriticalAnnotations:unknown[]}>(await request('GET',empty.downloadPath),200);
   assert.equal(manifestOnly.workspace.revision,0);
-  assert.deepEqual([manifestOnly.library,manifestOnly.studyNotes,manifestOnly.readings,manifestOnly.criticalAnnotations,manifestOnly.reviews],[[],[],[],[],[]]);
+  assert.deepEqual([manifestOnly.library,manifestOnly.studyNotes,manifestOnly.readings,manifestOnly.criticalAnnotations,manifestOnly.reviews,manifestOnly.bookStudy,manifestOnly.bookCriticalAnnotations],[[],[],[],[],[],[],[]]);
 
   await writeFile(join(root,'.env'),'API_TOKEN=PRIVATE_SERVICE_SECRET',{mode:0o600});
   await writeFile(join(root,'auth.json'),'{"token":"PRIVATE_AUTH_PAYLOAD"}',{mode:0o600});
@@ -84,6 +85,34 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   const {notion:fromBook}=await result<{notion:Notion}>(await request('POST',bookRoute+'/segments/'+book.segments[0]!.id+'/notions',{
     version:book.version,domainId:domain,courseId:course,sectionId:section,name:'Issue du chapitre',
   }),201);
+  const selection={version:book.version,revision:0,selected:[book.segments[0]!.id],completed:[book.segments[0]!.id]};
+  const bookStudy=await result<{version:string;revision:number;selected:string[];completed:string[]}>(
+    await request('PUT',bookRoute+'/manual-study',selection),200);
+  const oldAnnotationRoute=bookRoute+'/segments/'+book.segments[0]!.id+'/critical-annotations?version='+book.version;
+  const {annotation:archival}=await result<{annotation:BookCriticalAnnotation}>(await request('POST',oldAnnotationRoute,{
+    type:'nuance',justification:'Note de passage de la première version.',
+  }),201);
+  await sourceStore.save({...source,status:'ready',prepared:{fullText:'PRIVATE_NEW_BOOK_BODY',
+    blocks:[{blockId:'b0001',text:'PRIVATE_NEW_BOOK_BODY',sourceRef:{page:1}}],
+    tableOfContents:[{kind:'chapter',blockId:'b0001',title:'Chapitre de test corrigé',sourceRef:{page:1}}]}});
+  const {book:prioritized}=await result<{book:{version:string;segments:{id:string}[]}}>(await request('GET',bookRoute),200);
+  assert.notEqual(prioritized.version,book.version);
+  const {annotation:currentBookNote}=await result<{annotation:BookCriticalAnnotation}>(
+    await request('POST',bookRoute+'/segments/'+prioritized.segments[0]!.id+'/critical-annotations?version='+prioritized.version,{
+      type:'contradiction',justification:'Note de passage de la seconde version.',
+    }),201);
+  const revoked=await sourceStore.create('Livre supprimé.pdf','PRIVATE_REVOKED_BOOK',pdfFixture.makePdf(),{kind:'pdf'});
+  await sourceStore.save({...revoked,status:'ready',prepared:{fullText:'PRIVATE_REVOKED_BOOK_BODY',
+    blocks:[{blockId:'b0001',text:'PRIVATE_REVOKED_BOOK_BODY',sourceRef:{page:1}}]}});
+  const revokedBook='/api/sources/'+revoked.id+'/book';
+  const {book:revokedScope}=await result<{book:{version:string;segments:{id:string}[]}}>(await request('GET',revokedBook),200);
+  await result(await request('PUT',revokedBook+'/manual-study',{version:revokedScope.version,revision:0,selected:['p1'],completed:[]}),200);
+  await result(await request('POST',revokedBook+'/segments/p1/critical-annotations?version='+revokedScope.version,
+    {type:'nuance',justification:'PRIVATE_REVOKED_NOTE'}),201);
+  await rm(join(root,revoked.id,'original.pdf'));
+  const publishedIndex=JSON.parse(await readFile(join(root,source.id,'metadata.json'),'utf8')) as {preparedVersion:string};
+  // This corrupt preparation is not queried by an export of already-recorded snapshots.
+  await writeFile(join(root,source.id,'prepared-'+publishedIndex.preparedVersion+'.json'),'{');
   const inactive=await create(notionRoute,{name:'Notion anciennement active'},'notion');
   const target=(notionId:string)=>({domainId:domain,courseId:course,sectionId:section,notionId});
   const annotationPath='/api/critical-annotations';
@@ -120,6 +149,8 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   const doc=JSON.parse(raw) as {schemaVersion:number;workspace:Workspace;
     library:{kind:string;id:string;blocks?:unknown[];bookOrigin?:BookOrigin}[];studyNotes:{id:string;text:string}[];readings:{kind:string}[];
     criticalAnnotations:{id:string;target:ReturnType<typeof target>;justification:string}[];
+    bookStudy:{sourceId:string;version:string;revision:number;selected:string[];completed:string[]}[];
+    bookCriticalAnnotations:(BookCriticalAnnotation&{origin:BookOrigin})[];
     reviews:{id:string;dueDate:string;target:ReturnType<typeof target>;sessions:ReviewSession[];adjustments:ReviewAdjustment[]}[]};
   assert.equal(doc.schemaVersion,1);
   assert.equal(doc.workspace.name,'Profil fictif');
@@ -131,10 +162,16 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   assert.deepEqual(doc.reviews.map(row=>[row.id,row.target,row.dueDate,row.sessions,row.adjustments]),
     [[plan,target(fromBook.id),'2027-01-14',confirmed.sessions,postponed.adjustments]]);
   assert(!raw.includes(stalePlan));
+  assert.deepEqual(doc.bookStudy,[{sourceId:source.id,version:book.version,revision:bookStudy.revision,selected:selection.selected,completed:selection.completed}]);
+  assert.deepEqual(doc.bookCriticalAnnotations,[
+    {...currentBookNote,origin:{sourceId:source.id,version:prioritized.version,segmentId:prioritized.segments[0]!.id,
+      page:1,label:'Ouvrage synthétique.pdf · Chapitre de test corrigé'}},
+    {...archival,origin:{sourceId:source.id,version:book.version,segmentId:book.segments[0]!.id,page:1,label:'Ouvrage synthétique.pdf · Chapitre de test'}},
+  ]);
   assert.equal(doc.studyNotes[0]?.id,noteId);
   assert.equal(doc.studyNotes[0]?.text,'Une note exportable');
   assert.deepEqual(doc.readings.map(row=>row.kind),['reading']);
-  for(const secret of ['PRIVATE_SERVICE_SECRET','PRIVATE_AUTH_PAYLOAD','PRIVATE_REFERENCE_LABEL','PRIVATE_REFERENCE_TOKEN','PRIVATE_SOURCE_TEXT','PRIVATE_SOURCE_TITLE','PRIVATE_STALE_ANNOTATION','PRIVATE_BOOK_CONTEXT','PRIVATE_BOOK_BODY'])
+  for(const secret of ['PRIVATE_SERVICE_SECRET','PRIVATE_AUTH_PAYLOAD','PRIVATE_REFERENCE_LABEL','PRIVATE_REFERENCE_TOKEN','PRIVATE_SOURCE_TEXT','PRIVATE_SOURCE_TITLE','PRIVATE_STALE_ANNOTATION','PRIVATE_BOOK_CONTEXT','PRIVATE_BOOK_BODY','PRIVATE_REVOKED_BOOK','PRIVATE_REVOKED_BOOK_BODY','PRIVATE_REVOKED_NOTE','PRIVATE_NEW_BOOK_BODY',revoked.id])
     assert(!raw.includes(secret));
   assert.deepEqual(await readdir(root),before); // No prepared archive, token or generated file written.
   assert.equal((await request('GET',ready.downloadPath,undefined,'https://unknown.example')).status,403);
@@ -143,6 +180,15 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   server=await makeApi({dataDir:root,s1Port:1,webPort:5173});await start();
   assert.equal((await result<{error:{code:string}}>(await request('GET',ready.downloadPath),410)).error.code,'DATA_EXPORT_EXPIRED');
   assert.notEqual((await prepare()).downloadPath,ready.downloadPath);
+  const studyDir=join(root,'book-manual-study');
+  for(let i=0;i<257;i++)await writeFile(join(studyDir,'.extra-'+i),'', {mode:0o600});
+  assert.equal((await result<{error:{code:string}}>(await request('POST',route,{},local),413)).error.code,'DATA_EXPORT_TOO_LARGE');
+  for(let i=0;i<257;i++)await rm(join(studyDir,'.extra-'+i));
+  const annotationsSnapshot=join(root,'book-critical-annotations',source.id+'.json');
+  const preservedAnnotations=await readFile(annotationsSnapshot,'utf8');
+  await writeFile(annotationsSnapshot,'{');
+  assert.equal((await result<{error:{code:string}}>(await request('POST',route,{},local),422)).error.code,'DATA_EXPORT_FAILED');
+  await writeFile(annotationsSnapshot,preservedAnnotations);
   const annotationFiles=await readdir(join(root,'critical-annotations'));
   const activeFile=(await Promise.all(annotationFiles.map(async file=>{
     const location=join(root,'critical-annotations',file);

@@ -4,7 +4,7 @@ import {lstat,mkdir,open,realpath,rename,rm} from 'node:fs/promises';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {join} from 'node:path';
 
-import type {ManualStudyReservation} from './book-manual-study.ts';
+import {bookExportSnapshotIds,type BookSnapshotExport,type ManualStudyReservation} from './book-manual-study.ts';
 import type {BookStore} from './book.ts';
 import {ApiError} from './model.ts';
 import type {BookOrigin} from './notions.ts';
@@ -73,28 +73,33 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
     if(latest.page!==verified.page||latest.label!==verified.label)throw stale();
   }
 
-  async function read(id:string):Promise<Stored[]>{
+  async function read(id:string,budget?:BookSnapshotExport):Promise<Stored[]>{
     try{
       const file=await open(path(id),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
       try{
         const stat=await file.stat();
         if(!stat.isFile()||stat.size>MAX_BYTES||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))throw corrupt();
-        const bytes=Buffer.alloc(MAX_BYTES+1);
-        let filled=0;
-        while(filled<bytes.length){
-          const {bytesRead}=await file.read(bytes,filled,bytes.length-filled,filled);
-          if(!bytesRead)break;
-          filled+=bytesRead;
+        let text:string;
+        if(budget)text=await budget.readUtf8(file);
+        else{
+          const bytes=Buffer.alloc(MAX_BYTES+1);
+          let filled=0;
+          while(filled<bytes.length){
+            const {bytesRead}=await file.read(bytes,filled,bytes.length-filled,filled);
+            if(!bytesRead)break;
+            filled+=bytesRead;
+          }
+          if(filled>MAX_BYTES)throw corrupt();
+          text=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,filled));
         }
-        if(filled>MAX_BYTES)throw corrupt();
-        const value:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,filled)));
+        const value:unknown=JSON.parse(text);
         if(!record(value)||!exactly(value,['schemaVersion','sourceId','annotations'])||value.schemaVersion!==1||value.sourceId!==id||
           !Array.isArray(value.annotations)||value.annotations.length>MAX_ROWS||!value.annotations.every(row=>stored(row,id))||
           new Set(value.annotations.map(row=>row.id)).size!==value.annotations.length)throw corrupt();
         return value.annotations;
       }finally{await file.close();}
     }catch(error){
-      if(record(error)&&error.code==='ENOENT')return [];
+      if(record(error)&&error.code==='ENOENT'&&!budget)return [];
       if(error instanceof SyntaxError||error instanceof TypeError||(record(error)&&error.code==='ELOOP'))throw corrupt();
       throw error;
     }
@@ -113,6 +118,15 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
   }
 
   return {
+    async *exportRows(scope:BookSnapshotExport){
+      for(const sourceId of await bookExportSnapshotIds(dir)){
+        if(!await scope.isActivePdf(sourceId))continue;
+        for(const row of await read(sourceId,scope)){
+          const {version,segmentId,label,page}=row.origin;
+          yield {...display(row),origin:{sourceId,version,segmentId,label,...(page!==undefined?{page}:{})}};
+        }
+      }
+    },
     async history(id:string,bookVersion:string){
       await verifyCurrentVersion(id,bookVersion);
       const rows=await read(id);
