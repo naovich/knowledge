@@ -5,6 +5,7 @@ import { ApiError, docxMime, type Source } from './model.ts';
 import { handleDashboardRequest, makeDashboard } from './dashboard.ts';
 import { handleWorkspaceRequest, makeWorkspaceStore } from './workspace.ts';
 import { handleLearningActivityRequest, makeLearningActivityStore } from './learning-activity.ts';
+import { makeBookStore } from './book.ts';
 import { makeSourceStore } from './storage.ts';
 import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { handleCourseRequest, makeCourseStore } from './courses.ts';
@@ -168,6 +169,7 @@ export type ApiConfig = {
 
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
+  const books = await makeBookStore(config.dataDir, store);
   const summaries = await makeSummaryStore(config.dataDir, store, { port: config.s2Port, mode: config.s2Mode, timeoutMs: config.s2TimeoutMs });
   const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, { port: config.s2Port, mode: config.s2Mode, timeoutMs: config.s2TimeoutMs });
   const domains = await makeDomainStore(config.dataDir);
@@ -314,6 +316,21 @@ export async function makeApi(config: ApiConfig) {
         try { options = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
         catch { throw new ApiError(400, 'INVALID_CONCEPTS_OPTIONS', 'La demande de notions n’est pas un JSON valide.'); }
         sendJson(res, 200, await conceptCandidates.generate(conceptsMatch[1]!, options));
+        return;
+      }
+      const bookMatch = /^\/api\/sources\/([a-f0-9-]+)\/book(?:\/(progress|segments\/([a-z0-9]+)))?$/.exec(target);
+      if (bookMatch && req.method === 'GET' && bookMatch[2] !== 'progress') {
+        sendJson(res, 200, bookMatch[3] ? await books.segment(bookMatch[1]!,bookMatch[3]) : await books.read(bookMatch[1]!));
+        return;
+      }
+      if (bookMatch?.[2] === 'progress' && req.method === 'POST') {
+        if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie la progression au format JSON.');
+        const bytes=await bodyBuffer(req,1024,()=>new ApiError(413,'BOOK_PROGRESS_TOO_LARGE','La progression dépasse la taille maximale.'));
+        let input:unknown;
+        try { input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)); }
+        catch { throw new ApiError(400,'INVALID_BOOK_PROGRESS','La progression ne contient pas un JSON valide.'); }
+        sendJson(res,200,await books.mark(bookMatch[1]!,input));
         return;
       }
       const summaryMatch = /^\/api\/sources\/([a-f0-9-]+)\/summary$/.exec(target);
