@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
 
 export type Domain = {
@@ -76,7 +77,7 @@ async function ensurePrivateDir(directory: string) {
     throw new Error('Choisis un dossier réservé aux données Knowledge (répertoire privé, mode 0700, sans lien symbolique).');
 }
 
-export async function makeDomainStore(dataDir: string) {
+export async function makeDomainStore(dataDir: string, structuralClock?: Pick<LibraryStructuralClock, 'withWrite'>) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'domains');
   await ensurePrivateDir(dir);
@@ -119,7 +120,12 @@ export async function makeDomainStore(dataDir: string) {
     }
   }
 
-  async function write<T>(mutate: (domains: Domain[]) => { value: T; changed: boolean }): Promise<T> {
+  function write<T>(mutate: (domains: Domain[]) => { value: T; changed: boolean }): Promise<T> {
+    const run = () => writeQueued(mutate);
+    return structuralClock ? structuralClock.withWrite(run) : run();
+  }
+
+  async function writeQueued<T>(mutate: (domains: Domain[]) => { value: T; changed: boolean }): Promise<T> {
     // All handlers/stores for this local API process share the queue for the same private directory.
     // Compare the revision and check duplicate names under the same queue slot as the atomic replacement.
     const pending = (writes.get(dir) ?? Promise.resolve()).then(async () => {

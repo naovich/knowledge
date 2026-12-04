@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
 
 export const courseLevels = ['beginner', 'intermediate', 'advanced', 'expert'] as const;
@@ -95,7 +96,7 @@ async function ensurePrivateDir(directory: string) {
 }
 
 /** requireDomain resolves with the existing domain (e.g. domains.get) or throws DOMAIN_NOT_FOUND. */
-export async function makeCourseStore(dataDir: string, requireDomain: (domainId: string) => Promise<unknown>) {
+export async function makeCourseStore(dataDir: string, requireDomain: (domainId: string) => Promise<unknown>, structuralClock?: Pick<LibraryStructuralClock, 'withWrite'>) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'courses');
   await ensurePrivateDir(dir);
@@ -145,7 +146,12 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
     }
   }
 
-  async function write<T>(domainId: string, mutate: (courses: Course[]) => { value: T; changed: boolean }): Promise<T> {
+  function write<T>(domainId: string, mutate: (courses: Course[]) => { value: T; changed: boolean }): Promise<T> {
+    const run = () => writeQueued(domainId, mutate);
+    return structuralClock ? structuralClock.withWrite(run) : run();
+  }
+
+  async function writeQueued<T>(domainId: string, mutate: (courses: Course[]) => { value: T; changed: boolean }): Promise<T> {
     const snapshot = await requireScope(domainId);
     // Compare revisions and replace the snapshot in the same slot of this API process's queue.
     const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
