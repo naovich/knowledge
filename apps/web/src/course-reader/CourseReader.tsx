@@ -97,8 +97,8 @@ function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;sc
       {!focus&&!fiche&&<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,focus:true}}>Se concentrer sur cette notion</ReaderLink>}
       <ReadingMark key={notion.id} target={target} onRecorded={()=>setEvidenceVersion(version=>version+1)}/>
     </div>
-    <NotionLearningEvidence key={notion.id} target={target} version={evidenceVersion}/>
-    <StudyNotesPanel key={notion.id} target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name}/>
+    <NotionLearningEvidence target={target} version={evidenceVersion}/>
+    <StudyNotesPanel target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name}/>
   </article>;
 }
 
