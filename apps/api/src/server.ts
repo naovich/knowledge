@@ -17,6 +17,7 @@ import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { makeRelationEvidenceStore } from './relation-evidence.ts';
 import { makeTypedRelationStore } from './typed-relations.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
+import { handlePrerequisitePath } from './prerequisite-path.ts';
 import { handleTypedNotionMapRequest } from './typed-notion-map.ts';
 import { handleNotionMapRequest } from './notion-map.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
@@ -280,6 +281,7 @@ export async function makeApi(config: ApiConfig) {
       if (await handleSourceAttachmentRequest(req, res, attachments)) return;
       if (await handleNotionMapRequest(req, res, notionLinks)) return;
       if (await handleTypedNotionMapRequest(req,res,typedRelations,typedMapLibrary)) return;
+      if (await handlePrerequisitePath(req,res,{relations:typedRelations,notions:notionLinks})) return;
       if (await handleLibraryTreeRequest(req, res, { domains, courses, structure: courseStructure, notions })) return;
       if (await handleStudyNoteRequest(req,res,studyNotes)) return;
       if (await handleCriticalAnnotations(req,res,criticalAnnotations,async request=>{
