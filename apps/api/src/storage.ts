@@ -1,8 +1,9 @@
 import { constants, openAsBlob } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, opendir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
+import { historyWindow } from './history-window.ts';
 import { ApiError, docxMime, type Source } from './model.ts';
 import { isImageMime } from './image.ts';
 import { isPrepared } from './prepared-schema.ts';
@@ -160,6 +161,24 @@ export async function makeSourceStore(root: string) {
         if (isMissing(error)) throw corrupt();
         throw error;
       }
+    },
+    async importHistory(limit:number) {
+      const recent=historyWindow<{id:string;occurredAt:string;source:Source}>(limit);
+      let scanned=0,partial=false;
+      for await(const entry of await opendir(root)){
+        if(!sourceIdPattern.test(entry.name))continue;
+        if(++scanned>2000){partial=true;break;}
+        if(!entry.isDirectory()){partial=true;continue;}
+        try{
+          const source=await metadata(entry.name);
+          recent.add({id:source.id,occurredAt:source.createdAt,source});
+        }catch(error){
+          if(error instanceof ApiError&&(error.status===404||error.code==='SOURCE_UNREADABLE')){partial=true;continue;}
+          if(typeof error==='object'&&error!==null&&'code' in error&&error.code==='ELOOP'){partial=true;continue;}
+          throw error;
+        }
+      }
+      return {events:recent.values,partial};
     },
     async list() {
       const dirs = await readdir(root, { withFileTypes: true });

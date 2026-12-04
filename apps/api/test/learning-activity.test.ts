@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import type { HistoryEvent } from '../src/activity-history.ts';
+import type { Source } from '../src/model.ts';
+import type { StudyNote } from '../src/study-notes.ts';
 import { makeLearningActivityStore, type ReadingEvent } from '../src/learning-activity.ts';
 import { makeApi } from '../src/server.ts';
 
@@ -129,5 +132,100 @@ test('independent stores share a durable bounded recent list without dropping ol
     assert.deepEqual(retry.event,first.event);
     assert.deepEqual(await a.list(100),recent);
     assert.deepEqual(await readdir(join(root,'learning-activity')),['reading.json']);
+  });
+});
+
+test('activity overview combines actual import, note creation and explicit reading without revealing content or rewriting journals',async()=>{
+  await tempRoot(async root=>{
+    const route='/api/activity-history';
+    const get=async(call:Request,query='')=>{
+      const response=await call('GET',route+query);
+      assert.equal(response.status,200,await response.clone().text());
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      return await response.json() as {events:HistoryEvent[];truncated:boolean;partialKinds:string[];unavailableKinds:string[]};
+    };
+    let persistedIds:string[]=[];
+    await useApi(root,async call=>{
+      const domain=await create(call,'/api/domains',{name:'Physique'},'domain');
+      const courses='/api/domains/'+domain.id+'/courses';
+      const course=await create(call,courses,{name:'Mécanique',level:'beginner'},'course');
+      const coursePath=courses+'/'+course.id;
+      const module=await create(call,coursePath+'/structure',{kind:'module',parentId:course.id,name:'Forces'},'node');
+      const chapter=await create(call,coursePath+'/structure',{kind:'chapter',parentId:module.id,name:'Poussée'},'node');
+      const section=await create(call,coursePath+'/structure',{kind:'section',parentId:chapter.id,name:'Fondements'},'node');
+      const notionPath=coursePath+'/sections/'+section.id+'/notions';
+      const notion=await create(call,notionPath,{name:'Action-réaction'},'notion');
+      assert.equal((await call('GET',notionPath+'/'+notion.id)).status,200);
+      assert.equal((await call('GET',coursePath)).status,200);
+      assert.deepEqual(await get(call),{events:[],truncated:false,partialKinds:[],unavailableKinds:['assessment','revision']});
+      assert.deepEqual(await readdir(join(root,'learning-activity')),[]);
+      assert.deepEqual(await readdir(join(root,'study-notes')),[]);
+      assert.equal((await call('GET',route,undefined,'https://other.invalid')).status,403);
+      assert.equal((await call('POST',route,{kind:'assessment'})).status,404);
+      for(const query of ['limit=0','limit=101','limit=2&limit=3','kind=revision','kind=reading&kind=study_note','other=1'])
+        assert.equal((await call('GET',route+'?'+query)).status,400);
+      const target={kind:'notion',domainId:domain.id,courseId:course.id,sectionId:section.id,notionId:notion.id};
+      const recorded=await call('POST',listPath,{target});
+      assert.equal(recorded.status,201);
+      const reading=await readingEvent(recorded);
+      const imported=await call('POST','/api/sources/text',{text:'Texte source confidentiel',title:'Support de démarrage',context:'Cours de physique'});
+      assert.equal(imported.status,201);
+      const {source}=await imported.json() as {source:Source};
+      const notesPath='/api/study-notes',query='?'+new URLSearchParams({kind:'notion',domainId:domain.id,courseId:course.id,
+        id:notion.id,sectionId:section.id});
+      const noteRes=await call('POST',notesPath+query,{text:'Corps de note confidentiel',mode:'note'});
+      assert.equal(noteRes.status,201);
+      const {note}=await noteRes.json() as {note:StudyNote};
+      assert.equal((await call('PATCH',notesPath+'/'+note.id+query,{text:'Texte corrigé privé',expectedRevision:1})).status,200);
+      assert.equal((await call('POST',listPath,{target})).status,200);
+
+      const readingPath=join(root,'learning-activity','reading.json');
+      const notePath=join(root,'study-notes',(await readdir(join(root,'study-notes')))[0]!);
+      const sourcePath=join(root,source.id,'metadata.json');
+      const before=await Promise.all([readingPath,notePath,sourcePath].map(file=>readFile(file,'utf8')));
+      const merged=await get(call);
+      assert.equal(merged.truncated,false);
+      assert.deepEqual(merged.partialKinds,[]);
+      assert.deepEqual(merged.events.map(event=>event.kind),['study_note','source_import','reading']);
+      assert.deepEqual(merged.events[0],{id:'study_note:'+note.id,kind:'study_note',noteId:note.id,mode:'note',
+        occurredAt:note.createdAt,title:'Action-réaction',available:true,target:note.target});
+      assert.deepEqual(merged.events[1],{id:'source_import:'+source.id,kind:'source_import',occurredAt:source.createdAt,
+        title:'Support de démarrage',available:true,target:{sourceId:source.id,context:'Cours de physique'}});
+      assert.deepEqual(merged.events[2],{...reading,available:true});
+      const wire=JSON.stringify(merged);
+      for(const privateText of ['Texte source confidentiel','Corps de note confidentiel','Texte corrigé privé'])
+        assert(!wire.includes(privateText));
+      assert.deepEqual(await get(call,'?kind=reading'),{...merged,events:[merged.events[2]]});
+      assert.deepEqual(await get(call,'?kind=study_note'),{...merged,events:[merged.events[0]]});
+      assert.deepEqual(await get(call,'?kind=source_import'),{...merged,events:[merged.events[1]]});
+      assert.deepEqual(await get(call,'?limit=1'),{...merged,events:[merged.events[0]],truncated:true});
+      assert.deepEqual(await Promise.all([readingPath,notePath,sourcePath].map(file=>readFile(file,'utf8'))),before);
+      assert.deepEqual(await events(await call('GET',listPath)),[reading]);
+
+      await rm(join(root,source.id,'original.txt'));
+      await writeFile(join(root,'notions',domain.id+'-'+course.id+'-'+section.id+'.json'),
+        JSON.stringify({schemaVersion:1,notions:[]}));
+      const historic=await get(call);
+      assert.deepEqual(historic.events.map(event=>event.available),[false,false,false]);
+      assert.equal(historic.events[0]?.title,'Note personnelle');
+      persistedIds=historic.events.map(event=>event.id);
+    });
+    await useApi(root,async call=>assert.deepEqual((await get(call)).events.map(event=>event.id),persistedIds));
+  });
+});
+
+test('one corrupt legacy activity snapshot reports partial history instead of hiding other kinds',async()=>{
+  await tempRoot(async root=>{
+    await useApi(root,async call=>{
+      const imported=await call('POST','/api/sources/text',{text:'Source locale intacte',title:'Import intact'});
+      assert.equal(imported.status,201);
+      await writeFile(join(root,'study-notes','f'.repeat(64)+'.json'),'{', {mode:0o600});
+      await writeFile(join(root,'learning-activity','reading.json'),JSON.stringify({bogus:true}), {mode:0o600});
+      const response=await call('GET','/api/activity-history');
+      assert.equal(response.status,200);
+      const result=await response.json() as {events:HistoryEvent[];partialKinds:string[]};
+      assert.deepEqual(result.partialKinds,['reading','study_note']);
+      assert.deepEqual(result.events.map(event=>event.title),['Import intact']);
+    });
   });
 });

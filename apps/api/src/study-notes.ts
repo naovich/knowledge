@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, opendir, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import { historyWindow } from './history-window.ts';
 import type { CourseStructureStore } from './course-structure.ts';
 import type { CourseStore } from './courses.ts';
 import { ApiError } from './model.ts';
@@ -49,9 +50,9 @@ function isTarget(value: unknown): value is StudyTarget {
 }
 const scopeKey = (target: StudyTarget) => [target.kind,target.domainId,target.courseId,target.id,target.sectionId??''].join('/');
 
-function isNote(value: unknown, target: StudyTarget): value is StudyNote {
+function isNote(value: unknown, target?: StudyTarget): value is StudyNote {
   return record(value) && keys(value, ['id', 'target', 'mode', 'text', 'revision', 'createdAt', 'updatedAt']) &&
-    uuid(value.id) && isTarget(value.target) && scopeKey(value.target) === scopeKey(target) &&
+    uuid(value.id) && isTarget(value.target) && (target===undefined||scopeKey(value.target)===scopeKey(target)) &&
     known(availableModes, value.mode) && textField(value.text) && integer(value.revision) &&
     instant(value.createdAt) && instant(value.updatedAt);
 }
@@ -72,27 +73,38 @@ export async function makeStudyNoteStore(dataDir: string, library: Library) {
   const dir = join(await realpath(dataDir),'study-notes');
   await ensurePrivateDir(dir);
 
-  async function scope(target: StudyTarget) {
+  const snapshotName=(target:StudyTarget)=>createHash('sha256').update(scopeKey(target)).digest('hex')+'.json';
+  async function describeTarget(target: StudyTarget) {
     if (!isTarget(target)) throw invalidScope();
     const { domainId,courseId,kind,id } = target;
     try {
-      if (kind === 'course') await library.courses.get(domainId,courseId);
-      else if (kind === 'notion') await library.notions.get(domainId,courseId,target.sectionId!,id);
-      else if ((await library.structure.get(domainId,courseId,id)).kind !== kind) throw missingScope();
+      if (kind === 'course') return (await library.courses.get(domainId,courseId)).name;
+      if (kind === 'notion') return (await library.notions.get(domainId,courseId,target.sectionId!,id)).name;
+      const node=await library.structure.get(domainId,courseId,id);
+      if(node.kind!==kind)throw missingScope();
+      return node.name;
     } catch (error) {
       if (error instanceof ApiError && error.status===404) throw missingScope();
       throw error;
     }
-    return join(dir,createHash('sha256').update(scopeKey(target)).digest('hex')+'.json');
   }
 
-  async function read(snapshot: string, target: StudyTarget): Promise<StudyNote[]> {
+  async function scope(target:StudyTarget){
+    await describeTarget(target);
+    return join(dir,snapshotName(target));
+  }
+
+  async function read(snapshot: string, target?: StudyTarget, budget?:{bytes:number}): Promise<StudyNote[]> {
     try {
       const file = await open(snapshot,constants.O_RDONLY|constants.O_NOFOLLOW);
       try {
         const stat = await file.stat();
         if (!stat.isFile() || stat.size > snapshotLimit || (stat.mode & 0o077) !== 0 ||
           (process.getuid && stat.uid !== process.getuid())) throw corrupt();
+        if(budget){
+          if(stat.size>budget.bytes){budget.bytes=0;throw corrupt();}
+          budget.bytes-=stat.size;
+        }
         const value:unknown = JSON.parse(await file.readFile('utf8'));
         if (!record(value) || value.schemaVersion !== 1 || !Array.isArray(value.notes) ||
           !value.notes.every(note=>isNote(note,target)) ||
@@ -101,7 +113,7 @@ export async function makeStudyNoteStore(dataDir: string, library: Library) {
       } finally { await file.close(); }
     } catch (error) {
       if (record(error) && error.code==='ENOENT') return [];
-      if (error instanceof SyntaxError) throw corrupt();
+      if (error instanceof SyntaxError || (record(error)&&error.code==='ELOOP')) throw corrupt();
       throw error;
     }
   }
@@ -134,6 +146,26 @@ export async function makeStudyNoteStore(dataDir: string, library: Library) {
   }
 
   return {
+    describeTarget,
+    async history(limit:number) {
+      const window=historyWindow<{id:string;target:StudyTarget;mode:StudyNote['mode'];occurredAt:string}>(limit);
+      const budget={bytes:48*1024*1024};
+      let scanned=0,partial=false;
+      for await(const entry of await opendir(dir)){
+        if(!/^[a-f0-9]{64}\.json$/.test(entry.name))continue;
+        if(++scanned>300||budget.bytes<=0){partial=true;break;}
+        if(!entry.isFile()){partial=true;continue;}
+        try{
+          const notes=await read(join(dir,entry.name),undefined,budget);
+          if(notes.some(note=>snapshotName(note.target)!==entry.name)){partial=true;continue;}
+          for(const note of notes)window.add({id:note.id,target:note.target,mode:note.mode,occurredAt:note.createdAt});
+        }catch(error){
+          if(error instanceof ApiError&&error.code==='STUDY_NOTES_UNREADABLE'){partial=true;continue;}
+          throw error;
+        }
+      }
+      return {events:window.values,partial};
+    },
     async list(target: StudyTarget) { return await read(await scope(target),target); },
     async create(target: StudyTarget, input: unknown) {
       if (!record(input) || !keys(input,['text','mode']) || !textField(input.text) || !known(availableModes,input.mode))
@@ -165,7 +197,7 @@ export async function makeStudyNoteStore(dataDir: string, library: Library) {
   };
 }
 
-type StudyNoteStore = Awaited<ReturnType<typeof makeStudyNoteStore>>;
+export type StudyNoteStore = Awaited<ReturnType<typeof makeStudyNoteStore>>;
 
 async function json(req: IncomingMessage): Promise<unknown> {
   const type = req.headers['content-type'] ?? '';

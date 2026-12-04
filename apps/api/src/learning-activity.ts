@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import { historyWindow } from './history-window.ts';
 import { ApiError } from './model.ts';
 
 export type ReadingTarget =
@@ -58,13 +59,14 @@ export async function makeLearningActivityStore(dataDir: string, resolveTarget: 
   await ensurePrivateDir(dir);
   const snapshot = join(dir, 'reading.json');
 
-  async function load(): Promise<ReadingEvent[]> {
+  async function load(snapshotLimit?:number): Promise<ReadingEvent[]> {
     try {
       const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const stat = await file.stat();
         if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
           throw new Error('Le fichier d’activité de lecture doit être privé.');
+        if(snapshotLimit!==undefined&&stat.size>snapshotLimit)throw new Error('L’historique de lecture dépasse la limite de lecture.');
         const value: unknown = JSON.parse(await file.readFile('utf8'));
         if (!record(value) || value.schemaVersion !== 1 || !Array.isArray(value.events) || !value.events.every(decodeEvent) ||
           new Set(value.events.map(event => event.id)).size !== value.events.length)
@@ -88,6 +90,13 @@ export async function makeLearningActivityStore(dataDir: string, resolveTarget: 
   }
 
   return {
+    resolveTarget,
+    async history(count:number) {
+      const recent=historyWindow<ReadingEvent>(count);
+      // The old read/write API is unchanged; this overview has its own IO bound.
+      for(const event of await load(16*1024*1024))recent.add(event);
+      return {events:recent.values,partial:false};
+    },
     async list(count = 50) {
       if (!Number.isInteger(count) || count < 1 || count > 100)
         throw invalid('Demande de 1 à 100 événements de lecture.');
