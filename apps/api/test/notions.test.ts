@@ -159,8 +159,8 @@ test('serves collection and item endpoints, rejecting stale and oversized bodies
     assert.equal((await call('PATCH',item,{expectedRevision:1,definition:'Grandeur vectorielle'})).status,200);
     const stale=await call('PATCH',item,{expectedRevision:1,definition:'Périmée'});
     assert.equal(stale.status,409);
-    assert.equal((await stale.json()).error.code,'STALE_REVISION');
-    assert.equal((await (await call('GET',item)).json()).notion.definition,'Grandeur vectorielle');
+    assert.equal((await stale.json() as {error:{code:string}}).error.code,'STALE_REVISION');
+    assert.equal((await (await call('GET',item)).json() as {notion:Notion}).notion.definition,'Grandeur vectorielle');
     assert.equal((await call('GET',item.replace(scope[2],other.id))).status,404);
     assert.equal((await call('POST',endpoint,{name:'x'.repeat(512*1024)})).status,413);
   } finally {
