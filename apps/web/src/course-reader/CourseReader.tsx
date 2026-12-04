@@ -6,6 +6,8 @@ import { targetLevels } from '../domains/course-model';
 import { markAsRead,orderedTree,readCourse,selectionPath,type ReaderScope,type ReaderSearch,type ReadingTarget } from './model';
 import './reader.css';
 import {StudyNotesPanel} from './StudyNotesPanel';
+import {CriticalAnnotationsPanel} from './CriticalAnnotationsPanel';
+
 import {NotionLearningEvidence} from './NotionLearningEvidence';
 import {NotionStudyCard} from './NotionStudyCard';
 import {CourseMindMap} from '../course-mind-map/CourseMindMap';
@@ -98,6 +100,8 @@ function ReadNotion({notion,scope,sectionId,focus,fiche=false,noteId}:{notion:No
       <ReadingMark key={notion.id} target={target} onRecorded={()=>setEvidenceVersion(version=>version+1)}/>
     </div>
     <NotionLearningEvidence target={target} version={evidenceVersion}/>
+    {focus&&<CriticalAnnotationsPanel scope={{...scope,sectionId,notionId:notion.id}} notionName={notion.name}/>}
+
     <StudyNotesPanel key={'notes-'+notion.id} target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name} noteId={noteId}/>
   </article>;
 }
