@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises';
 
 import { ApiError, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
+import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { prepareSource } from './s1.ts';
 
 const headerSlack = 64 * 1024;
@@ -89,6 +90,7 @@ export type ApiConfig = {
 
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
+  const domains = await makeDomainStore(config.dataDir);
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
@@ -124,6 +126,7 @@ export async function makeApi(config: ApiConfig) {
         req.headers['sec-fetch-site'] === 'cross-site' || req.headers.forwarded || req.headers['x-forwarded-host'])
         throw new ApiError(403, 'ORIGIN_DENIED', 'Cette API est réservée au pilote local.');
 
+      if (await handleDomainRequest(req, res, domains)) return;
       const target = req.url ?? '';
       if (req.method === 'GET' && target === '/api/health') {
         sendJson(res, 200, { status: 'ok' });
