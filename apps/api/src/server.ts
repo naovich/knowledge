@@ -6,6 +6,7 @@ import { makeSourceStore } from './storage.ts';
 import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { handleCourseRequest, makeCourseStore } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
+import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { prepareSource } from './s1.ts';
 
 const headerSlack = 64 * 1024;
@@ -127,6 +128,11 @@ export async function makeApi(config: ApiConfig) {
     if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
     return course;
   });
+  const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId) => {
+    const section = (await courseStructure.list(domainId, courseId)).find(item => item.id === sectionId && item.kind === 'section');
+    if (!section) throw new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
+    return section;
+  });
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
@@ -162,6 +168,7 @@ export async function makeApi(config: ApiConfig) {
         req.headers['sec-fetch-site'] === 'cross-site' || req.headers.forwarded || req.headers['x-forwarded-host'])
         throw new ApiError(403, 'ORIGIN_DENIED', 'Cette API est réservée au pilote local.');
 
+      if (await handleNotionRequest(req, res, notions)) return;
       if (await handleCourseStructureRequest(req, res, courseStructure)) return;
       if (await handleCourseRequest(req, res, courses)) return;
       if (await handleDomainRequest(req, res, domains)) return;
