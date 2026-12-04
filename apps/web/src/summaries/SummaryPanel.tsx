@@ -9,7 +9,7 @@ type Summary={
   status:'ready'|'partial'|'empty';text:string;citations:{blockId:string;page?:number}[];flags:string[];
   length:Length&{actual:number;minimum:number;maximum:number;withinTolerance:boolean;isDefault:boolean};mode:'mock'|'llm';createdAt:string;
 };
-type State={enabled:boolean;canSummarize:boolean;summary:Summary|null;mode:'mock'|'llm'|null};
+type State={enabled:boolean;canSummarize:boolean;summary:Summary|null;mode:'mock'|'llm'|null;reason:'disabled'|'not_prepared'|'too_large'|null};
 const labels={source_percent:'% du texte préparé',characters:'caractères',words:'mots'} as const;
 
 
@@ -66,7 +66,7 @@ export function SummaryPanel({sourceId,preparation}:{sourceId:string;preparation
       <p>{error}</p>{!state&&<button type="button" className="secondary" onClick={()=>setRevision(n=>n+1)}>Réessayer</button>}
     </div>}
     {state&&!state.enabled&&<p>La génération de résumé est désactivée sur ce pilote.</p>}
-    {state?.enabled&&!state.canSummarize&&<p>Il faut du texte préparé par S1 avant de générer un résumé.</p>}
+    {state?.enabled&&!state.canSummarize&&<p>{state.reason==='too_large'?'Le texte préparé dépasse la taille que S2 peut traiter en un seul résumé.':'Il faut du texte préparé par S1 avec des passages citables avant de générer un résumé.'}</p>}
     {state?.enabled&&state.canSummarize&&<form className="summary-form" onSubmit={event=>void submit(event)} noValidate>
       <p id="summary-privacy">{state.mode==='mock'?
         'Mode test : S2 utilise le texte préparé localement pour produire un résultat simulé, sans fournisseur d’IA.':
