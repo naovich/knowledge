@@ -13,3 +13,28 @@ Prérequis de **E1-US07**, sans route, application du plan ni choix de stockage.
 Il faut construire et valider cet instantané depuis un point transactionnel fiable, puis vérifier au moment de la confirmation que les chemins, positions, noms, descendants et relations concernés n'ont pas changé. Ni la prévisualisation ni le résolveur de lecture canonique ne sont un jeton de confirmation. Une future publication atomique doit coordonner l'arbre et les relations arrimées à l'ancienne portée (liens simples, tags, pièces et sources, notes, historique pertinent) ; elle ne doit pas renommer les fichiers des magasins un à un. Les originaux et leurs octets doivent rester intacts.
 
 Vérifier réexécution après réponse perdue, accès concurrents, reprise après panne et lectures cohérentes selon [les contraintes d'identité canonique](../ARCHI/backend/identite-canonique-bibliotheque.md). Aucun transfert effectif, écran de confirmation, conservation relationnelle durable ni réparation de chemins n'est livré ici. E1-US07 reste ouvert.
+
+## Adaptateur de l'arbre actif (toujours sans mutation)
+
+`previewLibraryMove({ before, after, tree }, choice)` convertit les groupes dans
+l'ordre réel du serveur, avec une limite de 500 éléments. Il attend exclusivement
+la réponse **complète** non tronquée de l'arbre depuis sa racine
+(`parentScope: null`). Les identifiants sont vérifiés par type et les champs
+de contexte doivent correspondre à leurs vrais ancêtres.
+
+L'appelant doit observer une génération inactive **avant et après** la collecte
+complète : `null` signifie qu'une écriture locale est en cours ; les valeurs
+différentes indiquent un changement concurrent. Ces situations ne produisent
+pas de plan. La génération n'est pas calculée à partir d'une requête client.
+Le SHA-256 compare uniquement la structure (types, identifiants, parents,
+noms et positions), stable pour un même arbre à des générations différentes.
+Une empreinte et un plan `advisory` ne sont pas un verrou, une preuve de
+confirmation, ni un ticket d'autorisation.
+
+L'adaptateur ne collecte aucun fichier et n'installe ni route ni horloge. Avant
+exposition, l'appelant doit brancher les observations de l'horloge sur les vraies
+écritures, refuser les collectes illisibles et vérifier les limites des lectures
+des fichiers sous-jacents (la limite de 500 borne seulement la projection).
+L'application réelle du déplacement, les références multi-fichiers (tags,
+liens, sources), l'isolation inter-processus et la confirmation restent
+hors périmètre.
