@@ -1,0 +1,13 @@
+.source-concepts { display:grid;gap:.65rem;border-top:1px solid var(--line);margin-block-start:1rem;padding-block-start:1rem;min-width:0; }
+.source-concepts h3,.source-concepts h4 { font-weight:690; }
+.source-concepts p,.source-concepts li { overflow-wrap:anywhere; }
+.concept-form,.concept-result,.concept-list,.concept-card { display:grid;gap:.5rem;min-width:0; }
+.concept-consent { display:flex;gap:.5rem;align-items:baseline;color:var(--ink);font-weight:620; }
+.concept-consent input { accent-color:var(--accent);flex:none; }
+.concept-form button { justify-self:start; }
+.concept-list { list-style:none;padding:0; }
+.concept-card { border:1px solid var(--line);border-radius:var(--radius-control);padding:.75rem;background:var(--paper); }
+.concept-description { white-space:pre-wrap; }
+.concept-citations,.concept-flags { list-style:disc;padding-inline-start:1.15rem; }
+.concept-reference { display:flex;flex-wrap:wrap;column-gap:.6rem; }
+.concept-reference a { color:var(--accent);text-decoration:underline;text-underline-offset:.2em; }
