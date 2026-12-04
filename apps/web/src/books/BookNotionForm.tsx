@@ -10,6 +10,20 @@ import './book-notion.css';
 export type BookNotionDraft=NotionScope&{name:string;definition:string;reviewVersion?:string};
 const empty:BookNotionDraft={domainId:'',courseId:'',sectionId:'',name:'',definition:''};
 
+function destinationOptions<T extends {id:string}>(rows:T[]|null,labelOf:(row:T)=>string){
+  const count=new Map<string,number>(),prefixCount=new Map<string,number>();
+  const entries=(rows??[]).map(row=>({id:row.id,label:labelOf(row),short:row.id.slice(0,8)}));
+  for(const {label,short} of entries){
+    count.set(label,(count.get(label)??0)+1);
+    const prefix=JSON.stringify([label,short]);
+    prefixCount.set(prefix,(prefixCount.get(prefix)??0)+1);
+  }
+  return entries.map(({id,label,short})=>({id,label:(count.get(label)??0)>1
+    ?label+' · réf. '+((prefixCount.get(JSON.stringify([label,short]))??0)>1?id:short)
+    :label}));
+}
+
+
 function useChoices<T>(key:string,fetcher:(signal:AbortSignal)=>Promise<T[]>){
   const [result,setResult]=useState<{key:string;rows:T[]}|{key:string;failed:true}|null>(null);
   const [attempt,retry]=useState(0);
@@ -103,21 +117,21 @@ function CreateForm({sourceId,segmentId,label,version,draft,update,clearDraft,re
       <select id={id+'domain'} value={domainRows?.some(row=>row.id===domainId)?domainId:''} disabled={busy||!domainRows?.length} required
         onChange={event=>edit({...draft,domainId:event.currentTarget.value,courseId:'',sectionId:''})}>
         <option value="">Choisir un domaine</option>
-        {domainRows?.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
+        {destinationOptions(domainRows,row=>row.name).map(row=><option key={row.id} value={row.id}>{row.label}</option>)}
       </select>
       <ChoiceState rows={domainRows} failed={Boolean(domains.state&&'failed' in domains.state)} label="les domaines" empty="Aucun domaine disponible." retry={domains.retry}/>
       <label htmlFor={id+'course'}>Cours de destination</label>
       <select id={id+'course'} value={courseRows?.some(row=>row.id===courseId)?courseId:''} disabled={busy||!courseRows?.length} required
         onChange={event=>edit({...draft,courseId:event.currentTarget.value,sectionId:''})}>
         <option value="">Choisir un cours</option>
-        {courseRows?.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
+        {destinationOptions(courseRows,row=>row.name).map(row=><option key={row.id} value={row.id}>{row.label}</option>)}
       </select>
       {domainId&&<ChoiceState rows={courseRows} failed={Boolean(courses.state&&'failed' in courses.state)} label="les cours" empty="Ce domaine n’a pas encore de cours." retry={courses.retry}/>}
       <label htmlFor={id+'section'}>Section de destination</label>
       <select id={id+'section'} value={sectionRows?.some(row=>row.id===sectionId)?sectionId:''} disabled={busy||!sectionRows?.length} required
         onChange={event=>edit({...draft,sectionId:event.currentTarget.value})}>
         <option value="">Choisir une section</option>
-        {sectionRows?.map(row=><option key={row.id} value={row.id}>{row.label}</option>)}
+        {destinationOptions(sectionRows,row=>row.label).map(row=><option key={row.id} value={row.id}>{row.label}</option>)}
       </select>
       {courseId&&<ChoiceState rows={sectionRows} failed={Boolean(sections.state&&'failed' in sections.state)} label="les sections" empty="Ce cours n’a pas encore de section." retry={sections.retry}/>}
       <label htmlFor={id+'name'}>Nom de la notion</label>

@@ -33,6 +33,7 @@ const selected=book.segments[1];assert.equal(selected.page,2);
 const endpoint=root+'/segments/'+selected.id+'/notions';
 const create=(path,body)=>request(path,201,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
 const {domain}=await create('/api/domains',{name:'Domaine test '+suffix});
+const {domain:otherDomain}=await create('/api/domains',{name:domain.name,confirmDuplicate:true});
 const domainApi='/api/domains/'+domain.id;
 const {course}=await create(domainApi+'/courses',{name:'Cours test',level:'beginner'});
 const courseApi=domainApi+'/courses/'+course.id;
@@ -40,6 +41,8 @@ const node=(kind,parentId,name)=>create(courseApi+'/structure',{kind,parentId,na
 const module=await node('module',course.id,'Module existant');
 const chapter=await node('chapter',module.id,'Chapitre existant');
 const section=await node('section',chapter.id,'Section existante');
+const otherSection=await node('section',chapter.id,section.name);
+const uniqueSection=await node('section',chapter.id,'Section unique');
 const scope={domainId:domain.id,courseId:course.id,sectionId:section.id};
 
 const browser=await chromium.launch({headless:true,
@@ -65,9 +68,20 @@ try{
   const disclosure=page.getByText('Ajouter une notion depuis ce passage',{exact:true});
   await disclosure.press('Enter');
   const form=page.getByRole('form',{name:'Nouvelle notion depuis le passage'});
-  await form.getByLabel('Domaine de destination').selectOption(domain.id);
-  await form.getByLabel('Cours de destination').selectOption(course.id);
-  await form.getByLabel('Section de destination').selectOption(section.id);
+  const domains=form.getByLabel('Domaine de destination');
+  const courses=form.getByLabel('Cours de destination');
+  const sections=form.getByLabel('Section de destination');
+  const option=(select,id)=>select.locator('option[value="'+id+'"]');
+  await expect(option(domains,domain.id)).toHaveText(domain.name+' · réf. '+domain.id.slice(0,8));
+  await expect(option(domains,otherDomain.id)).toHaveText(domain.name+' · réf. '+otherDomain.id.slice(0,8));
+  await domains.selectOption(domain.id);
+  await expect(option(courses,course.id)).toHaveText(course.name);
+  await courses.selectOption(course.id);
+  const trail=module.name+' → '+chapter.name+' → ';
+  await expect(option(sections,section.id)).toHaveText(trail+section.name+' · réf. '+section.id.slice(0,8));
+  await expect(option(sections,otherSection.id)).toHaveText(trail+section.name+' · réf. '+otherSection.id.slice(0,8));
+  await expect(option(sections,uniqueSection.id)).toHaveText(trail+uniqueSection.name);
+  await sections.selectOption(section.id);
   const name='Notion documentée '+suffix,definition='Explication manuelle, sans copie du PDF.';
   await form.getByLabel('Nom de la notion').fill(name);
   await form.getByLabel('Définition (facultative)').fill(definition);
