@@ -31,3 +31,13 @@ pnpm test
 ~~~
 
 Le scénario d’acceptation utilise uniquement des adresses loopback. Les tests de CI restent autonomes, sans clés S1/S2, fournisseur payant, ni dépôts privés supplémentaires. La validation d’intégration réelle se fait séparément avec un clone S1 et des documents synthétiques.
+
+## Résumé optionnel avec S2
+
+Le pilote ne génère jamais de résumé à l’import. Pour les essais locaux, lancer
+le module S2 en mode isolé, sans fournisseur IA, puis démarrer l’API Knowledge
+avec `KNOWLEDGE_S2_PORT=4332 KNOWLEDGE_S2_MODE=mock pnpm dev:api` (adapter seulement
+le port S2 si nécessaire). Sans `KNOWLEDGE_S2_PORT`, la génération est désactivée.
+Le résultat de test est explicitement indiqué comme simulé. Le mode `llm`,
+si tu le configures, ne doit être utilisé que pour les textes que le fournisseur
+configuré est autorisé à traiter. Le fichier original n’est pas envoyé à S2.
