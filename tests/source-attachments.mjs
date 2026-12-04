@@ -113,7 +113,7 @@ async function browserChecks(fixture){
       await form.getByLabel('Rôle du rattachement').selectOption(target.kind==='notion'?'justification':'primary');
       if(target.kind==='notion')await form.getByLabel('Passage de la source').selectOption('block:'+block.blockId);
       await form.getByRole('button',{name:'Créer le rattachement'}).click();
-      await expect(panel.getByRole('status')).toContainText('Rattachement ajouté');
+      await expect(panel.getByRole('status').filter({ hasText: 'Rattachement ajouté.' })).toBeVisible();
     }
     await expect(panel.getByRole('list',{name:'Rattachements'}).getByRole('listitem')).toHaveCount(5);
     const notionLink=panel.getByRole('link',{name:'Ouvrir la notion'});
