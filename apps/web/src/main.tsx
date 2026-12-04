@@ -8,6 +8,7 @@ import {LibraryTreePage} from './library-tree/LibraryTreePage';
 import {readScope,scopeQuery} from './library-tree/tree-model';
 import {CourseReader,courseReaderRoute} from './course-reader/CourseReader';
 import {readReaderSearch} from './course-reader/model';
+import {imageAccept,imageFileError,imageLimitMiB,isPreviewableImageType} from './image-model';
 import {formatMediaTime,isMediaKind,mediaAccept,mediaFileError,mediaKind,mediaLimitMiB,validMediaTime} from './media-model';
 import {DomainsPage} from './domains';
 import {mapSearch,RelationMap} from './maps/RelationMap';
@@ -188,8 +189,8 @@ function ContextFilter({scope,onApply}:{scope:string;onApply:(s:string)=>void}){
 
 function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,scope:string)=>Promise<void>}){
   const [loading,setLoading]=useState(false),[failure,setFailure]=useState('');
-  const [mode,setMode]=useState<'pdf'|'text'|'docx'|'media'>('pdf');
-  function select(kind:'pdf'|'text'|'docx'|'media'){setMode(kind);setFailure('');}
+  const [mode,setMode]=useState<'pdf'|'text'|'docx'|'media'|'image'>('pdf');
+  function select(kind:'pdf'|'text'|'docx'|'media'|'image'){setMode(kind);setFailure('');}
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     if(loading)return;
@@ -201,6 +202,9 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
       if(!(file instanceof File)||!file.size){setFailure('Choisis un fichier non vide.');return;}
       if(mode==='media'){
         const issue=mediaFileError(file);
+        if(issue){setFailure(issue);return;}
+      }else if(mode==='image'){
+        const issue=imageFileError(file);
         if(issue){setFailure(issue);return;}
       }else if(!(mode==='pdf'?/\.pdf$/i:/\.docx$/i).test(file.name)){setFailure(mode==='pdf'?'Choisis un fichier dont l’extension est .pdf.':'Choisis un document .docx. Pour un ancien document .doc, enregistre-le au format .docx.');return;}
     }else if(typeof raw!=='string'||!raw.trim()){setFailure('Saisis ou colle un texte non vide.');return;}
@@ -222,9 +226,11 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
         <button type="button" aria-pressed={mode==='docx'} disabled={loading} onClick={()=>select('docx')}>Word (.docx)</button>
         <button type="button" aria-pressed={mode==='text'} disabled={loading} onClick={()=>select('text')}>Texte brut</button>
         <button type="button" aria-pressed={mode==='media'} disabled={loading} onClick={()=>select('media')}>Audio ou vidéo</button>
+        <button type="button" aria-pressed={mode==='image'} disabled={loading} onClick={()=>select('image')}>Image</button>
       </div>
-      <div className="field" hidden={mode==='text'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.docx)':mode==='media'?'Fichier audio ou vidéo':'Fichier PDF'}</label>
-        <input key={mode} id="file" name="file" type="file" accept={mode==='docx'?'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='media'?mediaAccept:'.pdf,application/pdf'} required={mode!=='text'} disabled={loading||mode==='text'} aria-describedby={mode==='docx'?'docx-help':mode==='media'?'media-help':undefined}/>
+      <div className="field" hidden={mode==='text'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.docx)':mode==='media'?'Fichier audio ou vidéo':mode==='image'?'Fichier image':'Fichier PDF'}</label>
+        <input key={mode} id="file" name="file" type="file" accept={mode==='docx'?'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='media'?mediaAccept:mode==='image'?imageAccept:'.pdf,application/pdf'} required={mode!=='text'} disabled={loading||mode==='text'} aria-describedby={mode==='docx'?'docx-help':mode==='media'?'media-help':mode==='image'?'image-help':undefined}/>
+        {mode==='image'&&<small id="image-help">PNG ou JPEG local, jusqu’à {imageLimitMiB} Mio. Le texte peut être reconnu, mais les schémas ne sont pas interprétés.</small>}
         {mode==='media'&&<small id="media-help">Formats locaux : audio WAV ou vidéo MP4, jusqu’à {mediaLimitMiB} Mio. Le texte est transcrit si la parole est exploitable.</small>}
         {mode==='docx'&&<small id="docx-help">Pour un ancien fichier .doc, enregistre-le d’abord au format .docx.</small>}
       </div>
@@ -238,7 +244,7 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
         <input id="context" name="context" placeholder="Bibliothèque générale" defaultValue={scope} maxLength={contextLimit} disabled={loading}/>
         <small>Facultatif. La source sera classée dans ce contexte.</small>
       </div>
-      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':mode==='pdf'?'Importer le PDF':mode==='docx'?'Importer le document Word':mode==='media'?'Importer une vidéo ou un audio':'Importer le texte'}</button>
+      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':mode==='pdf'?'Importer le PDF':mode==='docx'?'Importer le document Word':mode==='media'?'Importer une vidéo ou un audio':mode==='image'?'Importer une image ou un schéma':'Importer le texte'}</button>
       {loading&&<p className="assist-note" role="status">Le document est envoyé au module de préparation.</p>}
       {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     </form>
@@ -323,28 +329,31 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
   const isText=source.kind==='text';
   const isDocx=source.kind==='docx';
   const isMedia=isMediaKind(source.kind);
+  const isImage=source.kind==='image';
   return <article className="panel reader" aria-labelledby="document-titre" aria-busy={preparing}>
     <div className="reader-header">
-      <div className="reader-reader-label"><Icon kind="file"/><span>{isText?'Texte brut':isDocx?'Document Word':source.kind==='audio'?'Audio WAV':source.kind==='video'?'Vidéo MP4':'Document PDF'}</span><Badge status={source.status}/></div>
+      <div className="reader-reader-label"><Icon kind="file"/><span>{isText?'Texte brut':isDocx?'Document Word':source.kind==='audio'?'Audio WAV':source.kind==='video'?'Vidéo MP4':isImage?'Image':'Document PDF'}</span><Badge status={source.status}/></div>
       <h2 id="document-titre" ref={heading} tabIndex={-1}>{documentName(source)}</h2>
       <p><ContextLabel value={source.context}/><span className="metadata-dot" aria-hidden="true">·</span><time dateTime={source.createdAt}>{formatDate(source.createdAt)}</time></p>
       {isMedia&&validMediaTime(source.prepared?.metadata?.durationSec)&&<p>Durée : {formatMediaTime(source.prepared.metadata.durationSec)}</p>}
       <div className="reader-actions">
         {isMedia?<a className="primary" download href={sourceOriginal(source.id)}>{source.kind==='audio'?'Télécharger l’audio original':'Télécharger la vidéo originale'}</a>
+          :isImage?<a className="primary" download href={sourceOriginal(source.id)}>Télécharger l’image originale</a>
           :<a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':isDocx?'Télécharger le document Word original':'Consulter le PDF original'} <Icon kind="external"/></a>}
         <button className="secondary" type="button" disabled={preparing} onClick={()=>void retry()}>{preparing?'Préparation en cours…':'Relancer la préparation'}</button>
-        {!isMedia&&<button className="secondary" type="button" ref={detectButton} aria-controls="plan-source" disabled={preparing}
+        {!isMedia&&!isImage&&<button className="secondary" type="button" ref={detectButton} aria-controls="plan-source" disabled={preparing}
           onClick={()=>void detectOutline()}>Détecter les chapitres et sections</button>}
       </div>
     </div>
     {preparing&&<Loading>Préparation du document en cours…</Loading>}
     {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     {source.status==='error'&&<ErrorNotice>{cleanError(source.error)}</ErrorNotice>}
-    {source.status==='partial'&&<div className="notice notice-warning" role="status">{isMedia?'La transcription est partielle. Voici les passages disponibles.':'La préparation est partielle. Voici le contenu disponible.'}</div>}
-    {source.status==='empty'&&<div className="notice" role="status">{isMedia?'Aucune transcription exploitable n’est disponible. Le média original reste téléchargeable.':<>Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':'Le PDF original reste consultable.'}</>}</div>}
+    {source.status==='partial'&&<div className="notice notice-warning" role="status">{isMedia?'La transcription est partielle. Voici les passages disponibles.':isImage?'La reconnaissance de texte est partielle. Voici le texte disponible.':'La préparation est partielle. Voici le contenu disponible.'}</div>}
+    {source.status==='empty'&&<div className="notice" role="status">{isMedia?'Aucune transcription exploitable n’est disponible. Le média original reste téléchargeable.':isImage?'Aucun texte exploitable n’a été reconnu. L’image originale reste disponible.':<>Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':'Le PDF original reste consultable.'}</>}</div>}
+    {isImage&&<OriginalImage source={source}/>}
     <SourceAttachmentsPanel source={source}/>
     {isText&&<OriginalTextPanel id={source.id}/>}
-    {!isMedia&&(source.prepared||outline!=='summary')?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
+    {!isMedia&&!isImage&&(source.prepared||outline!=='summary')?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
       <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>
       {outline==='ignored'?<><p className="assist-note">Structure mise de côté pour cette consultation. La source et le résultat S1 sont conservés.</p>
         <button className="text-button" type="button" onClick={()=>void detectOutline()}>Revoir la structure</button></>:<>
@@ -357,12 +366,23 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
         </div>}
       </>}
     </section>:null}
-    {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared} media={isMedia}/>}
+    {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared} media={isMedia} image={isImage}/>}
     <SummaryPanel key={source.id} sourceId={source.id} preparation={source.prepared}/>
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;
 }
 
+function OriginalImage({source}:{source:Source}){
+  const [unavailable,setUnavailable]=useState(false);
+  return <section className="source-image" aria-labelledby="titre-image-originale">
+    <h3 id="titre-image-originale">Image originale</h3>
+    <p className="assist-note">La reconnaissance optique de caractères (OCR) extrait du texte visible ; elle n’interprète ni les graphiques ni les relations d’un schéma.</p>
+    {!unavailable&&isPreviewableImageType(source.mimeType)
+      ?<img src={sourceOriginal(source.id)} alt={'Image originale « '+source.filename+' »'} referrerPolicy="no-referrer"
+        decoding="async" loading="lazy" onError={()=>setUnavailable(true)}/>
+      :<p className="assist-note">L’aperçu n’est pas disponible. Tu peux conserver l’image en la téléchargeant.</p>}
+  </section>;
+}
 function OriginalTextPanel({id}:{id:string}){
   const [opened,setOpened]=useState(false);
   const [original,setOriginal]=useState<Load<string>>({state:'loading'});
@@ -430,7 +450,7 @@ function MediaTimeReference({sourceRef}:{sourceRef?:SourceRef}){
   return validMediaTime(from)?<span className="media-time-reference">Repère média : {formatMediaTime(from)}
     {validMediaTime(to)&&to>from?' à '+formatMediaTime(to):''}</span>:null;
 }
-function PreparedSections({id,prepared,media=false}:{id:string;prepared:PreparedDocument;media?:boolean}){
+function PreparedSections({id,prepared,media=false,image=false}:{id:string;prepared:PreparedDocument;media?:boolean;image?:boolean}){
   const {fullText:text,blocks,processingLimits:limits}=prepared;
   const textBox=useRef<HTMLDivElement>(null);
   function rangeIsUsable(range:TextRange|undefined):range is TextRange{
@@ -458,7 +478,7 @@ function PreparedSections({id,prepared,media=false}:{id:string;prepared:Prepared
       </li>)}</ul>
     </section>}
     <section aria-labelledby="texte-titre">
-      <h3 id="texte-titre">{media?'Transcription':'Texte extrait'}</h3>
+      <h3 id="texte-titre">{media?'Transcription':image?'Texte reconnu (OCR)':'Texte extrait'}</h3>
       {typeof prepared.metadata?.wordCount==='number'&&Number.isSafeInteger(prepared.metadata.wordCount)&&prepared.metadata.wordCount>=0
         &&<p className="assist-note">{prepared.metadata.wordCount.toLocaleString('fr-FR')} mots (préparation S1)</p>}
       {text?.trim()?<div className="extracted" aria-label="Contenu du texte extrait" ref={textBox} tabIndex={-1}>{text}</div>
@@ -468,7 +488,9 @@ function PreparedSections({id,prepared,media=false}:{id:string;prepared:Prepared
       <h3 id="blocs-titre">{media?'Passages et repères temporels':'Blocs et références'}</h3>
       {media&&blocks?.some(block=>validMediaTime(block.sourceRef?.timestampStartSec))&&<p className="assist-note">Les repères proviennent de S1 et correspondent aux positions dans le média original.</p>}
       {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i} id={blockTarget(block.blockId)} tabIndex={-1}>
-        <div><code>{block.blockId}</code>{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}{media?<MediaTimeReference sourceRef={block.sourceRef}/>:<PageReference id={id} page={block.sourceRef?.page}/>}
+        <div><code>{block.blockId}</code>{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}{media?<MediaTimeReference sourceRef={block.sourceRef}/>:image
+          ?block.sourceRef?.elementType==='image'?<a className="reference" href="#titre-image-originale">Image d’origine</a>:null
+          :<PageReference id={id} page={block.sourceRef?.page}/>}
           {!validPage(block.sourceRef?.page)&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
             onClick={()=>showPassage(block.fullTextRange!)}>Repérer le passage dans le texte extrait</button>}</div>
         {block.text?.trim()?<p>{block.text}</p>:<p className="assist-note">Aucun texte associé à ce bloc.</p>}

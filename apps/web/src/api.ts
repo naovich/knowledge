@@ -1,7 +1,7 @@
 import type {MediaKind} from './media-model';
 
 export type SourceStatus='ready'|'partial'|'empty'|'error';
-export type SourceRef={page?:number;timestampStartSec?:number;timestampEndSec?:number};
+export type SourceRef={page?:number;timestampStartSec?:number;timestampEndSec?:number;elementType?:string};
 export type TextRange={start:number;end:number;unit:string;format?:string};
 export type DocumentBlock={blockId:string;text?:string;kind?:string;sourceRef?:SourceRef;fullTextRange?:TextRange};
 export type OutlineEntry={title?:string;kind?:string;level?:number;blockId?:string;sourceRef?:SourceRef};
@@ -16,7 +16,8 @@ export type PreparedDocument={
 export type Source={
   id:string;
   filename:string;
-  kind?:'pdf'|'text'|'docx'|MediaKind;
+  kind?:'pdf'|'text'|'docx'|'image'|MediaKind;
+  mimeType?:string;
   title?:string;
   context:string|null;
   createdAt:string;
@@ -77,7 +78,7 @@ async function requestSource(path:string,init?:RequestInit){
 export function readSource(id:string,signal:AbortSignal){
   return requestSource(sourcePath(id),{signal});
 }
-export function importDocument(file:File,context:string,mode:'pdf'|'docx'|MediaKind){
+export function importDocument(file:File,context:string,mode:'pdf'|'docx'|'image'|MediaKind){
   const data=new FormData();
   data.set('file',file);
   if(context)data.set('context',context);

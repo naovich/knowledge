@@ -158,3 +158,6 @@ button.reference{background:none;border:0;padding:0;cursor:pointer}
 .outline-entry .reference{flex-shrink:0}
 .format-selector:has(button:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
 .media-time-reference{color:var(--accent);background:var(--accent-soft);border-radius:.5rem;padding:.23rem .43rem;font-size:.81rem;font-weight:650;font-variant-numeric:tabular-nums}
+.source-image{display:grid;gap:.45rem;min-width:0;border-top:1px solid var(--line);padding-top:1rem}
+.source-image h3{font-size:1.07rem;font-weight:700}
+.source-image img{display:block;width:auto;max-width:100%;height:auto;max-height:34rem;object-fit:contain;justify-self:start;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--paper)}
