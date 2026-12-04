@@ -62,7 +62,7 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
     }catch(cause){
       if(controller.signal.aborted)return;
       if(unavailable(cause))invalidate();
-      else setError('Impossible de confirmer l’enregistrement de cette note. Ton texte est conservé.');
+      else setError('Impossible de confirmer l’enregistrement de cette note. Ton texte est conservé. Vérifie la liste avant de réessayer.');
     }finally{
       if(pending.current===controller)pending.current=null;
       if(!controller.signal.aborted)setBusy(false);
@@ -75,7 +75,7 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
     {!notes&&!error&&<p role="status">Chargement des notes critiques…</p>}
     {error&&<p className="notice notice-error" role="alert">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
-    {!notes&&error&&!stale&&<button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>Recharger les notes</button>}
+    {error&&!stale&&<button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>Recharger les notes</button>}
     {stale&&<>
       {justification&&<>
         <p>Ce brouillon reste lié à l’ancienne préparation. Copie son texte avant de recharger ; il ne sera pas associé à un autre passage.</p>

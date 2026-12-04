@@ -105,6 +105,8 @@ try{
   await expect(panel.getByLabel('Justification du brouillon')).toHaveValue(draft);
   await expect(submit).toHaveCount(0);
   await panel.getByRole('button',{name:'Recharger le livre'}).click();
+  await expect(panel).toHaveCount(0);
+
   await open.click();
   await expect(panel.getByText(text,{exact:true})).toBeVisible();
   await expect(why).toHaveValue('');
