@@ -2,14 +2,18 @@
   "name": "knowledge-workspace",
   "private": true,
   "packageManager": "pnpm@10.33.2",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev:web": "pnpm --filter @knowledge/web dev",
     "dev:api": "pnpm --filter @knowledge/api dev",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
     "test": "pnpm -r --if-present test",
-    "test:acceptance": "node tests/acceptance.mjs"
+    "test:acceptance": "bash scripts/test-acceptance.sh"
   },
-  "devDependencies": { "@playwright/test": "1.65.2" }
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
 }
