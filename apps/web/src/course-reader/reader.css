@@ -1,6 +1,5 @@
 .course-reader { margin-inline: auto; }
 .course-reader-context,.course-reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
-.course-reader-context > :not(:first-child)::before { content: '›'; padding-inline-end: .5rem; }
 .course-reader-kicker { font-weight: 650; margin-block-end: .25rem; }
 .course-reader-grid { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1.25rem; margin-block-start: 1rem; }
 .course-reader-grid > nav { border-inline-end: 1px solid currentColor; padding-inline-end: 1rem; }

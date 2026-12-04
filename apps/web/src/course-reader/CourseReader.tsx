@@ -1,4 +1,4 @@
-import { useEffect,useId,useMemo,useRef,useState,type ReactNode } from 'react';
+import { Fragment,useEffect,useId,useMemo,useRef,useState,type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { structureLabels,type StructureNode } from '../domains/structure-model';
 import { listNotions,safeSourceUrl,sourceLabels,type Notion,type NotionBlock } from '../domains/notion-model';
@@ -122,9 +122,9 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
   return <section className={'panel course-reader'+(focus?' course-reader-focus':'')}>
     <nav aria-label="Contexte de lecture" className="course-reader-context">
       <Link to="/domains">Retour aux domaines</Link>
-      <span>{domain.name}</span>
-      <ReaderLink scope={stableScope}>{entry.name}</ReaderLink>
-      {path.map(step=><ReaderLink key={step.id} scope={stableScope} search={nodeSearch(step)}>{step.name}</ReaderLink>)}
+      <span aria-hidden="true">›</span><span>{domain.name}</span>
+      <span aria-hidden="true">›</span><ReaderLink scope={stableScope}>{entry.name}</ReaderLink>
+      {path.map(step=><Fragment key={step.id}><span aria-hidden="true">›</span><ReaderLink scope={stableScope} search={nodeSearch(step)}>{step.name}</ReaderLink></Fragment>)}
     </nav>
     {focus&&picked&&sectionId
       ?<><p className="course-reader-kicker">Mode focus</p><ReaderLink scope={stableScope} search={{section:sectionId,notion:picked.id}}>Quitter le mode focus</ReaderLink>

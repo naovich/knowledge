@@ -73,7 +73,7 @@ try{
   const content=page.getByRole('article',{name:notion.name});
   await expect(content.getByRole('heading',{name:'Formule'})).toBeVisible();
   await expect(content.getByRole('heading',{name:'Lecture des termes'})).toBeVisible();
-  await expect(content.getByRole('listitem',{name:'Après observation'})).toBeVisible();
+  await expect(content.getByRole('listitem').filter({hasText:'Après observation'})).toBeVisible();
   await expect(content.getByRole('link',{name:'Source de référence'})).toHaveAttribute('href','https://example.test/lecture');
   await expect(content.getByRole('link',{name:'Ouvrir l’éditeur de cette notion'})).toHaveAttribute('href',
     '/domains/'+domain.id+'/courses/'+course.id+'/sections/'+section.id+'/notions/'+notion.id);
