@@ -18,6 +18,7 @@ export function SummaryFeedback({sourceId,version,disabled,refresh}:{
   const pending=useRef<AbortController|null>(null);
   const reasonField=useRef<HTMLSelectElement>(null),opener=useRef<HTMLButtonElement>(null);
   const restoreFocus=useRef(false);
+  const currentReceipt=Boolean(version&&receipt?.version===version&&receipt.data.status==='recorded_locally');
   const obsolete=Boolean(draft&&(draft.stale||draft.version!==version));
   useEffect(()=>()=>{pending.current?.abort();},[]);
   useEffect(()=>{
@@ -51,15 +52,15 @@ export function SummaryFeedback({sourceId,version,disabled,refresh}:{
     }
   }
 
-  if(!version&&!draft&&!receipt)return null;
+  if(!version&&!draft)return null;
   return <section className="summary-feedback" aria-labelledby={prefix+'heading'}>
     <h4 id={prefix+'heading'}>Signalement local du résumé</h4>
     <p id={prefix+'local'}>Le signalement reste dans cette application. Il n’est transmis ni au fournisseur d’IA ni à une équipe de modération.</p>
-    {receipt?.data.status==='recorded_locally'&&<p role="status">Signalement enregistré localement.</p>}
+    {currentReceipt&&<p role="status">Signalement enregistré localement.</p>}
     {!draft&&version&&receipt?.version!==version&&<button ref={opener} className="secondary" type="button" disabled={disabled}
       onClick={()=>{setReceipt(null);setDraft({version,reason:'',comment:''});}}>Signaler ce résumé</button>}
     {draft&&<form className="summary-form" aria-label="Signalement du résumé" aria-describedby={prefix+'local'} onSubmit={event=>void submit(event)}>
-      {obsolete&&<p role="alert">Ce brouillon concerne un résumé qui n’est plus disponible dans cette version. Il n’a pas été enregistré et ne sera pas associé à un autre résultat.</p>}
+      {obsolete&&<p role="alert">Ce brouillon concerne un résumé qui n’est plus disponible dans cette version. Ce brouillon ne sera pas associé à un autre résultat. Si une tentative précédente a été interrompue, son enregistrement n’a pas pu être confirmé.</p>}
       <label htmlFor={prefix+'reason'}>Motif</label>
       <select id={prefix+'reason'} ref={reasonField} value={draft.reason} required disabled={obsolete||busy||disabled}
         onChange={event=>{setDraft({...draft,reason:event.currentTarget.value as Reason|''});setError('');}}>
@@ -71,7 +72,7 @@ export function SummaryFeedback({sourceId,version,disabled,refresh}:{
         required={draft.reason==='other'&&!obsolete} readOnly={obsolete||busy||disabled}
         aria-describedby={prefix+'comment-hint'}
         onChange={event=>{setDraft({...draft,comment:event.currentTarget.value});setError('');}}/>
-      <p id={prefix+'comment-hint'}>{draft.reason==='other'?'Précise le motif « Autre ».':'Facultatif. Indique ce qui pose problème.'}</p>
+      <p id={prefix+'comment-hint'}>{draft.reason==='other'?'Précise le motif « Autre ».':'Facultatif. Indique ce qui pose problème.'} N’ajoute ni identifiants, ni secrets (mots de passe ou clés), ni données privées.</p>
       {error&&<p role="alert">{error}</p>}
       {!obsolete&&<button className="secondary" type="submit"
         disabled={disabled||busy||!draft.reason||(draft.reason==='other'&&!draft.comment.trim())}>
