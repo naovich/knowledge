@@ -62,9 +62,9 @@ export function sourceOriginal(id:string,page?:number){
   return sourcePath(id)+'/original'+(typeof page==='number'&&Number.isSafeInteger(page)&&page>0?'#page='+page:'');
 }
 export async function listSources(context:string, signal:AbortSignal){
-  const result=await request<{sources:Source[]}>('/api/sources',{signal});
+  const result=await request<{sources:Source[];unavailableCount?:number}>('/api/sources',{signal});
   if(!Array.isArray(result.sources))throw new ApiError(502,'INVALID_RESPONSE');
-  return context?result.sources.filter(row=>row.context===context):result.sources;
+  return {sources:context?result.sources.filter(row=>row.context===context):result.sources,unavailableCount:result.unavailableCount??0};
 }
 async function requestSource(path:string,init?:RequestInit){
   const result=await request<{source:Source}>(path,init);

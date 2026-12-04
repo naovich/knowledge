@@ -164,7 +164,7 @@ export async function makeApi(config: ApiConfig) {
         return;
       }
       if (req.method === 'GET' && target === '/api/sources') {
-        sendJson(res, 200, { sources: await store.list() });
+        sendJson(res, 200, await store.list());
         return;
       }
       if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text')) {
