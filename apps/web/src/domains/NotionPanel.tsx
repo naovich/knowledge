@@ -7,6 +7,7 @@ import { NotionEditor } from './NotionEditor';
 import { createNotion,listNotions,notionNameError,reorderNotions,shift,type Notion,type NotionScope } from './notion-model';
 
 type OrderDraft={base:string[]; proposed:string[]};
+const maxOrderNotions=500;
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les notions. Réessaie.';
 
 export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScope&{sectionName:string}){
@@ -17,6 +18,11 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
   const [order,setOrder]=useState<OrderDraft|null>(null),[orderBusy,setOrderBusy]=useState(false),[orderNotice,setOrderNotice]=useState('');
   const [opened,setOpened]=useState<string|null>(null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
   const request=useRef<AbortController|null>(null),nameInput=useRef<HTMLInputElement|null>(null);
+  const orderStart=useRef<HTMLButtonElement|null>(null),orderFieldset=useRef<HTMLFieldSetElement|null>(null);
+  const orderStatus=useRef<HTMLParagraphElement|null>(null),orderLimit=useRef<HTMLParagraphElement|null>(null);
+  const retryNotions=useRef<HTMLButtonElement|null>(null);
+  const focusIntent=useRef<'draft'|'opener'|null>(null);
+  const orderOpen=order!==null;
   const tagged=useTagNavigation()?.target;
   useEffect(()=>{
     if(tagged?.kind==='notion'&&tagged.context.section?.id===sectionId){
@@ -32,6 +38,15 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
   },[scope,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
   useEffect(()=>{if(forming)nameInput.current?.focus();},[forming]);
+  useEffect(()=>{
+    if(focusIntent.current==='draft'&&orderFieldset.current){
+      orderFieldset.current.focus();focusIntent.current=null;
+    }else if(focusIntent.current==='opener'){
+      if(loading){orderStatus.current?.focus();return;}
+      const target=orderStart.current??retryNotions.current??orderLimit.current??orderStatus.current;
+      if(target){target.focus();focusIntent.current=null;}
+    }
+  },[orderOpen,loading,loadError,notions.length]);
   const updated=useCallback((notion:Notion)=>setNotions(current=>current.map(item=>item.id===notion.id&&item.revision<=notion.revision?notion:item)),[]);
   const nameError=attempted?notionNameError(name):'';
 
@@ -60,8 +75,14 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
   }
 
   function startOrder(){
+    if(notions.length<2||notions.length>maxOrderNotions)return;
     const base=notions.map(notion=>notion.id);
+    focusIntent.current='draft';
     setOrderNotice('');setOrder({base,proposed:base});
+  }
+  function finishOrder(message=''){
+    focusIntent.current='opener';
+    setOrder(null);setOrderNotice(message);
   }
   function changeOrder(index:number,direction:-1|1){
     if(!orderBusy)setOrder(current=>current?{...current,proposed:shift(current.proposed,index,direction)}:null);
@@ -69,7 +90,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
   const namesById=useMemo(()=>new Map(notions.map(notion=>[notion.id,notion.name])),[notions]);
   const changedOrder=order?.proposed.some((id,i)=>id!==order.base[i])??false;
   async function saveOrder(){
-    if(!order||!changedOrder||request.current)return;
+    if(!order||order.proposed.length>maxOrderNotions||!changedOrder||request.current)return;
     const abort=new AbortController();
     request.current=abort;setOrderBusy(true);setOrderNotice('');
     try{
@@ -82,12 +103,12 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
             return latest&&latest.revision>item.revision?latest:item;
           });
         });
-        setOrder(null);setOrderNotice('Ordre des notions enregistré.');
+        finishOrder('Ordre des notions enregistré.');
       }
     }catch(cause){
       if(abort.signal.aborted)return;
       if(cause instanceof DomainApiError&&cause.code==='STALE_NOTION_ORDER'){
-        setOrder(null);setOrderNotice('L’ordre a changé ailleurs. Reprends le réordonnancement à partir de la liste rechargée.');
+        finishOrder('L’ordre a changé ailleurs. Reprends le réordonnancement à partir de la liste rechargée.');
         setLoadError('');setLoading(true);setReload(n=>n+1);
       }else setOrderNotice(failure(cause));
     }finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setOrderBusy(false);}}
@@ -95,9 +116,9 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
 
   return <section className="notions-panel" aria-labelledby={prefix+'heading'}>
     <h6 id={prefix+'heading'}>Notions de la section « {sectionName} »</h6>
-    {orderNotice&&<p role="status">{orderNotice}</p>}
+    {orderNotice&&<p ref={orderStatus} tabIndex={-1} role="status">{orderNotice}</p>}
     {loading&&<p role="status">Chargement des notions…</p>}
-    {loadError&&<><p className="domains-error" role="alert">{loadError}</p><button type="button" onClick={()=>{setLoading(true);setLoadError('');setReload(n=>n+1);}}>Recharger les notions</button></>}
+    {loadError&&<><p className="domains-error" role="alert">{loadError}</p><button ref={retryNotions} type="button" onClick={()=>{setLoading(true);setLoadError('');setReload(n=>n+1);}}>Recharger les notions</button></>}
     {!loading&&!loadError&&<>
       {notions.length===0&&<p>Aucune notion dans cette section.</p>}
       {notions.length>0&&<ul className="domains-list" aria-label="Liste des notions">
@@ -115,8 +136,10 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
           </div>
         </li>)}
       </ul>}
-      {!forming&&!order&&notions.length>1&&<button type="button" onClick={startOrder}>Réorganiser les notions</button>}
-      {order&&<fieldset>
+      {!forming&&!order&&notions.length>1&&notions.length<=maxOrderNotions&&
+        <button ref={orderStart} type="button" onClick={startOrder}>Réorganiser les notions</button>}
+      {!order&&notions.length>maxOrderNotions&&<p ref={orderLimit} tabIndex={-1}>Le réordonnancement est limité aux sections de 500 notions au maximum.</p>}
+      {order&&<fieldset ref={orderFieldset} tabIndex={-1}>
         <legend>Réorganiser les notions de cette section</legend>
         <p>Les déplacements restent en brouillon jusqu’à la confirmation.</p>
         <ol aria-label="Ordre proposé des notions">
@@ -132,7 +155,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
           <button type="button" disabled={orderBusy||!changedOrder} onClick={()=>{void saveOrder();}}>
             {orderBusy?'Enregistrement de l’ordre…':'Confirmer et enregistrer l’ordre'}
           </button>
-          <button type="button" disabled={orderBusy} onClick={()=>{setOrder(null);setOrderNotice('');}}>Annuler le réordonnancement</button>
+          <button type="button" disabled={orderBusy} onClick={()=>finishOrder()}>Annuler le réordonnancement</button>
         </div>
       </fieldset>}
       {!forming&&!order&&<button type="button" onClick={()=>{setNotice('');setForming(true);}}>Nouvelle notion</button>}

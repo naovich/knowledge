@@ -55,7 +55,13 @@ try{
   const displayed=panel.getByRole('list',{name:'Liste des notions'}).locator(':scope > li > p:first-child');
   const draft=panel.getByRole('list',{name:'Ordre proposé des notions'});
   const confirm=panel.getByRole('button',{name:'Confirmer et enregistrer l’ordre'});
-  const begin=()=>panel.getByRole('button',{name:'Réorganiser les notions'}).click();
+  const opener=panel.getByRole('button',{name:'Réorganiser les notions',exact:true});
+  const fieldset=panel.getByRole('group',{name:'Réorganiser les notions de cette section',exact:true});
+  async function begin(){
+    await opener.focus();
+    await opener.press('Enter');
+    await expect(fieldset).toBeFocused();
+  }
   async function openSection(){
     const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
     await card.getByRole('button',{name:'Modifier le domaine'}).click();
@@ -75,15 +81,21 @@ try{
   await page.goto(web+'/domains');
   await openSection();
   await begin();
+  assert.deepEqual(browserWrites,[],'opening the draft with Enter does not write');
   await swapFrom(before);
+  assert.deepEqual(browserWrites,[],'moving a draft item with Enter does not write');
   assert.deepEqual(ids(await list()),ids(before),'keyboard changes only the draft');
   await expect(displayed).toHaveText(names(before));
-  await panel.getByRole('button',{name:'Annuler le réordonnancement'}).click();
+  const cancel=panel.getByRole('button',{name:'Annuler le réordonnancement'});
+  await cancel.focus();await cancel.press('Enter');
+  await expect(opener).toBeFocused();
+  assert.deepEqual(browserWrites,[],'cancelling with Enter never writes');
   assert.deepEqual(ids(await list()),ids(before),'cancelling never writes');
   await begin();
   const proposal=await swapFrom(before);
   await confirm.click();
   await expect(panel.getByText('Ordre des notions enregistré.',{exact:true})).toBeVisible();
+  await expect(opener).toBeFocused();
   await expect(displayed).toHaveText(names(proposal));
   const saved=await list();
   assert.deepEqual(ids(saved),ids(proposal));
@@ -102,6 +114,7 @@ try{
   await expect(panel.getByText(/L’ordre a changé ailleurs/)).toBeVisible();
   await expect(displayed).toHaveText(names(revised));
   await expect(draft).toHaveCount(0);
+  await expect(opener).toBeFocused();
   assert.deepEqual(ids(await list()),ids(revised),'stale draft cannot replay automatically');
   await begin();
   const fresh=await swapFrom(revised);
