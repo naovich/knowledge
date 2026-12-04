@@ -3,6 +3,7 @@ import {constants} from 'node:fs';
 import {lstat,mkdir,open,realpath,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {IncomingMessage,ServerResponse} from 'node:http';
+import {historyWindow} from './history-window.ts';
 import {ApiError} from './model.ts';
 import type {NotionRef} from './notion-links.ts';
 
@@ -115,6 +116,14 @@ export async function makeStudyReviewStore(root:string,resolveTarget:(target:Not
   }
 
   return {
+    resolveTarget:resolve,
+    async history(limit:number) {
+      const window=historyWindow<ReviewSession&{planId:string;target:NotionRef;notionName:string}>(limit);
+      for(const plan of await load()){
+        for(const row of plan.sessions)window.add({...row,planId:plan.id,target:plan.target,notionName:plan.notionName});
+      }
+      return {events:window.values,partial:false};
+    },
     async list():Promise<ReviewPlan[]> {
       const plans=(await load()).sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
       const output:ReviewPlan[]=[];
@@ -155,6 +164,8 @@ export async function makeStudyReviewStore(root:string,resolveTarget:(target:Not
     },
   };
 }
+
+export type StudyReviewStore=Awaited<ReturnType<typeof makeStudyReviewStore>>;
 
 export async function handleStudyReviewRequest(req:IncomingMessage,res:ServerResponse,
   store:Awaited<ReturnType<typeof makeStudyReviewStore>>,read:(req:IncomingMessage)=>Promise<unknown>) {

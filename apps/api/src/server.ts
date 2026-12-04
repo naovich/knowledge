@@ -229,7 +229,7 @@ export async function makeApi(config: ApiConfig) {
     return node;
   }, tagCatalog({ domains, courses, courseStructure, notions }));
   const studyNotes = await makeStudyNoteStore(config.dataDir,{courses,structure:courseStructure,notions});
-  const activityHistory=makeActivityHistory({reading:learningActivity,notes:studyNotes,sources:store});
+  const activityHistory=makeActivityHistory({reading:learningActivity,notes:studyNotes,sources:store,reviews:studyReviews});
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const maxMediaBytes = config.maxMediaBytes ?? defaultMediaSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;

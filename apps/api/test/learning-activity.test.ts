@@ -157,12 +157,12 @@ test('activity overview combines actual import, note creation and explicit readi
       const notion=await create(call,notionPath,{name:'Action-réaction'},'notion');
       assert.equal((await call('GET',notionPath+'/'+notion.id)).status,200);
       assert.equal((await call('GET',coursePath)).status,200);
-      assert.deepEqual(await get(call),{events:[],truncated:false,partialKinds:[],unavailableKinds:['assessment','revision']});
+      assert.deepEqual(await get(call),{events:[],truncated:false,partialKinds:[],unavailableKinds:['assessment']});
       assert.deepEqual(await readdir(join(root,'learning-activity')),[]);
       assert.deepEqual(await readdir(join(root,'study-notes')),[]);
       assert.equal((await call('GET',route,undefined,'https://other.invalid')).status,403);
       assert.equal((await call('POST',route,{kind:'assessment'})).status,404);
-      for(const query of ['limit=0','limit=101','limit=2&limit=3','kind=revision','kind=reading&kind=study_note','other=1'])
+      for(const query of ['limit=0','limit=101','limit=2&limit=3','kind=assessment','kind=reading&kind=study_note','other=1'])
         assert.equal((await call('GET',route+'?'+query)).status,400);
       const target={kind:'notion',domainId:domain.id,courseId:course.id,sectionId:section.id,notionId:notion.id};
       const recorded=await call('POST',listPath,{target});
@@ -226,6 +226,67 @@ test('one corrupt legacy activity snapshot reports partial history instead of hi
       const result=await response.json() as {events:HistoryEvent[];partialKinds:string[]};
       assert.deepEqual(result.partialKinds,['reading','study_note']);
       assert.deepEqual(result.events.map(event=>event.title),['Import intact']);
+    });
+  });
+});
+
+test('revision history projects only explicit manual sessions and preserves exact self-reports, dates and active context',async()=>{
+  await tempRoot(async root=>{
+    const route='/api/activity-history',revisionPath=route+'?kind=revision';
+    const get=async(call:Request,path=revisionPath)=>{
+      const response=await call('GET',path);
+      assert.equal(response.status,200,await response.clone().text());
+      return await response.json() as {events:HistoryEvent[];truncated:boolean;partialKinds:string[];unavailableKinds:string[]};
+    };
+    let savedIds:string[]=[];
+    await useApi(root,async call=>{
+      const domain=await create(call,'/api/domains',{name:'Physique'},'domain');
+      const course=await create(call,'/api/domains/'+domain.id+'/courses',{name:'Mécanique',level:'beginner'},'course');
+      const path='/api/domains/'+domain.id+'/courses/'+course.id;
+      const module=await create(call,path+'/structure',{kind:'module',parentId:course.id,name:'Forces'},'node');
+      const chapter=await create(call,path+'/structure',{kind:'chapter',parentId:module.id,name:'Poussée'},'node');
+      const section=await create(call,path+'/structure',{kind:'section',parentId:chapter.id,name:'Fondements'},'node');
+      const notion=await create(call,path+'/sections/'+section.id+'/notions',{name:'Inertie'},'notion');
+      const target={domainId:domain.id,courseId:course.id,sectionId:section.id,notionId:notion.id};
+      const review='/api/study-reviews';
+      const plan=await create(call,review,{target,dueDate:'2027-01-02',reason:'objectif'},'plan');
+      const stored=join(root,'study-reviews','plans.json');
+      const planned=await readFile(stored,'utf8');
+      assert.equal((await call('GET',review)).status,200);
+      assert.deepEqual(await get(call),{events:[],truncated:false,partialKinds:[],unavailableKinds:['assessment']});
+      assert.equal(await readFile(stored,'utf8'),planned);
+      const sessionPath=review+'/'+plan.id+'/session';
+      const first=await call('POST',sessionPath,{expectedRevision:1,assessment:'again',nextDueDate:'2027-01-04'});
+      assert.equal(first.status,200,await first.clone().text());
+      const second=await call('POST',sessionPath,{expectedRevision:2,assessment:'recalled',nextDueDate:'2027-01-10'});
+      assert.equal(second.status,200,await second.clone().text());
+      const {plan:current}=await second.json() as {plan:{sessions:{id:string;occurredAt:string;assessment:'again'|'recalled';nextDueDate:string}[]}};
+      assert.equal((await call('POST',sessionPath,{expectedRevision:1,assessment:'again',nextDueDate:'2027-01-05'})).status,409);
+      const finished=await readFile(stored,'utf8');
+      const filtered=await get(call);
+      const expected=current.sessions.map(session=>({id:'revision:'+session.id,kind:'revision',title:'Inertie',available:true,
+        target:{kind:'notion',...target},sessionId:session.id,planId:plan.id,occurredAt:session.occurredAt,
+        assessment:session.assessment,nextDueDate:session.nextDueDate})).sort((a,b)=>Date.parse(b.occurredAt)-Date.parse(a.occurredAt)||b.id.localeCompare(a.id));
+      assert.deepEqual(filtered.events,expected);
+      assert.deepEqual(filtered.unavailableKinds,['assessment']);
+      assert.deepEqual(await get(call,revisionPath+'&limit=1'),{...filtered,events:[expected[0]],truncated:true});
+      const reading=await call('POST',listPath,{target:{kind:'notion',...target}});
+      assert.equal(reading.status,201);
+      assert.deepEqual(new Set((await get(call,route)).events.map(event=>event.kind)),new Set(['reading','revision']));
+      assert.equal(await readFile(stored,'utf8'),finished);
+      assert.equal((await call('GET',route+'?kind=assessment')).status,400);
+      await writeFile(join(root,'notions',domain.id+'-'+course.id+'-'+section.id+'.json'),JSON.stringify({schemaVersion:1,notions:[]}));
+      const old=await get(call);
+      assert.deepEqual(old.events,expected.map(event=>({...event,available:false})));
+      assert.deepEqual(old.partialKinds,[]);
+      savedIds=old.events.map(event=>event.id);
+    });
+    await useApi(root,async call=>{
+      assert.deepEqual((await get(call)).events.map(event=>event.id),savedIds);
+      await writeFile(join(root,'study-reviews','plans.json'),'{');
+      const partial=await get(call,route);
+      assert.deepEqual(partial.partialKinds,['revision']);
+      assert.deepEqual(partial.events.map(event=>event.kind),['reading']);
     });
   });
 });

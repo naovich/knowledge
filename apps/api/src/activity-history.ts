@@ -1,30 +1,36 @@
 import type { IncomingMessage,ServerResponse } from 'node:http';
 
 import { newestFirst } from './history-window.ts';
-import type { LearningActivityStore,ReadingEvent } from './learning-activity.ts';
+import type { LearningActivityStore,ReadingEvent,ReadingTarget } from './learning-activity.ts';
 import { ApiError,type Source } from './model.ts';
 import type { SourceStore } from './storage.ts';
+import type { ReviewSession,StudyReviewStore } from './study-reviews.ts';
 import type { StudyNote,StudyNoteStore,StudyTarget } from './study-notes.ts';
 
-const kinds=['reading','study_note','source_import'] as const;
+const kinds=['reading','study_note','source_import','revision'] as const;
 type Kind = typeof kinds[number];
 type Row = {id:string;occurredAt:string;kind:Kind;title:string;available:boolean};
 export type HistoryEvent =
   | (Row & ReadingEvent)
   | (Row & {kind:'study_note';target:StudyTarget;noteId:string;mode:StudyNote['mode']})
-  | (Row & {kind:'source_import';target:{sourceId:string;context:string}});
+  | (Row & {kind:'source_import';target:{sourceId:string;context:string}})
+  | (Row & {kind:'revision';target:Extract<ReadingTarget,{kind:'notion'}>;sessionId:string;planId:string;
+      assessment:ReviewSession['assessment'];nextDueDate:string});
 
 type Stores = {
   reading:Pick<LearningActivityStore,'history'|'resolveTarget'>;
   notes:Pick<StudyNoteStore,'history'|'describeTarget'>;
   sources:Pick<SourceStore,'importHistory'|'file'>;
+  reviews:Pick<StudyReviewStore,'history'|'resolveTarget'>;
 };
 type NoteProjection = Awaited<ReturnType<Stores['notes']['history']>>['events'][number];
 type ImportProjection = Awaited<ReturnType<Stores['sources']['importHistory']>>['events'][number];
+type RevisionProjection = Awaited<ReturnType<Stores['reviews']['history']>>['events'][number];
 type Candidate =
   | {kind:'reading';id:string;occurredAt:string;data:ReadingEvent}
   | {kind:'study_note';id:string;occurredAt:string;data:NoteProjection}
-  | {kind:'source_import';id:string;occurredAt:string;data:ImportProjection};
+  | {kind:'source_import';id:string;occurredAt:string;data:ImportProjection}
+  | {kind:'revision';id:string;occurredAt:string;data:RevisionProjection};
 const invalid=()=>new ApiError(400,'INVALID_HISTORY_FILTER','Choisis un type d’activité et une limite de 1 à 100.');
 const unavailable=(error:unknown)=>error instanceof ApiError && error.status===404;
 const notFile=(error:unknown)=>typeof error==='object'&&error!==null&&'code' in error&&
@@ -53,16 +59,21 @@ export function makeActivityHistory(stores:Stores) {
           const response=await stores.notes.history(count);
           if(response.partial)partial.add(kind);
           candidates.push(...response.events.map(data=>({kind,id:'study_note:'+data.id,occurredAt:data.occurredAt,data} as const)));
-        }else{
+        }else if(kind==='source_import'){
           const response=await stores.sources.importHistory(count);
           if(response.partial)partial.add(kind);
           candidates.push(...response.events.map(data=>({kind,id:'source_import:'+data.id,occurredAt:data.occurredAt,data} as const)));
+        }else{
+          const response=await stores.reviews.history(count);
+          if(response.partial)partial.add(kind);
+          candidates.push(...response.events.map(data=>({kind,id:'revision:'+data.id,occurredAt:data.occurredAt,data} as const)));
         }
       }catch{partial.add(kind);}
     }));
     candidates.sort(newestFirst);
     const events:HistoryEvent[]=[];
     const scopes=new Map<string,Promise<string>>();
+    const revisionScopes=new Map<string,ReturnType<Stores['reviews']['resolveTarget']>>();
     for(const entry of candidates.slice(0,query.limit)){
       const {id,kind,occurredAt}=entry;
       if(entry.kind==='reading'){
@@ -79,17 +90,27 @@ export function makeActivityHistory(stores:Stores) {
         try{title=await pending;}
         catch(error){available=false;if(!unavailable(error))partial.add(kind);}
         events.push({id,kind:entry.kind,occurredAt,title,available,target,noteId,mode});
-      }else{
+      }else if(entry.kind==='source_import'){
         const {source}=entry.data;
         let available=false;
         try{available=await original(source);}
         catch{partial.add(kind);}
         events.push({id,kind:entry.kind,occurredAt,title:source.title||source.filename,available,
           target:{sourceId:source.id,context:source.context}});
+      }else{
+        const {id:sessionId,planId,target,assessment,nextDueDate,notionName}=entry.data;
+        const key=[target.domainId,target.courseId,target.sectionId,target.notionId].join('/');
+        const pending=revisionScopes.get(key)??stores.reviews.resolveTarget(target);revisionScopes.set(key,pending);
+        let title=notionName,available=false;
+        try{
+          const resolved=await pending;
+          if(resolved){title=resolved.notionName;available=true;}
+        }catch(error){if(!unavailable(error))partial.add(kind);}
+        events.push({id,kind:entry.kind,occurredAt,title,available,target:{kind:'notion',...target},sessionId,planId,assessment,nextDueDate});
       }
     }
     return {events,truncated:candidates.length>query.limit,partialKinds:kinds.filter(kind=>partial.has(kind)),
-      unavailableKinds:['assessment','revision'] as const};
+      unavailableKinds:['assessment'] as const};
   };
 }
 
