@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import type { Source } from '../src/model.ts';
 import { makeApi } from '../src/server.ts';
 
 function pdfFixture() {
@@ -82,13 +83,13 @@ test('saves original, sends only PDF/metadata to S1, and returns persisted extra
       headers: { origin: 'http://127.0.0.1:5173' } });
     assert.ifError(mockError);
     assert.equal(response.status, 201);
-    const { source } = await response.json();
+    const { source } = await response.json() as { source: Source };
     assert.equal(received, 1);
     assert.equal(source.status, 'ready');
     assert.equal(source.filename, 'Support fictif.pdf');
     assert.equal(source.context, 'Contexte local fictif');
-    assert.deepEqual(source.prepared.blocks, [{ blockId: 'b0001', text, sourceRef: { page: 1 } }]);
-    assert.deepEqual(source.prepared.tableOfContents, [{ kind: 'page', blockId: 'b0001', sourceRef: { page: 1 } }]);
+    assert.deepEqual(source.prepared?.blocks, [{ blockId: 'b0001', text, sourceRef: { page: 1 } }]);
+    assert.deepEqual(source.prepared?.tableOfContents, [{ kind: 'page', blockId: 'b0001', sourceRef: { page: 1 } }]);
     assert.equal((await stat(join(root, source.id, 'original.pdf'))).mode & 0o777, 0o600);
     assert.equal((await stat(join(root, source.id))).mode & 0o777, 0o700);
 
@@ -129,24 +130,24 @@ test('preserves the original through S1 timeout, partial output, empty output, a
     const port = await listen(api);
     const res = await fetch(url(port), { method: 'POST', body: upload() });
     assert.equal(res.status, 201);
-    const { source } = await res.json();
+    const { source } = await res.json() as { source: Source };
     assert.equal(source.status, 'error');
     assert.equal(source.prepared, null);
-    assert.match(source.error, /original est conservé/);
+    assert.match(source.error ?? '', /original est conservé/);
 
     mode = 'partial';
     const detailUrl = url(port) + '/' + source.id;
-    const retry = await (await fetch(detailUrl + '/prepare', { method: 'POST' })).json();
+    const retry = await (await fetch(detailUrl + '/prepare', { method: 'POST' })).json() as { source: Source };
     assert.equal(retry.source.status, 'partial');
     assert.equal(retry.source.id, source.id);
     assert.equal(retry.source.createdAt, source.createdAt);
     assert.equal(retry.source.error, undefined);
-    assert.equal(retry.source.prepared.processingLimits[0].sourceRef.page, 1);
+    assert.equal(retry.source.prepared?.processingLimits?.[0]?.sourceRef?.page, 1);
 
     mode = 'empty';
-    const empty = await (await fetch(detailUrl + '/prepare', { method: 'POST' })).json();
+    const empty = await (await fetch(detailUrl + '/prepare', { method: 'POST' })).json() as { source: Source };
     assert.equal(empty.source.status, 'empty');
-    assert.equal(empty.source.prepared.processingLimits.length, 1);
+    assert.equal(empty.source.prepared?.processingLimits?.length, 1);
     assert.deepEqual(new Uint8Array(await (await fetch(detailUrl + '/original')).arrayBuffer()), bytes);
   } finally {
     await close(api);
@@ -164,7 +165,7 @@ test('rejects invalid PDFs, oversized multipart, cross-site imports and arbitrar
     const reject = async (body: FormData, status: number, code: string, headers?: Record<string, string>) => {
       const result = await fetch(url(port), { method: 'POST', body, headers });
       assert.equal(result.status, status);
-      assert.equal((await result.json()).error.code, code);
+      assert.equal((await result.json() as { error: { code: string } }).error.code, code);
     };
     await reject(upload(undefined, new Blob(['<html>not a PDF</html>'], { type: 'application/pdf' })), 415, 'INVALID_PDF');
     await reject(upload(undefined, new Blob([new Uint8Array(2048)], { type: 'application/pdf' })), 413, 'PDF_TOO_LARGE');
@@ -206,10 +207,10 @@ test('round trip on an actual S1 native HTTP server', { skip: !nativePort }, asy
     const port = await listen(api);
     const res = await fetch(url(port), { method: 'POST', body: upload() });
     assert.equal(res.status, 201);
-    const { source } = await res.json();
+    const { source } = await res.json() as { source: Source };
     assert.equal(source.status, 'ready', JSON.stringify(source));
-    assert(source.prepared.fullText.includes(text));
-    assert(source.prepared.blocks.some((block: {text:string;sourceRef?:{page?:number}}) => block.text.includes(text) && block.sourceRef?.page === 1));
+    assert(source.prepared?.fullText?.includes(text));
+    assert(source.prepared?.blocks?.some((block) => block.text.includes(text) && block.sourceRef?.page === 1));
     assert.deepEqual(new Uint8Array(await (await fetch(url(port) + '/' + source.id + '/original')).arrayBuffer()), bytes);
   } finally {
     await close(api);
