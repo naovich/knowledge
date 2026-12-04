@@ -60,6 +60,11 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
     return out;
   }
 
+  async function confirmOrigin(verified:BookOrigin){
+    const latest=await origin(verified.sourceId,verified.segmentId,verified.version);
+    if(latest.page!==verified.page||latest.label!==verified.label)throw stale();
+  }
+
   async function read(id:string):Promise<Stored[]>{
     try{
       const file=await open(path(id),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
@@ -103,6 +108,9 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
     async list(id:string,segmentId:string,bookVersion:string){
       const verified=await origin(id,segmentId,bookVersion);
       const rows=await read(id);
+      // The asynchronous snapshot read may overlap an S1 preparation. Do not
+      // return old notes as current unless the exact origin still resolves.
+      await confirmOrigin(verified);
       // The count covers the whole book. Segment identifiers are never matched across preparations.
       return {annotations:rows.filter(row=>row.origin.version===verified.version&&row.origin.segmentId===verified.segmentId).map(display),
         olderVersionCount:rows.filter(row=>row.origin.version!==verified.version).length};
@@ -122,10 +130,7 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
         if(prior)return {annotation:display(prior)};
         const row:Stored={id:randomUUID(),type,justification:canonical,createdAt:new Date().toISOString(),origin:verified};
         annotations.unshift(row);
-        await persist(id,annotations,async()=>{
-          const latest=await origin(id,segmentId,bookVersion);
-          if(latest.page!==verified.page||latest.label!==verified.label)throw stale();
-        });
+        await persist(id,annotations,()=>confirmOrigin(verified));
         return {annotation:display(row)};
       });
       const tail=pending.then(()=>{},()=>{});

@@ -115,3 +115,28 @@ test('annotation creation verifies the book again before atomic publication',asy
   await assert.rejects(store.create('00000000-0000-0000-0000-000000000001','p1','a'.repeat(64),{type:'nuance',justification:'Note'}),{code:'STALE_BOOK_VERSION'});
   assert.deepEqual(await readdir(join(dir,'book-critical-annotations')),[]);
 });
+
+test('annotation listing revalidates exact current origin after its bounded read and does not change the stored notes',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'knowledge-book-critical-stale-read-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  let calls=0;
+  let mode:'ready'|'stale'|'changed_anchor'='ready';
+  const store=await makeBookCriticalAnnotationStore(dir,{async notionOrigin(sourceId,segmentId,version){
+    calls++;
+    if(calls===2&&mode==='stale')throw new ApiError(409,'STALE_BOOK_VERSION','Changed preparation');
+    return {sourceId,segmentId,version,label:'Livre · Page 1',page:calls===2&&mode==='changed_anchor'?2:1};
+  }});
+  const id='00000000-0000-0000-0000-000000000001',version='a'.repeat(64);
+  const added=await store.create(id,'p1',version,{type:'nuance',justification:'Note existante'});
+  const snapshot=join(dir,'book-critical-annotations',id+'.json');
+  const before=await readFile(snapshot,'utf8');
+  for(const kind of ['stale','changed_anchor'] as const){
+    calls=0;mode=kind;
+    await assert.rejects(store.list(id,'p1',version),{code:'STALE_BOOK_VERSION'});
+    assert.equal(calls,2);
+    assert.equal(await readFile(snapshot,'utf8'),before);
+  }
+  mode='ready';calls=0;
+  assert.deepEqual(await store.list(id,'p1',version),{annotations:[added.annotation],olderVersionCount:0});
+  assert.equal(calls,2);
+});
