@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
+import {TreeReviews} from './TreeReviews';
 import {DomainApiError} from '../domains/domain-model';
 import {emptyNode,getTree,nodeLabels,nodeScope,scopeQuery,type Scope,type TreeNode,type TreeResponse} from './tree-model';
 import './library-tree.css';
@@ -13,6 +14,10 @@ const failure=(error:unknown)=>{
 };
 
 export function LibraryTreePage({scope}:{scope:Scope}){
+  // Remount on a canonical scope change instead of briefly rendering the old tree.
+  return <ScopedLibraryTree key={scopeQuery(scope)} scope={scope}/>;
+}
+function ScopedLibraryTree({scope}:{scope:Scope}){
   const heading=useRef<HTMLHeadingElement>(null);
   const [tree,setTree]=useState<TreeResponse|null>(null),[error,setError]=useState(''),[load,setLoad]=useState(0);
   const key=scopeQuery(scope);
@@ -54,6 +59,7 @@ export function LibraryTreePage({scope}:{scope:Scope}){
             Lire depuis ce niveau
           </Link>)}
         <Link className="text-button" to="/domains">Gérer les domaines</Link>
+        {tree&&<a className="text-button" href="#notions-a-revoir">Notions à revoir</a>}
       </nav>
       {error?<div className="notice notice-error"><p role="alert">{error}</p><button className="secondary" type="button" onClick={()=>setLoad(value=>value+1)}>Réessayer</button></div>
         :!tree?<p className="notice" role="status">Chargement de l’arbre…</p>
@@ -68,6 +74,7 @@ export function LibraryTreePage({scope}:{scope:Scope}){
           <p className="assist-note">Cette vue présente l’organisation existante. Aucune maîtrise n’est calculée dans l’arbre.</p>
         </>}
     </div>
+    {tree&&<TreeReviews tree={tree} scope={scope}/>}
   </section>;
 }
 

@@ -23,3 +23,8 @@
 @media(max-width:560px){
   .appbar nav.top-label{display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:.6rem;row-gap:.3rem;font-size:.81rem}
 }
+.tree-reviews{margin-block:1rem}
+.tree-reviews h2{scroll-margin-block-start:5rem}
+.tree-review-list{display:grid;gap:.6rem;list-style:none;padding:0;margin:0}
+.tree-review-list li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:.7rem;border-block-start:1px solid var(--line);padding-block:.65rem;overflow-wrap:anywhere}
+.tree-review-list h3{margin:0}
