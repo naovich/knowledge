@@ -59,3 +59,6 @@ jobs:
       - run: pnpm test:acceptance
         env:
           KNOWLEDGE_ACCEPTANCE_SCENARIO: review-postpone
+      - run: pnpm test:acceptance
+        env:
+          KNOWLEDGE_ACCEPTANCE_SCENARIO: review-tree
