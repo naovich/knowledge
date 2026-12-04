@@ -10,6 +10,7 @@ import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
 import { tagCatalog } from './tag-catalog.ts';
+import { handleSourceAttachmentRequest, makeSourceAttachmentStore } from './source-attachments.ts';
 import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
 
@@ -144,6 +145,7 @@ export async function makeApi(config: ApiConfig) {
     return section;
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
+  const attachments = await makeSourceAttachmentStore(config.dataDir, { domains, courses, structure: courseStructure, notions, sources: store });
   const tags = await makeTagStore(config.dataDir, async target => {
     if (target.kind === 'domain') return await domains.get(target.id);
     if (target.kind === 'course') {
@@ -193,6 +195,7 @@ export async function makeApi(config: ApiConfig) {
         req.headers['sec-fetch-site'] === 'cross-site' || req.headers.forwarded || req.headers['x-forwarded-host'])
         throw new ApiError(403, 'ORIGIN_DENIED', 'Cette API est réservée au pilote local.');
 
+      if (await handleSourceAttachmentRequest(req, res, attachments)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       if (await handleTagRequest(req, res, tags, async request => {
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
