@@ -18,8 +18,9 @@ type NotionContent = {
   name: string; title: string; definition: string; explanation: string; example: string; caution: string;
   blocks: NotionBlock[]; sources: NotionSource[];
 };
+export type BookOrigin = {sourceId:string;version:string;segmentId:string;label:string;page?:number};
 export type Notion = NotionContent & {
-  id: string; sectionId: string; revision: number; createdAt: string; updatedAt: string;
+  id: string; sectionId: string; revision: number; createdAt: string; updatedAt: string; bookOrigin?:BookOrigin;
 };
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -114,9 +115,19 @@ function readFields(input: unknown, patch: boolean) {
   return { fields, expectedRevision: input.expectedRevision };
 }
 
+function decodeBookOrigin(value:unknown):value is BookOrigin {
+  return record(value)&&Object.keys(value).every(key=>['sourceId','version','segmentId','label','page'].includes(key))&&
+    uuid(value.sourceId)&&typeof value.version==='string'&&/^[a-f0-9]{64}$/.test(value.version)&&
+    typeof value.segmentId==='string'&&/^(?:p[1-9]\d{0,15}|s\d{1,8})$/.test(value.segmentId)&&
+    typeof value.label==='string'&&value.label.isWellFormed()&&value.label.trim()===value.label&&value.label.length>0&&
+    value.label.length<=520&&!/[\u0000-\u001f\u007f]/u.test(value.label)&&
+    (value.page===undefined||(typeof value.page==='number'&&Number.isSafeInteger(value.page)&&value.page>0));
+}
+
 function decodeNotion(data: unknown, sectionId: string): data is Notion {
   if (!record(data) || !uuid(data.id) || data.sectionId !== sectionId || !Number.isSafeInteger(data.revision) ||
-    Number(data.revision) < 1 || typeof data.createdAt !== 'string' || typeof data.updatedAt !== 'string')
+    Number(data.revision) < 1 || typeof data.createdAt !== 'string' || typeof data.updatedAt !== 'string' ||
+    (data.bookOrigin!==undefined&&!decodeBookOrigin(data.bookOrigin)))
     return false;
   try {
     const content = Object.fromEntries([...Object.keys(textFields), 'blocks', 'sources'].map(key => [key, data[key]]));
@@ -179,13 +190,13 @@ export async function makeNotionStore(
   }
 
   async function write<T>(domainId: string, courseId: string, sectionId: string,
-    mutate: (notions: Notion[]) => { value: T; changed: boolean },
+    mutate: (notions: Notion[]) => { value: T; changed: boolean }|Promise<{value:T;changed:boolean}>,
   ): Promise<T> {
     const snapshot = await scope(domainId, courseId, sectionId);
     // Compare revisions and replace the snapshot in the same slot of this single-process pilot's queue.
     const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
       const notions = await read(snapshot, sectionId);
-      const { value, changed } = mutate(notions);
+      const { value, changed } = await mutate(notions);
       if (changed) await persist(snapshot, notions);
       return value;
     });
@@ -202,6 +213,27 @@ export async function makeNotionStore(
     return { notion, index };
   };
 
+  async function create(domainId:string,courseId:string,sectionId:string,input:unknown,resolveOrigin?:()=>Promise<BookOrigin>){
+    const {fields}=readFields(input,false);
+    const name=fields.name!;
+    return await write(domainId,courseId,sectionId,async notions=>{
+      const bookOrigin=await resolveOrigin?.();
+      if(resolveOrigin){
+        // Reconfirm the exact destination when a queued passage import actually commits.
+        await requireSection(domainId,courseId,sectionId);
+        if(!decodeBookOrigin(bookOrigin))throw invalid('L’origine du passage sélectionné est invalide.');
+      }
+      if(notions.some(other=>nameKey(other.name)===nameKey(name)))throw duplicate();
+      const now=new Date().toISOString();
+      const value:Notion={id:randomUUID(),sectionId,name,title:fields.title??'',definition:fields.definition??'',
+        explanation:fields.explanation??'',example:fields.example??'',caution:fields.caution??'',
+        blocks:fields.blocks??[],sources:fields.sources??[],revision:1,createdAt:now,updatedAt:now,
+        ...(bookOrigin?{bookOrigin}:{})};
+      notions.unshift(value);
+      return {value,changed:true};
+    });
+  }
+
   return {
     async list(domainId: string, courseId: string, sectionId: string) {
       return await read(await scope(domainId, courseId, sectionId), sectionId);
@@ -209,19 +241,9 @@ export async function makeNotionStore(
     async get(domainId: string, courseId: string, sectionId: string, id: string) {
       return find(await read(await scope(domainId, courseId, sectionId), sectionId), id).notion;
     },
-    async create(domainId: string, courseId: string, sectionId: string, input: unknown) {
-      const { fields } = readFields(input, false);
-      const name = fields.name!;
-      return await write(domainId, courseId, sectionId, notions => {
-        if (notions.some(other => nameKey(other.name) === nameKey(name))) throw duplicate();
-        const now = new Date().toISOString();
-        const value: Notion = { id: randomUUID(), sectionId, name,
-          title: fields.title ?? '', definition: fields.definition ?? '', explanation: fields.explanation ?? '',
-          example: fields.example ?? '', caution: fields.caution ?? '', blocks: fields.blocks ?? [],
-          sources: fields.sources ?? [], revision: 1, createdAt: now, updatedAt: now };
-        notions.unshift(value);
-        return { value, changed: true };
-      });
+    create:(domainId:string,courseId:string,sectionId:string,input:unknown)=>create(domainId,courseId,sectionId,input),
+    async createFromBook(domainId:string,courseId:string,sectionId:string,input:unknown,resolveOrigin:()=>Promise<BookOrigin>){
+      return await create(domainId,courseId,sectionId,input,resolveOrigin);
     },
     async update(domainId: string, courseId: string, sectionId: string, id: string, input: unknown) {
       const { fields, expectedRevision } = readFields(input, true);

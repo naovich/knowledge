@@ -242,9 +242,12 @@ export async function makeApi(config: ApiConfig) {
   const maxMediaBytes = config.maxMediaBytes ?? defaultMediaSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
+  const bookNotionReservations=new Set<string>();
   let uploads = 0;
 
   async function prepare(source: Source) {
+    if(bookNotionReservations.has(source.id))
+      throw new ApiError(409,'BOOK_INTEGRATION_BUSY','Une notion est en cours d’intégration depuis ce livre. Réessaie ensuite.');
     const current = jobs.get(source.id);
     if (current) return await current;
     if (jobs.size >= 2)
@@ -409,6 +412,34 @@ export async function makeApi(config: ApiConfig) {
         try { options = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
         catch { throw new ApiError(400, 'INVALID_CONCEPTS_OPTIONS', 'La demande de notions n’est pas un JSON valide.'); }
         sendJson(res, 200, await conceptCandidates.generate(conceptsMatch[1]!, options));
+        return;
+      }
+      const bookNotionMatch=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/notions$/.exec(target);
+      if(bookNotionMatch&&req.method==='POST'){
+        const bad=()=>new ApiError(400,'INVALID_BOOK_NOTION','Choisis un passage, une version et une section, puis donne un nom à la notion.');
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie les informations de la notion au format JSON.');
+        const bytes=await bodyBuffer(req,32*1024,()=>new ApiError(413,'NOTION_BODY_TOO_LARGE','Le contenu de la notion dépasse la taille maximale.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw bad();}
+        if(!input||typeof input!=='object'||Array.isArray(input))throw bad();
+        const value=input as Record<string,unknown>;
+        const {version,domainId,courseId,sectionId,name,definition}=value;
+        if(Object.keys(value).some(key=>!['version','domainId','courseId','sectionId','name','definition'].includes(key))||
+          typeof version!=='string'||!/^[a-f0-9]{64}$/.test(version)||typeof domainId!=='string'||typeof courseId!=='string'||
+          typeof sectionId!=='string'||typeof name!=='string'||!name.isWellFormed()||
+          (definition!==undefined&&(typeof definition!=='string'||!definition.isWellFormed())))throw bad();
+        const sourceId=bookNotionMatch[1]!,segmentId=bookNotionMatch[2]!;
+        if(jobs.has(sourceId))
+          throw new ApiError(409,'STALE_BOOK_VERSION','Une nouvelle préparation de ce livre est en cours. Recharge le passage après sa fin.');
+        if(bookNotionReservations.has(sourceId)||bookNotionReservations.size>=2)
+          throw new ApiError(409,'BOOK_INTEGRATION_BUSY','Une intégration de notion est déjà en cours. Réessaie ensuite.');
+        bookNotionReservations.add(sourceId);
+        try{
+          const notion=await notions.createFromBook(domainId,courseId,sectionId,
+            {name,...(definition!==undefined?{definition}:{})},()=>books.notionOrigin(sourceId,segmentId,version));
+          sendJson(res,201,{notion});
+        }finally{bookNotionReservations.delete(sourceId);}
         return;
       }
       const bookSummaryMatch=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/summary(?:\?(.*))?$/.exec(target);

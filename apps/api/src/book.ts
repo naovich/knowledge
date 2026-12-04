@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import type { BookOrigin } from './notions.ts';
 import { ApiError, type Prepared, type Source } from './model.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
 
@@ -177,6 +178,20 @@ export async function makeBookStore(dataDir: string, sources: Pick<SourceStore,'
     async read(id:string) {
       const {source,projection}=await load(id);
       return {book:view(source,projection,await progress(id,projection.version))};
+    },
+    async notionOrigin(id:string,segmentId:string,version:string):Promise<BookOrigin>{
+      const {source,projection}=await load(id);
+      if(projection.version!==version)throw stale();
+      const slice=projection.slices.find(slice=>slice.segment.id===segmentId);
+      if(!slice)throw missing();
+      if(!slice.indexes.some(index=>projection.blocks[index]?.text.trim()))
+        throw new ApiError(409,'BOOK_SEGMENT_NOT_READY','Ce passage n’a pas encore de texte préparé exploitable.');
+      const {title,page}=slice.segment;
+      const passage=title|| (pageNumber(page)?'Page '+page:'');
+      const label=[source.filename,passage].filter(Boolean).join(' · ')
+        .replace(/[\u0000-\u001f\u007f]/gu,' ').trim().slice(0,520).toWellFormed()||'PDF importé';
+      return {sourceId:source.id,version:projection.version,segmentId:slice.segment.id,label,
+        ...(pageNumber(page)?{page}:{})};
     },
     async segmentPreparation(id:string,segmentId:string,version:string) {
       if(!versionPattern.test(version))
