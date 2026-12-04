@@ -45,8 +45,9 @@ try{
     await card.getByRole('button',{name:'Modifier le domaine'}).click();
     await expect(coursePanel.getByRole('button',{name:'Réorganiser les cours'})).toBeVisible();
   }
-  async function exercise({path,key,parent,title,draftName,headSelector,done}){
+  async function exercise({path,key,parent,title,draftName,headSelector,done,justCreated}){
     const baseline=(await request(path,200))[key];
+    assert.equal(baseline[0].name,justCreated,'the API prepends the confirmed row');
     const edits=parent.getByRole('group',{name:title,exact:true});
     const opener=parent.getByRole('button',{name:title,exact:true});
     const persisted=parent.getByRole('list',{name:key==='domains'?'Liste des domaines':'Liste des cours',exact:true}).locator(headSelector);
@@ -70,7 +71,10 @@ try{
     await expect(opener).toBeFocused();
     assert.deepEqual((await request(path,200))[key],baseline,'cancel leaves records untouched');
     const proposed=await swapFrom(baseline);
+    const reordered=page.waitForResponse(response=>
+      new URL(response.url()).pathname===path+'/order'&&response.request().method()==='PATCH');
     await confirm.click();
+    assert.equal((await reordered).status(),200,'first reorder after UI creation uses the canonical expected order');
     await expect(parent.getByText(done,{exact:true})).toBeVisible();
     await expect(persisted).toHaveText(names(proposed));
     assert.deepEqual((await request(path,200))[key],proposed,'only positions change; IDs and revisions are unchanged');
@@ -85,12 +89,24 @@ try{
     return remote;
   }
   await page.goto(web+'/domains');
+  const newDomainName='Domaine créé dans le navigateur '+suffix;
+  await domainHeading.getByRole('button',{name:'Nouveau domaine'}).click();
+  await domainHeading.getByRole('textbox',{name:'Nom du domaine',exact:true}).fill(newDomainName);
+  await domainHeading.getByRole('button',{name:'Créer le domaine',exact:true}).click();
+  await expect(domainHeading.getByRole('heading',{name:newDomainName,exact:true})).toBeVisible();
   const domainTest={path:domainsPath,key:'domains',parent:domainHeading,title:'Réorganiser les domaines',
-    draftName:'Ordre proposé des domaines',headSelector:':scope > li > article h2',done:'Ordre des domaines enregistré.'};
+    draftName:'Ordre proposé des domaines',headSelector:':scope > li > article h2',done:'Ordre des domaines enregistré.',justCreated:newDomainName};
   const domainOrder=await exercise(domainTest);
   await openCoursePanel();
+  const newCourseName='Cours créé dans le navigateur '+suffix;
+  await coursePanel.getByRole('button',{name:'Nouveau cours'}).click();
+  const courseForm=coursePanel.getByRole('form',{name:'Créer un cours'});
+  await courseForm.getByLabel(/^Nom du cours/).fill(newCourseName);
+  await courseForm.getByLabel(/^Niveau cible/).selectOption('beginner');
+  await courseForm.getByRole('button',{name:'Créer le cours',exact:true}).click();
+  await expect(coursePanel.getByRole('heading',{name:newCourseName,exact:true})).toBeVisible();
   const courseTest={path:coursesPath,key:'courses',parent:coursePanel,title:'Réorganiser les cours',
-    draftName:'Ordre proposé des cours',headSelector:':scope > li > h4',done:'Ordre des cours enregistré.'};
+    draftName:'Ordre proposé des cours',headSelector:':scope > li > h4',done:'Ordre des cours enregistré.',justCreated:newCourseName};
   const courseOrder=await exercise(courseTest);
   assert.deepEqual((await request(outsidePath,200)).courses,[independent],'course reorder stays within its current domain');
   await page.reload();
