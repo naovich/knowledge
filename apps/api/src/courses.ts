@@ -17,10 +17,14 @@ export type Course = {
   goal: string;
   createdAt: string;
   updatedAt: string;
+  revision: number;
 };
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const missing = () => new ApiError(404, 'DOMAIN_NOT_FOUND', 'Ce domaine n’existe pas.');
+const courseMissing = () => new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
+const stale = () => new ApiError(409, 'STALE_REVISION', 'Ce cours a changé. Recharge-le avant de reprendre la modification.');
+const duplicate = () => new ApiError(409, 'DUPLICATE_COURSE', 'Un cours porte déjà ce nom dans ce domaine.');
 const required = () => new ApiError(400, 'COURSE_NAME_REQUIRED', 'Renseigne un nom pour ce cours.');
 const invalid = (message: string) => new ApiError(400, 'INVALID_COURSE_FIELDS', message);
 const oversize = () => new ApiError(413, 'COURSE_BODY_TOO_LARGE', 'Les informations du cours dépassent la taille maximale.');
@@ -57,11 +61,29 @@ function readCourse(input: unknown) {
   };
 }
 
-function isCourse(value: unknown, domainId: string): value is Course {
+function readPatch(input: unknown) {
+  if (!isRecord(input) || Object.keys(input).some(key => !['name', 'level', 'description', 'goal', 'expectedRevision'].includes(key)))
+    throw invalid('Les informations du cours ne correspondent pas aux champs autorisés.');
+  const fields: Partial<Pick<Course, 'name' | 'level' | 'description' | 'goal'>> = {};
+  for (const key of ['name', 'description', 'goal'] as const) {
+    if (Object.hasOwn(input, key)) fields[key] = field(input[key], key);
+  }
+  if (Object.hasOwn(input, 'level')) {
+    if (!isLevel(input.level))
+      throw new ApiError(400, 'COURSE_LEVEL_REQUIRED', 'Choisis un niveau cible : débutant, intermédiaire, avancé ou expert.');
+    fields.level = input.level;
+  }
+  if (!Object.keys(fields).length || !Number.isSafeInteger(input.expectedRevision) || Number(input.expectedRevision) < 1)
+    throw invalid('Une révision connue et au moins un champ à enregistrer sont nécessaires.');
+  return { fields, expectedRevision: input.expectedRevision };
+}
+
+function isCourse(value: unknown, domainId: string): value is Omit<Course, 'revision'> & { revision?: number } {
   return isRecord(value) && typeof value.id === 'string' && idPattern.test(value.id) &&
     value.domainId === domainId && typeof value.name === 'string' && Boolean(value.name.trim()) &&
     isLevel(value.level) && typeof value.description === 'string' && typeof value.goal === 'string' &&
-    typeof value.createdAt === 'string' && typeof value.updatedAt === 'string';
+    typeof value.createdAt === 'string' && typeof value.updatedAt === 'string' &&
+    (value.revision === undefined || (Number.isSafeInteger(value.revision) && Number(value.revision) >= 1));
 }
 
 async function ensurePrivateDir(directory: string) {
@@ -97,7 +119,7 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
           new Set(value.courses.map(course => course.id)).size !== value.courses.length ||
           new Set(value.courses.map(course => nameKey(course.name))).size !== value.courses.length)
           throw new Error('Le fichier des cours Knowledge est invalide.');
-        return value.courses;
+        return value.courses.map(course => ({ ...course, revision: course.revision ?? 1 }));
       } finally {
         await file.close();
       }
@@ -123,30 +145,61 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
     }
   }
 
+  async function write<T>(domainId: string, mutate: (courses: Course[]) => { value: T; changed: boolean }): Promise<T> {
+    const snapshot = await requireScope(domainId);
+    // Compare revisions and replace the snapshot in the same slot of this API process's queue.
+    const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
+      const courses = await read(snapshot, domainId);
+      const { value, changed } = mutate(courses);
+      if (changed) await persist(snapshot, courses);
+      return value;
+    });
+    const tail = pending.then(() => undefined, () => undefined);
+    writes.set(snapshot, tail);
+    try { return await pending; }
+    finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
+  }
+
+  function find(courses: Course[], id: string) {
+    const index = idPattern.test(id) ? courses.findIndex(course => course.id === id) : -1;
+    const course = courses[index];
+    if (!course) throw courseMissing();
+    return { course, index };
+  }
+
   return {
     async list(domainId: string) {
       return await read(await requireScope(domainId), domainId);
     },
+    async get(domainId: string, id: string) {
+      return find(await read(await requireScope(domainId), domainId), id).course;
+    },
     async create(domainId: string, input: unknown) {
-      const snapshot = await requireScope(domainId);
-      const courseInput = readCourse(input);
-      // The local pilot is a single API process. Stores in that process share a queue per domain.
-      const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
-        const courses = await read(snapshot, domainId);
-        if (courses.some(course => nameKey(course.name) === nameKey(courseInput.name)))
-          throw new ApiError(409, 'DUPLICATE_COURSE', 'Un cours porte déjà ce nom dans ce domaine.');
+      return await write(domainId, courses => {
+        const courseInput = readCourse(input);
+        if (courses.some(course => nameKey(course.name) === nameKey(courseInput.name))) throw duplicate();
         const now = new Date().toISOString();
-        const course: Course = { id: randomUUID(), domainId, ...courseInput, createdAt: now, updatedAt: now };
-        await persist(snapshot, [course, ...courses]);
-        return course;
+        const value: Course = { id: randomUUID(), domainId, ...courseInput, createdAt: now, updatedAt: now, revision: 1 };
+        courses.unshift(value);
+        return { value, changed: true };
       });
-      const tail = pending.then(() => undefined, () => undefined);
-      writes.set(snapshot, tail);
-      try {
-        return await pending;
-      } finally {
-        if (writes.get(snapshot) === tail) writes.delete(snapshot);
-      }
+    },
+    async update(domainId: string, id: string, input: unknown) {
+      const { fields, expectedRevision } = readPatch(input);
+      return await write(domainId, courses => {
+        const { course, index } = find(courses, id);
+        if (course.revision !== expectedRevision) throw stale();
+        const name = fields.name;
+        if (name !== undefined && courses.some(other => other.id !== id && nameKey(other.name) === nameKey(name)))
+          throw duplicate();
+        const next = { ...course, ...fields };
+        if (course.name === next.name && course.level === next.level &&
+          course.description === next.description && course.goal === next.goal)
+          return { value: course, changed: false };
+        const value = { ...next, revision: course.revision + 1, updatedAt: new Date().toISOString() };
+        courses[index] = value;
+        return { value, changed: true };
+      });
     },
   };
 }
@@ -202,14 +255,22 @@ function reply(res: ServerResponse, status: number, body: unknown) {
 
 /** Mount after the shared loopback Origin/Host check and let the API's error handler serialize ApiError. */
 export async function handleCourseRequest(req: IncomingMessage, res: ServerResponse, courses: CourseStore): Promise<boolean> {
-  const id = /^\/api\/domains\/([a-f0-9-]+)\/courses$/.exec(req.url ?? '')?.[1];
-  if (!id) return false;
-  if (req.method === 'GET') {
-    reply(res, 200, { courses: await courses.list(id) });
+  const [, domainId, courseId] = /^\/api\/domains\/([a-f0-9-]+)\/courses(?:\/([a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
+  if (!domainId) return false;
+  if (!courseId && req.method === 'GET') {
+    reply(res, 200, { courses: await courses.list(domainId) });
     return true;
   }
-  if (req.method === 'POST') {
-    reply(res, 201, { course: await courses.create(id, await json(req)) });
+  if (!courseId && req.method === 'POST') {
+    reply(res, 201, { course: await courses.create(domainId, await json(req)) });
+    return true;
+  }
+  if (courseId && req.method === 'GET') {
+    reply(res, 200, { course: await courses.get(domainId, courseId) });
+    return true;
+  }
+  if (courseId && req.method === 'PATCH') {
+    reply(res, 200, { course: await courses.update(domainId, courseId, await json(req)) });
     return true;
   }
   return false;

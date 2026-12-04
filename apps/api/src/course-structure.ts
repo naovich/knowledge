@@ -15,6 +15,7 @@ export type StructureNode = {
   description: string;
   goal: string;
   position: number;
+  revision: number;
 };
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -26,6 +27,8 @@ const kind = (value: unknown): value is StructureKind =>
 const invalid = (message: string) => new ApiError(400, 'INVALID_STRUCTURE_FIELDS', message);
 const invalidParent = () => new ApiError(400, 'INVALID_STRUCTURE_PARENT', 'Le parent n’appartient pas à ce cours ou ne peut pas contenir cet élément.');
 const missing = () => new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
+const nodeMissing = () => new ApiError(404, 'STRUCTURE_NODE_NOT_FOUND', 'Cet élément n’existe pas dans la structure de ce cours.');
+const staleRevision = () => new ApiError(409, 'STALE_REVISION', 'Cet élément a changé. Recharge-le avant de reprendre la modification.');
 const stale = () => new ApiError(409, 'STALE_ORDER', 'Cet ordre a changé. Recharge la structure du cours avant de le modifier.');
 const required = () => new ApiError(400, 'STRUCTURE_NAME_REQUIRED', 'Renseigne un nom pour cet élément.');
 const tooLarge = () => new ApiError(413, 'STRUCTURE_BODY_TOO_LARGE', 'Les informations de structure dépassent la taille maximale.');
@@ -57,6 +60,18 @@ function readNew(input: unknown) {
   };
 }
 
+function readPatch(input: unknown) {
+  if (!record(input) || Object.keys(input).some(key => !['name', 'description', 'goal', 'expectedRevision'].includes(key)))
+    throw invalid('Les informations ne correspondent pas aux champs de structure autorisés.');
+  const fields: Partial<Pick<StructureNode, 'name' | 'description' | 'goal'>> = {};
+  for (const key of ['name', 'description', 'goal'] as const) {
+    if (Object.hasOwn(input, key)) fields[key] = text(input[key], key);
+  }
+  if (!Object.keys(fields).length || !Number.isSafeInteger(input.expectedRevision) || Number(input.expectedRevision) < 1)
+    throw invalid('Une révision connue et au moins un champ à enregistrer sont nécessaires.');
+  return { fields, expectedRevision: input.expectedRevision };
+}
+
 function readOrder(input: unknown) {
   if (!record(input) || Object.keys(input).some(key => !['parentId', 'order', 'expectedOrder'].includes(key)))
     throw invalid('Les informations de réorganisation ne sont pas valides.');
@@ -75,11 +90,12 @@ function typeForParent(courseId: string, parentId: string, nodes: StructureNode[
   return parent?.kind === 'module' ? 'chapter' : parent?.kind === 'chapter' ? 'section' : undefined;
 }
 
-function decodeNode(node: unknown): node is StructureNode {
+function decodeNode(node: unknown): node is Omit<StructureNode, 'revision'> & { revision?: number } {
   return record(node) && uuid(node.id) && uuid(node.parentId) && kind(node.kind) &&
     typeof node.name === 'string' && Boolean(node.name.trim()) && typeof node.description === 'string' &&
     typeof node.goal === 'string' && (node.kind !== 'section' || node.goal === '') &&
-    Number.isSafeInteger(node.position) && Number(node.position) >= 0;
+    Number.isSafeInteger(node.position) && Number(node.position) >= 0 &&
+    (node.revision === undefined || (Number.isSafeInteger(node.revision) && Number(node.revision) >= 1));
 }
 
 function flatten(nodes: StructureNode[], courseId: string) {
@@ -137,7 +153,7 @@ export async function makeCourseStructureStore(
         const value: unknown = JSON.parse(await file.readFile('utf8'));
         if (!record(value) || value.schemaVersion !== 1 || !Array.isArray(value.nodes) || !value.nodes.every(decodeNode))
           throw new Error('Le fichier de structure Knowledge est invalide.');
-        return flatten(value.nodes, courseId);
+        return flatten(value.nodes.map(node => ({ ...node, revision: node.revision ?? 1 })), courseId);
       } finally {
         await file.close();
       }
@@ -180,6 +196,13 @@ export async function makeCourseStructureStore(
     finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
   }
 
+  function find(nodes: StructureNode[], id: string) {
+    const index = uuid(id) ? nodes.findIndex(node => node.id === id) : -1;
+    const node = nodes[index];
+    if (!node) throw nodeMissing();
+    return { node, index };
+  }
+
   return {
     async list(domainId: string, courseId: string) {
       return await read(await scope(domainId, courseId), courseId);
@@ -189,9 +212,27 @@ export async function makeCourseStructureStore(
       return await write(domainId, courseId, nodes => {
         if (typeForParent(courseId, fields.parentId, nodes) !== fields.kind) throw invalidParent();
         const position = nodes.filter(node => node.parentId === fields.parentId).length;
-        const node = { id: randomUUID(), ...fields, position };
+        const node: StructureNode = { id: randomUUID(), ...fields, position, revision: 1 };
         nodes.push(node);
         return { value: node, changed: true };
+      });
+    },
+    async get(domainId: string, courseId: string, id: string) {
+      return find(await read(await scope(domainId, courseId), courseId), id).node;
+    },
+    async update(domainId: string, courseId: string, id: string, input: unknown) {
+      const { fields, expectedRevision } = readPatch(input);
+      return await write(domainId, courseId, nodes => {
+        const { node, index } = find(nodes, id);
+        if (node.revision !== expectedRevision) throw staleRevision();
+        if (node.kind === 'section' && Object.hasOwn(fields, 'goal'))
+          throw invalid('Seuls les modules et chapitres peuvent avoir un objectif.');
+        const next = { ...node, ...fields };
+        if (node.name === next.name && node.description === next.description && node.goal === next.goal)
+          return { value: node, changed: false };
+        const value = { ...next, revision: node.revision + 1 };
+        nodes[index] = value;
+        return { value, changed: true };
       });
     },
     async reorder(domainId: string, courseId: string, input: unknown) {
@@ -258,7 +299,7 @@ export async function handleCourseStructureRequest(
   req: IncomingMessage, res: ServerResponse, store: CourseStructureStore,
 ): Promise<boolean> {
   const [, domainId, courseId, action] =
-    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order))?$/.exec(req.url ?? '') ?? [];
+    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
   if (!domainId || !courseId) return false;
   if (!action && req.method === 'GET') {
     reply(res, 200, { nodes: await store.list(domainId, courseId) });
@@ -266,6 +307,14 @@ export async function handleCourseStructureRequest(
   }
   if (!action && req.method === 'POST') {
     reply(res, 201, { node: await store.create(domainId, courseId, await json(req)) });
+    return true;
+  }
+  if (action && action !== 'order' && req.method === 'GET') {
+    reply(res, 200, { node: await store.get(domainId, courseId, action) });
+    return true;
+  }
+  if (action && action !== 'order' && req.method === 'PATCH') {
+    reply(res, 200, { node: await store.update(domainId, courseId, action, await json(req)) });
     return true;
   }
   if (action === 'order' && req.method === 'PATCH') {

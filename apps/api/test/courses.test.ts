@@ -33,7 +33,7 @@ test('enforces an existing domain and persists course metadata without creating 
     const a = await store.create(science.id, { name: ' Optique ', level: 'advanced', description: ' Réflexions ', goal: 'Calculer' });
     assert.deepEqual(a, {
       id: a.id, domainId: science.id, name: 'Optique', level: 'advanced', description: 'Réflexions',
-      goal: 'Calculer', createdAt: a.createdAt, updatedAt: a.createdAt,
+      goal: 'Calculer', createdAt: a.createdAt, updatedAt: a.createdAt, revision: 1,
     });
     const simple = await store.create(science.id, { name: 'Chimie', level: 'beginner' });
     assert.equal(simple.description, '');
