@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {domainRequest,DomainApiError} from '../domains/domain-model';
-import {getTree,nodeLabels,type TreeNode} from './tree-model';
+import {nodeLabels,type TreeNode,type TreeResponse} from './tree-model';
 
 type Kind=TreeNode['kind'];
 type Identity={kind:Kind;id:string};
@@ -12,7 +12,8 @@ type Plan=
   |{status:'rename_required';identity:Identity;requestedName:string;destinationPath:Crumb[];conflicts:Crumb[]}
   |{status:'planned';moved:Movement[]};
 type Result={status:'advisory';plan:Plan}|{status:'rejected';code:string};
-type Catalog={kind:'loading'|'unavailable'|'truncated'}|{kind:'ready';choices:Choice[]};
+type Catalog={kind:'loading'|'truncated'}|{kind:'unavailable';message:string}|{kind:'ready';choices:Choice[]};
+const previewEndpoint='/api/library-move-preview';
 type Choice=Crumb&{path:Crumb[]};
 const parents:Record<Exclude<Kind,'domain'>,Kind>={course:'domain',module:'course',chapter:'module',section:'chapter',notion:'section'};
 const key=(entry:Identity)=>entry.kind+':'+entry.id;
@@ -72,9 +73,15 @@ export function MovePreview(){
     if(!open)return;
     const controller=new AbortController();
     setChoices({kind:'loading'});
-    void getTree({},controller.signal).then(result=>{
+    void domainRequest<TreeResponse>(previewEndpoint,controller.signal).then(result=>{
+      if(result?.parentScope!==null||!Array.isArray(result.roots)||typeof result.truncated!=='boolean')throw new Error('Choix invalides');
       if(!controller.signal.aborted)setChoices(result.truncated?{kind:'truncated'}:{kind:'ready',choices:catalog(result.roots)});
-    }).catch(()=>{if(!controller.signal.aborted)setChoices({kind:'unavailable'});});
+    }).catch(cause=>{
+      if(controller.signal.aborted)return;
+      const code=cause instanceof DomainApiError?cause.code:undefined;
+      setChoices(code==='MOVE_PREVIEW_TREE_LIMIT'?{kind:'truncated'}:{kind:'unavailable',
+        message:code?rejection(code):'Impossible de charger les choix du déplacement.'});
+    });
     return ()=>controller.abort();
   },[open,reload]);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
@@ -102,7 +109,7 @@ export function MovePreview(){
     const controller=new AbortController();
     request.current=controller;setPending(true);setError('');setPlan(null);
     try{
-      const answer=await domainRequest<Result>('/api/library-move-preview',controller.signal,'POST',{
+      const answer=await domainRequest<Result>(previewEndpoint,controller.signal,'POST',{
         source:identity(source),destination:identity(destination),...(renameMode?{rename:clean}:{}),
       });
       if(controller.signal.aborted)return;
@@ -127,8 +134,8 @@ export function MovePreview(){
       <p>Cette simulation ne déplace, ne réordonne et n’enregistre rien. Elle ne vérifie pas la conservation des liens.</p>
       <p className="assist-note">Choisis un élément (du cours à la notion) et son nouveau parent. Le déplacement des domaines et le changement d’ordre au sein d’un même parent ne sont pas proposés ici.</p>
       {choices.kind==='loading'&&<p role="status">Chargement de l’arbre global…</p>}
-      {choices.kind==='truncated'&&<p role="status">L’arbre global est incomplet. La prévisualisation est indisponible.</p>}
-      {choices.kind==='unavailable'&&<p role="alert">Impossible de charger l’arbre global.</p>}
+      {choices.kind==='truncated'&&<p role="status">L’arbre global est incomplet ou dépasse la limite. La prévisualisation est indisponible.</p>}
+      {choices.kind==='unavailable'&&<p role="alert">{choices.message}</p>}
       {choices.kind!=='loading'&&<button type="button" className="secondary" disabled={pending} onClick={refresh}>Recharger les choix</button>}
       {choices.kind==='ready'&&(sources.length===0?<p>Aucun élément déplaçable dans la bibliothèque.</p>:
         <form className="move-preview-body" onSubmit={event=>{event.preventDefault();void submit();}}>

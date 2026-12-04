@@ -26,20 +26,22 @@ const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 const session=await browser.newContext({viewport:{width:390,height:844},locale:'fr-FR'});
 try{
-  const writes=[];let stale=false,truncated=false;
+  const writes=[],reads=[];let stale=false,limited=false;
   await session.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());
     if(![web,api].includes(u.origin))return route.abort();
     if(!['GET','HEAD'].includes(req.method()))writes.push({path:u.pathname,body:req.postDataJSON()});
-    if(u.pathname===preview&&stale){stale=false;return route.fulfill({status:409,json:{error:{code:'MOVE_PREVIEW_CHANGED'}}});}
-    if(u.pathname===tree&&!u.search&&truncated){
-      const response=await route.fetch();
-      return route.fulfill({response,json:{...await response.json(),truncated:true}});
-    }
+    if(req.method()==='GET'&&[tree,preview].includes(u.pathname))reads.push(u.pathname+u.search);
+    if(u.pathname===preview&&req.method()==='POST'&&stale){stale=false;return route.fulfill({status:409,json:{error:{code:'MOVE_PREVIEW_CHANGED'}}});}
+    if(u.pathname===preview&&req.method()==='GET'&&limited)
+      return route.fulfill({status:413,json:{error:{code:'MOVE_PREVIEW_TREE_LIMIT'}}});
     return route.continue();
   });
   const page=await session.newPage();page.setDefaultTimeout(timeout);
-  await page.goto(web+'/library-tree?'+new URLSearchParams({domainId:source.id}));
+  const scopeQuery='?'+new URLSearchParams({domainId:source.id});
+  await page.goto(web+'/library-tree'+scopeQuery);
+  await expect(page.getByRole('list',{name:'Éléments de ce niveau'})).toBeVisible();
+  assert.deepEqual(reads,[tree+scopeQuery],'Preview catalog is not read before disclosure opens');
   await page.getByText('Prévisualiser un déplacement',{exact:true}).click();
   const panel=page.getByRole('region',{name:'Prévisualisation du déplacement'});
   await expect(panel.getByText(/ne déplace, ne réordonne et n’enregistre rien/)).toBeVisible();
@@ -78,9 +80,10 @@ try{
   assert.deepEqual(await request(tree),before,'Advisory choices must not change the stored tree');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
 
-  truncated=true;await panel.getByRole('button',{name:'Recharger les choix'}).click();
+  limited=true;await panel.getByRole('button',{name:'Recharger les choix'}).click();
   await expect(panel.getByText(/L’arbre global est incomplet/)).toBeVisible();
   await expect(from).toHaveCount(0);
   assert.equal(writes.length,4);
+  assert.deepEqual(reads,[tree+scopeQuery,preview,preview,preview],'Preview never falls back to the ordinary tree');
   console.log('E1-US07 : Chrome 390 px, choix globaux exacts et homonymes, avis sans écriture, conflit et nom distinct, arbre incomplet bloqué.');
 }finally{await session.close();await browser.close();}
