@@ -30,6 +30,7 @@ import { handleStudyReviewRequest, makeStudyReviewStore } from './study-reviews.
 import { prepareSource } from './s1.ts';
 import { makeBookSummaryStore } from './book-summaries.ts';
 import { makeSummaryStore } from './summaries.ts';
+import { attachFeedbackVersion, makeSummaryFeedbackStore } from './summary-feedback.ts';
 import { makeS2RequestGuard,S2TemporarilyLimited } from './s2-request-guard.ts';
 import { makeConceptCandidateStore } from './concept-candidates.ts';
 import { imageUploadLimit, sniffImage } from './image.ts';
@@ -183,6 +184,7 @@ export async function makeApi(config: ApiConfig) {
   const books = await makeBookStore(config.dataDir, store);
   const summaryOptions={port:config.s2Port,mode:config.s2Mode,timeoutMs:config.s2TimeoutMs,guard:makeS2RequestGuard()};
   const summaries = await makeSummaryStore(config.dataDir, store, summaryOptions);
+  const summaryFeedback = await makeSummaryFeedbackStore(config.dataDir, summaries.read);
   const bookSummaries=await makeBookSummaryStore(config.dataDir,books,summaryOptions);
   const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, summaryOptions);
   const domains = await makeDomainStore(config.dataDir);
@@ -477,9 +479,20 @@ export async function makeApi(config: ApiConfig) {
         sendJson(res,200,await books.mark(bookMatch[1]!,input));
         return;
       }
+      const feedbackMatch=/^\/api\/sources\/([a-f0-9-]+)\/summary\/feedback$/.exec(target);
+      if(feedbackMatch&&req.method==='POST'){
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie le signalement au format JSON.');
+        const bytes=await bodyBuffer(req,12*1024,()=>new ApiError(413,'SUMMARY_FEEDBACK_TOO_LARGE','Le signalement dépasse la taille maximale.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_SUMMARY_FEEDBACK','Le signalement ne contient pas un JSON valide.');}
+        sendJson(res,201,{feedback:await summaryFeedback.create(feedbackMatch[1]!,input)});
+        return;
+      }
       const summaryMatch = /^\/api\/sources\/([a-f0-9-]+)\/summary$/.exec(target);
       if (summaryMatch && req.method === 'GET') {
-        sendJson(res, 200, await summaries.read(summaryMatch[1]!));
+        sendJson(res, 200, attachFeedbackVersion(summaryMatch[1]!,await summaries.read(summaryMatch[1]!)));
         return;
       }
       if (summaryMatch && req.method === 'POST') {
@@ -490,7 +503,7 @@ export async function makeApi(config: ApiConfig) {
         let options: unknown;
         try { options = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
         catch { throw new ApiError(400, 'INVALID_SUMMARY_LENGTH', 'Les options du résumé ne sont pas un JSON valide.'); }
-        sendJson(res, 200, await summaries.generate(summaryMatch[1]!, options));
+        sendJson(res, 200, attachFeedbackVersion(summaryMatch[1]!,await summaries.generate(summaryMatch[1]!, options)));
         return;
       }
       const match = /^\/api\/sources\/([a-f0-9-]+)(?:\/(original|prepare))?$/.exec(target);
