@@ -93,7 +93,7 @@ export function ManualStudyPanel({sourceId,version,segments,context,refreshBook}
       {error&&<p role="alert">{error}</p>}
       {!current&&!loading&&error&&<button type="button" className="secondary" onClick={()=>reloadPlan(n=>n+1)}>Réessayer</button>}
       {mismatch&&<p role="alert">La préparation du livre a changé. Recharge le livre pour voir ses passages actuels.</p>}
-      {(conflict||obsolete)&&<p role="alert">{conflict==='revision'?'La sélection a été modifiée ailleurs.':'Le livre ou la sélection a changé.'} Le brouillon n’a pas été enregistré et ne sera pas reporté automatiquement.</p>}
+      {(conflict||obsolete)&&<p role="alert">{conflict==='revision'?'La sélection a été modifiée ailleurs.':'Le livre ou la sélection a changé.'} Ce brouillon ne sera pas reporté automatiquement. Vérifie la sélection enregistrée avant de réessayer.</p>}
       {(mismatch||conflict==='version')&&!current&&<button type="button" className="secondary" disabled={loading}
         onClick={()=>{refreshBook();reloadPlan(n=>n+1);}}>Recharger le livre</button>}
       {conflict==='revision'&&!current&&<button type="button" className="secondary" disabled={loading}
