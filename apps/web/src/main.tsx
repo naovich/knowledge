@@ -11,6 +11,7 @@ import {readReaderSearch} from './course-reader/model';
 import {DomainsPage} from './domains';
 import {mapSearch,RelationMap} from './maps/RelationMap';
 import {LearningActivityPage} from './activity/LearningActivityPage';
+import {SummaryPanel} from './summaries/SummaryPanel';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import './style.css';
 
@@ -346,6 +347,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
       </>}
     </section>:null}
     {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared}/>}
+    <SummaryPanel key={source.id} sourceId={source.id} preparation={source.prepared}/>
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;
 }

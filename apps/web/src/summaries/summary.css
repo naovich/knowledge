@@ -1,0 +1,8 @@
+.source-summary { display:grid;gap:.65rem;border-top:1px solid var(--line);margin-block-start:1rem;padding-block-start:1rem;min-width:0; }
+.source-summary h3,.source-summary h4 { font-weight:690; }
+.summary-form,.summary-result { display:grid;gap:.5rem; }
+.summary-form input,.summary-form select { width:min(100%,24rem);padding:.45rem;border:1px solid var(--line);border-radius:var(--radius-control); }
+.summary-form button { justify-self:start; }
+.summary-result { border:1px solid var(--line);border-radius:var(--radius-panel);padding:.75rem; }
+.summary-text { white-space:pre-wrap;overflow-wrap:anywhere; }
+.summary-result a { text-decoration:underline;color:var(--accent); }
