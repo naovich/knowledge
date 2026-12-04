@@ -14,6 +14,9 @@ const path='/api/library-move-preview';
 const maxBodyBytes=4096;
 const maxSnapshotBytes=4*1024*1024;
 const maxTotalBytes=32*1024*1024;
+// Read-only validation probe: the planner validates the entire snapshot before
+// resolving a source. This root lookup can only be absent or a no-op.
+const choicesProbe:MoveChoice={source:{kind:'domain',id:'00000000-0000-0000-0000-000000000000'},destination:null};
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const kinds=['domain','course','module','chapter','section','notion'] as const;
 const record=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
@@ -91,7 +94,8 @@ function mapFailure(code:Extract<ReturnType<typeof previewLibraryMove>,{status:'
 export function makeLibraryMovePreviewHandler({clock,buildTree}:Dependencies){
   let active=false;
   return async function handleLibraryMovePreview(req:IncomingMessage,res:ServerResponse):Promise<boolean>{
-    if(req.url!==path||req.method!=='POST')return false;
+    if(req.url!==path||(req.method!=='POST'&&req.method!=='GET'))return false;
+    const choicesOnly=req.method==='GET';
     if(active){
       const error=busy();
       reply(res,error.status,{error:{code:error.code,message:error.message}});
@@ -99,7 +103,9 @@ export function makeLibraryMovePreviewHandler({clock,buildTree}:Dependencies){
     }
     active=true;
     try{
-      const request=await readChoice(req);
+      if(choicesOnly&&(req.headers['transfer-encoding']||
+        Number(req.headers['content-length']??0)!==0))throw invalid();
+      const request=choicesOnly?choicesProbe:await readChoice(req);
       const before=clock.observeIdle();
       if(before===null)throw changed();
       const budget=makeLibraryReadBudget({maxSnapshotBytes,maxTotalBytes});
@@ -114,8 +120,13 @@ export function makeLibraryMovePreviewHandler({clock,buildTree}:Dependencies){
         throw unavailable();
       }
       const result=previewLibraryMove({before,after:clock.observeIdle(),tree},request);
-      if(result.status==='rejected')throw mapFailure(result.code);
-      reply(res,200,result);
+      if(choicesOnly){
+        if(result.status==='rejected'&&result.code!=='source_missing')throw mapFailure(result.code);
+        reply(res,200,tree);
+      }else{
+        if(result.status==='rejected')throw mapFailure(result.code);
+        reply(res,200,result);
+      }
     }catch(error){
       const detail=error instanceof ApiError?error:unavailable();
       reply(res,detail.status,{error:{code:detail.code,message:detail.message}});

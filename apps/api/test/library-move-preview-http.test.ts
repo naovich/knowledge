@@ -37,7 +37,7 @@ async function fixture(deps:Partial<Dependencies>={}){
   const port=(server.address() as AddressInfo).port;
   const call=(body:unknown=choice)=>fetch('http://127.0.0.1:'+port+endpoint,{method:'POST',
     headers:{'content-type':'application/json'},body:JSON.stringify(body)});
-  return {port,call,fake,async close(){
+  return {port,call,fake,choices:()=>fetch('http://127.0.0.1:'+port+endpoint),async close(){
     await new Promise<void>((resolve,reject)=>{
       server.close(error=>error?reject(error):resolve());
       server.closeAllConnections();
@@ -68,10 +68,11 @@ function chunked(port:number,pieces:Buffer[],headers:Record<string,string>={'con
   });
 }
 
-test('mounts only the exact POST and returns the pure advisory output from a complete stable tree',async()=>{
+test('mounts the exact POST and returns the pure advisory output from a complete stable tree',async()=>{
   const f=await fixture();
   try{
-    assert.equal((await fetch('http://127.0.0.1:'+f.port+endpoint)).status,404);
+    assert.equal((await fetch('http://127.0.0.1:'+f.port+endpoint,{method:'HEAD'})).status,404);
+    assert.equal((await fetch('http://127.0.0.1:'+f.port+endpoint+'?ignored=1')).status,404);
     assert.equal((await fetch('http://127.0.0.1:'+f.port+endpoint+'?apply=true',{method:'POST'})).status,404);
     const response=await f.call();
     assert.equal(response.status,200);
@@ -118,6 +119,7 @@ test('serializes preview requests, rejects changed observations and releases the
     const first=f.call();
     await inTree;
     await expectError(await f.call(),503,'MOVE_PREVIEW_BUSY');
+    await expectError(await f.choices(),503,'MOVE_PREVIEW_BUSY');
     generation=11;release();
     await expectError(await first,409,'MOVE_PREVIEW_CHANGED');
     generation=null;
@@ -150,12 +152,37 @@ test('fails closed on tree size, byte budget, and unreadable snapshots without s
     for(const mode of ['truncated','byte-limit','total','oversized'] as const){
       state=mode;
       await expectError(await f.call(),413,'MOVE_PREVIEW_TREE_LIMIT');
+      await expectError(await f.choices(),413,'MOVE_PREVIEW_TREE_LIMIT');
     }
     for(const mode of ['io','corrupt'] as const){
       state=mode;
       await expectError(await f.call(),503,'MOVE_PREVIEW_UNAVAILABLE');
+      await expectError(await f.choices(),503,'MOVE_PREVIEW_UNAVAILABLE');
     }
     state='changed';
     await expectError(await f.call(),409,'MOVE_PREVIEW_CHANGED');
+  }finally{await f.close();}
+});
+
+test('GET returns only a valid complete tree, supports empty choices and rejects a generation change',async()=>{
+  let generation=1,selected=tree,change=false,reads=0;
+  const f=await fixture({
+    clock:{observeIdle:()=>generation},
+    async buildTree(){reads++;if(change)generation++;return selected;},
+  });
+  try{
+    const reply=await f.choices();
+    assert.equal(reply.status,200);
+    assert.equal(reply.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await reply.json(),tree);
+
+    change=true;
+    await expectError(await f.choices(),409,'MOVE_PREVIEW_CHANGED');
+    change=false;
+    selected={...tree,roots:[]};
+    const empty=await f.choices();
+    assert.equal(empty.status,200);
+    assert.deepEqual(await empty.json(),selected);
+    assert.equal(reads,3);
   }finally{await f.close();}
 });
