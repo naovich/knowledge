@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { ApiError, type Prepared } from './model.ts';
+import { ApiError } from './model.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
+import { maxS2RequestBytes, maxS2ResponseBytes, postS2, projectS2Input, type SemanticInput } from './s2-transport.ts';
 
 type Mode = 'mock' | 'llm';
 type Unit = 'source_percent' | 'characters' | 'words';
@@ -16,19 +17,7 @@ export type Summary = {
   status: Status; text: string; citations: Citation[]; flags: string[]; length: Measure;
   mode: Mode; createdAt: string;
 };
-type Range = { start:number; end:number; unit:'character'; format:'plain' };
-type SemanticRequest = {
-  document: {
-    documentId: string; fullText: string; fullTextFormat:'plain';
-    blocks: {blockId:string;order:number;kind:string;fullTextRange:Range}[];
-    processingLimits: {code:string;message:string}[];
-  };
-  options: { outputs:['summary']; summary:{length:Length} };
-};
-type SemanticInput = {
-  fingerprint:string; document:SemanticRequest['document']; citations: Map<string,Citation>;
-  inputPartial:boolean; s1Partial:boolean;
-};
+type SemanticRequest = {document:SemanticInput['document'];options:{outputs:['summary'];summary:{length:Length}}};
 type Cache = { schemaVersion:1; fingerprint:string; summary:Summary };
 
 const units=new Set<Unit>(['source_percent','characters','words']);
@@ -41,11 +30,8 @@ const flags={
   citations:'Des références non vérifiables ont été ignorées.',
   missingCitations:'Le résumé retourné ne contient pas de référence vérifiée.',
 };
-const maxRequestBytes=1024*1024; // Fastify's default S2 HTTP limit.
-const maxResultBytes=2*1024*1024;
 const maxTextChars=240_000;
 const maxFlags=Object.values(flags);
-const blockPattern=/^b\d{4,20}$/;
 const segmenter=new Intl.Segmenter('fr',{granularity:'word'});
 const isRecord=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
@@ -54,7 +40,6 @@ const kindUnit=(v:unknown):v is Unit=>units.has(v as Unit);
 const invalid=()=>new ApiError(400,'INVALID_SUMMARY_LENGTH','Choisis une longueur valide : jusqu’à 100 %, 120 000 caractères ou 20 000 mots ; tolérance entre 0 et 100 %.');
 const failed=()=>new ApiError(502,'S2_SUMMARY_FAILED','S2 est indisponible ou a renvoyé un résultat invalide. La source et le dernier résumé sont conservés.');
 const tooLarge=()=>new ApiError(413,'SUMMARY_TOO_LARGE','Le texte préparé dépasse la taille que S2 accepte pour un résumé.');
-const fromHash=(text:string)=>createHash('sha256').update(text).digest('hex');
 
 function validLength(value:unknown):value is Length{
   if(!isRecord(value)||!kindUnit(value.unit)||!finite(value.value)||value.value<=0||
@@ -78,65 +63,6 @@ function defaultLength(characters:number):Length{
   return {unit:'characters', value:Math.max(1,Math.min(700,Math.round(characters/4))),tolerancePercent:20};
 }
 
-function projectInput(prepared:Prepared|null):SemanticInput|null{
-  if(!prepared)return null;
-  let partial=false;
-  const seen=new Set<string>();
-  const entries=(prepared.blocks??[]).filter(block=>{
-    if(!blockPattern.test(block.blockId)||seen.has(block.blockId)||!block.text.trim()){
-      // Empty visual/navigation blocks carry no text and normally need no warning.
-      if(block.text.trim())partial=true;
-      return false;
-    }
-    seen.add(block.blockId);
-    return true;
-  });
-  if(!entries.length)return null;
-
-  let fullText=prepared.fullText??'';
-  let cursor=0;
-  let located:Range[]=[];
-  for(const block of entries){
-    const text=block.text.trim();
-    const old=block.fullTextRange;
-    const verified=old&&old.start>=cursor&&fullText.slice(old.start,old.end).trim()===text?old:null;
-    const start=verified?verified.start:fullText.indexOf(text,cursor);
-    if(start<0)break;
-    const end=verified?verified.end:start+text.length;
-    located.push({start,end,unit:'character',format:'plain'});
-    cursor=end;
-  }
-  if(located.length!==entries.length){
-    // Historical preparations may retain actual S1 block text but not align to a common full text.
-    // Reconstruct from those exact blocks; no synthetic citation IDs are created.
-    partial=true;
-    located=[];cursor=0;
-    fullText=entries.map(block=>{
-      const text=block.text.trim(),end=cursor+text.length;
-      located.push({start:cursor,end,unit:'character',format:'plain'});
-      cursor=end+2;
-      return text;
-    }).join('\n\n');
-  }else if(fullText.trim()){
-    // S2 consumes the referenced ranges. Flag substantial text outside them, not page separators.
-    let position=0;
-    for(const range of located){
-      if(/[\p{L}\p{N}]/u.test(fullText.slice(position,range.start)))partial=true;
-      position=range.end;
-    }
-    if(/[\p{L}\p{N}]/u.test(fullText.slice(position)))partial=true;
-  }
-  const s1Partial=Boolean(prepared.processingLimits?.length);
-  const blocks=entries.map((block,order)=>({blockId:block.blockId,order,kind:block.kind??'paragraph',fullTextRange:located[order]!}));
-  const fingerprint=fromHash('knowledge-summary-v1\0'+JSON.stringify(prepared));
-  return {
-    fingerprint,
-    document:{documentId:fingerprint.slice(0,16),fullText,fullTextFormat:'plain',blocks,
-      processingLimits:s1Partial?[{code:'S1_PREPARATION_LIMITED',message:'The preparation has coverage limits.'}]:[]},
-    citations:new Map(entries.map(({blockId,sourceRef})=>[blockId,{blockId,...(sourceRef?.page?{page:sourceRef.page}:{})}])),
-    inputPartial:partial,s1Partial,
-  };
-}
 
 function measure(text:string,choice:Length,characters:number,isDefault:boolean):Measure{
   let actual:number,minimum:number,maximum:number;
@@ -158,6 +84,12 @@ function measure(text:string,choice:Length,characters:number,isDefault:boolean):
   return {...choice,isDefault,actual,minimum,maximum,withinTolerance:actual>=minimum&&actual<=maximum};
 }
 
+function summaryRef(input:SemanticInput,blockId:string):Citation|undefined{
+  const citation=input.citations.get(blockId);
+  if(!citation)return undefined;
+  return {blockId,...(citation.page?{page:citation.page}:{})};
+}
+
 function normalize(payload:unknown,input:SemanticInput,length:Length,isDefault:boolean,mode:Mode):Summary{
   if(!isRecord(payload)||payload.documentId!==input.document.documentId||!Array.isArray(payload.processingLimits)
     ||payload.processingLimits.some(v=>!isRecord(v)||typeof v.code!=='string'||typeof v.message!=='string'))
@@ -169,7 +101,7 @@ function normalize(payload:unknown,input:SemanticInput,length:Length,isDefault:b
   const normalizedValue=value as {text:string;sourceBlockIds:string[]}|undefined;
   const text=normalizedValue?.text.trim()??'';
   const ids=new Set(normalizedValue?.sourceBlockIds??[]);
-  const citations=text?[...ids].flatMap(id=>input.citations.get(id)??[]):[];
+  const citations=text?[...ids].flatMap(id=>summaryRef(input,id)??[]):[];
   const outputFlags=[];
   if(input.s1Partial)outputFlags.push(flags.s1);
   if(input.inputPartial)outputFlags.push(flags.coverage);
@@ -182,21 +114,6 @@ function normalize(payload:unknown,input:SemanticInput,length:Length,isDefault:b
     createdAt:new Date().toISOString()};
 }
 
-async function parseResponse(response:Response):Promise<unknown>{
-  const reader=response.body?.getReader();
-  if(!reader)throw failed();
-  let total=0; const chunks:Buffer[]=[];
-  try{
-    for(;;){
-      const {value,done}=await reader.read();
-      if(done)break;
-      total+=value.byteLength;
-      if(total>maxResultBytes){await reader.cancel();throw failed();}
-      chunks.push(Buffer.from(value));
-    }
-  }finally{reader.releaseLock();}
-  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,total))) as unknown;
-}
 
 export async function makeSummaryStore(dataDir:string,sources:SourceStore,options:{port?:number;mode?:Mode;timeoutMs?:number}={}){
   const dir=join(await realpath(dataDir),'summaries');
@@ -218,7 +135,7 @@ export async function makeSummaryStore(dataDir:string,sources:SourceStore,option
       const file=await open(readFrom(id),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
       try{
         const stat=await file.stat();
-        if(!stat.isFile()||stat.size>maxResultBytes||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))
+        if(!stat.isFile()||stat.size>maxS2ResponseBytes||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))
           return null;
         const value:unknown=JSON.parse(await file.readFile('utf8'));
         if(!isRecord(value)||value.schemaVersion!==1||value.fingerprint!==input.fingerprint||!isRecord(value.summary))return null;
@@ -232,7 +149,7 @@ export async function makeSummaryStore(dataDir:string,sources:SourceStore,option
         const refs=new Map<string,Citation>();
         for(const ref of v.citations){
           if(!isRecord(ref)||typeof ref.blockId!=='string'||!input.citations.has(ref.blockId))return null;
-          refs.set(ref.blockId,input.citations.get(ref.blockId)!);
+          refs.set(ref.blockId,summaryRef(input,ref.blockId)!);
         }
         const {unit,value:target,tolerancePercent}=v.length;
         return {status:v.status as Status,text:v.text,citations:[...refs.values()],flags:v.flags,
@@ -244,7 +161,7 @@ export async function makeSummaryStore(dataDir:string,sources:SourceStore,option
 
   async function save(id:string,input:SemanticInput,summary:Summary){
     const body=JSON.stringify({schemaVersion:1,fingerprint:input.fingerprint,summary} satisfies Cache);
-    if(Buffer.byteLength(body,'utf8')>maxResultBytes)throw failed();
+    if(Buffer.byteLength(body,'utf8')>maxS2ResponseBytes)throw failed();
     const temp=join(dir,'.summary-'+randomUUID());
     try{
       const file=await open(temp,'wx',0o600);
@@ -255,12 +172,12 @@ export async function makeSummaryStore(dataDir:string,sources:SourceStore,option
 
   function buildRequest(input:SemanticInput,length:Length){
     const wire=JSON.stringify({document:input.document,options:{outputs:['summary'],summary:{length}}} satisfies SemanticRequest);
-    if(Buffer.byteLength(wire,'utf8')>maxRequestBytes)throw tooLarge();
+    if(Buffer.byteLength(wire,'utf8')>maxS2RequestBytes)throw tooLarge();
     return wire;
   }
   async function sourceInput(id:string){
     if(!sourceIdPattern.test(id))throw new ApiError(404,'SOURCE_NOT_FOUND','Cette source n’existe pas.');
-    return projectInput((await sources.get(id)).prepared);
+    return projectS2Input((await sources.get(id)).prepared);
   }
 
   return {
@@ -287,12 +204,7 @@ export async function makeSummaryStore(dataDir:string,sources:SourceStore,option
         const signal=AbortSignal.timeout(options.timeoutMs??60_000);
         let summary:Summary;
         try{
-          const response=await fetch('http://127.0.0.1:'+port+'/v1/semantic/analyze',{
-            method:'POST',redirect:'error',signal,body:wire,
-            headers:{'content-type':'application/json',accept:'application/json','x-execution-mode':mode},
-          });
-          if(!response.ok){await response.body?.cancel();throw failed();}
-          summary=normalize(await parseResponse(response),input,length,requested===null,mode);
+          summary=normalize(await postS2(port!,mode,wire,signal),input,length,requested===null,mode);
         }catch{
           if(signal.aborted)throw new ApiError(504,'S2_SUMMARY_TIMEOUT','S2 n’a pas répondu à temps. La source et le dernier résumé sont conservés.');
           throw failed();

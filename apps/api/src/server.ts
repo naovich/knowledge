@@ -19,6 +19,7 @@ import { handleLibraryTreeRequest } from './library-tree.ts';
 import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
 import { prepareSource } from './s1.ts';
 import { makeSummaryStore } from './summaries.ts';
+import { makeConceptCandidateStore } from './concept-candidates.ts';
 import { imageUploadLimit, sniffImage } from './image.ts';
 import { isDocxContainer } from './docx.ts';
 import { isMediaKind, isMp4Video, isPcmWave, mediaFormat, type MediaKind } from './local-media.ts';
@@ -168,6 +169,7 @@ export type ApiConfig = {
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
   const summaries = await makeSummaryStore(config.dataDir, store, { port: config.s2Port, mode: config.s2Mode, timeoutMs: config.s2TimeoutMs });
+  const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, { port: config.s2Port, mode: config.s2Mode, timeoutMs: config.s2TimeoutMs });
   const domains = await makeDomainStore(config.dataDir);
   const workspace = await makeWorkspaceStore(config.dataDir, domains.list);
   const courses = await makeCourseStore(config.dataDir, domains.get);
@@ -296,6 +298,22 @@ export async function makeApi(config: ApiConfig) {
         } finally {
           uploads--;
         }
+        return;
+      }
+      const conceptsMatch = /^\/api\/sources\/([a-f0-9-]+)\/concept-candidates$/.exec(target);
+      if (conceptsMatch && req.method === 'GET') {
+        sendJson(res, 200, await conceptCandidates.read(conceptsMatch[1]!));
+        return;
+      }
+      if (conceptsMatch && req.method === 'POST') {
+        if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
+          throw new ApiError(415, 'JSON_REQUIRED', 'Envoie une demande de notions au format JSON.');
+        const body = await bodyBuffer(req, 2048, () =>
+          new ApiError(413, 'CONCEPTS_OPTIONS_TOO_LARGE', 'Les options dépassent la taille maximale.'));
+        let options: unknown;
+        try { options = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
+        catch { throw new ApiError(400, 'INVALID_CONCEPTS_OPTIONS', 'La demande de notions n’est pas un JSON valide.'); }
+        sendJson(res, 200, await conceptCandidates.generate(conceptsMatch[1]!, options));
         return;
       }
       const summaryMatch = /^\/api\/sources\/([a-f0-9-]+)\/summary$/.exec(target);
