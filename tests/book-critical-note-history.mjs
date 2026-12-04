@@ -43,9 +43,9 @@ try{
   const webOrigin='http://'+host+':'+config.webPort;
   const root='/api/sources/'+source.id+'/book';
   const history=root+'/critical-annotation-history';
-  async function request(path,index=200,body){
+  async function request(path,index=200,body,method='POST'){
     const response=await fetch(apiOrigin+path,{signal:AbortSignal.timeout(timeout),redirect:'error',
-      ...(body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})});
+      ...(body===undefined?{}:{method,headers:{'content-type':'application/json'},body:JSON.stringify(body)})});
     const result=await response.json();assert.equal(response.status,index,JSON.stringify(result));return result;
   }
   const {book:old}=await request(root);
@@ -53,7 +53,9 @@ try{
   const oldPassage=find(2,old);
   const oldText='Nuance historique sur la page 2 : vérifier la formulation.';
   const oldPath=root+'/segments/'+oldPassage.id+'/critical-annotations?'+new URLSearchParams({version:old.version});
-  await request(oldPath,201,{type:'nuance',justification:oldText});
+  const {annotation:oldNote}=await request(oldPath,201,{type:'nuance',justification:oldText});
+  const oldStatusPath=root+'/segments/'+oldPassage.id+'/critical-annotations/'+oldNote.id+'?'+new URLSearchParams({version:old.version});
+  await request(oldStatusPath,200,{status:'archived',expectedRevision:1},'PATCH');
   await prepare('version révisée');
   const {book:current}=await request(root);
   assert.notEqual(current.version,old.version);
@@ -84,6 +86,9 @@ try{
   const note=panel.getByRole('listitem');
   const original=note.getByRole('link',{name:'Page 2 du PDF original',exact:true});
   await expect(note.getByText(oldText,{exact:true})).toBeVisible();
+  await expect(note.getByText('Statut personnel : Archivée')).toBeVisible();
+  await expect(note.getByRole('combobox')).toHaveCount(0);
+  await expect(note.getByRole('button',{name:'Enregistrer le statut'})).toHaveCount(0);
   await expect(note.getByText(/Ancien repère.*Livre fictif historique\.pdf/)).toBeVisible();
   await expect(note.locator('code')).toHaveAttribute('title',old.version);
   await expect(original).toHaveAttribute('href','/api/sources/'+source.id+'/original#page=2');

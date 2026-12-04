@@ -8,3 +8,4 @@
 .book-critical-reason{white-space:pre-wrap}
 .book-critical-history{width:100%;min-width:0;border-block-start:1px solid var(--line);padding-block-start:.45rem}
 .book-critical-history summary{cursor:pointer}
+.book-critical-notes .book-critical-status{margin-block-start:.4rem}

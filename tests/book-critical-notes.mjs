@@ -40,13 +40,20 @@ assert.deepEqual(initial,{annotations:[],olderVersionCount:0});
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 const session=await browser.newContext({viewport:{width:390,height:844}});
-const writes=[],reads=[];
-let failReadOnce=true,failPostOnce=false;
+const writes=[],reads=[],statusWrites=[];
+let failReadOnce=true,failPostOnce=false,failStatusOnce=false;
 try{
   await session.route('**/*',route=>{
     const req=route.request(),url=new URL(req.url());
     if(![web,api].includes(url.origin))return route.abort();
     if(req.method()==='POST')writes.push({path:url.pathname+url.search,body:req.postDataJSON()});
+    if(req.method()==='PATCH'){
+      statusWrites.push({path:url.pathname+url.search,body:req.postDataJSON()});
+      if(failStatusOnce){
+        failStatusOnce=false;
+        return route.fulfill({status:409,json:{error:{code:'STALE_BOOK_VERSION',message:'Version périmée (fixture).'}}});
+      }
+    }
     if(req.method()==='GET'&&url.pathname.endsWith('/critical-annotations')){
       reads.push(url.pathname+url.search);
       if(failReadOnce&&url.pathname===secondPath){
@@ -110,7 +117,51 @@ try{
   await expect(listed).toHaveCount(2);
   await expect(listed.first()).toContainText(recent);
   await expect(listed.last()).toContainText(text);
-  assert.deepEqual((await request(secondPath+query)).annotations.map(note=>note.justification),[recent,text]);
+  const currentNotes=(await request(secondPath+query)).annotations;
+  assert.deepEqual(currentNotes.map(note=>note.justification),[recent,text]);
+  const latestNote=currentNotes[0];
+  assert.equal(latestNote.status,'proposed');
+  assert.equal(latestNote.revision,1);
+  const recentRow=listed.filter({hasText:recent});
+  const selectStatus=recentRow.getByRole('combobox',{name:'Statut de la note',exact:true});
+  const saveStatus=recentRow.getByRole('button',{name:'Enregistrer le statut',exact:true});
+  const statusPath=secondPath+'/'+latestNote.id+query;
+  await expect(recentRow.getByText('Statut personnel : Proposée')).toBeVisible();
+  await expect(saveStatus).toBeDisabled();
+  await selectStatus.selectOption('validated');
+  assert.deepEqual(statusWrites,[],'selection never writes without confirmation');
+  assert.equal((await request(secondPath+query)).annotations[0].status,'proposed');
+  await saveStatus.click();
+  await expect(panel.getByRole('status')).toContainText('Statut de la note enregistré.');
+  await expect(recentRow.getByText('Statut personnel : Validée')).toBeVisible();
+
+  const patch=(status,expectedRevision)=>request(statusPath,200,{method:'PATCH',headers:{'content-type':'application/json'},
+    body:JSON.stringify({status,expectedRevision})});
+  const {annotation:archived}=await patch('archived',2);
+  assert.equal(archived.revision,3);
+  await selectStatus.selectOption('ignored');
+  await saveStatus.click();
+  await expect(panel.getByRole('alert')).toContainText('Cette note a changé ailleurs.');
+  await expect(recentRow.getByText('Statut personnel : Archivée')).toBeVisible();
+  await expect(selectStatus).toHaveValue('archived');
+  await expect(saveStatus).toBeDisabled();
+  assert.equal((await request(secondPath+query)).annotations[0].status,'archived');
+
+  await selectStatus.selectOption('proposed');
+  failStatusOnce=true;
+  await saveStatus.click();
+  await expect(panel.getByRole('alert').filter({hasText:'n’est plus disponible'})).toBeVisible();
+  await expect(saveStatus).toHaveCount(0);
+  await panel.getByRole('button',{name:'Recharger le livre',exact:true}).click();
+  await expect(panel).toHaveCount(0);
+  await open.click();
+  await expect(selectStatus).toHaveValue('archived');
+  await expect(saveStatus).toBeDisabled();
+  assert.deepEqual(statusWrites,[
+    {path:statusPath,body:{status:'validated',expectedRevision:1}},
+    {path:statusPath,body:{status:'ignored',expectedRevision:2}},
+    {path:statusPath,body:{status:'proposed',expectedRevision:3}},
+  ]);
 
   await type.selectOption('old_practice');
   const draft='Ce brouillon reste lié à la préparation précédente.';

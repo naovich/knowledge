@@ -5,8 +5,12 @@ import './book-critical-notes.css';
 
 const types={old_practice:'Pratique ancienne',potentially_outdated:'Potentiellement obsolète',
   contradiction:'Contradiction',nuance:'Nuance',modern_alternative:'Alternative moderne'} as const;
+const noteStatuses={proposed:'Proposée',validated:'Validée',ignored:'Ignorée',archived:'Archivée'} as const;
 type NoteType=keyof typeof types;
-type Note={id:string;type:NoteType;justification:string;createdAt:string};
+type NoteStatus=keyof typeof noteStatuses;
+type Note={id:string;type:NoteType;justification:string;createdAt:string;status?:NoteStatus;revision?:number};
+const statusOf=(note:Note):NoteStatus=>note.status??'proposed';
+const revisionOf=(note:Note):number=>note.revision??1;
 type Notes={annotations:Note[];olderVersionCount:number};
 type HistoricalNote=Note&{origin:{version:string;segmentId:string;label:string;page?:number}};
 type Props={sourceId:string;segmentId:string;version:string;label:string;reloadBook:()=>void};
@@ -23,12 +27,12 @@ export function BookCriticalNotes(props:Props){
 
 function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
   const id=useId();
-  const path='/api/sources/'+encodeURIComponent(sourceId)+'/book/segments/'+encodeURIComponent(segmentId)
-    +'/critical-annotations?'+new URLSearchParams({version});
+  const path='/api/sources/'+encodeURIComponent(sourceId)+'/book/segments/'+encodeURIComponent(segmentId)+'/critical-annotations';
+  const query='?'+new URLSearchParams({version});
   const [notes,setNotes]=useState<Notes|null>(null),[retry,setRetry]=useState(0);
   const [type,setType]=useState<NoteType|''>(''),[justification,setJustification]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [stale,setStale]=useState(false);
+  const [stale,setStale]=useState(false),[revisionConflict,setRevisionConflict]=useState(false);
   const pending=useRef<AbortController|null>(null);
   const unavailable=(cause:unknown)=>cause instanceof DomainApiError&&
     ['STALE_BOOK_VERSION','BOOK_SEGMENT_NOT_FOUND','BOOK_SEGMENT_NOT_READY','SOURCE_NOT_FOUND'].includes(cause.code);
@@ -40,7 +44,7 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
   useEffect(()=>{
     const controller=new AbortController();
     setNotes(null);setError('');setStale(false);
-    void domainRequest<Notes>(path,controller.signal).then(result=>{
+    void domainRequest<Notes>(path+query,controller.signal).then(result=>{
       if(!controller.signal.aborted)setNotes(result);
     }).catch(cause=>{
       if(controller.signal.aborted)return;
@@ -48,19 +52,20 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
       else setError('Impossible de charger les notes critiques.');
     });
     return ()=>controller.abort();
-  },[path,retry]);
+  },[path,query,retry]);
 
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     const text=justification.trim();
     if(stale||!notes||!type||!text||text.length>maximum||pending.current)return;
-    const controller=new AbortController();pending.current=controller;setBusy(true);setError('');setNotice('');
+    const controller=new AbortController();pending.current=controller;setBusy(true);setError('');setNotice('');setRevisionConflict(false);
     try{
-      const payload=await domainRequest<{annotation:Note}>(path,controller.signal,'POST',{type,justification:text});
+      const payload=await domainRequest<{annotation:Note}>(path+query,controller.signal,'POST',{type,justification:text});
       if(!controller.signal.aborted){
         const alreadyListed=notes.annotations.some(annotation=>annotation.id===payload.annotation.id);
         setNotes(current=>current&&(current.annotations.some(annotation=>annotation.id===payload.annotation.id)
-          ?current:{...current,annotations:[payload.annotation,...current.annotations]}));
+          ?{...current,annotations:current.annotations.map(annotation=>annotation.id===payload.annotation.id&&revisionOf(annotation)<=revisionOf(payload.annotation)?payload.annotation:annotation)}
+          :{...current,annotations:[payload.annotation,...current.annotations]}));
         setType('');setJustification('');
         setNotice(alreadyListed?'Cette note critique figure déjà dans ce passage.':'Note critique ajoutée à ce passage.');
       }
@@ -74,10 +79,36 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
     }
   }
 
+  async function saveStatus(note:Note,status:NoteStatus){
+    if(stale||!notes||status===statusOf(note)||pending.current)return;
+    const controller=new AbortController();pending.current=controller;
+    setBusy(true);setError('');setNotice('');setRevisionConflict(false);
+    try{
+      const {annotation}=await domainRequest<{annotation:Note}>(path+'/'+encodeURIComponent(note.id)+query,controller.signal,'PATCH',
+        {status,expectedRevision:revisionOf(note)});
+      if(!controller.signal.aborted){
+        setNotes(current=>current&&({...current,annotations:current.annotations.map(item=>
+          item.id===annotation.id&&revisionOf(item)<=revisionOf(annotation)?annotation:item)}));
+        setNotice('Statut de la note enregistré.');
+      }
+    }catch(cause){
+      if(controller.signal.aborted)return;
+      if(unavailable(cause))invalidate();
+      else if(cause instanceof DomainApiError&&cause.code==='STALE_BOOK_ANNOTATION_REVISION'){
+        setRevisionConflict(true);setNotes(null);setRetry(n=>n+1);
+      }else setError('Impossible de confirmer le nouveau statut. Vérifie la liste avant de réessayer.');
+    }finally{
+      if(pending.current===controller)pending.current=null;
+      if(!controller.signal.aborted)setBusy(false);
+    }
+  }
+
   return <section aria-labelledby={id+'heading'} aria-busy={busy}>
     <h3 id={id+'heading'}>Notes critiques du passage</h3>
     <p>Pour « {label} ». Ces remarques manuelles invitent à vérifier le passage ; elles ne sont ni détectées automatiquement ni validées par Knowledge.</p>
+    <p>Les statuts sont des repères personnels conservés localement. Archiver ne supprime pas la note et « Validée » ne certifie pas son contenu.</p>
     {!notes&&!error&&<p role="status">Chargement des notes critiques…</p>}
+    {revisionConflict&&<p role="alert">Cette note a changé ailleurs. Vérifie son statut actuel dans la liste rechargée avant de choisir à nouveau.</p>}
     {error&&<p className="notice notice-error" role="alert">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
     {error&&!stale&&<button type="button" className="secondary" onClick={()=>setRetry(n=>n+1)}>Recharger les notes</button>}
@@ -92,10 +123,8 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
     {notes&&<>
       {notes.olderVersionCount>0&&<BookCriticalHistory sourceId={sourceId} version={version} count={notes.olderVersionCount} reloadBook={reloadBook}/>}
       {notes.annotations.length===0?<p>Aucune note critique pour ce passage dans cette préparation.</p>:
-        <ul aria-label="Notes de ce passage">{notes.annotations.map(note=><li key={note.id}>
-          <p><strong>{types[note.type]}</strong> <NoteTime value={note.createdAt}/></p>
-          <p className="book-critical-reason">{note.justification}</p>
-        </li>)}</ul>}
+        <ul aria-label="Notes de ce passage">{notes.annotations.map(note=><CurrentNote key={note.id+':'+revisionOf(note)} note={note}
+          busy={busy} save={status=>void saveStatus(note,status)}/>)}</ul>}
       <form aria-label="Nouvelle note critique du passage" onSubmit={event=>void submit(event)}>
         <label htmlFor={id+'type'}>Type de note critique</label>
         <select id={id+'type'} required disabled={busy} value={type} onChange={event=>setType(event.currentTarget.value as NoteType|'')}>
@@ -112,6 +141,25 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
       </form>
     </>}
   </section>;
+}
+
+function CurrentNote({note,busy,save}:{note:Note;busy:boolean;save:(status:NoteStatus)=>void}){
+  const id=useId();
+  const actual=statusOf(note);
+  const [draft,setDraft]=useState(actual);
+  return <li>
+    <p><strong>{types[note.type]}</strong> <NoteTime value={note.createdAt}/></p>
+    <p className="book-critical-reason">{note.justification}</p>
+    <p>Statut personnel : <strong>{noteStatuses[actual]}</strong></p>
+    <form className="book-critical-status" aria-label="Modifier le statut de la note critique"
+      onSubmit={event=>{event.preventDefault();if(!busy&&draft!==actual)save(draft);}}>
+      <label htmlFor={id}>Statut de la note</label>
+      <select id={id} disabled={busy} value={draft} onChange={event=>setDraft(event.currentTarget.value as NoteStatus)}>
+        {Object.entries(noteStatuses).map(([status,label])=><option key={status} value={status}>{label}</option>)}
+      </select>
+      <button type="submit" className="secondary" disabled={busy||draft===actual}>Enregistrer le statut</button>
+    </form>
+  </li>;
 }
 
 function NoteTime({value}:{value:string}){
@@ -159,6 +207,7 @@ function HistoryResults({sourceId,version,reloadBook}:{sourceId:string;version:s
         return <li key={note.id}>
           <p><strong>{types[note.type]}</strong> <NoteTime value={note.createdAt}/></p>
           <p className="book-critical-reason">{note.justification}</p>
+          <p>Statut personnel : <strong>{noteStatuses[statusOf(note)]}</strong></p>
           <p>Ancien repère : {note.origin.label}</p>
           <p>Préparation : <code title={note.origin.version}>{note.origin.version.slice(0,8)}</code></p>
           <a href={sourceOriginal(sourceId,page)} target="_blank" rel="noopener noreferrer">
