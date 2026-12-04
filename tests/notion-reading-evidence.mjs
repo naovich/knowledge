@@ -53,14 +53,14 @@ try{
   await expect(unmarked).toBeVisible();
   assert.equal((await apiStatus(A.notionId)).reading.state,'not_marked');
   await expect(evidence.getByText(/Niveau cible actuel.*Débutant/)).toBeVisible();
-  await expect(evidence.getByText('Non évalué',{exact:true})).toHaveCount(3);
+  await expect(evidence.locator('dd').filter({hasText:/^Non évalué$/})).toHaveCount(3);
   const mark=page.getByRole('article',{name:A.name}).getByRole('button',{name:'Marquer comme lu',exact:true});
   await mark.click();
   await expect(evidence.getByText(/Lecture marquée manuellement le/)).toBeVisible();
   const status=await apiStatus(A.notionId);
   assert.deepEqual(status.target,target);
   await expect(evidence.locator('time')).toHaveAttribute('datetime',status.reading.event.occurredAt);
-  await expect(evidence.getByText('Non évalué',{exact:true})).toHaveCount(3);
+  await expect(evidence.locator('dd').filter({hasText:/^Non évalué$/})).toHaveCount(3);
 
   const {course}=await request(prefix,undefined,'GET',200);
   await request(prefix,{level:'advanced',expectedRevision:course.revision},'PATCH',200);
