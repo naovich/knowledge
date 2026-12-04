@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {chromium,expect} from '@playwright/test';
 import {createServer as createVite} from '../apps/web/node_modules/vite/dist/node/index.js';
@@ -20,7 +21,7 @@ async function close(server){
   if(!server?.listening)return;
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
 }
-let api,web,browser;
+let s1,api,web,browser;
 try{
   const store=await makeSourceStore(dataDir);
   async function prepare(source,text,page){
@@ -32,7 +33,26 @@ try{
   const docBytes=await readFile(new URL('./fixtures/office.docx',import.meta.url));
   const doc=await store.create('test.docx','Rattachements fictifs',docBytes,{kind:'docx',title:'DOCX de test'});
   await prepare(pdf,first,2);await prepare(doc,'Synthetic DOCX prepared passage',21);
-  const config={dataDir,s1Port:65530,webPort:await allocateLoopbackPort()};
+  let s1Calls=0;
+  s1=createServer(async(req,res)=>{
+    const reply=(status,data)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
+    if(req.url!=='/v1/document/prepare'||req.method!=='POST'||req.headers['x-execution-mode']!=='native')return reply(422,{});
+    const chunks=[];let size=0;
+    for await(const chunk of req){size+=chunk.length;if(size>200_000)return reply(413,{});chunks.push(chunk);}
+    try{
+      const type=req.headers['content-type'];
+      const request=new Response(Buffer.concat(chunks),{headers:{'content-type':type}});
+      let bytes;
+      if(type.startsWith('multipart/form-data'))bytes=Buffer.from(await (await request.formData()).get('file').arrayBuffer());
+      else bytes=Buffer.from((await request.json()).source?.bytes??'','base64');
+      if(!bytes.equals(pdfBytes))return reply(422,{});
+      s1Calls++;
+      return reply(200,{sourceKind:'file',fileFormat:'pdf',metadata:{pageCount:2},fullText:updated,fullTextFormat:'plain',
+        blocks:[{blockId:'b0001',kind:'paragraph',fullTextRange:{start:0,end:updated.length,unit:'character',format:'plain'},sourceRef:{page:2}}],
+        tableOfContents:[],processingLimits:[]});
+    }catch{return reply(422,{});}
+  });
+  const config={dataDir,s1Port:await listen(s1),webPort:await allocateLoopbackPort()};
   api=await makeApi(config);
   const apiOrigin='http://'+host+':'+await listen(api),webOrigin='http://'+host+':'+config.webPort;
   web=await createVite({root,configFile:join(root,'vite.config.ts'),server:{host,port:config.webPort,strictPort:true,
@@ -84,11 +104,34 @@ try{
   await expect(row.getByText('Page 21',{exact:false})).toHaveCount(0);
   await page.goto(webOrigin+'/sources/'+pdf.id);
   await expect(original(row)).toHaveAttribute('href',sourcePath(pdf)+'/original#page=2');
-  await prepare(pdf,updated,2); // Same page+block ID, different exact prepared content.
-  await page.reload();
+  const prepared=page.waitForResponse(item=>new URL(item.url()).pathname===sourcePath(pdf)+'/prepare');
+  await page.getByRole('button',{name:'Relancer la préparation',exact:true}).click();
+  const prepResponse=await prepared;assert.equal(prepResponse.status(),200);
+  assert.equal((await prepResponse.json()).source?.prepared?.fullText,updated);
+  assert.equal(s1Calls,1);
+  // Without a page reload, same-page reprepare invalidates the displayed old reference.
+
   await expect(stale(row)).toBeVisible();
   await expect(original(row)).toHaveAttribute('href',sourcePath(pdf)+'/original');
   await expect(row.getByText(/Page 2|Bloc b0001/)).toHaveCount(0);
+  await panel.getByRole('button',{name:'Rattacher à un élément de connaissance',exact:true}).click();
+  const form=panel.getByRole('form',{name:'Rattacher la source'});
+  await form.getByLabel('Domaine',{exact:true}).selectOption(domain.id);
+  await form.getByLabel('Cours',{exact:true}).selectOption(course.id);
+  await form.getByLabel('Élément cible').selectOption([target.kind,target.domainId,target.courseId,target.sectionId,target.id].map(encodeURIComponent).join('/'));
+  await form.getByLabel('Rôle du rattachement').selectOption('supplementary');
+  const passages=form.getByLabel(/Passage de la source/);
+  await passages.selectOption('block:b0001');
+  await prepare(pdf,'Synthetic newer externally prepared text',2);
+  const submitted=page.waitForResponse(item=>new URL(item.url()).pathname===attach(pdf)&&item.request().method()==='POST');
+  await form.getByRole('button',{name:'Créer le rattachement',exact:true}).click();
+  const rejection=await submitted;assert.equal(rejection.status(),409);
+  assert.equal((await rejection.json()).error.code,'STALE_SOURCE_ATTACHMENT_PREPARATION');
+  assert.match(rejection.request().postDataJSON().expectedPreparationVersion,/^[a-f0-9]{64}$/);
+  await panel.getByRole('button',{name:'Recharger le passage',exact:true}).click();
+  await expect(passages).toHaveValue('');
+  assert.equal(writes.filter(path=>path===attach(pdf)).length,1,'Refresh never replays write');
+  await panel.getByRole('button',{name:'Annuler le rattachement',exact:true}).click();
   await row.getByRole('link',{name:'Ouvrir la notion'}).click();
   await expect(page.getByRole('heading',{name:notion.name,exact:true})).toBeVisible();
   await page.getByText('Sources rattachées',{exact:true}).click();
@@ -102,10 +145,10 @@ try{
   assert(Buffer.from(await readFile(storage)).equals(before),'Read validation must not rewrite persisted attachments');
   const pdfOriginal=await fetch(apiOrigin+sourcePath(pdf)+'/original',{signal:AbortSignal.timeout(10000),redirect:'error'});
   assert.equal(pdfOriginal.status,200);assert(Buffer.from(await pdfOriginal.arrayBuffer()).equals(pdfBytes));
-  assert.deepEqual(writes,[],'Browser navigation and stale fallbacks never mutate');
+  assert.deepEqual(writes,[sourcePath(pdf)+'/prepare',attach(pdf)],'Only explicit reprepare and rejected attachment were submitted');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
-  console.log('Chrome 390px : vrai rattachement, DOCX sans fausse page, repère PDF réutilisé signalé des deux côtés, originaux inchangés.');
+  console.log('Chrome 390px : vrai rattachement, DOCX sans fausse page, repère PDF réutilisé signalé sans rechargement, sélection périmée refusée, originaux inchangés.');
 }finally{
-  await browser?.close();await web?.close();await close(api);
+  await browser?.close();await web?.close();await close(api);await close(s1);
   await rm(dataDir,{recursive:true,force:true});
 }
