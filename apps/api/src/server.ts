@@ -23,7 +23,9 @@ import { handleNotionMapRequest } from './notion-map.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
 import { tagCatalog } from './tag-catalog.ts';
 import { handleSourceAttachmentRequest, makeSourceAttachmentStore } from './source-attachments.ts';
-import { handleLibraryTreeRequest } from './library-tree.ts';
+import { buildLibraryTree, handleLibraryTreeRequest } from './library-tree.ts';
+import { makeLibraryMovePreviewHandler } from './library-move-preview-http.ts';
+import { createLibraryStructuralClock } from './library-structural-clock.ts';
 import { handleCriticalAnnotations,makeCriticalAnnotationStore } from './critical-annotations.ts';
 import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
 import { handleStudyReviewRequest, makeStudyReviewStore } from './study-reviews.ts';
@@ -187,18 +189,28 @@ export async function makeApi(config: ApiConfig) {
   const summaryFeedback = await makeSummaryFeedbackStore(config.dataDir, summaries.read);
   const bookSummaries=await makeBookSummaryStore(config.dataDir,books,summaryOptions);
   const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, summaryOptions);
-  const domains = await makeDomainStore(config.dataDir);
+  const structuralClock = createLibraryStructuralClock();
+  const domains = await makeDomainStore(config.dataDir, structuralClock);
   const workspace = await makeWorkspaceStore(config.dataDir, domains.list);
-  const courses = await makeCourseStore(config.dataDir, domains.get);
-  const courseStructure = await makeCourseStructureStore(config.dataDir, async (domainId, courseId) => {
-    const course = (await courses.list(domainId)).find(item => item.id === courseId);
+  const courses = await makeCourseStore(config.dataDir, (domainId, budget) => domains.get(domainId, budget), structuralClock);
+  const courseStructure = await makeCourseStructureStore(config.dataDir, async (domainId, courseId, budget) => {
+    const course = (await courses.list(domainId, budget)).find(item => item.id === courseId);
     if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
     return course;
-  });
-  const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId) => {
-    const section = (await courseStructure.list(domainId, courseId)).find(item => item.id === sectionId && item.kind === 'section');
+  }, structuralClock);
+  const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId, budget) => {
+    const section = (await courseStructure.list(domainId, courseId, budget)).find(item => item.id === sectionId && item.kind === 'section');
     if (!section) throw new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
     return section;
+  }, structuralClock);
+  const libraryMovePreview = makeLibraryMovePreviewHandler({
+    clock: structuralClock,
+    buildTree: (budget) => buildLibraryTree({}, {
+      domains: { list: () => domains.list(budget), get: (id) => domains.get(id, budget) },
+      courses: { list: (domainId) => courses.list(domainId, budget) },
+      structure: { list: (domainId, courseId) => courseStructure.list(domainId, courseId, budget) },
+      notions: { list: (domainId, courseId, sectionId) => notions.list(domainId, courseId, sectionId, budget) },
+    }),
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const studyReviews = await makeStudyReviewStore(config.dataDir, async input => {
@@ -284,6 +296,7 @@ export async function makeApi(config: ApiConfig) {
       if (await handleNotionMapRequest(req, res, notionLinks)) return;
       if (await handleTypedNotionMapRequest(req,res,typedRelations,typedMapLibrary)) return;
       if (await handlePrerequisitePath(req,res,{relations:typedRelations,notions:notionLinks})) return;
+      if (await libraryMovePreview(req, res)) return;
       if (await handleLibraryTreeRequest(req, res, { domains, courses, structure: courseStructure, notions })) return;
       if (await handleStudyNoteRequest(req,res,studyNotes)) return;
       if (await handleCriticalAnnotations(req,res,criticalAnnotations,async request=>{
