@@ -1,6 +1,7 @@
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent } from 'react';
 import { HierarchyEditor } from './HierarchyEditor';
 import type { EditableElement } from './element-edit-model';
+import {ContentTags} from './TagPanels';
 import { CourseStructurePanel } from './CourseStructurePanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { courseErrors,createCourse,listCourses,targetLevels,type Course,type CourseFields } from './course-model';
@@ -71,6 +72,7 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
       {courses.length>0&&<ul className="domains-list" aria-label="Liste des cours">
         {courses.map(course=><li key={course.id} className="domains-card">
           <h4>{course.name}</h4>
+          <ContentTags target={{kind:'course',id:course.id,domainId,label:course.name}} names={{courses:{[course.id]:course.name},domains:{[domainId]:domainName}}}/>
           <p><strong>Niveau cible :</strong> {targetLevels[course.level]}</p>
           {course.description&&<p>{course.description}</p>}
           {course.goal&&<p><strong>Objectif d’apprentissage :</strong> {course.goal}</p>}

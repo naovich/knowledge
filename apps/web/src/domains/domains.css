@@ -44,3 +44,12 @@
 .domains-page .notion-link-form select { min-width:0; max-width:100%; }
 .domains-page.linked-notion { max-width:58rem; }
 .linked-notion > a { display:inline-block; margin-bottom:.55rem; }
+
+.tag-library,.knowledge-content-tags { margin-block:.55rem; }
+.tag-library summary,.knowledge-content-tags summary { cursor:pointer; font-weight:600; }
+.tag-library-item,.knowledge-tag-list li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; padding:.45rem 0; }
+.knowledge-content-tags { border:1px solid currentColor; border-radius:.6rem; padding:.45rem .65rem; }
+.knowledge-content-tags > div,.knowledge-content-tags > form { margin-top:.5rem; }
+.knowledge-content-tags select { max-width:100%; min-width:0; }
+.knowledge-tag-name { display:inline-flex; align-items:center; gap:.45rem; overflow-wrap:anywhere; }
+.knowledge-tag-swatch { flex:none; width:.75rem; height:.75rem; border-radius:50%; border:1px solid currentColor; }

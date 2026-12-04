@@ -1,4 +1,5 @@
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
+import {ContentTags} from './TagPanels';
 import { NotionPanel } from './NotionPanel';
 import { HierarchyEditor } from './HierarchyEditor';
 import { preserveNewerNodeEdits,type EditableElement } from './element-edit-model';
@@ -119,6 +120,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
               <button type="button" disabled={busy||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}>Descendre</button>
             </div>
           </div>
+          <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
           {node.description&&<p>{node.description}</p>}
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
           <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}

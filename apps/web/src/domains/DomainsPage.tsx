@@ -1,3 +1,4 @@
+import {ContentTags,TagLibrary} from './TagPanels';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
 import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,rebaseFields,saveDomain } from './domain-model';
 import { CoursePanel } from './CoursePanel';
@@ -183,6 +184,7 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
       </div>
       {visited&&<CoursePanel domainId={domain.id} domainName={lastName}/>}
     </div>
+    <ContentTags target={{kind:'domain',id:domain.id,label:lastName}} names={{domains:{[domain.id]:lastName}}}/>
   </article>;
 }
 
@@ -216,6 +218,7 @@ export function DomainsPage(){
     {loading&&<p role="status">Chargement des domaines…</p>}
     {error&&<div className="domains-card"><p role="alert" className="domains-error">{error}</p>
       <button type="button" onClick={()=>{setLoading(true);setError('');retry(key=>key+1);}}>Recharger les domaines</button></div>}
+    {!loading&&!error&&<TagLibrary domains={domains}/>}
     {creating&&<CreateDomain domains={domains} onCreated={add} onCancel={()=>setCreating(false)}/>}
     {notice&&<p role="status">{notice}</p>}
     {!loading&&!error&&domains.length===0&&!creating&&<p>Aucun domaine pour le moment.</p>}
