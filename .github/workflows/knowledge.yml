@@ -21,7 +21,37 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Préparer Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          smoke() {
+            CHROMIUM_PATH="${1:-}" node --input-type=module -e '
+              import { chromium } from "@playwright/test";
+              const executablePath = process.env.CHROMIUM_PATH;
+              const browser = await chromium.launch({
+                headless: true, timeout: 10000, ...(executablePath ? { executablePath } : {}),
+              });
+              await browser.close();
+            '
+          }
+          found=""
+          for executable in google-chrome google-chrome-stable chromium chromium-browser; do
+            candidate="$(command -v "$executable" || true)"
+            if [ -n "$candidate" ] && smoke "$candidate"; then
+              found="$candidate"
+              break
+            fi
+          done
+          if [ -n "$found" ]; then
+            printf 'CHROMIUM_PATH=%s\n' "$found" >> "$GITHUB_ENV"
+          else
+            pnpm exec playwright install chromium
+            if ! smoke; then
+              pnpm exec playwright install-deps chromium
+              smoke
+            fi
+          fi
       - run: pnpm test:acceptance
       - run: pnpm test:acceptance
         env:
