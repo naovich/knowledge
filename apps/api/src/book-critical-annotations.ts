@@ -14,6 +14,7 @@ const types=['old_practice','potentially_outdated','contradiction','nuance','mod
 type Kind=typeof types[number];
 export type BookCriticalAnnotation={id:string;type:Kind;justification:string;createdAt:string};
 type Stored=BookCriticalAnnotation&{origin:BookOrigin};
+export type HistoricalBookCriticalAnnotation=BookCriticalAnnotation&{origin:Omit<BookOrigin,'sourceId'>};
 const MAX_ROWS=120,MAX_BYTES=512*1024;
 const segmentPattern=/^(?:p[1-9]\d{0,15}|s\d{1,8})$/;
 const versionPattern=/^[a-f0-9]{64}$/;
@@ -44,7 +45,7 @@ function stored(v:unknown,id:string):v is Stored {
 }
 function display({id,type,justification,createdAt}:Stored):BookCriticalAnnotation{return {id,type,justification,createdAt};}
 
-export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<BookStore,'notionOrigin'>){
+export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<BookStore,'notionOrigin'|'manualStudyProjection'>){
   const dir=join(await realpath(dataDir),'book-critical-annotations');
   await mkdir(dir,{mode:0o700}).catch(error=>{if(!record(error)||error.code!=='EEXIST')throw error;});
   const stat=await lstat(dir);
@@ -58,6 +59,13 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
     const out=await books.notionOrigin(id,segmentId,bookVersion);
     if(!validOrigin(out,id)||out.segmentId!==segmentId||out.version!==bookVersion)throw stale();
     return out;
+  }
+
+  async function verifyCurrentVersion(id:string,bookVersion:string){
+    if(!sourceIdPattern.test(id))throw missing();
+    if(!version(bookVersion))throw invalid();
+    const current=await books.manualStudyProjection(id);
+    if(current.version!==bookVersion)throw stale();
   }
 
   async function confirmOrigin(verified:BookOrigin){
@@ -105,6 +113,18 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
   }
 
   return {
+    async history(id:string,bookVersion:string){
+      await verifyCurrentVersion(id,bookVersion);
+      const rows=await read(id);
+      await verifyCurrentVersion(id,bookVersion);
+      const annotations=rows.filter(row=>row.origin.version!==bookVersion)
+        .sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt))
+        .map((row):HistoricalBookCriticalAnnotation=>{
+          const {version,segmentId,label,page}=row.origin;
+          return {...display(row),origin:{version,segmentId,label,...(page!==undefined?{page}:{})}};
+        });
+      return {annotations};
+    },
     async list(id:string,segmentId:string,bookVersion:string){
       const verified=await origin(id,segmentId,bookVersion);
       const rows=await read(id);
@@ -143,18 +163,24 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
 export async function handleBookCriticalAnnotations(req:IncomingMessage,res:ServerResponse,
   store:Awaited<ReturnType<typeof makeBookCriticalAnnotationStore>>,readInput:(req:IncomingMessage)=>Promise<unknown>,
   withSource?:ManualStudyReservation){
-  const match=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/critical-annotations(?:\?(.*))?$/.exec(req.url??'');
-  if(!match||(req.method!=='GET'&&req.method!=='POST'))return false;
-  const query=match[3]??'';
+  const path=req.url??'';
+  const history=/^\/api\/sources\/([a-f0-9-]+)\/book\/critical-annotation-history(?:\?(.*))?$/.exec(path);
+  const passage=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/critical-annotations(?:\?(.*))?$/.exec(path);
+  if(history?req.method!=='GET':!passage||(req.method!=='GET'&&req.method!=='POST'))return false;
+  const query=(history?history[2]:passage![3])??'';
   if(query.length>160)throw invalid();
   const values=new URLSearchParams(query),pairs=[...values.entries()];
   if(pairs.length!==1||pairs[0]?.[0]!=='version'||!version(pairs[0][1]))throw invalid();
-  const id=match[1]!,segmentId=match[2]!,bookVersion=pairs[0][1];
+  const bookVersion=pairs[0][1];
   let result:unknown;
-  if(req.method==='GET')result=await store.list(id,segmentId,bookVersion);
+  if(history)result=await store.history(history[1]!,bookVersion);
   else{
-    const body=await readInput(req),run=()=>store.create(id,segmentId,bookVersion,body);
-    result=withSource?await withSource(id,run):await run();
+    const id=passage![1]!,segmentId=passage![2]!;
+    if(req.method==='GET')result=await store.list(id,segmentId,bookVersion);
+    else{
+      const body=await readInput(req),run=()=>store.create(id,segmentId,bookVersion,body);
+      result=withSource?await withSource(id,run):await run();
+    }
   }
   const bytes=Buffer.from(JSON.stringify(result));
   res.writeHead(req.method==='POST'?201:200,{'content-type':'application/json; charset=utf-8','content-length':bytes.length,'cache-control':'no-store'});
