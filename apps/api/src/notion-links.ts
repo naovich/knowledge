@@ -8,6 +8,7 @@ import type { CourseStructureStore, StructureNode } from './course-structure.ts'
 import type { Course, CourseStore } from './courses.ts';
 import type { Domain, DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
+import { buildNotionMap, type NotionMapScope } from './notion-map.ts';
 import type { Notion, NotionSource, NotionStore } from './notions.ts';
 
 export type NotionRef = { domainId: string; courseId: string; sectionId: string; notionId: string };
@@ -99,6 +100,27 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
     return target(ref, await library.notions.get(domainId, courseId, sectionId, notionId), domain, course, chain);
   }
 
+  const mapNode = ({ sources: _sources, ...node }: NotionTarget) => node;
+  async function* mapLibrary(scope: NotionMapScope) {
+    const domains = scope.domainId ? [await library.domains.get(scope.domainId)] : await library.domains.list();
+    for (const domain of domains) {
+      const courses = await library.courses.list(domain.id);
+      if (scope.courseId && !courses.some(course => course.id === scope.courseId))
+        throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
+      for (const course of courses) {
+        if (scope.courseId && scope.courseId !== course.id) continue;
+        const nodes = await library.structure.list(domain.id, course.id);
+        for (const section of nodes.filter(item => item.kind === 'section')) {
+          const chain = sectionChain(nodes, section.id);
+          for (const notion of await library.notions.list(domain.id, course.id, section.id)) {
+            const ref = { domainId: domain.id, courseId: course.id, sectionId: section.id, notionId: notion.id };
+            yield mapNode(target(ref, notion, domain, course, chain));
+          }
+        }
+      }
+    }
+  }
+
   async function read(): Promise<RecordLink[]> {
     try {
       const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -163,6 +185,9 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
   }
 
   return {
+    async map(scope: NotionMapScope) {
+      return await buildNotionMap(scope, await read(), async ref => mapNode(await resolve(ref)), () => mapLibrary(scope));
+    },
     async candidates(current: NotionRef) {
       await resolve(current);
       const currentKey = refKey(current);

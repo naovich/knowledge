@@ -9,6 +9,7 @@ import { handleCourseRequest, makeCourseStore } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
+import { handleNotionMapRequest } from './notion-map.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
 import { tagCatalog } from './tag-catalog.ts';
 import { handleSourceAttachmentRequest, makeSourceAttachmentStore } from './source-attachments.ts';
@@ -198,6 +199,7 @@ export async function makeApi(config: ApiConfig) {
         throw new ApiError(403, 'ORIGIN_DENIED', 'Cette API est réservée au pilote local.');
 
       if (await handleSourceAttachmentRequest(req, res, attachments)) return;
+      if (await handleNotionMapRequest(req, res, notionLinks)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       if (await handleTagRequest(req, res, tags, async request => {
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
