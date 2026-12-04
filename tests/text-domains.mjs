@@ -106,6 +106,21 @@ async function browserChecks(source){
     await page.reload();
     await expect(page.getByText('Deuxième bloc',{exact:false}).first()).toBeVisible({timeout});
 
+    await page.goto(web+'/sources');
+    await page.getByRole('button',{name:'Texte brut',exact:true}).click();
+    const browserTitle='Texte collé depuis Chrome '+suffix;
+    const browserText='Texte fictif à conserver.\n\nLes saisons changent.';
+    await page.getByLabel(/^Texte à importer/).fill(browserText);
+    await page.getByLabel(/^Titre du texte/).fill(browserTitle);
+    await page.getByLabel('Contexte pédagogique').fill(domainContext);
+    const imported=page.waitForResponse(r=>new URL(r.url()).pathname===sources+'/text'&&r.request().method()==='POST',{timeout});
+    await page.getByRole('button',{name:'Importer le texte'}).click();
+    const {source:pasted}=await (await imported).json();
+    assert.equal(pasted.status,'ready');
+    await expect(page.getByRole('heading',{name:browserTitle,exact:true})).toBeVisible({timeout});
+    await expect(page.getByRole('link',{name:/texte original/i})).toBeVisible({timeout});
+    assert.equal(await (await request(sources+'/'+pasted.id+'/original')).text(),browserText);
+
     await page.goto(web+domainPath);
     await expect(page.getByRole('heading',{name:'Domaines de la bibliothèque'})).toBeVisible({timeout});
     const name='Astronomie UI '+suffix;
