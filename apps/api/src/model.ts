@@ -1,8 +1,8 @@
 import type { BlockKind } from './prepared-schema.ts';
 
-export type PageRef = { page?: number };
+export type PageRef = { page?: number; timestampStartSec?: number; timestampEndSec?: number };
 export type Prepared = {
-  metadata?: { title?: string; wordCount?: number };
+  metadata?: { title?: string; wordCount?: number; durationSec?: number };
   fullText?: string;
   blocks?: { blockId: string; text: string; kind?: BlockKind; sourceRef?: PageRef; fullTextRange?: { start: number; end: number; unit: 'character'; format: 'plain' } }[];
   tableOfContents?: { kind: string; title?: string; level?: number; blockId?: string; sourceRef?: PageRef }[];
@@ -10,7 +10,7 @@ export type Prepared = {
 };
 
 export const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-export type SourceKind = 'pdf' | 'text' | 'docx';
+export type SourceKind = 'pdf' | 'text' | 'docx' | 'audio' | 'video';
 
 export type Source = {
   id: string;

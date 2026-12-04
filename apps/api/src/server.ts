@@ -20,9 +20,11 @@ import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
 import { prepareSource } from './s1.ts';
 import { makeSummaryStore } from './summaries.ts';
 import { isDocxContainer } from './docx.ts';
+import { isMediaKind, isMp4Video, isPcmWave, mediaFormat, type MediaKind } from './local-media.ts';
 
 const headerSlack = 64 * 1024;
 const defaultPdfSize = 25 * 1024 * 1024;
+const defaultMediaSize = 25 * 1024 * 1024;
 const contextLimit = 2000;
 const maxTextBytes = 512 * 1024;
 const textTooLarge = () => new ApiError(413, 'TEXT_TOO_LARGE', 'Le texte dépasse 512 Kio en UTF-8.');
@@ -64,14 +66,19 @@ async function bodyBuffer(req: IncomingMessage, limit: number, oversize = tooLar
   });
 }
 
-async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf' | 'docx') {
-  const limitError = kind === 'pdf' ? tooLarge : () => new ApiError(413, 'DOCX_TOO_LARGE', 'Le fichier Word dépasse la taille maximale autorisée.');
-  const invalid = () => kind === 'pdf' ? new ApiError(415, 'INVALID_PDF', 'Le fichier doit être un PDF avec un nom de fichier simple.') :
+async function readUpload(req: IncomingMessage, maxBytes: number, kind: 'pdf' | 'docx' | MediaKind) {
+  const media = isMediaKind(kind) ? mediaFormat[kind] : null;
+  const limitError = media ? () => new ApiError(413, 'MEDIA_TOO_LARGE', 'Le média dépasse la taille maximale autorisée (25 Mio par défaut).') :
+    kind === 'pdf' ? tooLarge : () => new ApiError(413, 'DOCX_TOO_LARGE', 'Le fichier Word dépasse la taille maximale autorisée.');
+  const invalid = () => media ? new ApiError(415, 'INVALID_MEDIA', kind === 'audio'
+    ? 'Choisis un fichier .wav PCM valide, avec des données audio.'
+    : 'Choisis un fichier .mp4 valide et autonome, avec une piste vidéo.') :
+    kind === 'pdf' ? new ApiError(415, 'INVALID_PDF', 'Le fichier doit être un PDF avec un nom de fichier simple.') :
     new ApiError(415, 'INVALID_DOCX', 'Choisis un document Word .docx valide. Les anciens fichiers .doc doivent être convertis en .docx.');
   const type = req.headers['content-type'] ?? '';
   if (!/^multipart\/form-data(?:;|$)/i.test(type) || type.length > 200)
     throw new ApiError(415, 'MULTIPART_REQUIRED', 'Envoie le fichier avec un formulaire multipart.');
-  const body = await bodyBuffer(req, maxPdfBytes + headerSlack, limitError);
+  const body = await bodyBuffer(req, maxBytes + headerSlack, limitError);
   let form: FormData;
   try {
     form = await new Response(new Uint8Array(body), { headers: { 'content-type': type } }).formData();
@@ -85,13 +92,20 @@ async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf'
   const context = form.get('context');
   if (context !== null && (typeof context !== 'string' || context.length > contextLimit))
     throw new ApiError(400, 'INVALID_CONTEXT', 'Le contexte doit être un texte de 2 000 caractères maximum.');
-  if (typeof file === 'string' || !file)
-    throw new ApiError(400, kind === 'pdf' ? 'PDF_REQUIRED' : 'DOCX_REQUIRED', 'Sélectionne un fichier non vide.');
-  if (file.size > maxPdfBytes) throw limitError();
+  if (typeof file === 'string' || !file || (media && !file.size))
+    throw new ApiError(400, media ? 'MEDIA_REQUIRED' : kind === 'pdf' ? 'PDF_REQUIRED' : 'DOCX_REQUIRED', 'Sélectionne un fichier non vide.');
+  if (file.size > maxBytes) throw limitError();
   const filename = file.name.normalize('NFC');
-  if (!(kind === 'pdf' ? /\.pdf$/i : /\.docx$/i).test(filename) || Buffer.byteLength(filename) > 180 || /[\u0000-\u001f\u007f/\\]/.test(filename) ||
-    ![kind === 'pdf' ? 'application/pdf' : docxMime, 'application/octet-stream', ''].includes(file.type)) throw invalid();
+  const extension = media ? media.extension : kind;
+  const mimeTypes = media ? media.declared : [kind === 'pdf' ? 'application/pdf' : docxMime];
+  if (!filename.toLowerCase().endsWith('.' + extension) || Buffer.byteLength(filename) > 180 || !filename.isWellFormed() ||
+    /[\u0000-\u001f\u007f/\\]/.test(filename) || ![...mimeTypes, 'application/octet-stream', ''].includes(file.type)) throw invalid();
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (media) {
+    const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (!(kind === 'audio' ? isPcmWave(file) : isMp4Video(file))) throw invalid();
+    return { filename, context: (context ?? '').trim(), bytes };
+  }
   if (kind === 'docx') {
     if (!isDocxContainer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))) throw invalid();
     return { filename, context: (context ?? '').trim(), bytes };
@@ -134,6 +148,7 @@ export type ApiConfig = {
   s1Port: number;
   webPort: number;
   maxPdfBytes?: number;
+  maxMediaBytes?: number;
   s1TimeoutMs?: number;
   s2Port?: number;
   s2Mode?: 'mock' | 'llm';
@@ -183,6 +198,7 @@ export async function makeApi(config: ApiConfig) {
   }, tagCatalog({ domains, courses, courseStructure, notions }));
   const studyNotes = await makeStudyNoteStore(config.dataDir,{courses,structure:courseStructure,notions});
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
+  const maxMediaBytes = config.maxMediaBytes ?? defaultMediaSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
   let uploads = 0;
@@ -246,7 +262,8 @@ export async function makeApi(config: ApiConfig) {
         sendJson(res, 200, await store.list());
         return;
       }
-      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx')) {
+      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx' ||
+        target === '/api/sources/audio' || target === '/api/sources/video')) {
         if (uploads >= 2 || jobs.size >= 2)
           throw new ApiError(503, 'UPLOAD_BUSY', 'Deux imports sont déjà en cours. Tu peux réessayer.');
         uploads++;
@@ -256,11 +273,11 @@ export async function makeApi(config: ApiConfig) {
             const { bytes, context, title } = await readPastedText(req);
             source = await store.create('source.txt', context, bytes, { kind: 'text', title });
           } else {
-            const kind = target.endsWith('/docx') ? 'docx' : 'pdf';
-            const { filename, context, bytes } = await readUpload(req, maxPdfBytes, kind);
-            source = await store.create(filename, context, bytes, kind === 'docx' ? { kind } : {});
+            const kind = target.endsWith('/docx') ? 'docx' : target.endsWith('/audio') ? 'audio' : target.endsWith('/video') ? 'video' : 'pdf';
+            const { filename, context, bytes } = await readUpload(req, isMediaKind(kind) ? maxMediaBytes : maxPdfBytes, kind);
+            source = await store.create(filename, context, bytes, kind === 'pdf' ? {} : { kind });
           }
-          // Keep the accepted PDF even if other retries fill the preparation slots meanwhile.
+          // Keep the accepted source even if other retries fill the preparation slots meanwhile.
           const saved = jobs.size < 2 ? await prepare(source) : source;
           sendJson(res, 201, { source: saved });
         } finally {
@@ -311,11 +328,12 @@ export async function makeApi(config: ApiConfig) {
             const size = (await file.stat()).size;
             const isText = source.kind === 'text';
             const isDocx = source.kind === 'docx';
-            const defaultName = isText ? 'source.txt' : isDocx ? 'source.docx' : 'source.pdf';
+            const media = isMediaKind(source.kind) ? mediaFormat[source.kind] : null;
+            const defaultName = media ? 'source.' + media.extension : isText ? 'source.txt' : isDocx ? 'source.docx' : 'source.pdf';
             const name = encodeURIComponent(source.filename).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
             res.writeHead(200, {
-              'content-type': isText ? 'text/plain; charset=utf-8' : isDocx ? docxMime : 'application/pdf', 'content-length': size,
-              'content-disposition': [isDocx ? 'attachment' : 'inline', 'filename="' + defaultName + '"', "filename*=UTF-8''" + name].join('; '),
+              'content-type': media?.mime ?? (isText ? 'text/plain; charset=utf-8' : isDocx ? docxMime : 'application/pdf'), 'content-length': size,
+              'content-disposition': [isDocx || media ? 'attachment' : 'inline', 'filename="' + defaultName + '"', "filename*=UTF-8''" + name].join('; '),
               'content-security-policy': "default-src 'none'; script-src 'none'; object-src 'none'",
             });
             await pipeline(file.createReadStream({ autoClose: false }), res);
