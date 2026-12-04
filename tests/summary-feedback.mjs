@@ -48,6 +48,7 @@ try{
   const reason=form.getByLabel('Motif'),comment=form.getByLabel('Commentaire');
   const submit=form.getByRole('button',{name:'Enregistrer le signalement'});
   await expect(reason).toBeFocused();
+  await expect(form.getByText(/N’ajoute ni identifiants, ni secrets/)).toBeVisible();
   await expect(submit).toBeDisabled();
   await reason.selectOption('other');
   await expect(submit).toBeDisabled();
@@ -84,11 +85,14 @@ try{
   await expect(panel.getByText('Signalement enregistré localement.',{exact:true})).toBeVisible();
   await expect(panel.getByText(/n’est transmis ni au fournisseur/)).toBeVisible();
   assert.deepEqual(writes[1],{path:feedbackPath,body:{version:latest.feedbackVersion,reason:'inaccurate'}});
-  await request(summaryPath,200,length('characters',25));
-  await page.reload();
+  await panel.getByLabel('Longueur souhaitée').selectOption('characters');
+  await panel.getByLabel(/^Cible/).fill('25');
+  await panel.getByLabel('Tolérance (%)').fill('0');
+  await panel.getByRole('button',{name:'Générer un nouveau résumé'}).click();
   await expect(panel.getByText(/aucun résumé exploitable/)).toBeVisible();
   await expect(open).toHaveCount(0);
-  assert.equal(writes.length,2,'Only explicit user submissions write feedback');
+  await expect(panel.getByText('Signalement enregistré localement.',{exact:true})).toHaveCount(0);
+  assert.equal(writes.filter(row=>row.path===feedbackPath).length,2,'Only explicit user submissions write feedback');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   console.log('Chrome 390px : confirmation locale, motif requis, texte « Autre », conflit réel sans réassociation et aucun signalement automatique.');
 }finally{await session.close();await browser.close();}
