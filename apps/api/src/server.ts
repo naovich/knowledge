@@ -15,6 +15,7 @@ import { handleTagRequest, makeTagStore } from './tags.ts';
 import { tagCatalog } from './tag-catalog.ts';
 import { handleSourceAttachmentRequest, makeSourceAttachmentStore } from './source-attachments.ts';
 import { handleLibraryTreeRequest } from './library-tree.ts';
+import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
 import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
 
@@ -169,6 +170,7 @@ export async function makeApi(config: ApiConfig) {
     if (!node) throw new ApiError(404, 'TAG_TARGET_NOT_FOUND', 'Cet élément n’existe pas dans ce cours.');
     return node;
   }, tagCatalog({ domains, courses, courseStructure, notions }));
+  const studyNotes = await makeStudyNoteStore(config.dataDir,{courses,structure:courseStructure,notions});
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
@@ -207,6 +209,7 @@ export async function makeApi(config: ApiConfig) {
       if (await handleSourceAttachmentRequest(req, res, attachments)) return;
       if (await handleNotionMapRequest(req, res, notionLinks)) return;
       if (await handleLibraryTreeRequest(req, res, { domains, courses, structure: courseStructure, notions })) return;
+      if (await handleStudyNoteRequest(req,res,studyNotes)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       if (await handleTagRequest(req, res, tags, async request => {
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
