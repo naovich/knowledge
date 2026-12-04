@@ -1,4 +1,4 @@
-import { domainRequest } from './domain-model';
+import { domainRequest } from './domain-model.ts';
 
 export const blockLabels={paragraph:'Paragraphe',heading:'Titre',subheading:'Sous-titre',list:'Liste',example:'Exemple',caution:'Point d’attention',quote:'Citation ou extrait'} as const;
 export type BlockKind=keyof typeof blockLabels;
