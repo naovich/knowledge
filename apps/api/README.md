@@ -67,3 +67,13 @@ L’original se consulte sur le même lien `/original`, en
 `text/plain; charset=utf-8` et sans interprétation HTML. Une réponse partielle,
 vide ou en erreur n’efface pas le texte ; `/prepare` peut réessayer sur la
 même source.
+
+## Stockage des notions dans le pilote local
+
+Un seul processus API doit écrire dans un répertoire Knowledge donné. Les
+modifications de notions vérifient la révision courante et remplacent le
+fichier de section avec un renommage atomique ; cela ne garantit pas la
+persistance du dernier renommage après une coupure de courant. Si une section
+est signalée illisible, conserver une copie du répertoire avant toute
+intervention : le pilote n’écarte pas et ne réécrit pas silencieusement les
+notions qu’il ne peut plus lire.

@@ -1,6 +1,6 @@
-import { domainRequest,maxDomainName } from './domain-model';
-import { targetLevels,type TargetLevel,type Course } from './course-model';
-import type { StructureNode } from './structure-model';
+import { domainRequest,maxDomainName } from './domain-model.ts';
+import { targetLevels,type TargetLevel,type Course } from './course-model.ts';
+import type { StructureNode } from './structure-model.ts';
 
 export type EditableElement=Course|StructureNode;
 export type EditKind='course'|StructureNode['kind'];
