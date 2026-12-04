@@ -38,6 +38,29 @@ const missingSection = () => new ApiError(404, 'SECTION_NOT_FOUND', 'Cette secti
 const stale = () => new ApiError(409, 'STALE_REVISION', 'Cette notion a changé. Recharge-la avant de reprendre la modification.');
 const tooLarge = () => new ApiError(413, 'NOTION_BODY_TOO_LARGE', 'Le contenu de la notion dépasse la taille maximale.');
 const limit = 512 * 1024;
+const orderBodyLimit = 48 * 1024;
+const maxNotionOrder = 500;
+const invalidOrder=()=>new ApiError(400,'INVALID_NOTION_ORDER','L’ordre doit reprendre chaque notion de cette section une seule fois.');
+const staleOrder=()=>new ApiError(409,'STALE_NOTION_ORDER','L’ordre ou le contenu de cette section a changé. Recharge les notions avant de réessayer.');
+const orderCapacity=()=>new ApiError(409,'NOTION_ORDER_CAPACITY','Cette section dépasse la limite de 500 notions pour le réordonnancement.');
+const orderTooLarge=()=>new ApiError(413,'NOTION_ORDER_BODY_TOO_LARGE','La demande de réordonnancement dépasse 48 Kio.');
+
+function readNotionOrder(input:unknown){
+  if(!record(input)||Object.keys(input).length!==2||!Object.hasOwn(input,'expectedOrder')||!Object.hasOwn(input,'orderedIds'))
+    throw invalidOrder();
+  function ids(value:unknown){
+    if(!Array.isArray(value)||value.length>maxNotionOrder)throw invalidOrder();
+    const seen=new Set<string>();
+    for(const id of value){
+      if(!uuid(id)||seen.has(id))throw invalidOrder();
+      seen.add(id);
+    }
+    return {ordered:[...seen],seen};
+  }
+  const expected=ids(input.expectedOrder),proposed=ids(input.orderedIds);
+  if(expected.ordered.length!==proposed.ordered.length||proposed.ordered.some(id=>!expected.seen.has(id)))throw invalidOrder();
+  return {expectedOrder:expected.ordered,orderedIds:proposed.ordered};
+}
 const writes = new Map<string, Promise<void>>();
 const nameKey = (name: string) => name.normalize('NFC').trim().toLocaleLowerCase('fr');
 const textFields = { name: 160, title: 160, definition: 4000, explanation: 12000, example: 4000, caution: 4000 } as const;
@@ -252,6 +275,19 @@ export async function makeNotionStore(
     async createFromBook(domainId:string,courseId:string,sectionId:string,input:unknown,resolveOrigin:()=>Promise<BookOrigin>){
       return await create(domainId,courseId,sectionId,input,resolveOrigin);
     },
+    async reorder(domainId:string,courseId:string,sectionId:string,input:unknown){
+      const {expectedOrder,orderedIds}=readNotionOrder(input);
+      return await write(domainId,courseId,sectionId,notions=>{
+        if(notions.length>maxNotionOrder)throw orderCapacity();
+        if(notions.length!==expectedOrder.length||notions.some((item,index)=>item.id!==expectedOrder[index]))
+          throw staleOrder();
+        if(orderedIds.every((id,index)=>id===expectedOrder[index]))return {value:notions,changed:false};
+        // Membership is the exact current section and records themselves never change.
+        const byId=new Map(notions.map(notion=>[notion.id,notion]));
+        notions.splice(0,notions.length,...orderedIds.map(id=>byId.get(id)!));
+        return {value:notions,changed:true};
+      });
+    },
     async update(domainId: string, courseId: string, sectionId: string, id: string, input: unknown) {
       const { fields, expectedRevision } = readFields(input, true);
       return await write(domainId, courseId, sectionId, notions => {
@@ -273,12 +309,17 @@ export async function makeNotionStore(
 
 export type NotionStore = Awaited<ReturnType<typeof makeNotionStore>>;
 
-async function json(req: IncomingMessage): Promise<unknown> {
+async function json(req: IncomingMessage, order=false): Promise<unknown> {
   const type = req.headers['content-type'] ?? '';
-  if (!/^application\/json(?:\s*;|$)/i.test(type))
-    throw new ApiError(415, 'JSON_REQUIRED', 'Envoie le contenu de la notion au format JSON.');
+  const validContentType=order
+    ?/^application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/i.test(type)
+      &&(req.headers['content-encoding']===undefined||req.headers['content-encoding']==='identity')
+    :/^application\/json(?:\s*;|$)/i.test(type);
+  if(!validContentType)throw new ApiError(415,'JSON_REQUIRED',order?
+    'Envoie l’ordre des notions au format JSON UTF-8.':'Envoie le contenu de la notion au format JSON.');
   const length = req.headers['content-length'];
-  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > limit)) throw tooLarge();
+  const cap=order?orderBodyLimit:limit,oversize=order?orderTooLarge:tooLarge;
+  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > cap)) throw oversize();
   const body = await new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -287,15 +328,15 @@ async function json(req: IncomingMessage): Promise<unknown> {
     };
     const add = (chunk: Buffer) => {
       size += chunk.length;
-      if (size > limit) { req.pause(); clean(); reject(tooLarge()); }
+      if (size > cap) { req.pause(); clean(); reject(oversize()); }
       else chunks.push(chunk);
     };
     const finish = () => { clean(); resolve(Buffer.concat(chunks, size)); };
-    const abort = () => { clean(); reject(invalid('Le transfert de la notion a été interrompu.')); };
+    const abort = () => { clean(); reject(order?invalidOrder():invalid('Le transfert de la notion a été interrompu.')); };
     req.on('end', finish); req.on('error', abort); req.on('aborted', abort); req.on('data', add);
   });
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)) as unknown; }
-  catch { throw invalid('Les informations de la notion ne sont pas un JSON valide.'); }
+  catch { throw order?invalidOrder():invalid('Les informations de la notion ne sont pas un JSON valide.'); }
 }
 
 function reply(res: ServerResponse, status: number, body: unknown) {
@@ -307,8 +348,13 @@ function reply(res: ServerResponse, status: number, body: unknown) {
 /** Mount after the shared loopback Origin/Host check. References are kept as data, never fetched here. */
 export async function handleNotionRequest(req: IncomingMessage, res: ServerResponse, store: NotionStore): Promise<boolean> {
   const [, domainId, courseId, sectionId, id] =
-    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/sections\/([a-f0-9-]+)\/notions(?:\/([a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
+    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/sections\/([a-f0-9-]+)\/notions(?:\/(order|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
   if (!domainId || !courseId || !sectionId) return false;
+  if(id==='order'){
+    if(req.method!=='PATCH')return false;
+    reply(res,200,{notions:await store.reorder(domainId,courseId,sectionId,await json(req,true))});
+    return true;
+  }
   if (!id && req.method === 'GET') {
     reply(res, 200, { notions: await store.list(domainId, courseId, sectionId) });
     return true;
