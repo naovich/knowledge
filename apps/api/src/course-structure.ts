@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import { LibraryReadBudgetError,makeLibraryReadBudget } from './library-read-budget.ts';
 import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
 
@@ -36,6 +37,82 @@ const stale = () => new ApiError(409, 'STALE_ORDER', 'Cet ordre a changé. Recha
 const required = () => new ApiError(400, 'STRUCTURE_NAME_REQUIRED', 'Renseigne un nom pour cet élément.');
 const tooLarge = () => new ApiError(413, 'STRUCTURE_BODY_TOO_LARGE', 'Les informations de structure dépassent la taille maximale.');
 const limit = 64 * 1024;
+type StoredNode=Omit<StructureNode,'revision'>&{revision?:number};
+const withRevision=(node:StoredNode):StructureNode=>({...node,revision:node.revision??1});
+const moveBodyLimit=4096, maxMoveNodes=500;
+const moveBudget=()=>makeLibraryReadBudget({maxSnapshotBytes:4*1024*1024,maxTotalBytes:12*1024*1024});
+const staleMove=()=>new ApiError(409,'STALE_STRUCTURE_MOVE','La structure a changé. Vérifie le nouvel aperçu avant de confirmer.');
+const moveCapacity=()=>new ApiError(413,'STRUCTURE_MOVE_CAPACITY','La structure dépasse la limite de taille pour un déplacement.');
+const renameRequired=()=>new ApiError(409,'STRUCTURE_MOVE_RENAME_REQUIRED','Un élément porte ce nom dans le parent choisi. Choisis un autre nom.');
+const invalidMove=()=>new ApiError(400,'INVALID_STRUCTURE_MOVE','Choisis un chapitre ou une section et un parent compatible dans le même cours.');
+type MoveChoice={nodeId:string;destinationParentId:string;rename?:string};
+type MovePreview={status:'ready'|'rename_required'|'no_op';fingerprint:string;beforePath:string[];afterPath:string[];conflicts?:string[]};
+
+function readMove(input:unknown,confirm:boolean):MoveChoice&{expectedFingerprint?:string}{
+  if(!record(input)||Object.keys(input).some(key=>!['nodeId','destinationParentId','rename',...(confirm?['expectedFingerprint']:[])].includes(key))||
+    !uuid(input.nodeId)||!uuid(input.destinationParentId)||
+    (confirm&&(typeof input.expectedFingerprint!=='string'||!/^[a-f0-9]{64}$/.test(input.expectedFingerprint))))
+    throw invalidMove();
+  let rename:string|undefined;
+  if(Object.hasOwn(input,'rename')){
+    if(typeof input.rename!=='string'||!input.rename.isWellFormed()||input.rename.length>160||
+      /[\u0000-\u001f\u007f-\u009f]/u.test(input.rename)||!input.rename.trim())throw invalidMove();
+    rename=input.rename.normalize('NFC').trim();
+    if(rename.length>160)throw invalidMove();
+  }
+  return {nodeId:input.nodeId,destinationParentId:input.destinationParentId,
+    ...(rename===undefined?{}:{rename}),...(confirm?{expectedFingerprint:input.expectedFingerprint as string}:{})};
+}
+
+function fingerprintMove(domainId:string,courseId:string,nodes:StoredNode[],choice:MoveChoice){
+  if(nodes.length>maxMoveNodes)throw moveCapacity();
+  return createHash('sha256').update(JSON.stringify([
+    'knowledge-same-course-move-v1',domainId,courseId,choice.nodeId,choice.destinationParentId,choice.rename??null,
+    nodes.map(n=>[n.id,n.kind,n.parentId,n.position,n.name,n.revision??null]),
+  ])).digest('hex');
+}
+
+function planMove(courseId:string,nodes:StoredNode[],choice:MoveChoice,fingerprint:string):{
+  preview:MovePreview;source:StoredNode;destination:StoredNode;nextName:string;
+}{
+  const catalog=new Map(nodes.map(node=>[node.id,node]));
+  const source=catalog.get(choice.nodeId),destination=catalog.get(choice.destinationParentId);
+  if(!source||!destination)throw nodeMissing();
+  if(!((source.kind==='chapter'&&destination.kind==='module')||(source.kind==='section'&&destination.kind==='chapter')))
+    throw invalidMove();
+  function ancestry(node:StoredNode){
+    const chain=[node.name];
+    for(let edge=node.parentId;edge!==courseId;){
+      const parent=catalog.get(edge)!;chain.unshift(parent.name);edge=parent.parentId;
+    }
+    return chain;
+  }
+  const beforePath=ancestry(source);
+  if(source.parentId===destination.id){
+    if(choice.rename!==undefined)throw invalidMove();
+    return {preview:{status:'no_op',fingerprint,beforePath,afterPath:[...beforePath]},source,destination,nextName:source.name};
+  }
+  const nameKey=(name:string)=>name.normalize('NFC').trim().toLocaleLowerCase('fr').replace(/\s+/gu,' ');
+  const siblings=nodes.filter(node=>node.parentId===destination.id);
+  const originalConflicts=siblings.filter(node=>nameKey(node.name)===nameKey(source.name));
+  if(!originalConflicts.length&&choice.rename!==undefined)throw invalidMove();
+  const nextName=choice.rename??source.name;
+  const conflicts=originalConflicts.length?siblings.filter(node=>nameKey(node.name)===nameKey(nextName)).map(node=>node.name):[];
+  return {preview:{status:conflicts.length?'rename_required':'ready',fingerprint,beforePath,
+    afterPath:[...ancestry(destination),nextName],...(conflicts.length?{conflicts}:{})},source,destination,nextName};
+}
+async function boundedMove<T>(run:()=>Promise<T>):Promise<T>{
+  try{return await run();}
+  catch(error){
+    if(error instanceof LibraryReadBudgetError){
+      if(error.code==='snapshot_changed')throw staleMove();
+      if(error.code==='snapshot_byte_limit'||error.code==='total_byte_limit')throw moveCapacity();
+      throw new ApiError(422,'STRUCTURE_MOVE_UNAVAILABLE','Impossible de vérifier la structure de ce cours.');
+    }
+    if(error instanceof ApiError)throw error;
+    throw new ApiError(422,'STRUCTURE_MOVE_UNAVAILABLE','Impossible de vérifier la structure de ce cours.');
+  }
+}
 const writes = new Map<string, Promise<void>>();
 
 function text(value: unknown, key: 'name' | 'description' | 'goal') {
@@ -93,7 +170,7 @@ function typeForParent(courseId: string, parentId: string, nodes: StructureNode[
   return parent?.kind === 'module' ? 'chapter' : parent?.kind === 'chapter' ? 'section' : undefined;
 }
 
-function decodeNode(node: unknown): node is Omit<StructureNode, 'revision'> & { revision?: number } {
+function decodeNode(node: unknown): node is StoredNode {
   return record(node) && uuid(node.id) && uuid(node.parentId) && kind(node.kind) &&
     typeof node.name === 'string' && Boolean(node.name.trim()) && typeof node.description === 'string' &&
     typeof node.goal === 'string' && (node.kind !== 'section' || node.goal === '') &&
@@ -101,15 +178,15 @@ function decodeNode(node: unknown): node is Omit<StructureNode, 'revision'> & { 
     (node.revision === undefined || (Number.isSafeInteger(node.revision) && Number(node.revision) >= 1));
 }
 
-function flatten(nodes: StructureNode[], courseId: string) {
-  const groups = new Map<string, StructureNode[]>();
+function flatten<T extends StoredNode>(nodes:T[],courseId:string):T[] {
+  const groups = new Map<string,T[]>();
   for (const node of nodes) {
     const group = groups.get(node.parentId) ?? [];
     group.push(node);
     groups.set(node.parentId, group);
   }
   for (const group of groups.values()) group.sort((a, b) => a.position - b.position);
-  const out: StructureNode[] = [];
+  const out:T[] = [];
   function descend(parentId: string, expected: StructureKind) {
     for (const [position, node] of (groups.get(parentId) ?? []).entries()) {
       if (node.kind !== expected || node.position !== position || node.id === courseId)
@@ -135,7 +212,7 @@ async function ensurePrivateDir(directory: string) {
 /** requireCourse resolves with the known course or throws the suitable DOMAIN_NOT_FOUND / COURSE_NOT_FOUND. */
 export async function makeCourseStructureStore(
   dataDir: string, requireCourse: (domainId: string, courseId: string, budget?:ReadBudget) => Promise<unknown>,
-  structuralClock?: Pick<LibraryStructuralClock,'withWrite'>,
+  structuralClock?: Pick<LibraryStructuralClock,'withWrite'> & Partial<Pick<LibraryStructuralClock,'observeIdle'>>,
 ) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'course-structure');
@@ -147,7 +224,7 @@ export async function makeCourseStructureStore(
     return join(dir, domainId + '-' + courseId + '.json');
   }
 
-  async function read(snapshot: string, courseId: string, budget?:ReadBudget): Promise<StructureNode[]> {
+  async function readStored(snapshot: string, courseId: string, budget?:ReadBudget): Promise<StoredNode[]> {
     try {
       const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW | (budget ? constants.O_NONBLOCK : 0));
       try {
@@ -157,7 +234,7 @@ export async function makeCourseStructureStore(
         const value: unknown = JSON.parse(budget ? await budget.readUtf8(file) : await file.readFile('utf8'));
         if (!record(value) || value.schemaVersion !== 1 || !Array.isArray(value.nodes) || !value.nodes.every(decodeNode))
           throw new Error('Le fichier de structure Knowledge est invalide.');
-        return flatten(value.nodes.map(node => ({ ...node, revision: node.revision ?? 1 })), courseId);
+        return flatten(value.nodes,courseId);
       } finally {
         await file.close();
       }
@@ -167,7 +244,11 @@ export async function makeCourseStructureStore(
     }
   }
 
-  async function persist(snapshot: string, nodes: StructureNode[]) {
+  async function read(snapshot:string,courseId:string,budget?:ReadBudget){
+    return (await readStored(snapshot,courseId,budget)).map(withRevision);
+  }
+
+  async function persist(snapshot: string, nodes: StoredNode[]) {
     const temp = join(dir, '.structure-' + randomUUID());
     try {
       const file = await open(temp, 'wx', 0o600);
@@ -186,11 +267,21 @@ export async function makeCourseStructureStore(
   async function write<T>(domainId: string, courseId: string,
     mutate: (nodes: StructureNode[]) => { value: T; changed: boolean },
   ): Promise<T> {
+    return await writeStored(domainId,courseId,rows=>{
+      const nodes=rows.map(withRevision),result=mutate(nodes);
+      if(result.changed){rows.length=0;for(const node of nodes)rows.push(node);}
+      return result;
+    });
+  }
+
+  async function writeStored<T>(domainId:string,courseId:string,
+    mutate:(nodes:StoredNode[])=>{value:T;changed:boolean},budget?:ReadBudget,
+  ):Promise<T>{
     const commit = async () => {
-      const snapshot = await scope(domainId, courseId);
+      const snapshot = await scope(domainId, courseId,budget);
       // Share the single pilot process's queue between stores for the same course.
       const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
-        const nodes = await read(snapshot, courseId);
+        const nodes = await readStored(snapshot, courseId,budget);
         const { value, changed } = mutate(nodes);
         if (changed) await persist(snapshot, nodes);
         return value;
@@ -242,6 +333,40 @@ export async function makeCourseStructureStore(
         return { value, changed: true };
       });
     },
+    async previewMove(domainId:string,courseId:string,input:unknown){
+      const choice=readMove(input,false);
+      return await boundedMove(async()=>{
+        const before=structuralClock?.observeIdle?.();
+        if(before===null)throw staleMove();
+        const budget=moveBudget(),nodes=await readStored(await scope(domainId,courseId,budget),courseId,budget);
+        if(before!==undefined&&structuralClock?.observeIdle?.()!==before)throw staleMove();
+        return planMove(courseId,nodes,choice,fingerprintMove(domainId,courseId,nodes,choice)).preview;
+      });
+    },
+    async move(domainId:string,courseId:string,input:unknown){
+      const choice=readMove(input,true);
+      return await boundedMove(()=>writeStored(domainId,courseId,nodes=>{
+        const current=fingerprintMove(domainId,courseId,nodes,choice);
+        if(current!==choice.expectedFingerprint)throw staleMove();
+        const {preview,source,destination,nextName}=planMove(courseId,nodes,choice,current);
+        if(preview.status==='rename_required')throw renameRequired();
+        if(preview.status==='no_op')return {value:nodes.map(withRevision),changed:false};
+        // Only this course snapshot changes. Related section/notion identities remain intact.
+        const oldParent=source.parentId;
+        const oldSiblings=nodes.filter(n=>n.parentId===oldParent&&n.id!==source.id);
+        const destinationSiblings=nodes.filter(n=>n.parentId===destination.id);
+        const revision=(source.revision??1)+1;
+        if(!Number.isSafeInteger(revision))throw invalidMove();
+        source.parentId=destination.id;
+        source.position=destinationSiblings.length;
+        source.name=nextName;
+        source.revision=revision;
+        oldSiblings.forEach((sibling,position)=>{sibling.position=position;});
+        const ordered=flatten(nodes,courseId);
+        nodes.splice(0,nodes.length,...ordered);
+        return {value:nodes.map(withRevision),changed:true};
+      },moveBudget()));
+    },
     async reorder(domainId: string, courseId: string, input: unknown) {
       const { parentId, order, expectedOrder } = readOrder(input);
       return await write(domainId, courseId, nodes => {
@@ -262,12 +387,14 @@ export async function makeCourseStructureStore(
 
 export type CourseStructureStore = Awaited<ReturnType<typeof makeCourseStructureStore>>;
 
-async function json(req: IncomingMessage): Promise<unknown> {
+async function json(req: IncomingMessage, move=false): Promise<unknown> {
   const type = req.headers['content-type'] ?? '';
-  if (!/^application\/json(?:\s*;|$)/i.test(type))
+  if (move?(!/^application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/i.test(type)||
+    (req.headers['content-encoding']!==undefined&&req.headers['content-encoding']!=='identity')):!/^application\/json(?:\s*;|$)/i.test(type))
     throw new ApiError(415, 'JSON_REQUIRED', 'Envoie les informations de structure au format JSON.');
   const length = req.headers['content-length'];
-  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > limit)) throw tooLarge();
+  const cap=move?moveBodyLimit:limit;
+  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > cap)) throw tooLarge();
 
   const body = await new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -280,7 +407,7 @@ async function json(req: IncomingMessage): Promise<unknown> {
     };
     const add = (chunk: Buffer) => {
       size += chunk.length;
-      if (size > limit) { req.pause(); clean(); reject(tooLarge()); }
+      if (size > cap) { req.pause(); clean(); reject(tooLarge()); }
       else chunks.push(chunk);
     };
     const finish = () => { clean(); resolve(Buffer.concat(chunks, size)); };
@@ -306,8 +433,15 @@ export async function handleCourseStructureRequest(
   req: IncomingMessage, res: ServerResponse, store: CourseStructureStore,
 ): Promise<boolean> {
   const [, domainId, courseId, action] =
-    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
+    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order|move-preview|move|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
   if (!domainId || !courseId) return false;
+  if(action==='move-preview'||action==='move'){
+    if(req.method!=='POST')return false;
+    const input=await json(req,true);
+    if(action==='move-preview')reply(res,200,await store.previewMove(domainId,courseId,input));
+    else reply(res,200,{nodes:await store.move(domainId,courseId,input)});
+    return true;
+  }
   if (!action && req.method === 'GET') {
     reply(res, 200, { nodes: await store.list(domainId, courseId) });
     return true;
