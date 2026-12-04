@@ -8,6 +8,7 @@ import {LibraryTreePage} from './library-tree/LibraryTreePage';
 import {readScope,scopeQuery} from './library-tree/tree-model';
 import {DomainsPage} from './domains';
 import {mapSearch,RelationMap} from './maps/RelationMap';
+import {LearningActivityPage} from './activity/LearningActivityPage';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import './style.css';
 
@@ -82,6 +83,7 @@ const sourcesRoute=createRoute({
 });
 const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',component:LibraryIntro});
 const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',component:SourceDetail});
+const activityRoute=createRoute({getParentRoute:()=>rootRoute,path:'/learning-activity',component:LearningActivityPage});
 const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',component:DomainsPage});
 const workspaceRoute=createRoute({getParentRoute:()=>rootRoute,path:'/workspace',component:WorkspacePage});
 const libraryTreeRoute=createRoute({getParentRoute:()=>rootRoute,path:'/library-tree',validateSearch:readScope,component:LibraryTree});
@@ -96,7 +98,7 @@ function LinkedNotion(){
 }
 const relationMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/notion-map',validateSearch:mapSearch,component:RelationMapScreen});
 function RelationMapScreen(){return <RelationMap scope={relationMapRoute.useSearch()}/>;}
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,libraryTreeRoute,workspaceRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,activityRoute,libraryTreeRoute,workspaceRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

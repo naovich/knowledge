@@ -1,0 +1,9 @@
+.learning-activity { display:grid; gap:1rem; width:min(100%,52rem); margin-inline:auto; }
+.learning-activity h3 { margin:.25rem 0; overflow-wrap:anywhere; }
+.activity-header p,.activity-empty p,.activity-limit { margin-block:.6rem; }
+.activity-header .secondary { margin-bottom:.8rem; }
+.activity-entries { display:grid; list-style:none; gap:.65rem; margin:.8rem 0 0; padding:0; }
+.activity-entry { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.7rem; border:1px solid var(--line); padding:.75rem; border-radius:var(--radius-control); }
+.activity-entry > div { min-width:0; }
+.activity-entry time,.activity-type,.activity-limit { color:var(--muted); }
+.activity-type { font-size:.8rem; font-weight:650; }
