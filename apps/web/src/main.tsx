@@ -20,6 +20,7 @@ import {mapSearch,RelationMap} from './maps/RelationMap';
 import {LearningActivityPage} from './activity/LearningActivityPage';
 import {learningActivitySearch} from './activity/learning-activity';
 import {SummaryPanel} from './summaries/SummaryPanel';
+import {blockTarget,isPdfSourceKind,uniquePreparedBlocks} from './summaries/SourceSummaryCitations';
 import {ConceptCandidatesPanel} from './concepts/ConceptCandidatesPanel';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import './style.css';
@@ -388,8 +389,8 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
         </div>}
       </>}
     </section>:null}
-    {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared} media={isMedia} image={isImage}/>}
-    <SummaryPanel key={source.id} sourceId={source.id} preparation={source.prepared}/>
+    {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared} kind={source.kind}/>}
+    <SummaryPanel key={source.id} sourceId={source.id} preparation={source.prepared} sourceKind={source.kind}/>
     <ConceptCandidatesPanel key={source.id} source={source}/>
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;
@@ -448,18 +449,17 @@ function outlineHierarchy(entries:OutlineEntry[]){
   }
   return root;
 }
-function blockTarget(id:string){return 'source-block-'+encodeURIComponent(id);}
 function DetectedOutline({source}:{source:Source}){
   const entries=source.prepared?.tableOfContents;
   if(!entries?.length)return <p className="assist-note">Aucune structure n’a été renvoyée par S1. Tu peux examiner l’original ou relancer la détection.</p>;
-  const blocks=new Set(source.prepared?.blocks?.map(block=>block.blockId));
+  const blocks=uniquePreparedBlocks(source.prepared?.blocks),pdf=isPdfSourceKind(source.kind);
   function group(nodes:OutlineNode[]){
     return <ol className="outline">{nodes.map(({entry,order,children})=>{
       const type=kindLabels[entry.kind??''];
       return <li key={order}><div className="outline-entry">
         <span><strong>{entry.title||type||'Élément sans titre'}</strong>{entry.title&&type&&<small>{type}</small>}</span>
-        {validPage(entry.sourceRef?.page)?<PageReference id={source.id} page={entry.sourceRef.page}/>
-          :entry.blockId&&blocks.has(entry.blockId)?<button className="reference" type="button" onClick={()=>{
+        {pdf&&validPage(entry.sourceRef?.page)?<PageReference id={source.id} page={entry.sourceRef.page}/>
+          :entry.blockId&&blocks.get(entry.blockId)?<button className="reference" type="button" onClick={()=>{
             const target=document.getElementById(blockTarget(entry.blockId!));
             target?.focus();
           }}>Consulter le bloc {entry.blockId}</button>:null}
@@ -473,7 +473,8 @@ function MediaTimeReference({sourceRef}:{sourceRef?:SourceRef}){
   return validMediaTime(from)?<span className="media-time-reference">Repère média : {formatMediaTime(from)}
     {validMediaTime(to)&&to>from?' à '+formatMediaTime(to):''}</span>:null;
 }
-function PreparedSections({id,prepared,media=false,image=false}:{id:string;prepared:PreparedDocument;media?:boolean;image?:boolean}){
+function PreparedSections({id,prepared,kind}:{id:string;prepared:PreparedDocument;kind:Source['kind']}){
+  const media=isMediaKind(kind),image=kind==='image',pdf=isPdfSourceKind(kind);
   const {fullText:text,blocks,processingLimits:limits}=prepared;
   const textBox=useRef<HTMLDivElement>(null);
   function rangeIsUsable(range:TextRange|undefined):range is TextRange{
@@ -497,7 +498,7 @@ function PreparedSections({id,prepared,media=false,image=false}:{id:string;prepa
       <h3 id="limites-titre">Limites de la préparation</h3>
       <ul>{limits.map((limit,i)=><li key={limit.code+'-'+i}>
         <span>{limitLabels[limit.code]??(limit.message||'La préparation comporte une limite non détaillée.')}</span>
-        {media?<MediaTimeReference sourceRef={limit.sourceRef}/>:<PageReference id={id} page={limit.sourceRef?.page}/>}
+        {media?<MediaTimeReference sourceRef={limit.sourceRef}/>:pdf?<PageReference id={id} page={limit.sourceRef?.page}/>:null}
       </li>)}</ul>
     </section>}
     <section aria-labelledby="texte-titre">
@@ -513,8 +514,8 @@ function PreparedSections({id,prepared,media=false,image=false}:{id:string;prepa
       {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i} id={blockTarget(block.blockId)} tabIndex={-1}>
         <div><code>{block.blockId}</code>{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}{media?<MediaTimeReference sourceRef={block.sourceRef}/>:image
           ?block.sourceRef?.elementType==='image'?<a className="reference" href="#titre-image-originale">Image d’origine</a>:null
-          :<PageReference id={id} page={block.sourceRef?.page}/>}
-          {!validPage(block.sourceRef?.page)&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
+          :pdf?<PageReference id={id} page={block.sourceRef?.page}/>:null}
+          {!(pdf&&validPage(block.sourceRef?.page))&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
             onClick={()=>showPassage(block.fullTextRange!)}>Repérer le passage dans le texte extrait</button>}</div>
         {block.text?.trim()?<p>{block.text}</p>:<p className="assist-note">Aucun texte associé à ce bloc.</p>}
       </li>)}</ol>:<p className="assist-note">Aucun bloc n’a été renvoyé.</p>}

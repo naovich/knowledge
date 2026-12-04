@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {DomainApiError,domainRequest} from '../domains/domain-model';
-import {sourceOriginal} from '../api';
+import {sourceOriginal,type PreparedDocument,type Source} from '../api';
+import {SourceSummaryCitations} from './SourceSummaryCitations';
 import {SummaryFeedback} from './SummaryFeedback';
 import './summary.css';
 
@@ -15,7 +16,10 @@ const labels={source_percent:'% du texte préparé',characters:'caractères',wor
 
 
 type SegmentScope={id:string;version:string;label:string;reloadBook:()=>void};
-export function SummaryPanel({sourceId,preparation,segment}:{sourceId:string;preparation:unknown;segment?:SegmentScope}){
+type Props={sourceId:string}&({preparation:PreparedDocument|null;sourceKind:Source['kind'];segment?:never}|
+  {preparation:string;segment:SegmentScope;sourceKind?:never});
+export function SummaryPanel(props:Props){
+  const {sourceId,preparation,segment}=props;
   const prefix=useId();
   const version=segment?.version;
   const [stale,setStale]=useState(false);
@@ -117,9 +121,10 @@ export function SummaryPanel({sourceId,preparation,segment}:{sourceId:string;pre
         <p>Longueur : {summary.length.actual} {unitLabels[summary.length.unit]}. Cible : {summary.length.value} (intervalle {summary.length.minimum} à {summary.length.maximum}).</p>
         {!summary.length.withinTolerance&&<p>La longueur obtenue est hors de la tolérance demandée.</p>}
         {summary.citations.length>0?<><h4>Passages cités</h4>
-          <ul>{summary.citations.map(cite=><li key={cite.blockId}>
-            {cite.page?<a href={sourceOriginal(sourceId,cite.page)} target="_blank" rel="noopener noreferrer">Page {cite.page}, bloc {cite.blockId}</a>:segment?<a href="#book-passage-text">Bloc {cite.blockId} du passage (page non renseignée)</a>:<a href={'#source-block-'+encodeURIComponent(cite.blockId)}>Bloc {cite.blockId}</a>}
-          </li>)}</ul></>:<p>Aucun passage précis retourné par S2.</p>}
+          {props.segment?<ul>{summary.citations.map(cite=><li key={cite.blockId}>
+            {cite.page?<a href={sourceOriginal(sourceId,cite.page)} target="_blank" rel="noopener noreferrer">Page {cite.page}, bloc {cite.blockId}</a>:<a href="#book-passage-text">Bloc {cite.blockId} du passage (page non renseignée)</a>}
+          </li>)}</ul>:<SourceSummaryCitations sourceId={sourceId} sourceKind={props.sourceKind}
+            blocks={props.preparation?.blocks} citations={summary.citations}/>}</>:<p>Aucun passage précis retourné par S2.</p>}
       </>}
       {summary.flags.length>0&&<ul className="summary-flags" aria-label="Limites du résumé">
         {summary.flags.filter(flag=>summary.length.withinTolerance||!/tolérance/i.test(flag)).map(flag=><li key={flag}>{flag}</li>)}
