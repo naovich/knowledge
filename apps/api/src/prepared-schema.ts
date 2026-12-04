@@ -19,6 +19,7 @@ const rows = (value: unknown, validate: (entry: Record<string, unknown>) => bool
 const second = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const ref = (value: unknown) => value === undefined || (record(value) &&
   (value.page === undefined || (count(value.page) && value.page > 0)) &&
+  (value.elementType === undefined || value.elementType === 'image') &&
   ((value.timestampStartSec === undefined && value.timestampEndSec === undefined) ||
     (second(value.timestampStartSec) && second(value.timestampEndSec) && value.timestampEndSec > value.timestampStartSec)));
 

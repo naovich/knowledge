@@ -21,7 +21,9 @@ const ref = (value: unknown, media: boolean): PageRef | undefined => {
     return second(timestampStartSec) && second(timestampEndSec) && timestampEndSec > timestampStartSec
       ? { timestampStartSec, timestampEndSec } : undefined;
   }
-  return integer(item.page) && item.page > 0 ? { page: item.page } : undefined;
+  const image = item.elementType === 'image';
+  return integer(item.page) && item.page > 0 ? { page: item.page, ...(image ? { elementType: 'image' } : {}) } :
+    image ? { elementType: 'image' } : undefined;
 };
 
 async function readS1Json(response: Response): Promise<unknown> {
@@ -49,10 +51,13 @@ async function readS1Json(response: Response): Promise<unknown> {
 export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf'): Prepared {
   const row = object(raw);
   const media = isMediaKind(kind);
-  if (!row || row.sourceKind !== (media || kind === 'text' ? kind : 'file') ||
-    (!media && kind !== 'text' && row.fileFormat !== kind) || !Array.isArray(row.processingLimits))
+  if (!row || row.sourceKind !== (media || kind === 'text' || kind === 'image' ? kind : 'file') ||
+    (!media && kind !== 'text' && kind !== 'image' && row.fileFormat !== kind) || !Array.isArray(row.processingLimits))
     throw new Error('Contrat de préparation S1 non reconnu.');
-  const fullText = typeof row.fullText === 'string' ? row.fullText : undefined;
+  const rawText = typeof row.fullText === 'string' ? row.fullText : undefined;
+  // S1 includes virtual asset markers in its composed plain text even when OCR found nothing.
+  // Blank them without shifting real OCR offsets, keeping the image block/reference itself.
+  const fullText = kind === 'image' ? rawText?.replace(/\[asset:image:a[0-9]+\]/g, marker => ' '.repeat(marker.length)) : rawText;
   let normalizedSize = Buffer.byteLength(fullText ?? '');
   const ids = new Set<string>();
   let missingTimecode = false;
@@ -72,7 +77,7 @@ export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf'): Prepare
     return [{
       blockId: block.blockId, text, ...(isBlockKind(block.kind) ? { kind: block.kind } : {}),
       ...(sourceRef ? { sourceRef } : {}),
-      ...(kind !== 'pdf' && verifiedRange && range?.unit === 'character' && range.format === 'plain'
+      ...(kind !== 'pdf' && text && verifiedRange && range?.unit === 'character' && range.format === 'plain'
         ? { fullTextRange: { ...verifiedRange, unit: 'character' as const, format: 'plain' as const } }
         : {}),
     }];
@@ -130,15 +135,16 @@ async function sendToS1(store: SourceStore, source: Source, port: number, timeou
   }
   const blob = await store.blob(source);
   const media = isMediaKind(source.kind) ? mediaFormat[source.kind] : null;
-  const mimeType = media?.mime ?? (source.kind === 'docx' ? docxMime : 'application/pdf');
-  const uploadName = media ? 'source.' + media.extension : source.kind === 'docx' ? 'source.docx' : 'source.pdf';
+  const mimeType = media?.mime ?? (source.kind === 'docx' ? docxMime : source.mimeType ?? 'application/pdf');
+  const uploadName = media ? 'source.' + media.extension : source.kind === 'docx' ? 'source.docx' : source.kind === 'image' ?
+    (mimeType === 'image/png' ? 'source.png' : 'source.jpg') : 'source.pdf';
   const boundary = 'knowledge-' + randomBytes(18).toString('hex');
   const json = (name: string, value: object) =>
     '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n' +
     'Content-Type: application/json\r\n\r\n' + JSON.stringify(value) + '\r\n';
   const prefix = Buffer.from(
-    json('source', { kind: media ? source.kind : 'file', filename: source.filename, mimeType }) +
-    json('options', preparationOptions) +
+    json('source', { kind: media || source.kind === 'image' ? source.kind : 'file', filename: source.filename, mimeType }) +
+    json('options', source.kind === 'image' ? { ...preparationOptions, scannedDocumentMode: 'ocr' } : preparationOptions) +
     '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + uploadName + '"\r\n' +
     'Content-Type: ' + mimeType + '\r\n\r\n',
   );
@@ -177,7 +183,7 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
   } catch {
     return {
       ...source, status: 'error',
-      error: 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':isMediaKind(source.kind)?'Le média':'Le PDF')+
+      error: 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':isMediaKind(source.kind)?'Le média':source.kind==='image'?'L’image':'Le PDF')+
         (source.prepared?' original et le dernier résultat sont conservés.':' original est conservé ; tu peux réessayer.'),
     };
   }

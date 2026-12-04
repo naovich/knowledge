@@ -1,6 +1,7 @@
+import type { ImageMime } from './image.ts';
 import type { BlockKind } from './prepared-schema.ts';
 
-export type PageRef = { page?: number; timestampStartSec?: number; timestampEndSec?: number };
+export type PageRef = { page?: number; elementType?: 'image'; timestampStartSec?: number; timestampEndSec?: number };
 export type Prepared = {
   metadata?: { title?: string; wordCount?: number; durationSec?: number };
   fullText?: string;
@@ -10,12 +11,13 @@ export type Prepared = {
 };
 
 export const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-export type SourceKind = 'pdf' | 'text' | 'docx' | 'audio' | 'video';
+export type SourceKind = 'pdf' | 'text' | 'docx' | 'audio' | 'video' | 'image';
 
 export type Source = {
   id: string;
   filename: string;
   kind?: SourceKind;
+  mimeType?: ImageMime;
   title?: string;
   context: string;
   createdAt: string;
