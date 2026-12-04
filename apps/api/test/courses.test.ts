@@ -112,7 +112,7 @@ test('serves the local course collection contract and reports errors without cre
       const endpoint = '/api/domains/' + domain.id + '/courses';
       const domainMissing = await fetch(base + '/api/domains/' + randomUUID() + '/courses');
       assert.equal(domainMissing.status, 404);
-      assert.equal((await domainMissing.json()).error.code, 'DOMAIN_NOT_FOUND');
+      assert.equal((await domainMissing.json() as {error: {code: string}}).error.code, 'DOMAIN_NOT_FOUND');
       assert.deepEqual(await (await fetch(base + endpoint)).json(), { courses: [] });
       const post = (body: string) => fetch(base + endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
       const invalid = await post('{invalid');
@@ -127,7 +127,7 @@ test('serves the local course collection contract and reports errors without cre
       assert.equal(course.domainId, domain.id);
       const duplicate = await post(JSON.stringify({ name: '  OPTIQUE', level: 'expert' }));
       assert.equal(duplicate.status, 409);
-      assert.equal((await duplicate.json()).error.code, 'DUPLICATE_COURSE');
+      assert.equal((await duplicate.json() as {error: {code: string}}).error.code, 'DUPLICATE_COURSE');
       assert.deepEqual(await (await fetch(base + endpoint)).json(), { courses: [course] });
     } finally {
       server.closeAllConnections();

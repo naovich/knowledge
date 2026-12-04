@@ -178,7 +178,28 @@ async function browserChecks(source){
     const {domain:reconciled}=await json(endpoint,200);
     assert.equal(reconciled.description,'Modification externe contrôlée');
     assert.equal(reconciled.goal,'Saisie locale conservée');
-    console.log('Browser: persisted text/original, invalid domain, explicit duplicate, saving, conflict and explicit reapply.');
+    const courses=edited.getByRole('region',{name:'Cours de '+reconciled.name});
+    await expect(courses.getByText('Aucun cours dans ce domaine.')).toBeVisible({timeout});
+    await courses.getByRole('button',{name:'Nouveau cours'}).click();
+    const form=courses.getByRole('form',{name:'Créer un cours'});
+    await form.getByLabel(/^Nom du cours/).fill('Optique fictive');
+    await form.getByRole('button',{name:'Créer le cours'}).click();
+    await expect(form.getByRole('alert')).toContainText(/niveau/i,{timeout});
+    await form.getByLabel(/^Niveau cible/).selectOption('beginner');
+    await form.getByRole('button',{name:'Créer le cours'}).click();
+    await expect(courses.getByRole('heading',{name:'Optique fictive'})).toBeVisible({timeout});
+    await expect(courses.getByText(/Niveau cible :.*Débutant/)).toBeVisible({timeout});
+    const courseEndpoint=endpoint+'/courses';
+    const {courses:createdCourses}=await json(courseEndpoint,200);
+    assert.equal(createdCourses.length,1);
+    assert.equal(createdCourses[0].domainId,originalDomain.id);
+    await courses.getByRole('button',{name:'Nouveau cours'}).click();
+    await form.getByLabel(/^Nom du cours/).fill('Optique fictive');
+    await form.getByLabel(/^Niveau cible/).selectOption('expert');
+    await form.getByRole('button',{name:'Créer le cours'}).click();
+    await expect(form.getByRole('alert')).toContainText(/existe déjà/i,{timeout});
+    assert.equal((await json(courseEndpoint,200)).courses.length,1);
+    console.log('Browser: persisted text/original, invalid domain, explicit duplicate, autosave conflict, course level and same-domain duplicate.');
   }finally{await session.close();await browser.close();}
 }
 const source=await textApi();

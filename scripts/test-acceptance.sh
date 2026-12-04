@@ -40,3 +40,8 @@ ready() {
 ready "http://127.0.0.1:$api_port/api/health"
 ready "http://127.0.0.1:$web_port/sources"
 KNOWLEDGE_ORIGIN="http://127.0.0.1:$web_port" KNOWLEDGE_API_ORIGIN="http://127.0.0.1:$api_port"   KNOWLEDGE_ACCEPTANCE_MODE="$mode" node tests/acceptance.mjs
+
+if [ "${KNOWLEDGE_ACCEPTANCE_EXTENDED:-0}" = 1 ]; then
+  KNOWLEDGE_ORIGIN="http://127.0.0.1:$web_port" KNOWLEDGE_API_ORIGIN="http://127.0.0.1:$api_port" \
+    node tests/text-domains.mjs
+fi
