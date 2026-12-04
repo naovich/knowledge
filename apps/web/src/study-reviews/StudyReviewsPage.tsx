@@ -8,6 +8,7 @@ import {assessments,formatDay,libraryCandidates,localAfter,phase,planReview,read
   type Assessment,type Candidate,type ReviewPlan,type ReviewReason,type ReviewScope} from './model';
 import {PostponeReviewForm} from './PostponeReviewForm';
 import {ExamReviewPanel} from './ExamReviewPanel';
+import {suggestMaintenanceReview} from './maintenance-review-model';
 import './study-reviews.css';
 
 const message=(error:unknown)=>error instanceof Error?error.message:'La révision est momentanément indisponible.';
@@ -134,6 +135,7 @@ function ReviewCard({plan,today,onSaved,onPostponed,refresh}:{plan:ReviewPlan;to
   useEffect(()=>()=>request.current?.abort(),[]);
   const conflict=conflictAt===plan.revision;
   const suggested=(value:Assessment)=>localAfter(value==='again'?1:7);
+  const maintenance=suggestMaintenanceReview(plan,assessment||null,today);
   function open(){setAssessment('');setNext('');setError('');setConflictAt(null);setForming(true);}
   async function submit(event:FormEvent){
     event.preventDefault();
@@ -164,14 +166,20 @@ function ReviewCard({plan,today,onSaved,onPostponed,refresh}:{plan:ReviewPlan;to
     {forming&&plan.available&&<form className="revision-card" aria-label={'Séance : '+plan.notionName} onSubmit={submit}>
       <label htmlFor={prefix+'assessment'}>Comment s’est passée la révision ?</label>
       <select id={prefix+'assessment'} value={assessment} disabled={saving} required onChange={event=>{
-        const choice=event.currentTarget.value as Assessment|'';setAssessment(choice);setNext(choice?suggested(choice):'');
+        const choice=event.currentTarget.value as Assessment|'';setAssessment(choice);setNext(choice&&plan.reason!=='entretien'?suggested(choice):'');
       }}>
         <option value="">Choisir une auto-évaluation</option>
         {Object.entries(assessments).map(([id,label])=><option key={id} value={id}>{label}</option>)}
       </select>
       <label htmlFor={prefix+'next'}>Prochaine date de révision</label>
       <input id={prefix+'next'} type="date" required min={today} value={next} disabled={saving} onChange={event=>setNext(event.currentTarget.value)}/>
-      {assessment&&<p className="assist-note">Date proposée : {formatDay(suggested(assessment))}. Tu peux la modifier avant d’enregistrer.</p>}
+      {maintenance&&<div className="notice">
+        <p>Suggestion d’entretien : dans {maintenance.days} jour{maintenance.days===1?'':'s'}, d’après tes auto-évaluations. Tu peux modifier la date.</p>
+        <button className="secondary" type="button" disabled={saving||conflict} onClick={()=>setNext(maintenance.dueDate)}>
+          Choisir le {formatDay(maintenance.dueDate)}
+        </button>
+      </div>}
+      {assessment&&plan.reason!=='entretien'&&<p className="assist-note">Date proposée : {formatDay(suggested(assessment))}. Tu peux la modifier avant d’enregistrer.</p>}
       {error&&<p role="alert">{error}</p>}
       {conflict&&<button className="secondary" type="button" onClick={refresh}>Recharger l’état du planning</button>}
       <div className="reader-actions">
