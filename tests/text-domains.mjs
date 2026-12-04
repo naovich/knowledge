@@ -159,22 +159,30 @@ async function browserChecks(source){
     const edited=page.getByRole('article').filter({has:page.getByRole('heading',{name:name+' (modifié)',exact:true})});
     try {
       await observed;
-      await expect(edited.getByRole('status')).toHaveText('Enregistrement…',{timeout});
+      await expect(edited.locator('.domains-status')).toHaveText('Enregistrement…',{timeout});
     } finally {allow();}
-    await expect(edited.getByRole('status')).toHaveText('Enregistré.',{timeout});
+    await expect(edited.locator('.domains-status')).toHaveText('Enregistré.',{timeout});
     const {domain:saved}=await json(endpoint,200);
     assert.equal(saved.name,name+' (modifié)');
 
     await json(endpoint,200,'PATCH',{expectedRevision:saved.revision,description:'Modification externe contrôlée'});
     const goal=edited.getByLabel(/^Objectif général/);
     await goal.fill('Saisie locale conservée');
-    await expect(edited.getByRole('status')).toContainText('Conflit',{timeout});
+    await expect(edited.locator('.domains-status')).toContainText('Conflit',{timeout});
     await expect(edited.getByRole('alert')).toContainText('Ce domaine a été modifié ailleurs.');
     await expect(goal).toHaveValue('Saisie locale conservée');
     assert.equal((await json(endpoint,200)).domain.description,'Modification externe contrôlée');
-    await edited.getByRole('button',{name:'Voir la version enregistrée'}).click();
+    // A real server conflict must persist across a page reload without a silent retry.
+    const writes=[];
+    page.on('request',req=>{if(new URL(req.url()).pathname===endpoint&&req.method()==='PATCH')writes.push(req.postDataJSON());});
+    await page.reload();
+    await expect(edited.locator('.domains-status')).toContainText('Conflit',{timeout});
+    await expect(goal).toHaveValue('Saisie locale conservée');
+    await expect(edited.getByText('Modification externe contrôlée',{exact:true})).toBeVisible({timeout});
+    assert.equal(writes.length,0);
+    assert.equal((await json(endpoint,200)).domain.goal,saved.goal);
     await edited.getByRole('button',{name:'Réappliquer mes modifications'}).click();
-    await expect(edited.getByRole('status')).toHaveText('Enregistré.',{timeout});
+    await expect(edited.locator('.domains-status')).toHaveText('Enregistré.',{timeout});
     const {domain:reconciled}=await json(endpoint,200);
     assert.equal(reconciled.description,'Modification externe contrôlée');
     assert.equal(reconciled.goal,'Saisie locale conservée');
@@ -199,7 +207,42 @@ async function browserChecks(source){
     await form.getByRole('button',{name:'Créer le cours'}).click();
     await expect(form.getByRole('alert')).toContainText(/porte déjà ce nom/i,{timeout});
     assert.equal((await json(courseEndpoint,200)).courses.length,1);
-    console.log('Browser: persisted text/original, invalid domain, explicit duplicate, autosave conflict, course level and same-domain duplicate.');
+    // Lose the first response during same-tab navigation; restore into a deliberately idle editor.
+    const localDescription='Brouillon récupéré après navigation';
+    const writesBeforePending=writes.length;
+    const pending=page.waitForRequest(r=>new URL(r.url()).pathname===endpoint&&r.method()==='PATCH',{timeout});
+    void pending.catch(()=>{});
+    let cancelPending;
+    const pendingGate=new Promise(resolve=>{cancelPending=resolve;});
+    await page.route('**'+endpoint,route=>route.request().method()==='PATCH'?pendingGate.then(()=>route.abort().catch(()=>{})):route.continue(),{times:1});
+    await edited.getByLabel(/^Description \(facultative\)$/).fill(localDescription);
+    try{
+      await pending;
+      await page.goto(web+'/sources/'+source.id+'?context='+encodeURIComponent(source.context));
+    }finally{cancelPending();}
+    await page.goto(web+domainPath);
+    await expect(edited.locator('.domains-status')).toHaveText('Brouillon récupéré, non enregistré.',{timeout});
+    await expect(edited.getByLabel(/^Description \(facultative\)$/)).toHaveValue(localDescription);
+    assert.equal(writes.length,writesBeforePending+1,'No replay when restoring an interrupted save');
+    assert.equal((await json(endpoint,200)).domain.description,'Modification externe contrôlée');
+    await edited.getByRole('button',{name:'Reprendre l’enregistrement',exact:true}).click();
+    await expect(edited.locator('.domains-status')).toHaveText('Enregistré.',{timeout});
+    assert.equal((await json(endpoint,200)).domain.description,localDescription);
+
+    const collisionName='Nom déjà utilisé '+suffix;
+    const {domain:other}=await json(root,201,'POST',{name:collisionName});
+    await edited.getByLabel(/^Nom du domaine/).fill(collisionName);
+    const collision=page.getByRole('article').filter({has:page.getByRole('complementary',{name:'Doublon de domaine à la modification'})});
+    await expect(collision.getByRole('alert')).toContainText(collisionName,{timeout});
+    const rejected=writes.at(-1);
+    assert.equal(rejected.confirmDuplicate,undefined);
+    assert.equal((await json(endpoint,200)).domain.name,reconciled.name);
+    await collision.getByRole('button',{name:'Conserver ce nom malgré le doublon',exact:true}).click();
+    await expect.poll(async()=>(await json(endpoint,200)).domain.name,{timeout}).toBe(collisionName);
+    assert.equal(writes.at(-1).confirmDuplicate,true);
+    assert.equal(writes.at(-1).expectedRevision,rejected.expectedRevision);
+    assert.deepEqual((await json(root,200)).domains.filter(item=>item.name===collisionName).map(item=>item.id).sort(),[originalDomain.id,other.id].sort());
+    console.log('Browser: persisted text, duplicate creation/rename, safe autosave recovery, course level and same-domain duplicate.');
   }finally{await session.close();await browser.close();}
 }
 const source=await textApi();

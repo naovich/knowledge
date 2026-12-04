@@ -69,6 +69,41 @@ export async function createDomain(fields:DomainFields,confirm:boolean,signal:Ab
     name,...(description?{description}:{}),...(goal?{goal}:{}),...(confirm?{confirmDuplicate:true}:{}),
   })).domain;
 }
-export async function saveDomain(id:string,change:DomainChanges,expectedRevision:number,signal:AbortSignal):Promise<Domain> {
-  return (await domainRequest<{domain:Domain}>('/api/domains/'+encodeURIComponent(id),signal,'PATCH',{...change,expectedRevision})).domain;
+export async function saveDomain(id:string,change:DomainChanges,expectedRevision:number,signal:AbortSignal,confirmDuplicate=false):Promise<Domain> {
+  return (await domainRequest<{domain:Domain}>('/api/domains/'+encodeURIComponent(id),signal,'PATCH',{
+    ...change,expectedRevision,...(confirmDuplicate?{confirmDuplicate:true}:{}),
+  })).domain;
+}
+
+export type DomainEditDraft={baseline:Domain;draft:DomainFields;lastName:string};
+const draftKey=(id:string)=>'knowledge:domain-draft:v1:'+id;
+function boundedFields(value:unknown):value is DomainFields {
+  if(!value||typeof value!=='object')return false;
+  const {name,description,goal}=value as Partial<DomainFields>;
+  return typeof name==='string'&&name.length<=maxDomainName&&typeof description==='string'&&description.length<=maxDomainText&&
+    typeof goal==='string'&&goal.length<=maxDomainText;
+}
+
+/** Recover tab-local input only; a recovered editor never automatically issues a PATCH. */
+export function readDomainDraft(domain:Domain):DomainEditDraft|null {
+  try {
+    const raw=sessionStorage.getItem(draftKey(domain.id));
+    if(!raw||raw.length>100_000)return null;
+    const value=JSON.parse(raw) as Partial<DomainEditDraft>|null;
+    const baseline=value?.baseline;
+    if(!value||!baseline||baseline.id!==domain.id||baseline.createdAt!==domain.createdAt||
+      !Number.isSafeInteger(baseline.revision)||baseline.revision<1||baseline.revision>domain.revision||
+      !boundedFields(baseline)||domainNameError(baseline.name)||!boundedFields(value.draft)||
+      typeof value.lastName!=='string'||value.lastName.length>maxDomainName||domainNameError(value.lastName))return null;
+    return {baseline:{...domain,...fieldsOf(baseline),revision:baseline.revision},draft:fieldsOf(value.draft),lastName:value.lastName};
+  }catch{return null;}
+}
+
+export function storeDomainDraft({baseline,draft,lastName}:DomainEditDraft):boolean {
+  try {
+    if(domainFields.every(field=>draft[field]===baseline[field])&&lastName===baseline.name)
+      sessionStorage.removeItem(draftKey(baseline.id));
+    else sessionStorage.setItem(draftKey(baseline.id),JSON.stringify({baseline,draft,lastName}));
+    return true;
+  }catch{return false;}
 }

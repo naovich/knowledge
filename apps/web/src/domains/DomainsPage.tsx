@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
-import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,rebaseFields,saveDomain } from './domain-model';
+import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,readDomainDraft,rebaseFields,saveDomain,storeDomainDraft } from './domain-model';
 import { CoursePanel } from './CoursePanel';
 import './domains.css';
 
@@ -86,51 +86,81 @@ function CreateDomain({domains,onCreated,onCancel}:{
   </section>;
 }
 
-type SavePhase='saved'|'pending'|'saving'|'error'|'conflict';
+type SavePhase='saved'|'pending'|'saving'|'error'|'conflict'|'duplicate'|'recovered';
 
 function DomainCard({domain,onUpdated,initialOpen=false}:{
   domain:Domain;onUpdated:(domain:Domain)=>void;initialOpen?:boolean;
 }){
-  const [open,setOpen]=useState(initialOpen),[visited,setVisited]=useState(initialOpen);
-  const [saved,setSaved]=useState(domain);
-  const [draft,setDraft]=useState<DomainFields>(()=>fieldsOf(domain));
-  const [lastName,setLastName]=useState(domain.name);
-  const [phase,setPhase]=useState<SavePhase>('saved'),[error,setError]=useState('');
-  const [remote,setRemote]=useState<Domain|null>(null),[checking,setChecking]=useState(false);
+  const [recovered]=useState(()=>readDomainDraft(domain));
+  const [open,setOpen]=useState(initialOpen||Boolean(recovered)),[visited,setVisited]=useState(initialOpen||Boolean(recovered));
+  const [saved,setSaved]=useState(recovered?.baseline??domain);
+  const [draft,setDraft]=useState<DomainFields>(()=>recovered?.draft??fieldsOf(domain));
+  const [lastName,setLastName]=useState(recovered?.lastName??domain.name);
+  const [phase,setPhase]=useState<SavePhase>(()=>!recovered?'saved':saved.revision===domain.revision?'recovered':'conflict');
+  const [error,setError]=useState(''),[recoverable,setRecoverable]=useState(true);
+  const [remote,setRemote]=useState<Domain|null>(()=>phase==='conflict'?domain:null),[checking,setChecking]=useState(false);
+  const [duplicateName,setDuplicateName]=useState<string|null>(null);
+  const live=useRef({draft,lastName}),baseline=useRef(saved);
   const request=useRef<AbortController|null>(null),lookup=useRef<AbortController|null>(null);
   const id=useId();
   useEffect(()=>()=>{request.current?.abort();lookup.current?.abort();},[]);
 
   const updateName=domainNameError(draft.name);
   const writable={...draft,name:lastName};
-  const patch=changedFields(saved,writable);
-  const dirty=Object.keys(patch).length>0;
+  const dirty=Object.keys(changedFields(saved,writable)).length>0;
+  const localDirty=dirty||Boolean(updateName);
   useEffect(()=>{
-    // Serialize writes. Responses update the revision/baseline, never replace draft inputs.
-    // Once a response is known, any edits entered in flight are rebased onto that revision.
-    if(!dirty||phase==='saving'||phase==='error'||phase==='conflict')return;
-    const timer=setTimeout(()=>{
-      if(request.current)return;
-      const abort=new AbortController();
-      request.current=abort;setPhase('saving');setError('');
-      void saveDomain(saved.id,changedFields(saved,{name:lastName,description:draft.description,goal:draft.goal}),saved.revision,abort.signal)
-        .then(updated=>{
-          if(abort.signal.aborted)return;
-          setSaved(updated);onUpdated(updated);setPhase('saved');
-        })
-        .catch(cause=>{
-          if(abort.signal.aborted)return;
-          setPhase(isCode(cause,'STALE_REVISION')?'conflict':'error');setError(message(cause));setRemote(null);
-        })
-        .finally(()=>{if(request.current===abort)request.current=null;});
-    },debounceMs);
+    if(recoverable||!localDirty)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[recoverable,localDirty]);
+
+  const attemptSave=useCallback(async(confirmName?:string)=>{
+    if(request.current)return;
+    const current=baseline.current,{draft,lastName}=live.current;
+    const patch=changedFields(current,{...draft,name:lastName});
+    if(!Object.keys(patch).length||(confirmName&&patch.name!==confirmName))return;
+    const abort=new AbortController();
+    request.current=abort;setPhase('saving');setError('');
+    try{
+      const updated=await saveDomain(current.id,patch,current.revision,abort.signal,Boolean(confirmName));
+      if(abort.signal.aborted)return;
+      // Preserve keystrokes entered while the request was in flight.
+      baseline.current=updated;
+      const latest=live.current;
+      const stillDirty=Boolean(domainNameError(latest.draft.name))||
+        Object.keys(changedFields(updated,{...latest.draft,name:latest.lastName})).length>0;
+      if(!stillDirty) live.current={draft:fieldsOf(updated),lastName:updated.name};
+      setRecoverable(storeDomainDraft({baseline:updated,...live.current}));
+      setSaved(updated);onUpdated(updated);setDuplicateName(null);setPhase('saved');
+    }catch(cause){
+      if(abort.signal.aborted)return;
+      if(isCode(cause,'DUPLICATE_DOMAIN')&&patch.name){
+        if(patch.name===live.current.lastName){setDuplicateName(patch.name);setPhase('duplicate');}
+        else setPhase('pending');
+      }else{
+        setPhase(isCode(cause,'STALE_REVISION')?'conflict':'error');setError(message(cause));setRemote(null);
+      }
+    }finally{if(request.current===abort)request.current=null;}
+  },[onUpdated]);
+
+  useEffect(()=>{
+    if(!dirty||(phase!=='pending'&&phase!=='saved'))return;
+    const timer=setTimeout(()=>void attemptSave(),debounceMs);
     return ()=>clearTimeout(timer);
-  },[dirty,phase,saved,lastName,draft.description,draft.goal,onUpdated]);
+  },[dirty,phase,saved,lastName,draft.description,draft.goal,attemptSave]);
 
   function change(field:FieldName,value:string){
-    setDraft(current=>({...current,[field]:value}));
-    if(field==='name'&&!domainNameError(value))setLastName(value.trim().normalize('NFC'));
-    if(phase!=='saving'&&phase!=='conflict'){setPhase('pending');setError('');}
+    const previous=live.current;
+    const next={draft:{...previous.draft,[field]:value},
+      lastName:field==='name'&&!domainNameError(value)?value.trim().normalize('NFC'):previous.lastName};
+    live.current=next;
+    setRecoverable(storeDomainDraft({baseline:baseline.current,...next}));
+    setDraft(next.draft);setLastName(next.lastName);
+    if(phase==='saving'||phase==='conflict'||phase==='recovered')return;
+    if(phase==='duplicate'&&next.lastName===duplicateName)return;
+    setDuplicateName(null);setPhase('pending');setError('');
   }
   async function loadRemote(){
     if(lookup.current)return;
@@ -147,10 +177,16 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
   function reconcile(useMine:boolean){
     if(!remote)return;
     const merged=useMine?rebaseFields(saved,writable,remote):fieldsOf(remote);
-    setSaved(remote);onUpdated(remote);setDraft(merged);setLastName(merged.name);setRemote(null);setError('');setPhase('saved');
+    const rawName=useMine&&updateName?draft.name:merged.name;
+    live.current={draft:{...merged,name:rawName},lastName:merged.name};baseline.current=remote;
+    setRecoverable(storeDomainDraft({baseline:remote,...live.current}));
+    setSaved(remote);onUpdated(remote);setDraft(live.current.draft);setLastName(merged.name);setRemote(null);setError('');
+    setDuplicateName(null);setPhase('saved');
   }
   const status=phase==='saving'?'Enregistrement…':phase==='error'?'Non enregistré.':
-    phase==='conflict'?'Conflit : tes modifications ne sont pas enregistrées.':dirty?'Modifications à enregistrer…':'Enregistré.';
+    phase==='conflict'?'Conflit : tes modifications ne sont pas enregistrées.':
+    phase==='duplicate'?'Doublon : confirmation nécessaire.':phase==='recovered'?'Brouillon récupéré, non enregistré.':
+    dirty?'Modifications à enregistrer…':updateName?'Nom non enregistré.':'Enregistré.';
   return <article className="domains-card">
     <h2>{lastName}</h2>
     {!open&&<><p>{saved.description||'Aucune description.'}</p>{saved.goal&&<p><strong>Objectif :</strong> {saved.goal}</p>}</>}
@@ -167,6 +203,22 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
         <p role="alert" className="domains-error">{error}</p>
         <button type="button" disabled={!dirty} onClick={()=>{setPhase('pending');setError('');}}>Réessayer l’enregistrement</button>
       </div>}
+      {!recoverable&&localDirty&&<p role="alert">Ce navigateur n’a pas pu conserver le brouillon. Ne quitte pas cette page sans avoir enregistré ou copié tes saisies.</p>}
+      {phase==='recovered'&&<div className="domains-conflict">
+        <p>Les saisies de cet onglet ont été récupérées. Elles ne sont pas envoyées sans ton accord.</p>
+        <div className="domains-actions">
+          <button type="button" disabled={!dirty} onClick={()=>setPhase('pending')}>Reprendre l’enregistrement</button>
+          <button type="button" onClick={()=>{
+            live.current={draft:fieldsOf(saved),lastName:saved.name};
+            setRecoverable(storeDomainDraft({baseline:saved,...live.current}));
+            setDraft(live.current.draft);setLastName(saved.name);setPhase('saved');
+          }}>Abandonner le brouillon</button>
+        </div>
+      </div>}
+      {phase==='duplicate'&&duplicateName&&<aside className="domains-conflict" aria-label="Doublon de domaine à la modification">
+        <p role="alert">Un autre domaine porte déjà le nom « {duplicateName} ». Les deux domaines resteront distincts.</p>
+        <button type="button" onClick={()=>void attemptSave(duplicateName)}>Conserver ce nom malgré le doublon</button>
+      </aside>}
       {phase==='conflict'&&<div className="domains-conflict">
         <p role="alert">Ce domaine a été modifié ailleurs. Tes saisies sont conservées et n’écrasent pas la version du serveur.</p>
         {error&&<p className="domains-error">{error}</p>}
