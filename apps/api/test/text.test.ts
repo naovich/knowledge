@@ -88,7 +88,9 @@ test('stores the pasted bytes independently of S1, retries and preserves the exa
     await close(api);
     api = await makeApi({ dataDir: root, s1Port, webPort: 5173 });
     port = await listen(api);
-    assert.deepEqual(await (await fetch(url(port))).json(), { sources: [{ ...retry.source, prepared: null }] });
+    const {attachmentPreparationVersion,...metadata}=retry.source as Source&{attachmentPreparationVersion?:string};
+    assert.match(attachmentPreparationVersion??'',/^[a-f0-9]{64}$/);
+    assert.deepEqual(await (await fetch(url(port))).json(), { sources: [{ ...metadata, prepared: null }] });
     assert.equal(await (await fetch(url(port) + '/' + source.id + '/original')).text(), raw);
   } finally {
     await close(api);
@@ -152,7 +154,10 @@ test('legacy PDF and text migrate without losing kind, title, preparation or ori
     const res = await fetch(url(port) + '/' + id + '/original');
     assert.equal(res.headers.get('content-type'), 'application/pdf');
     assert.equal(await res.text(), pdf);
-    assert.deepEqual(await (await fetch(url(port) + '/' + textId)).json(), { source: legacyText });
+    const {source:{attachmentPreparationVersion,...metadata}}=await (await fetch(url(port)+'/'+textId)).json() as
+      {source:Source&{attachmentPreparationVersion?:string}};
+    assert.match(attachmentPreparationVersion??'',/^[a-f0-9]{64}$/);
+    assert.deepEqual(metadata,legacyText);
     const textRes = await fetch(url(port) + '/' + textId + '/original');
     assert.equal(textRes.headers.get('content-type'), 'text/plain; charset=utf-8');
     assert.equal(await textRes.text(), raw);

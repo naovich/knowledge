@@ -96,7 +96,9 @@ test('saves original, sends only PDF/metadata to S1, and returns persisted extra
     await close(api);
     api = await makeApi({ dataDir: root, s1Port, webPort: 5173 });
     port = await listen(api);
-    assert.deepEqual(await (await fetch(url(port))).json(), { sources: [{ ...source, prepared: null }] });
+    const {attachmentPreparationVersion,...metadata}=source as Source&{attachmentPreparationVersion?:string};
+    assert.match(attachmentPreparationVersion??'',/^[a-f0-9]{64}$/);
+    assert.deepEqual(await (await fetch(url(port))).json(), { sources: [{ ...metadata, prepared: null }] });
     assert.deepEqual(await (await fetch(url(port) + '/' + source.id)).json(), { source });
     const original = await fetch(url(port) + '/' + source.id + '/original');
     assert.equal(original.status, 200);
@@ -270,7 +272,10 @@ test('upgrades old records and lists only metadata, without reopening heavy prep
     const detailUrl = url(port) + '/' + id;
     const listed = { sources: [{ ...old, prepared: null }] };
     assert.deepEqual(await (await fetch(url(port))).json(), listed);
-    assert.deepEqual(await (await fetch(detailUrl)).json(), { source: old });
+    const {source:{attachmentPreparationVersion,...rest}}=await (await fetch(detailUrl)).json() as
+      {source:Source&{attachmentPreparationVersion?:string}};
+    assert.match(attachmentPreparationVersion??'',/^[a-f0-9]{64}$/);
+    assert.deepEqual(rest,old);
     assert((await readdir(dest)).every(name => name !== 'source.json'));
     const { preparedVersion } = JSON.parse(await readFile(join(dest, 'metadata.json'), 'utf8')) as { preparedVersion: string };
     await writeFile(join(dest, 'prepared-' + preparedVersion + '.json'), '{invalid');

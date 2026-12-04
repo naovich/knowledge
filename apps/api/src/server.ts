@@ -24,7 +24,7 @@ import { handleTypedNotionMapRequest } from './typed-notion-map.ts';
 import { handleNotionMapRequest } from './notion-map.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
 import { tagCatalog } from './tag-catalog.ts';
-import { handleSourceAttachmentRequest, makeSourceAttachmentStore } from './source-attachments.ts';
+import { attachPreparationVersionToSource,handleSourceAttachmentRequest,makeSourceAttachmentStore } from './source-attachments.ts';
 import { buildLibraryTree, handleLibraryTreeRequest } from './library-tree.ts';
 import { makeLibraryMovePreviewHandler } from './library-move-preview-http.ts';
 import { createLibraryStructuralClock } from './library-structural-clock.ts';
@@ -431,7 +431,7 @@ export async function makeApi(config: ApiConfig) {
           }
           // Keep the accepted source even if other retries fill the preparation slots meanwhile.
           const saved = jobs.size < 2 ? await prepare(source) : source;
-          sendJson(res, 201, { source: saved });
+          sendJson(res, 201, { source: attachPreparationVersionToSource(saved) });
         } finally {
           uploads--;
         }
@@ -593,7 +593,7 @@ export async function makeApi(config: ApiConfig) {
       if (match) {
         const [, id, action] = match;
         if (!action && req.method === 'GET') {
-          sendJson(res, 200, { source: await store.get(id!) });
+          sendJson(res, 200, { source: attachPreparationVersionToSource(await store.get(id!)) });
           return;
         }
         if (action === 'prepare' && req.method === 'POST') {
@@ -606,7 +606,7 @@ export async function makeApi(config: ApiConfig) {
             // A damaged preparation can be rebuilt if the metadata and the original survive.
             source = await store.metadata(id!);
           }
-          sendJson(res, 200, { source: await prepare(source) });
+          sendJson(res, 200, { source: attachPreparationVersionToSource(await prepare(source)) });
           return;
         }
         if (action === 'original' && req.method === 'GET') {

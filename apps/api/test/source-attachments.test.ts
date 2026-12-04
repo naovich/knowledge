@@ -279,3 +279,54 @@ test('proof load budget keeps every original attachment visible even when some l
     assert.equal(await readFile(join(f.root,'source-attachments','attachments.json'),'utf8'),before);
   }finally{await f.dispose();}
 });
+
+test('chooser token rejects a reused block from a changed preparation and allows an explicit refresh',async()=>{
+  const f=await fixture();
+  try{
+    type VersionedSource=Source&{attachmentPreparationVersion?:string};
+    const imported=await f.upload() as VersionedSource,target=await f.createTargets();
+    const id=imported.id,sourceURL=sourcePath(id),endpoint=attachments(id);
+    const get=async()=>(await (await f.request('GET',sourceURL)).json() as {source:VersionedSource}).source;
+    const displayed=await get();
+    const before=displayed.attachmentPreparationVersion!;
+    assert.match(before,/^[a-f0-9]{64}$/);assert.equal(imported.attachmentPreparationVersion,before);
+    assert.deepEqual(displayed.prepared?.blocks?.map(row=>row.blockId),['b0001','b0002']);
+    const index=await readFile(join(f.root,id,'metadata.json'),'utf8');
+    assert(!index.includes('attachmentPreparationVersion'));
+    const other=await f.upload() as VersionedSource;
+    assert.notEqual(other.attachmentPreparationVersion,before,'source identity is part of the token');
+
+    const payload={target:target.notion,role:'example',reference:{blockId:'b0001'}};
+    await expectError(await f.request('POST',endpoint,{...payload,expectedPreparationVersion:'malformed'}),400,'INVALID_SOURCE_ATTACHMENT');
+    await expectError(await f.request('POST',endpoint,{target:target.notion,role:'example',expectedPreparationVersion:before}),400,'INVALID_SOURCE_ATTACHMENT');
+    await expectError(await f.request('POST',endpoint,{...payload,expectedPreparationVersion:other.attachmentPreparationVersion}),409,'STALE_SOURCE_ATTACHMENT_PREPARATION');
+
+    f.usePreparedText('Nouveau passage avec un ancien identifiant.');
+    const prepare=await f.request('POST',sourceURL+'/prepare');
+    assert.equal(prepare.status,200);
+    const updated=(await prepare.json() as {source:VersionedSource}).source;
+    assert.match(updated.attachmentPreparationVersion??'',/^[a-f0-9]{64}$/);
+    assert.notEqual(updated.attachmentPreparationVersion,before);
+    assert.deepEqual(updated.prepared?.blocks?.map(row=>row.blockId),['b0001','b0002']);
+    await expectError(await f.request('POST',endpoint,{...payload,expectedPreparationVersion:before}),409,'STALE_SOURCE_ATTACHMENT_PREPARATION');
+    assert.deepEqual(await f.list(endpoint),[]);
+
+    const refreshed=await get();
+    assert.equal(refreshed.attachmentPreparationVersion,updated.attachmentPreparationVersion);
+    const saved=await f.write<SourceAttachment>(endpoint,{...payload,expectedPreparationVersion:refreshed.attachmentPreparationVersion},'attachment');
+    assert.deepEqual(saved.reference,{blockId:'b0001',page:1});
+    assert.equal(Object.hasOwn(saved,'expectedPreparationVersion'),false);
+    assert.deepEqual(await f.list(reverse(target.notion)),[saved]);
+    const bare=await f.write<SourceAttachment>(endpoint,{target:target.notion,role:'primary'},'attachment');
+    assert.equal(Object.hasOwn(bare,'reference'),false);
+    const legacy=await f.write<SourceAttachment>(endpoint,{...payload,role:'supplementary'},'attachment');
+    assert.deepEqual(legacy.reference,saved.reference);
+    const snapshot=await readFile(join(f.root,'source-attachments','attachments.json'),'utf8');
+    assert(!snapshot.includes('expectedPreparationVersion')&&!snapshot.includes(refreshed.attachmentPreparationVersion!));
+    const store=await makeSourceStore(f.root);
+    const current=await store.get(id);
+    await store.save({...current,status:'empty',prepared:null});
+    assert.equal(Object.hasOwn(await get(),'attachmentPreparationVersion'),false);
+    await expectError(await f.request('POST',endpoint,{...payload,expectedPreparationVersion:refreshed.attachmentPreparationVersion}),409,'STALE_SOURCE_ATTACHMENT_PREPARATION');
+  }finally{await f.dispose();}
+});

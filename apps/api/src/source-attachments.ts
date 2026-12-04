@@ -37,6 +37,9 @@ const known = <T extends string>(choices: readonly T[], value: unknown): value i
   typeof value === 'string' && (choices as readonly string[]).includes(value);
 const invalid = (message: string) => new ApiError(400, 'INVALID_SOURCE_ATTACHMENT', message);
 const invalidRef = () => new ApiError(400, 'INVALID_SOURCE_REFERENCE', 'Ce passage ne figure pas dans la préparation S1 de la source.');
+const stalePreparation=()=>new ApiError(409,'STALE_SOURCE_ATTACHMENT_PREPARATION',
+  'La préparation de la source a changé. Recharge les passages et choisis de nouveau le repère à rattacher.');
+
 const missing = () => new ApiError(404, 'ATTACHMENT_TARGET_NOT_FOUND', 'Cet élément n’existe plus. Choisis une autre cible.');
 const sourceMissing = () => new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source originale n’est plus disponible.');
 const corrupt = () => new ApiError(422, 'SOURCE_ATTACHMENTS_UNREADABLE', 'Les rattachements enregistrés sont illisibles.');
@@ -48,6 +51,20 @@ const fingerprintPattern=/^[a-f0-9]{64}$/;
 const maxPreparedSources=8,maxUniquePassages=64;
 const isPdf=(source:Source)=>source.kind===undefined||source.kind==='pdf';
 const emptyProofs=()=>new Map<string,PassageRef>();
+
+/** A presentation token for the exact bounded Prepared snapshot already read
+ * or written by the source store. It is never persisted as source metadata. */
+function attachmentPreparationVersion(source:Source){
+  if(!source.prepared||(source.status!=='ready'&&source.status!=='partial'))return undefined;
+  return createHash('sha256').update('knowledge-source-attachment-preparation/v1\0')
+    .update(JSON.stringify([source.id,source.kind??null,source.status])).update('\0')
+    .update(JSON.stringify(source.prepared)).digest('hex');
+}
+export function attachPreparationVersionToSource(source:Source):Source&{attachmentPreparationVersion?:string}{
+  const version=attachmentPreparationVersion(source);
+  return version?{...source,attachmentPreparationVersion:version}:source;
+}
+
 const writes = new Map<string, Promise<void>>();
 const enoent = (error: unknown) => record(error) && error.code === 'ENOENT';
 
@@ -309,18 +326,24 @@ export async function makeSourceAttachmentStore(dataDir: string, library: Librar
       });
     },
     async create(sourceId: string, input: unknown) {
-      if (!record(input) || !keys(input, ['target','role','reference']) || !isTarget(input.target) ||
-        !known(attachmentRoles, input.role) || (input.reference !== undefined && !isPassage(input.reference)))
+      if (!record(input) || !keys(input, ['target','role','reference','expectedPreparationVersion']) || !isTarget(input.target) ||
+        !known(attachmentRoles, input.role) || (input.reference !== undefined && !isPassage(input.reference))||
+        (input.expectedPreparationVersion!==undefined&&(input.reference===undefined||typeof input.expectedPreparationVersion!=='string'||
+          !fingerprintPattern.test(input.expectedPreparationVersion))))
         throw invalid('Choisis un élément cible, un rôle explicite et, si nécessaire, un passage de la source.');
-      const { target: ref, role, reference: requested } = input;
+      const { target: ref, role, reference: requested,expectedPreparationVersion } = input;
       const {link,source,target}=await write(async attachments => {
         const source = await availableSource(sourceId);
         const target = await resolveTarget(ref);
         const base = { sourceId, target: ref, role };
+        // One source load serves both checks: never resolve the locator
+        // from a newer generation than the token that authorized this write.
+        const verified=expectedPreparationVersion===undefined?undefined:await library.sources.get(sourceId);
+        if(verified&&expectedPreparationVersion!==attachmentPreparationVersion(verified))throw stalePreparation();
         if (attachments.some(item => attachmentKey(item) === attachmentKey(base)))
           throw new ApiError(409, 'DUPLICATE_SOURCE_ATTACHMENT', 'Cette source est déjà rattachée à cet élément avec ce rôle.');
         if(requested?.page!==undefined&&!isPdf(source))throw invalidRef();
-        const proof=requested===undefined?undefined:resolvePassage(await library.sources.get(sourceId),requested);
+        const proof=requested?resolvePassage(verified??await library.sources.get(sourceId),requested):undefined;
         const link:StoredAttachment={...base,id:randomUUID(),createdAt:new Date().toISOString(),...proof};
         attachments.unshift(link);
         return {link,source,target};
