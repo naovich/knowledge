@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath, rename, rm, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
+
+type ReadBudget = {readUtf8(file:FileHandle):Promise<string>};
 
 const paragraphKinds = ['paragraph', 'heading', 'subheading', 'example', 'caution', 'quote'] as const;
 const sourceKinds = ['document', 'book', 'web', 'video', 'audio', 'excerpt', 'ai'] as const;
@@ -147,27 +149,27 @@ async function ensurePrivateDir(directory: string) {
 
 /** requireSection resolves with the known section or throws the suitable not-found error. */
 export async function makeNotionStore(
-  dataDir: string, requireSection: (domainId: string, courseId: string, sectionId: string) => Promise<unknown>,
+  dataDir: string, requireSection: (domainId: string, courseId: string, sectionId: string, budget?:ReadBudget) => Promise<unknown>,
   structuralClock?: Pick<LibraryStructuralClock,'withWrite'>,
 ) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'notions');
   await ensurePrivateDir(dir);
 
-  async function scope(domainId: string, courseId: string, sectionId: string) {
+  async function scope(domainId: string, courseId: string, sectionId: string, budget?:ReadBudget) {
     if (!uuid(domainId) || !uuid(courseId) || !uuid(sectionId)) throw missingSection();
-    await requireSection(domainId, courseId, sectionId);
+    await requireSection(domainId, courseId, sectionId, budget);
     return join(dir, domainId + '-' + courseId + '-' + sectionId + '.json');
   }
 
-  async function read(snapshot: string, sectionId: string): Promise<Notion[]> {
+  async function read(snapshot: string, sectionId: string, budget?:ReadBudget): Promise<Notion[]> {
     try {
-      const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW | (budget ? constants.O_NONBLOCK : 0));
       try {
         const stat = await file.stat();
         if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
           throw new Error('Le fichier des notions Knowledge doit être privé.');
-        const value: unknown = JSON.parse(await file.readFile('utf8'));
+        const value: unknown = JSON.parse(budget ? await budget.readUtf8(file) : await file.readFile('utf8'));
         if (!record(value) || value.schemaVersion !== 1 || !Array.isArray(value.notions) ||
           !value.notions.every(notion => decodeNotion(notion, sectionId)) ||
           new Set(value.notions.map(notion => notion.id)).size !== value.notions.length ||
@@ -240,11 +242,11 @@ export async function makeNotionStore(
   }
 
   return {
-    async list(domainId: string, courseId: string, sectionId: string) {
-      return await read(await scope(domainId, courseId, sectionId), sectionId);
+    async list(domainId: string, courseId: string, sectionId: string, budget?:ReadBudget) {
+      return await read(await scope(domainId, courseId, sectionId, budget), sectionId, budget);
     },
-    async get(domainId: string, courseId: string, sectionId: string, id: string) {
-      return find(await read(await scope(domainId, courseId, sectionId), sectionId), id).notion;
+    async get(domainId: string, courseId: string, sectionId: string, id: string, budget?:ReadBudget) {
+      return find(await read(await scope(domainId, courseId, sectionId, budget), sectionId, budget), id).notion;
     },
     create:(domainId:string,courseId:string,sectionId:string,input:unknown)=>create(domainId,courseId,sectionId,input),
     async createFromBook(domainId:string,courseId:string,sectionId:string,input:unknown,resolveOrigin:()=>Promise<BookOrigin>){

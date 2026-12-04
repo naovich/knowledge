@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath, rename, rm, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
+
+type ReadBudget = {readUtf8(file:FileHandle):Promise<string>};
 
 export type StructureKind = 'module' | 'chapter' | 'section';
 export type StructureNode = {
@@ -132,27 +134,27 @@ async function ensurePrivateDir(directory: string) {
 
 /** requireCourse resolves with the known course or throws the suitable DOMAIN_NOT_FOUND / COURSE_NOT_FOUND. */
 export async function makeCourseStructureStore(
-  dataDir: string, requireCourse: (domainId: string, courseId: string) => Promise<unknown>,
+  dataDir: string, requireCourse: (domainId: string, courseId: string, budget?:ReadBudget) => Promise<unknown>,
   structuralClock?: Pick<LibraryStructuralClock,'withWrite'>,
 ) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'course-structure');
   await ensurePrivateDir(dir);
 
-  async function scope(domainId: string, courseId: string) {
+  async function scope(domainId: string, courseId: string, budget?:ReadBudget) {
     if (!uuid(domainId) || !uuid(courseId)) throw missing();
-    await requireCourse(domainId, courseId);
+    await requireCourse(domainId, courseId, budget);
     return join(dir, domainId + '-' + courseId + '.json');
   }
 
-  async function read(snapshot: string, courseId: string): Promise<StructureNode[]> {
+  async function read(snapshot: string, courseId: string, budget?:ReadBudget): Promise<StructureNode[]> {
     try {
-      const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW | (budget ? constants.O_NONBLOCK : 0));
       try {
         const stat = await file.stat();
         if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
           throw new Error('Le fichier de structure Knowledge doit être privé.');
-        const value: unknown = JSON.parse(await file.readFile('utf8'));
+        const value: unknown = JSON.parse(budget ? await budget.readUtf8(file) : await file.readFile('utf8'));
         if (!record(value) || value.schemaVersion !== 1 || !Array.isArray(value.nodes) || !value.nodes.every(decodeNode))
           throw new Error('Le fichier de structure Knowledge est invalide.');
         return flatten(value.nodes.map(node => ({ ...node, revision: node.revision ?? 1 })), courseId);
@@ -209,8 +211,8 @@ export async function makeCourseStructureStore(
   }
 
   return {
-    async list(domainId: string, courseId: string) {
-      return await read(await scope(domainId, courseId), courseId);
+    async list(domainId: string, courseId: string, budget?:ReadBudget) {
+      return await read(await scope(domainId, courseId, budget), courseId, budget);
     },
     async create(domainId: string, courseId: string, input: unknown) {
       const fields = readNew(input);
@@ -222,8 +224,8 @@ export async function makeCourseStructureStore(
         return { value: node, changed: true };
       });
     },
-    async get(domainId: string, courseId: string, id: string) {
-      return find(await read(await scope(domainId, courseId), courseId), id).node;
+    async get(domainId: string, courseId: string, id: string, budget?:ReadBudget) {
+      return find(await read(await scope(domainId, courseId, budget), courseId, budget), id).node;
     },
     async update(domainId: string, courseId: string, id: string, input: unknown) {
       const { fields, expectedRevision } = readPatch(input);
