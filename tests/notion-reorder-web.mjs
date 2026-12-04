@@ -36,9 +36,18 @@ const names=items=>items.map(row=>row.name);
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 const session=await browser.newContext();
+const browserWrites=[];
 try{
   await session.route('**/*',route=>{
-    try{if([api,web].includes(loopback(route.request().url())))return route.continue();}catch{/* no external navigation */}
+    const request=route.request();
+    try{
+      if([api,web].includes(loopback(request.url()))){
+        if(!['GET','HEAD','OPTIONS'].includes(request.method()))browserWrites.push({
+          method:request.method(),path:new URL(request.url()).pathname,
+        });
+        return route.continue();
+      }
+    }catch{/* no external navigation */}
     return route.abort();
   });
   const page=await session.newPage();page.setDefaultTimeout(timeout);
@@ -99,5 +108,40 @@ try{
   await confirm.click();
   await expect(displayed).toHaveText(names(fresh));
   assert.deepEqual(ids(await list()),ids(fresh));
-  console.log('Chrome notion reorder: keyboard draft, cancellation, persistence, refresh, and safe stale conflict recovery.');
+  const expectedWrites=Array.from({length:3},()=>({method:'PATCH',path:notionsPath+'/order'}));
+  assert.deepEqual(browserWrites,expectedWrites,'only explicit editor confirmations attempted a write');
+  const treePath='/library-tree?'+new URLSearchParams({domainId:domain.id,courseId:course.id,nodeId:section.id});
+  await page.goto(web+treePath);
+  const treeNotions=page.getByRole('list',{name:'Éléments de ce niveau',exact:true}).getByRole('link',{name:/^Ouvrir /});
+  async function checkTree(){
+    await expect(treeNotions).toHaveText(names(fresh));
+    for(const [index,notion] of fresh.entries()){
+      await expect(treeNotions.nth(index)).toHaveAttribute('href',notionsPath.slice(4)+'/'+notion.id);
+    }
+  }
+  await checkTree();
+  await page.reload();
+  await checkTree();
+  assert.deepEqual(browserWrites,expectedWrites,'scoped tree navigation and reload do not write');
+  await page.getByRole('link',{name:'Lire depuis ce niveau',exact:true}).click();
+  const links=page.getByRole('navigation',{name:'Notions de la section',exact:true}).getByRole('link');
+  async function checkReader(){
+    await expect(links).toHaveText(names(fresh));
+    for(const [index,notion] of fresh.entries()){
+      const href=await links.nth(index).getAttribute('href');
+      assert.ok(href);
+      const target=new URL(href,web);
+      assert.equal(target.pathname,coursePath.slice(4)+'/read');
+      assert.equal(target.searchParams.get('section'),section.id);
+      assert.equal(target.searchParams.get('notion'),notion.id);
+    }
+  }
+  await checkReader();
+  await page.reload();
+  await checkReader();
+  await links.first().click();
+  await expect(page.getByRole('article',{name:fresh[0].name,exact:true})).toBeVisible();
+  assert.deepEqual(browserWrites,expectedWrites,'navigating and reloading the library tree or reader never writes');
+  assert.deepEqual(ids(await list()),ids(fresh));
+  console.log('Chrome notion reorder: keyboard draft, cancellation, stale conflict recovery, exact persisted order in scoped tree and reader after reload, zero navigation writes.');
 }finally{await session.close();await browser.close();}
