@@ -64,7 +64,7 @@ try{
   await results.getByRole('button',{name:'Ouvrir '+notion.name+' (Notion)'}).click();
   const opened=page.getByRole('region',{name:'Notions de la section « '+section.name+' »'});
   await expect(opened.getByRole('button',{name:'Masquer l’éditeur'})).toBeVisible();
-  await expect(opened.getByText(notion.name,{exact:true})).toBeFocused();
+  await expect(opened.locator('strong[tabindex="-1"]').filter({hasText:notion.name})).toBeFocused();
 
   await select.selectOption(crime.id);
   await expect(panel.getByText(/Tag actif.*Qualification juridique/)).toBeVisible();
