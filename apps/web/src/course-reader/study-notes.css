@@ -1,0 +1,8 @@
+.study-notes { margin-block:1.25rem 0; border-top:1px solid var(--line); padding-block-start:.9rem; }
+.study-notes summary { cursor:pointer; font-weight:650; }
+.study-notes-form,.study-note { display:grid; gap:.45rem; margin-block:.6rem; }
+.course-reader .study-notes-list { list-style:none; padding:0; }
+.study-note { padding:.65rem; border:1px solid var(--line); border-radius:var(--radius-control); }
+.study-notes textarea,.study-notes select { width:100%; min-width:0; box-sizing:border-box; border:1px solid var(--line); border-radius:var(--radius-control); padding:.5rem; }
+.study-notes textarea { resize:vertical; }
+.study-note-status { display:flex; flex-wrap:wrap; gap:.5rem; color:var(--muted); font-size:.86rem; }

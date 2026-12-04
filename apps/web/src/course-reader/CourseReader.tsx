@@ -5,6 +5,7 @@ import { listNotions,safeSourceUrl,sourceLabels,type Notion,type NotionBlock } f
 import { targetLevels } from '../domains/course-model';
 import { markAsRead,orderedTree,readCourse,selectionPath,type ReaderScope,type ReaderSearch,type ReadingTarget } from './model';
 import './reader.css';
+import {StudyNotesPanel} from './StudyNotesPanel';
 
 export const courseReaderRoute='/domains/$domainId/courses/$courseId/read' as const;
 const editorRoute='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId' as const;
@@ -80,6 +81,7 @@ function ReadNotion({notion,scope,sectionId,focus}:{notion:Notion;scope:ReaderSc
       {!focus&&<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,focus:true}}>Se concentrer sur cette notion</ReaderLink>}
       <ReadingMark key={notion.id} target={{...scope,kind:'notion',sectionId,notionId:notion.id}}/>
     </div>
+    <StudyNotesPanel key={notion.id} target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name}/>
   </article>;
 }
 
@@ -140,6 +142,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
               {entry.goal&&<p><strong>Objectif d’apprentissage :</strong> {entry.goal}</p>}
               {tree.length===0?<p>Ce cours ne contient encore aucun module.</p>:<p>Choisis un élément dans le sommaire pour lire le cours.</p>}
               <ReadingMark target={{...stableScope,kind:'course'}}/>
+              <StudyNotesPanel key={entry.id} target={{...stableScope,kind:'course',id:entry.id}} title={entry.name}/>
             </>}
             {active&&!item&&<p role="alert">Cet élément n’est plus disponible dans ce cours. Choisis un élément dans le sommaire.</p>}
             {item&&<>
@@ -148,6 +151,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
               {item.goal&&<p><strong>Objectif :</strong> {item.goal}</p>}
               {path.length>1&&<p><ReaderLink scope={stableScope} search={nodeSearch(path[path.length-2])}>Retour à {path[path.length-2].name}</ReaderLink></p>}
               {!sectionId&&<p>{nodes.some(node=>node.parentId===item.id)?'Choisis un élément enfant dans le sommaire.':item.kind==='module'?'Ce module ne contient encore aucun chapitre.':'Ce chapitre ne contient encore aucune section.'}</p>}
+              {!selection.notion&&item.kind!=='module'&&<StudyNotesPanel key={item.id} target={{...stableScope,kind:item.kind,id:item.id}} title={item.name}/>}
               {sectionId&&<>
                 {notions.state==='error'&&<p role="alert">{notions.message} <button type="button" onClick={()=>setReloadSection(n=>n+1)}>Recharger les notions</button></p>}
                 {notions.state!=='error'&&!items&&<p role="status">Chargement des notions…</p>}
