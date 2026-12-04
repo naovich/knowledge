@@ -52,8 +52,10 @@ try{
  const webPort=web.httpServer.address().port;
  opts.webPort=webPort;
  const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode,KNOWLEDGE_TEST_READER_LINK:'1'};
- const scenarios=['tests/acceptance.mjs'];
- if(process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs','tests/tag-filter.mjs','tests/tag-merge.mjs','tests/source-attachments.mjs','tests/workspace.mjs','tests/library-tree.mjs','tests/course-reader.mjs','tests/learning-activity.mjs','tests/study-notes.mjs','tests/summary.mjs');
+ const selection=process.env.KNOWLEDGE_ACCEPTANCE_SCENARIO??'all';
+ if(!['all','dashboard'].includes(selection))throw Error('Unknown Knowledge acceptance scenario.');
+ const scenarios=selection==='dashboard'?['tests/dashboard.mjs']:['tests/acceptance.mjs'];
+ if(selection==='all'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs','tests/tag-filter.mjs','tests/tag-merge.mjs','tests/source-attachments.mjs','tests/workspace.mjs','tests/library-tree.mjs','tests/course-reader.mjs','tests/learning-activity.mjs','tests/study-notes.mjs','tests/summary.mjs','tests/study-card.mjs','tests/media-web.mjs');
  for(const scenario of scenarios){
    runner=spawn(process.execPath,[join(project,scenario)],{cwd:project,stdio:'inherit',env});
    const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});

@@ -38,6 +38,7 @@ try{
       assert(body.includes('name="file"')&&body.includes('name="context"')&&body.includes(context));
       return route.fulfill({status:201,json:{source:path.endsWith('/audio')?audio:video}});
     }
+    if(path.endsWith("/summary"))return route.fulfill({json:{enabled:false,mode:null,canSummarize:false,reason:"disabled",summary:null}});
     if(path.endsWith("/attachments"))return route.fulfill({json:{attachments:[]}});
     if(path.endsWith("/attachment-candidates"))return route.fulfill({json:{targets:[]}});
 
