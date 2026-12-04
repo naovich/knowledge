@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises';
 
 import { ApiError, docxMime, type Source } from './model.ts';
 import { handleWorkspaceRequest, makeWorkspaceStore } from './workspace.ts';
+import { handleLearningActivityRequest, makeLearningActivityStore } from './learning-activity.ts';
 import { makeSourceStore } from './storage.ts';
 import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { handleCourseRequest, makeCourseStore } from './courses.ts';
@@ -150,6 +151,10 @@ export async function makeApi(config: ApiConfig) {
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const attachments = await makeSourceAttachmentStore(config.dataDir, { domains, courses, structure: courseStructure, notions, sources: store });
+  const learningActivity = await makeLearningActivityStore(config.dataDir, async target => {
+    if (target.kind === 'course') return await courses.get(target.domainId, target.courseId);
+    return await notions.get(target.domainId, target.courseId, target.sectionId, target.notionId);
+  });
   const tags = await makeTagStore(config.dataDir, async target => {
     if (target.kind === 'domain') return await domains.get(target.id);
     if (target.kind === 'course') {
@@ -215,6 +220,7 @@ export async function makeApi(config: ApiConfig) {
       if (await handleCourseStructureRequest(req, res, courseStructure)) return;
       if (await handleCourseRequest(req, res, courses)) return;
       if (await handleWorkspaceRequest(req, res, workspace)) return;
+      if (await handleLearningActivityRequest(req, res, learningActivity)) return;
       if (await handleDomainRequest(req, res, domains)) return;
       const target = req.url ?? '';
       if (req.method === 'GET' && target === '/api/health') {
