@@ -30,6 +30,14 @@ export function makeS1Stub(){
         bytes=Buffer.from(await form.get('file').arrayBuffer());
       }else if(type.startsWith('application/json')){
         ({source,options}=await response.json());
+        if(source?.kind==='text'&&typeof source.text==='string'){
+          if(!source.text.trim()||!['fullText','blocks'].every(x=>options?.outputs?.includes(x)))
+            return send(422,{error:'unexpected S1 text fixture contract'});
+          const fullText=source.text.replace(/\r\n?/g,'\n').trim();
+          return send(200,{documentId:'abcdef1234567890',sourceKind:'text',fullText,fullTextFormat:'plain',
+            blocks:[{blockId:'b0001',order:1,kind:'paragraph',fullTextRange:{start:0,end:fullText.length,unit:'character',format:'plain'}}],
+            tableOfContents:[],processingLimits:[]});
+        }
         bytes=Buffer.from(source?.bytes??'','base64');
       }
       if(!bytes?.equals(makePdf())||source?.kind!=='file'||source.mimeType!=='application/pdf'||typeof source.filename!=='string'||
