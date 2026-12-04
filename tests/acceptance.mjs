@@ -13,7 +13,7 @@ const web=loopback(process.env.KNOWLEDGE_ORIGIN??'http://127.0.0.1:5173');
 const api=loopback(process.env.KNOWLEDGE_API_ORIGIN??'http://127.0.0.1:4320');
 const runType=process.env.KNOWLEDGE_ACCEPTANCE_MODE??'native';
 assert(['native','edge'].includes(runType),'KNOWLEDGE_ACCEPTANCE_MODE must be native or edge.');
-const runId=randomUUID().slice(0,8), contextName='Cours synthétique '+runId;
+const runId=randomUUID().slice(0,8), contextName='Cours synthétique '+runId+' '+'.'.repeat(160);
 const pdf=makePdf();
 const timeout=Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000);
 const sourcePath='/api/sources';
