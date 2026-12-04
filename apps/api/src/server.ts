@@ -9,6 +9,7 @@ import { handleDashboardRequest, makeDashboard } from './dashboard.ts';
 import { handleWorkspaceRequest, makeWorkspaceStore } from './workspace.ts';
 import { handleLearningActivityRequest, makeLearningActivityStore } from './learning-activity.ts';
 import { makeBookStore } from './book.ts';
+import { handleBookCriticalAnnotations, makeBookCriticalAnnotationStore } from './book-critical-annotations.ts';
 import { handleBookManualStudy, makeBookManualStudyStore } from './book-manual-study.ts';
 import { makeSourceStore } from './storage.ts';
 import { handleDomainRequest, makeDomainStore } from './domains.ts';
@@ -185,6 +186,7 @@ export type ApiConfig = {
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
   const books = await makeBookStore(config.dataDir, store);
+  const bookCriticalAnnotations = await makeBookCriticalAnnotationStore(config.dataDir, books);
   const bookManualStudy = await makeBookManualStudyStore(config.dataDir, books);
   const summaryOptions={port:config.s2Port,mode:config.s2Mode,timeoutMs:config.s2TimeoutMs,guard:makeS2RequestGuard()};
   const summaries = await makeSummaryStore(config.dataDir, store, summaryOptions);
@@ -262,6 +264,16 @@ export async function makeApi(config: ApiConfig) {
   const summaryReservations=makeSummarySourceReservations(id=>jobs.has(id));
   const bookNotionReservations=new Set<string>();
   let uploads = 0;
+
+  async function withBookStudySource<T>(sourceId: string, run: () => Promise<T>): Promise<T> {
+    if (jobs.has(sourceId))
+      throw new ApiError(409, 'STALE_BOOK_VERSION', 'Une nouvelle préparation de ce livre est en cours. Recharge les passages après sa fin.');
+    if (bookNotionReservations.has(sourceId) || bookNotionReservations.size >= 2)
+      throw new ApiError(409, 'BOOK_INTEGRATION_BUSY', 'Une modification de livre est déjà en cours. Réessaie ensuite.');
+    bookNotionReservations.add(sourceId);
+    try { return await run(); }
+    finally { bookNotionReservations.delete(sourceId); }
+  }
 
   async function prepare(source: Source) {
     summaryReservations.assertCanPrepare(source.id);
@@ -443,15 +455,15 @@ export async function makeApi(config: ApiConfig) {
           new ApiError(413, 'MANUAL_STUDY_BODY_TOO_LARGE', 'Le parcours ciblé dépasse la taille maximale.'));
         try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
         catch { throw new ApiError(400, 'INVALID_MANUAL_STUDY', 'Le parcours ciblé n’est pas un JSON valide.'); }
-      }, async (sourceId, run) => {
-        if (jobs.has(sourceId))
-          throw new ApiError(409, 'STALE_BOOK_VERSION', 'Une nouvelle préparation de ce livre est en cours. Recharge les passages après sa fin.');
-        if (bookNotionReservations.has(sourceId) || bookNotionReservations.size >= 2)
-          throw new ApiError(409, 'BOOK_INTEGRATION_BUSY', 'Une modification de livre est déjà en cours. Réessaie ensuite.');
-        bookNotionReservations.add(sourceId);
-        try { return await run(); }
-        finally { bookNotionReservations.delete(sourceId); }
-      })) return;
+      }, withBookStudySource)) return;
+      if (await handleBookCriticalAnnotations(req, res, bookCriticalAnnotations, async request => {
+        if (!/^application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/i.test(request.headers['content-type'] ?? ''))
+          throw new ApiError(415, 'JSON_REQUIRED', 'Envoie l’annotation au format JSON UTF-8.');
+        const bytes = await bodyBuffer(request, 32 * 1024, () =>
+          new ApiError(413, 'BOOK_ANNOTATION_BODY_TOO_LARGE', 'L’annotation dépasse la taille maximale.'));
+        try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+        catch { throw new ApiError(400, 'INVALID_BOOK_CRITICAL_ANNOTATION', 'L’annotation n’est pas un JSON valide.'); }
+      }, withBookStudySource)) return;
       const bookNotionMatch=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/notions$/.exec(target);
       if(bookNotionMatch&&req.method==='POST'){
         const bad=()=>new ApiError(400,'INVALID_BOOK_NOTION','Choisis un passage, une version et une section, puis donne un nom à la notion.');
