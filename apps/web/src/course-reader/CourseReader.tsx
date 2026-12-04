@@ -133,7 +133,12 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
       <span aria-hidden="true">›</span><span>{domain.name}</span>
       <span aria-hidden="true">›</span><ReaderLink scope={stableScope}>{entry.name}</ReaderLink>
       {path.map(step=><Fragment key={step.id}><span aria-hidden="true">›</span><ReaderLink scope={stableScope} search={nodeSearch(step)}>{step.name}</ReaderLink></Fragment>)}
+      {picked&&<><span aria-hidden="true">›</span><span aria-current="page">{picked.name}</span></>}
+
     </nav>
+    <p><Link to="/library-tree" search={{...stableScope,nodeId:item?.id,readNotion:picked?.id,readMode:focus?'focus':fiche?'fiche':undefined}}>
+      Consulter l’arbre de connaissance
+    </Link></p>
     {focus&&picked&&sectionId
       ?<><p className="course-reader-kicker">Mode focus</p><ReaderLink scope={stableScope} search={{section:sectionId,notion:picked.id}}>Quitter le mode focus</ReaderLink>
         <ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus/></>

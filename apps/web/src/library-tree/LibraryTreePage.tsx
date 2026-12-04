@@ -31,6 +31,7 @@ export function LibraryTreePage({scope}:{scope:Scope}){
   const title=root?.name??(contextual?'Vue contextuelle':'Arbre de la bibliothèque');
   const children=root?.children??tree?.roots??[];
   const parent=tree?.parentScope;
+  const resumed=root?.kind==='section'?root.children.find(node=>node.kind==='notion'&&node.id===scope.readNotion):undefined;
   return <section className="library-tree" aria-labelledby="titre-arbre">
     <header className="page-title">
       <p className="eyebrow"><span aria-hidden="true"/>{root?nodeLabels[root.kind]:contextual?'Contexte sélectionné':'Bibliothèque'}</p>
@@ -41,6 +42,17 @@ export function LibraryTreePage({scope}:{scope:Scope}){
       <nav className="reader-actions tree-actions" aria-label="Navigation de l’arbre">
         {parent&&<Link className="secondary" to="/library-tree" search={parent}>Revenir au niveau parent</Link>}
         {contextual&&<Link className="text-button" to="/library-tree" search={{}}>Voir l’arbre global</Link>}
+        {root?.courseId&&(resumed?
+          <Link className="primary" to="/domains/$domainId/courses/$courseId/read"
+            params={{domainId:root.domainId,courseId:root.courseId}}
+            search={{section:root.id,notion:resumed.id,...(scope.readMode?{[scope.readMode]:true}:{})}}>
+            Reprendre « {resumed.name} »
+          </Link>:
+          <Link className="secondary" to="/domains/$domainId/courses/$courseId/read"
+            params={{domainId:root.domainId,courseId:root.courseId}}
+            search={root.kind==='section'?{section:root.id}:root.kind==='course'?{}:{node:root.id}}>
+            Lire depuis ce niveau
+          </Link>)}
         <Link className="text-button" to="/domains">Gérer les domaines</Link>
       </nav>
       {error?<div className="notice notice-error"><p role="alert">{error}</p><button className="secondary" type="button" onClick={()=>setLoad(value=>value+1)}>Réessayer</button></div>
@@ -78,6 +90,10 @@ function TreeItem({node}:{node:TreeNode}){
             to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId" params={{
               domainId:node.domainId,courseId:node.courseId,sectionId:node.sectionId,notionId:node.id,
             }}>{node.name}</Link>:<span>{node.name}</span>}
+        {node.kind==='notion'&&node.courseId&&node.sectionId&&
+          <small><Link to="/domains/$domainId/courses/$courseId/read"
+            params={{domainId:node.domainId,courseId:node.courseId}}
+            search={{section:node.sectionId,notion:node.id}}>Lire « {node.name} »</Link></small>}
         {emptyLabel&&!hasChildren&&<small>{emptyLabel}</small>}
       </div>
       <span className="tree-kind">{kind}</span>

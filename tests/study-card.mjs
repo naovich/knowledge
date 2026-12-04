@@ -73,6 +73,14 @@ try{
   await expect(card.getByRole('region',{name:'Notes personnelles'})).toBeVisible();
   await page.reload();
   await expect(card.getByRole('region',{name:'Points clés'})).toContainText('Énoncé enregistré à étudier.');
+  await page.getByRole('link',{name:'Consulter l’arbre de connaissance'}).click();
+  await expect(page.getByRole('heading',{name:section.name,level:1})).toBeVisible();
+  assert.equal(new URL(page.url()).searchParams.get('nodeId'),section.id);
+  await expect(page.getByRole('link',{name:'Revenir au niveau parent'})).toBeVisible();
+  await page.getByRole('link',{name:'Reprendre « '+notion.name+' »'}).click();
+  await expect(page).toHaveURL(web+reader+'?'+search(notion.id,'fiche'));
+  await expect(card.getByRole('region',{name:'Points clés'})).toContainText('Énoncé enregistré à étudier.');
+
   await card.getByRole('link',{name:'Retour à la lecture de cette notion'}).click();
   await expect(page).toHaveURL(web+reader+'?'+search(notion.id));
   await page.getByRole('link',{name:'Se concentrer sur cette notion'}).click();
