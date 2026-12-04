@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 import { makePdf, pdfPages } from './fixtures/pdf.mjs';
 
@@ -85,6 +86,39 @@ async function assertReady(page,source){
   await expect(page.getByText(/\bpage\s+2\b/i).first()).toBeVisible({timeout});
   await verifyOriginal(page,source.id);
 }
+async function wordChecks(browser){
+  const session=await newBrowserContext(browser);
+  try{
+    const page=await session.newPage();
+    await page.goto(web+'/sources');
+    await page.getByRole('button',{name:'Word (.docx)',exact:true}).click();
+    await expect(page.getByText('Pour un ancien fichier .doc',{exact:false})).toBeVisible({timeout});
+    const buffer=await readFile(new URL('./fixtures/office.docx',import.meta.url));
+    const mimeType='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const name='Exercice synthétique '+runId+'.docx';
+    await page.getByLabel('Fichier Word (.docx)').setInputFiles({name,mimeType,buffer});
+    await page.getByLabel('Contexte pédagogique').fill(contextName);
+    const pending=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath+'/docx'&&r.request().method()==='POST',{timeout});
+    await page.getByRole('button',{name:'Importer le document Word'}).click();
+    const response=await pending;
+    assert.equal(response.status(),201);
+    const {source}=await response.json();
+    assert.equal(source.kind,'docx'); assert.equal(source.status,'ready'); assert.equal(source.context,contextName);
+    await expect(page.getByRole('heading',{name,exact:true})).toBeVisible({timeout});
+    await expect(page.getByText(/ALTITUDE EXERCISE/).first()).toBeVisible({timeout});
+    const download=page.getByRole('link',{name:'Télécharger le document Word original'});
+    const original=new URL(await download.getAttribute('href'),web);
+    assert([web,api].includes(loopback(original.href)));
+    const fromApi=await fetch(original,{redirect:'error',signal:AbortSignal.timeout(timeout)});
+    assert.equal(fromApi.headers.get('content-type'),mimeType);
+    assert.deepEqual(Buffer.from(await fromApi.arrayBuffer()),buffer);
+    await page.reload();
+    await expect(page.getByRole('heading',{name:'Blocs et références'})).toBeVisible({timeout});
+    assert.deepEqual((await sourceById(source.id)).prepared,source.prepared);
+    console.log('Native: Word uploaded via Chrome, original unchanged including after reload, stable S1 blocks.');
+  }finally{await session.close();}
+}
+
 async function nativeChecks(browser){
   const session=await newBrowserContext(browser);
   const page=await session.newPage();
@@ -157,6 +191,6 @@ async function edgeChecks(browser){
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 try{
-  if(runType==='native')await nativeChecks(browser);
+  if(runType==='native'){await nativeChecks(browser);await wordChecks(browser);}
   else await edgeChecks(browser);
 }finally{await browser.close();}

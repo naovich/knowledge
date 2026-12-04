@@ -9,10 +9,13 @@ export type Prepared = {
   processingLimits?: { code: string; message: string; sourceRef?: PageRef }[];
 };
 
+export const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export type SourceKind = 'pdf' | 'text' | 'docx';
+
 export type Source = {
   id: string;
   filename: string;
-  kind?: 'pdf' | 'text';
+  kind?: SourceKind;
   title?: string;
   context: string;
   createdAt: string;

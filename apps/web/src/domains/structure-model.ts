@@ -3,7 +3,7 @@ import { domainRequest,maxDomainName } from './domain-model.ts';
 export const structureLabels={module:'Module',chapter:'Chapitre',section:'Section'} as const;
 export type StructureKind=keyof typeof structureLabels;
 export type StructureFields={name:string;description:string;goal:string};
-export type StructureNode=StructureFields&{id:string;parentId:string;kind:StructureKind;position:number};
+export type StructureNode=StructureFields&{id:string;parentId:string;kind:StructureKind;position:number;revision:number};
 export const nextStructureKind:Record<StructureKind,StructureKind|null>={module:'chapter',chapter:'section',section:null};
 
 export function orderedChildren(nodes:StructureNode[],parentId:string){

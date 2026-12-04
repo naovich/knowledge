@@ -14,7 +14,7 @@ export type PreparedDocument={
 export type Source={
   id:string;
   filename:string;
-  kind?:'pdf'|'text';
+  kind?:'pdf'|'text'|'docx';
   title?:string;
   context:string|null;
   createdAt:string;
@@ -77,11 +77,11 @@ async function requestSource(path:string,init?:RequestInit){
 export function readSource(id:string,signal:AbortSignal){
   return requestSource(sourcePath(id),{signal});
 }
-export function importPdf(pdf:File,context:string){
+export function importDocument(file:File,context:string,mode:'pdf'|'docx'){
   const data=new FormData();
-  data.set('file',pdf);
+  data.set('file',file);
   if(context)data.set('context',context);
-  return requestSource('/api/sources',{method:'POST',body:data});
+  return requestSource(mode==='docx'?'/api/sources/docx':'/api/sources',{method:'POST',body:data});
 }
 export function importText(text:string,title:string,context:string){
   return requestSource('/api/sources/text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,...(title?{title}:{}),...(context?{context}:{})})});

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 
-import type { PageRef, Prepared, Source } from './model.ts';
+import { docxMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
 import { isBlockKind } from './prepared-schema.ts';
 import type { SourceStore } from './storage.ts';
 
@@ -38,10 +38,10 @@ async function readS1Json(response: Response): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export function projectPrepared(raw: unknown, kind: 'pdf' | 'text' = 'pdf'): Prepared {
+export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf'): Prepared {
   const row = object(raw);
-  if (!row || row.sourceKind !== (kind === 'pdf' ? 'file' : 'text') ||
-    (kind === 'pdf' && row.fileFormat !== 'pdf') || !Array.isArray(row.processingLimits))
+  if (!row || row.sourceKind !== (kind === 'text' ? 'text' : 'file') ||
+    (kind !== 'text' && row.fileFormat !== kind) || !Array.isArray(row.processingLimits))
     throw new Error('Contrat de préparation S1 non reconnu.');
   const fullText = typeof row.fullText === 'string' ? row.fullText : undefined;
   let normalizedSize = Buffer.byteLength(fullText ?? '');
@@ -61,7 +61,7 @@ export function projectPrepared(raw: unknown, kind: 'pdf' | 'text' = 'pdf'): Pre
     return [{
       blockId: block.blockId, text, ...(isBlockKind(block.kind) ? { kind: block.kind } : {}),
       ...(sourceRef ? { sourceRef } : {}),
-      ...(kind === 'text' && verifiedRange && range?.unit === 'character' && range.format === 'plain'
+      ...(kind !== 'pdf' && verifiedRange && range?.unit === 'character' && range.format === 'plain'
         ? { fullTextRange: { ...verifiedRange, unit: 'character' as const, format: 'plain' as const } }
         : {}),
     }];
@@ -84,7 +84,7 @@ export function projectPrepared(raw: unknown, kind: 'pdf' | 'text' = 'pdf'): Pre
     const sourceRef = ref(item.sourceRef);
     return [{ code: item.code, message: item.message, ...(sourceRef ? { sourceRef } : {}) }];
   });
-  const sourceMeta = kind === 'text' ? object(row.metadata) : null;
+  const sourceMeta = kind !== 'pdf' ? object(row.metadata) : null;
   const metadata = sourceMeta ? {
     ...(typeof sourceMeta.title === 'string' ? { title: sourceMeta.title } : {}),
     ...(integer(sourceMeta.wordCount) && sourceMeta.wordCount >= 0 ? { wordCount: sourceMeta.wordCount } : {}),
@@ -114,16 +114,18 @@ async function sendToS1(store: SourceStore, source: Source, port: number, timeou
       }),
     });
   }
-  const blob = await store.blob(source.id);
+  const blob = await store.blob(source);
+  const mimeType = source.kind === 'docx' ? docxMime : 'application/pdf';
+  const uploadName = source.kind === 'docx' ? 'source.docx' : 'source.pdf';
   const boundary = 'knowledge-' + randomBytes(18).toString('hex');
   const json = (name: string, value: object) =>
     '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n' +
     'Content-Type: application/json\r\n\r\n' + JSON.stringify(value) + '\r\n';
   const prefix = Buffer.from(
-    json('source', { kind: 'file', filename: source.filename, mimeType: 'application/pdf' }) +
+    json('source', { kind: 'file', filename: source.filename, mimeType }) +
     json('options', preparationOptions) +
-    '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="source.pdf"\r\n' +
-    'Content-Type: application/pdf\r\n\r\n',
+    '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + uploadName + '"\r\n' +
+    'Content-Type: ' + mimeType + '\r\n\r\n',
   );
   const suffix = Buffer.from('\r\n--' + boundary + '--\r\n');
   const body = Readable.toWeb(Readable.from((async function* () {
@@ -160,7 +162,7 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
   } catch {
     return {
       ...source, status: 'error',
-      error: 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':'Le PDF')+
+      error: 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':'Le PDF')+
         (source.prepared?' original et le dernier résultat sont conservés.':' original est conservé ; tu peux réessayer.'),
     };
   }

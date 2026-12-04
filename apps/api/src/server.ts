@@ -1,13 +1,16 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 
-import { ApiError, type Source } from './model.ts';
+import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
 import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { handleCourseRequest, makeCourseStore } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
+import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
+import { handleTagRequest, makeTagStore } from './tags.ts';
 import { prepareSource } from './s1.ts';
+import { isDocxContainer } from './docx.ts';
 
 const headerSlack = 64 * 1024;
 const defaultPdfSize = 25 * 1024 * 1024;
@@ -52,11 +55,14 @@ async function bodyBuffer(req: IncomingMessage, limit: number, oversize = tooLar
   });
 }
 
-async function readUpload(req: IncomingMessage, maxPdfBytes: number) {
+async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf' | 'docx') {
+  const limitError = kind === 'pdf' ? tooLarge : () => new ApiError(413, 'DOCX_TOO_LARGE', 'Le fichier Word dépasse la taille maximale autorisée.');
+  const invalid = () => kind === 'pdf' ? new ApiError(415, 'INVALID_PDF', 'Le fichier doit être un PDF avec un nom de fichier simple.') :
+    new ApiError(415, 'INVALID_DOCX', 'Choisis un document Word .docx valide. Les anciens fichiers .doc doivent être convertis en .docx.');
   const type = req.headers['content-type'] ?? '';
   if (!/^multipart\/form-data(?:;|$)/i.test(type) || type.length > 200)
-    throw new ApiError(415, 'MULTIPART_REQUIRED', 'Envoie le PDF avec un formulaire multipart.');
-  const body = await bodyBuffer(req, maxPdfBytes + headerSlack);
+    throw new ApiError(415, 'MULTIPART_REQUIRED', 'Envoie le fichier avec un formulaire multipart.');
+  const body = await bodyBuffer(req, maxPdfBytes + headerSlack, limitError);
   let form: FormData;
   try {
     form = await new Response(new Uint8Array(body), { headers: { 'content-type': type } }).formData();
@@ -71,13 +77,16 @@ async function readUpload(req: IncomingMessage, maxPdfBytes: number) {
   if (context !== null && (typeof context !== 'string' || context.length > contextLimit))
     throw new ApiError(400, 'INVALID_CONTEXT', 'Le contexte doit être un texte de 2 000 caractères maximum.');
   if (typeof file === 'string' || !file)
-    throw new ApiError(400, 'PDF_REQUIRED', 'Sélectionne un fichier PDF.');
-  if (file.size > maxPdfBytes) throw tooLarge();
+    throw new ApiError(400, kind === 'pdf' ? 'PDF_REQUIRED' : 'DOCX_REQUIRED', 'Sélectionne un fichier non vide.');
+  if (file.size > maxPdfBytes) throw limitError();
   const filename = file.name.normalize('NFC');
-  if (!/\.pdf$/i.test(filename) || Buffer.byteLength(filename) > 180 || /[\u0000-\u001f\u007f/\\]/.test(filename) ||
-    !['application/pdf', 'application/octet-stream', ''].includes(file.type))
-    throw new ApiError(415, 'INVALID_PDF', 'Le fichier doit être un PDF avec un nom de fichier simple.');
+  if (!(kind === 'pdf' ? /\.pdf$/i : /\.docx$/i).test(filename) || Buffer.byteLength(filename) > 180 || /[\u0000-\u001f\u007f/\\]/.test(filename) ||
+    ![kind === 'pdf' ? 'application/pdf' : docxMime, 'application/octet-stream', ''].includes(file.type)) throw invalid();
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (kind === 'docx') {
+    if (!isDocxContainer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))) throw invalid();
+    return { filename, context: (context ?? '').trim(), bytes };
+  }
   const header = Buffer.from(bytes.subarray(0, 9)).toString('ascii');
   const tail = Buffer.from(bytes.subarray(-4096)).toString('latin1');
   if (!/^%PDF-[12]\.\d[\r\n]/.test(header) || !/%%EOF[\x00\t\n\f\r ]*$/.test(tail))
@@ -133,6 +142,21 @@ export async function makeApi(config: ApiConfig) {
     if (!section) throw new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
     return section;
   });
+  const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
+  const tags = await makeTagStore(config.dataDir, async target => {
+    if (target.kind === 'domain') return await domains.get(target.id);
+    if (target.kind === 'course') {
+      const course = (await courses.list(target.domainId)).find(item => item.id === target.id);
+      if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
+      return course;
+    }
+    if (target.kind === 'notion') return await notions.get(target.domainId, target.courseId, target.sectionId, target.id);
+    const node = (await courseStructure.list(target.domainId, target.courseId)).find(
+      item => item.id === target.id && item.kind === target.kind,
+    );
+    if (!node) throw new ApiError(404, 'TAG_TARGET_NOT_FOUND', 'Cet élément n’existe pas dans ce cours.');
+    return node;
+  });
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
@@ -170,6 +194,15 @@ export async function makeApi(config: ApiConfig) {
         req.headers['sec-fetch-site'] === 'cross-site' || req.headers.forwarded || req.headers['x-forwarded-host'])
         throw new ApiError(403, 'ORIGIN_DENIED', 'Cette API est réservée au pilote local.');
 
+      if (await handleNotionLinkRequest(req, res, notionLinks)) return;
+      if (await handleTagRequest(req, res, tags, async request => {
+        if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
+          throw new ApiError(415, 'JSON_REQUIRED', 'Envoie les informations du tag au format JSON.');
+        const bytes = await bodyBuffer(request, 32 * 1024, () =>
+          new ApiError(413, 'TAG_BODY_TOO_LARGE', 'Les informations du tag dépassent la taille maximale.'));
+        try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown; }
+        catch { throw new ApiError(400, 'INVALID_TAG_FIELDS', 'Les informations du tag ne sont pas un JSON valide.'); }
+      })) return;
       if (await handleNotionRequest(req, res, notions)) return;
       if (await handleCourseStructureRequest(req, res, courseStructure)) return;
       if (await handleCourseRequest(req, res, courses)) return;
@@ -183,7 +216,7 @@ export async function makeApi(config: ApiConfig) {
         sendJson(res, 200, await store.list());
         return;
       }
-      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text')) {
+      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx')) {
         if (uploads >= 2 || jobs.size >= 2)
           throw new ApiError(503, 'UPLOAD_BUSY', 'Deux imports sont déjà en cours. Tu peux réessayer.');
         uploads++;
@@ -193,8 +226,9 @@ export async function makeApi(config: ApiConfig) {
             const { bytes, context, title } = await readPastedText(req);
             source = await store.create('source.txt', context, bytes, { kind: 'text', title });
           } else {
-            const { filename, context, bytes } = await readUpload(req, maxPdfBytes);
-            source = await store.create(filename, context, bytes);
+            const kind = target.endsWith('/docx') ? 'docx' : 'pdf';
+            const { filename, context, bytes } = await readUpload(req, maxPdfBytes, kind);
+            source = await store.create(filename, context, bytes, kind === 'docx' ? { kind } : {});
           }
           // Keep the accepted PDF even if other retries fill the preparation slots meanwhile.
           const saved = jobs.size < 2 ? await prepare(source) : source;
@@ -232,11 +266,12 @@ export async function makeApi(config: ApiConfig) {
           try {
             const size = (await file.stat()).size;
             const isText = source.kind === 'text';
-            const defaultName = isText ? 'source.txt' : 'source.pdf';
+            const isDocx = source.kind === 'docx';
+            const defaultName = isText ? 'source.txt' : isDocx ? 'source.docx' : 'source.pdf';
             const name = encodeURIComponent(source.filename).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
             res.writeHead(200, {
-              'content-type': isText ? 'text/plain; charset=utf-8' : 'application/pdf', 'content-length': size,
-              'content-disposition': ['inline', 'filename="' + defaultName + '"', "filename*=UTF-8''" + name].join('; '),
+              'content-type': isText ? 'text/plain; charset=utf-8' : isDocx ? docxMime : 'application/pdf', 'content-length': size,
+              'content-disposition': [isDocx ? 'attachment' : 'inline', 'filename="' + defaultName + '"', "filename*=UTF-8''" + name].join('; '),
               'content-security-policy': "default-src 'none'; script-src 'none'; object-src 'none'",
             });
             await pipeline(file.createReadStream({ autoClose: false }), res);
