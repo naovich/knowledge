@@ -95,7 +95,8 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   const plan=await create(agenda,{target:target(fromBook.id),dueDate:'2027-01-03',reason:'objectif'},'plan');
   const stalePlan=await create(agenda,{target:target(inactive),dueDate:'2027-01-05',reason:'entretien'},'plan');
   const {plan:confirmed}=await result<{plan:{sessions:ReviewSession[]}}>(await request('POST',agenda+'/'+plan+'/session',
-    {expectedRevision:1,assessment:'again',nextDueDate:'2027-01-07'}),200);
+    {expectedRevision:1,assessment:'again',nextDueDate:'2027-01-07',responseNote:'  Rappel écrit par moi.  '}),200);
+  assert.equal(confirmed.sessions[0]?.responseNote,'Rappel écrit par moi.');
   const {plan:postponed}=await result<{plan:{adjustments:ReviewAdjustment[]}}>(await request('PATCH',agenda+'/'+plan,
     {expectedRevision:2,dueDate:'2027-01-14'}),200);
   const dbPath=join(root,'notions',domain+'-'+course+'-'+section+'.json');

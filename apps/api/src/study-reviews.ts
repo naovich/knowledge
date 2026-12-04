@@ -10,7 +10,7 @@ import type {NotionRef} from './notion-links.ts';
 const reasons=['objectif','echeance','entretien'] as const;
 type Reason=typeof reasons[number];
 type Assessment='again'|'recalled';
-export type ReviewSession={id:string;occurredAt:string;assessment:Assessment;nextDueDate:string};
+export type ReviewSession={id:string;occurredAt:string;assessment:Assessment;nextDueDate:string;responseNote?:string};
 export type ReviewAdjustment={id:string;occurredAt:string;previousDueDate:string;dueDate:string;atRevision:number};
 type Context={notionName:string;domainName:string;courseName:string;sectionName:string};
 type BasePlan=Context&{id:string;target:NotionRef;dueDate:string;reason:Reason;revision:number;createdAt:string;sessions:ReviewSession[]};
@@ -33,7 +33,12 @@ const target=(v:unknown):v is NotionRef=>record(v)&&keys(v,['domainId','courseId
   uuid(v.domainId)&&uuid(v.courseId)&&uuid(v.sectionId)&&uuid(v.notionId);
 const label=(v:unknown):v is string=>typeof v==='string'&&Boolean(v.trim())&&v.length<=250;
 const context=(v:unknown):v is Context=>record(v)&&label(v.notionName)&&label(v.domainName)&&label(v.courseName)&&label(v.sectionName);
-const session=(v:unknown):v is ReviewSession=>record(v)&&keys(v,['id','occurredAt','assessment','nextDueDate'])&&uuid(v.id)&&instant(v.occurredAt)&&outcome(v.assessment)&&date(v.nextDueDate);
+const note=(value:unknown):value is string=>typeof value==='string'&&value.length<=1500&&value.isWellFormed()&&
+  !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(value);
+const session=(v:unknown):v is ReviewSession=>record(v)&&
+  keys(v,Object.hasOwn(v,'responseNote')?['id','occurredAt','assessment','nextDueDate','responseNote']:['id','occurredAt','assessment','nextDueDate'])&&
+  uuid(v.id)&&instant(v.occurredAt)&&outcome(v.assessment)&&date(v.nextDueDate)&&
+  (!Object.hasOwn(v,'responseNote')||(note(v.responseNote)&&v.responseNote.length>0&&v.responseNote.trim()===v.responseNote));
 const adjustment=(v:unknown):v is ReviewAdjustment=>record(v)&&
   keys(v,['id','occurredAt','previousDueDate','dueDate','atRevision'])&&uuid(v.id)&&instant(v.occurredAt)&&
   date(v.previousDueDate)&&date(v.dueDate)&&v.dueDate>v.previousDueDate&&revision(v.atRevision)&&v.atRevision>=2;
@@ -147,9 +152,10 @@ export async function makeStudyReviewStore(root:string,resolveTarget:(target:Not
   return {
     resolveTarget:resolve,
     async history(limit:number) {
-      const window=historyWindow<ReviewSession&{planId:string;target:NotionRef;notionName:string}>(limit);
+      const window=historyWindow<Omit<ReviewSession,'responseNote'>&{planId:string;target:NotionRef;notionName:string}>(limit);
       for(const plan of await load()){
-        for(const row of plan.sessions)window.add({...row,planId:plan.id,target:plan.target,notionName:plan.notionName});
+        for(const {id,occurredAt,assessment,nextDueDate} of plan.sessions)
+          window.add({id,occurredAt,assessment,nextDueDate,planId:plan.id,target:plan.target,notionName:plan.notionName});
       }
       return {events:window.values,partial:false};
     },
@@ -197,9 +203,15 @@ export async function makeStudyReviewStore(root:string,resolveTarget:(target:Not
     },
     async complete(id:string,input:unknown):Promise<ReviewPlan> {
       if(!uuid(id))throw missing();
-      if(!record(input)||!keys(input,['expectedRevision','assessment','nextDueDate'])||!revision(input.expectedRevision)||
+      if(!record(input)||!keys(input,Object.hasOwn(input,'responseNote')?
+        ['expectedRevision','assessment','nextDueDate','responseNote']:['expectedRevision','assessment','nextDueDate'])||!revision(input.expectedRevision)||
         !outcome(input.assessment)||!date(input.nextDueDate))throw invalid('Indique ton rappel et la prochaine date de révision.');
       const {assessment,nextDueDate,expectedRevision}=input;
+      const rawNote=input.responseNote;
+      if(Object.hasOwn(input,'responseNote')&&!note(rawNote))
+        throw invalid('La note de réponse doit être un texte valide de 1 500 caractères maximum.');
+      const responseNote=typeof rawNote==='string'?rawNote.trim():'';
+
       return write(async plans=>{
         const index=plans.findIndex(row=>row.id===id);
         const plan=plans[index];
@@ -209,7 +221,8 @@ export async function makeStudyReviewStore(root:string,resolveTarget:(target:Not
         if(!labels)throw new ApiError(409,'STUDY_NOTION_NOT_FOUND','Cette notion n’est plus disponible à cet emplacement.');
         if(plan.sessions.length>=sessionsLimit)throw new ApiError(409,'STUDY_REVIEW_CAPACITY','L’historique de cette notion a atteint sa limite.');
         const next={...plan,...labels,revision:plan.revision+1,dueDate:nextDueDate,
-          sessions:[...plan.sessions,{id:randomUUID(),occurredAt:new Date().toISOString(),assessment,nextDueDate}]};
+          sessions:[...plan.sessions,{id:randomUUID(),occurredAt:new Date().toISOString(),assessment,nextDueDate,
+            ...(responseNote?{responseNote}:{})}]};
         plans[index]=next;
         return {value:contextValue(labels,next),changed:true};
       });

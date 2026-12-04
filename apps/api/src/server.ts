@@ -313,7 +313,8 @@ export async function makeApi(config: ApiConfig) {
       if (await handleStudyReviewRequest(req,res,studyReviews,async request=>{
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
           throw new ApiError(415,'JSON_REQUIRED','Envoie les choix de révision au format JSON.');
-        const bytes=await bodyBuffer(request,4096,()=>new ApiError(413,'STUDY_REVIEW_BODY_TOO_LARGE','La demande de révision est trop volumineuse.'));
+        const cap=/^\/api\/study-reviews\/[a-f0-9-]+\/session$/.test(request.url??'')?12*1024:4096;
+        const bytes=await bodyBuffer(request,cap,()=>new ApiError(413,'STUDY_REVIEW_BODY_TOO_LARGE','La demande de révision est trop volumineuse.'));
         try { return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as unknown; }
         catch { throw new ApiError(400,'INVALID_STUDY_REVIEW','Les choix de révision ne sont pas un JSON valide.'); }
       })) return;

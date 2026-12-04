@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import type {AddressInfo} from 'node:net';
 import test from 'node:test';
 import {makeApi} from '../src/server.ts';
-import {makeStudyReviewStore} from '../src/study-reviews.ts';
+import {makeStudyReviewStore,type ReviewSession} from '../src/study-reviews.ts';
 import {ApiError} from '../src/model.ts';
 
 const dir=()=>mkdtemp(join(tmpdir(),'knowledge-agenda-'));
@@ -84,8 +84,18 @@ test('validates actual notion scope in the local HTTP route and stays read-only 
     const {plan}=await call(endpoint,201,newPlan(current)) as {plan:{id:string;revision:number;notionName:string;sessions:unknown[]}};
     assert.equal(plan.notionName,notion.name);
     await call(endpoint,409,newPlan(current));
-    await call(endpoint+'/'+plan.id+'/session',400,{expectedRevision:1,assessment:'mastered',nextDueDate:'2028-03-01'});
-    await call(endpoint+'/'+plan.id+'/session',200,{expectedRevision:1,assessment:'recalled',nextDueDate:'2028-03-01'});
+    const session=endpoint+'/'+plan.id+'/session';
+    const fields={expectedRevision:1,assessment:'recalled',nextDueDate:'2028-03-01'};
+    await call(session,400,{...fields,assessment:'mastered'});
+    for(const responseNote of ['漢'.repeat(1501),'Avant\u0085Après','bad\ud800',null,42]){
+      const failure=await call(session,400,{...fields,responseNote}) as {error:{code:string}};
+      assert.equal(failure.error.code,'INVALID_STUDY_REVIEW');
+    }
+    const before=await call('/api/activity-history?kind=revision',200) as {events:unknown[]};
+    assert.deepEqual(before.events,[]);
+    const responseNote='漢'.repeat(1500);
+    const completed=await call(session,200,{...fields,responseNote}) as {plan:{sessions:ReviewSession[]}};
+    assert.equal(completed.plan.sessions[0]?.responseNote,responseNote);
     await call(endpoint+'/'+plan.id+'/session',409,{expectedRevision:1,assessment:'again',nextDueDate:'2028-03-04'});
     const updated=await call(endpoint+'/'+plan.id,200,{expectedRevision:2,dueDate:'2028-03-03'},'PATCH') as
       {plan:{dueDate:string;sessions:{nextDueDate:string}[];adjustments:unknown[]}};
@@ -93,6 +103,13 @@ test('validates actual notion scope in the local HTTP route and stays read-only 
     assert.equal(updated.plan.sessions.length,1);
     assert.equal(updated.plan.sessions[0]?.nextDueDate,'2028-03-01');
     assert.equal(updated.plan.adjustments.length,1);
+    const persisted=await call(endpoint,200) as {plans:{sessions:ReviewSession[]}[]};
+    assert.equal(persisted.plans[0]?.sessions[0]?.responseNote,responseNote);
+    const history=await call('/api/activity-history?kind=revision',200) as {events:{sessionId:string;responseNote?:string}[]};
+    assert.equal(history.events.length,1);
+    assert.equal(history.events[0]?.sessionId,completed.plan.sessions[0]?.id);
+    assert.equal(history.events[0]?.responseNote,undefined);
+    assert(!JSON.stringify(await call('/api/dashboard',200)).includes(responseNote));
     await call(endpoint+'/'+plan.id,409,{expectedRevision:2,dueDate:'2028-03-04'},'PATCH');
     await call(endpoint+'/'+plan.id,404,{expectedRevision:3,dueDate:'2028-03-04'});
 
@@ -164,5 +181,29 @@ test('postponement preserves prior calendar evidence, migrates v1 only on change
     assert.deepEqual((await (await makeStudyReviewStore(data,resolve)).list())[0],second);
     active=false;
     await assert.rejects(b.postpone(v1.id,{expectedRevision:5,dueDate:'2028-03-13'}),{status:409,code:'STUDY_NOTION_NOT_FOUND'});
+  } finally {await rm(data,{recursive:true,force:true});}
+});
+
+test('private response notes trim canonical text, omit blank notes and reject malformed stored values',async()=>{
+  const data=await dir();
+  const resolve=async()=>names;
+  try {
+    let store=await makeStudyReviewStore(data,resolve);
+    const plan=await store.create(newPlan());
+    const first=await store.complete(plan.id,{expectedRevision:1,assessment:'again',nextDueDate:'2028-03-01',
+      responseNote:' \t  Souvenir 🌱\nDétail\t utile\r\n '});
+    const body='Souvenir 🌱\nDétail\t utile';
+    assert.equal(first.sessions[0]?.responseNote,body);
+    const second=await store.complete(plan.id,{expectedRevision:2,assessment:'recalled',nextDueDate:'2028-03-03',responseNote:'\r\n\t   '});
+    assert.equal(Object.hasOwn(second.sessions[1]!,'responseNote'),false);
+    store=await makeStudyReviewStore(data,resolve);
+    assert.deepEqual((await store.list())[0]?.sessions,second.sessions);
+    assert(!JSON.stringify(await store.history(10)).includes('Souvenir'));
+    assert.equal((await store.history(10)).events.length,2);
+    const path=join(data,'study-reviews','plans.json');
+    const corrupted=JSON.parse(await readFile(path,'utf8'));
+    corrupted.plans[0].sessions[0].responseNote=' Untrimmed';
+    await writeFile(path,JSON.stringify(corrupted));
+    await assert.rejects(store.list(),{code:'STUDY_REVIEWS_UNREADABLE'});
   } finally {await rm(data,{recursive:true,force:true});}
 });

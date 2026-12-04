@@ -141,7 +141,8 @@ async function generate(stores:Stores,createdAt:string){
   for(const review of await stores.reviews.list()){
     if(!review.available||!activeNotions.has(targetKey(review.target)))continue;
     if(rows++)archive.append(',');
-    const sessions=review.sessions.map(({id,occurredAt,assessment,nextDueDate})=>({id,occurredAt,assessment,nextDueDate}));
+    const sessions=review.sessions.map(({id,occurredAt,assessment,nextDueDate,responseNote})=>
+      ({id,occurredAt,assessment,nextDueDate,...(responseNote!==undefined?{responseNote}:{})}));
     const adjustments=review.adjustments.map(({id,occurredAt,previousDueDate,dueDate,atRevision})=>
       ({id,occurredAt,previousDueDate,dueDate,atRevision}));
     archive.row({id:review.id,target:notionTarget(review.target),dueDate:review.dueDate,reason:review.reason,
