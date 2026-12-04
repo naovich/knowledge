@@ -62,7 +62,7 @@ export function LearningActivityPage({filter}:{filter:ActivityFilter}){
       <p className="eyebrow"><span aria-hidden="true"/>Espace d’apprentissage</p>
       <h1 id="learning-activity-title">Historique d’activité</h1>
       <p>Retrouve tes lectures explicitement consignées, tes créations de notes et tes imports de sources. Ouvrir une page ne crée pas d’entrée.</p>
-      <p>Le texte des sources et le contenu des notes n’apparaissent pas ici. Les évaluations et les révisions ne sont pas encore suivies dans ce pilote.</p>
+      <p>Le texte des sources et le contenu des notes n’apparaissent pas ici. Les évaluations et les révisions ne sont pas encore suivies dans cet historique.</p>
     </header>
     <section className="panel activity-panel" aria-labelledby="recent-reading-title">
       <h2 id="recent-reading-title">{kind==='reading'?'Lectures enregistrées':kind?filterLabels[kind]:'Activités récentes'}</h2>
