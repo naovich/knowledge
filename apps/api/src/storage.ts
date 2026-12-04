@@ -52,7 +52,7 @@ export async function makeSourceStore(root: string) {
         catch { unavailableCount++; }
       }
       sources.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-      return { sources, unavailableCount };
+      return { sources, ...(unavailableCount ? { unavailableCount } : {}) };
     },
     async create(filename: string, context: string, bytes: Uint8Array): Promise<Source> {
       const source: Source = {
