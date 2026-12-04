@@ -136,7 +136,7 @@ try{
   assert.equal(downloads,1);assert.deepEqual(writes,['POST /api/data-export']);
   assert.deepEqual(await request(root+'/manual-study'),study);
   assert.deepEqual((await request(root)).book.progress,{completed:0,total:2});
-  console.log('Chrome 390px : export JSON explicite du livre, notes versionnées non réaffectées, étude manuelle et originaux exclus.');
+  console.log('Chrome 390px : export JSON explicite du livre, notes versionnées non réaffectées, étude manuelle incluse et originaux exclus.');
 }finally{
   await browser?.close();
   await web?.close();
