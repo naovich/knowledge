@@ -53,3 +53,7 @@
 .knowledge-content-tags select { max-width:100%; min-width:0; }
 .knowledge-tag-name { display:inline-flex; align-items:center; gap:.45rem; overflow-wrap:anywhere; }
 .knowledge-tag-swatch { flex:none; width:.75rem; height:.75rem; border-radius:50%; border:1px solid currentColor; }
+.tag-filter { margin-block:.8rem; }
+.tag-filter select { max-width:100%; min-width:0; }
+.tag-filter li { padding:.65rem; border:1px solid currentColor; border-radius:.4rem; overflow-wrap:anywhere; }
+.tag-usage { margin:.25rem 0 0; }

@@ -1,9 +1,10 @@
+import {TagFilter,usageCount} from './TagFilter';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {listCourses,type Course} from './course-model';
 import {DomainApiError,type Domain} from './domain-model';
 import {
-  associationPath,availableScopes,changeAssociation,createTag,deleteTag,listAssociations,listTags,normalizedTag,tagDescription,updateTag,
-  type ScopeNames,type Tag,type TagAssociations as Associations,type TagFields,type TagScope,type TagTarget,
+  associationPath,availableScopes,changeAssociation,createTag,deleteTag,listAssociations,tagCatalog,normalizedTag,tagDescription,updateTag,
+  type ScopeNames,type Tag,type TagAssociations as Associations,type TagFields,type TagScope,type TagTarget,type TagUsage,
 } from './tag-model';
 
 const eventName='knowledge-tags-updated';
@@ -45,6 +46,7 @@ function TagName({tag,names}:{tag:Tag;names?:ScopeNames}){
 
 export function TagLibrary({domains}:{domains:Domain[]}){
   const id=useId(),[open,setOpen]=useState(false),[reload,retry]=useState(0),[tags,setTags]=useState<Tag[]|null>(null);
+  const [usage,setUsage]=useState<Record<string,TagUsage>>({});
   const [creating,begin]=useState(false),[selected,select]=useState<Tag|null>(null),[confirm,ask]=useState<Tag|null>(null);
   const [scope,setScope]=useState<TagScope['kind']>('global'),[domainId,setDomainId]=useState(''),[courseId,setCourseId]=useState('');
   const [courses,setCourses]=useState<Record<string,Course[]>>({}),[courseError,setCourseError]=useState('');
@@ -54,12 +56,13 @@ export function TagLibrary({domains}:{domains:Domain[]}){
   useEffect(()=>{
     const update=()=>retry(x=>x+1);
     window.addEventListener(eventName,update);
-    return ()=>window.removeEventListener(eventName,update);
+    window.addEventListener('focus',update);
+    return ()=>{window.removeEventListener(eventName,update);window.removeEventListener('focus',update);};
   },[]);
   useEffect(()=>{
     if(!open)return;
     const c=new AbortController();
-    void listTags(c.signal).then(result=>{if(!c.signal.aborted)setTags(result);})
+    void tagCatalog(c.signal).then(result=>{if(!c.signal.aborted){setTags(result.tags);setUsage(result.usage??{});}})
       .catch(cause=>{if(!c.signal.aborted)setError(fail(cause));});
     return ()=>c.abort();
   },[open,reload]);
@@ -129,9 +132,13 @@ export function TagLibrary({domains}:{domains:Domain[]}){
       {!tags&&!error&&<p role="status">Chargement des tags…</p>}
       {error&&!creating&&!selected&&!confirm&&<p role="alert" className="domains-error">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
+      {tags&&<TagFilter tags={tags} usage={usage} names={names} serial={reload}/>}
       {tags?.length===0&&<p>Aucun tag pour le moment.</p>}
       {!!tags?.length&&<ul className="domains-list" aria-label="Tags existants">{tags.map(tag=><li key={tag.id} className="tag-library-item">
-        <TagName tag={tag} names={names}/>
+        <div><TagName tag={tag} names={names}/>
+          {usage[tag.id]&&<p className="tag-usage">{usageCount(usage[tag.id].count)}
+            {usage[tag.id].examples.length>0&&' · '+usage[tag.id].examples.map(example=>example.name).join(', ')}</p>}
+        </div>
         <div className="domains-actions">
           <button type="button" aria-label={'Modifier '+tagDescription(tag,names)} disabled={busy} onClick={()=>{reset();select(tag);}}>Modifier</button>
           <button type="button" aria-label={'Supprimer '+tagDescription(tag,names)} disabled={busy} onClick={()=>{reset();ask(tag);}}>Supprimer</button>
@@ -209,7 +216,7 @@ export function ContentTags({target,names}:{target:TagTarget;names?:ScopeNames})
         else setError(fail(cause));
       }
     }finally{
-      if(made&&!c.signal.aborted)publish();
+      if(!c.signal.aborted&&(made||tag))publish();
       if(request.current===c){request.current=null;if(!c.signal.aborted)setBusy(false);}
     }
   }

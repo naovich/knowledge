@@ -1,4 +1,5 @@
 import {TargetAttachmentsPanel} from '../source-attachments/Panels';
+import {TagTargetTitle,useTagNavigation} from './TagNavigation';
 import {ContentTags} from './TagPanels';
 import { useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent } from 'react';
 import { DomainApiError } from './domain-model';
@@ -14,6 +15,12 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[loadError,setLoadError]=useState(''),[notice,setNotice]=useState('');
   const [opened,setOpened]=useState<string|null>(null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
   const request=useRef<AbortController|null>(null),nameInput=useRef<HTMLInputElement|null>(null);
+  const tagged=useTagNavigation()?.target;
+  useEffect(()=>{
+    if(tagged?.kind==='notion'&&tagged.context.section?.id===sectionId){
+      setOpened(tagged.id);setVisited(current=>new Set([...current,tagged.id]));
+    }
+  },[tagged,sectionId]);
   useEffect(()=>{
     const abort=new AbortController();
     void listNotions(scope,abort.signal)
@@ -58,7 +65,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
       {notions.length===0&&<p>Aucune notion dans cette section.</p>}
       {notions.length>0&&<ul className="domains-list" aria-label="Liste des notions">
         {notions.map(notion=><li key={notion.id} className="domains-card">
-          <p><strong>{notion.name}</strong></p>
+          <p><TagTargetTitle as="strong" kind="notion" id={notion.id}>{notion.name}</TagTargetTitle></p>
           <TargetAttachmentsPanel target={{kind:'notion',domainId,courseId,sectionId,id:notion.id}}/>
           <ContentTags target={{kind:'notion',id:notion.id,domainId,courseId,sectionId,label:notion.name}}/>
 

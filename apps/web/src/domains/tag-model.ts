@@ -57,3 +57,20 @@ export function listAssociations(target:TagTarget,signal:AbortSignal){
 export function changeAssociation(target:TagTarget,tag:Tag,attach:boolean,signal:AbortSignal){
   return domainRequest<TagAssociations>(associationPath(target,tag.id),signal,attach?'PUT':'DELETE');
 }
+
+export type NamedTagContext={id:string;name:string};
+export type TagContent={id:string;kind:TagTarget['kind'];name:string;context:{
+  domain:NamedTagContext;course?:NamedTagContext;module?:NamedTagContext;chapter?:NamedTagContext;section?:NamedTagContext;
+}};
+export type TagUsage={count:number;examples:TagContent[]};
+export type TagCatalog={tags:Tag[];usage?:Record<string,TagUsage>};
+export const contentKindName={domain:'Domaine',course:'Cours',module:'Module',chapter:'Chapitre',section:'Section',notion:'Notion'};
+export const contentBreadcrumb=(entry:TagContent)=>entry.kind==='domain'?'':[
+  entry.context.domain,entry.context.course,entry.context.module,entry.context.chapter,entry.context.section,
+].flatMap(level=>level?[level.name]:[]).join(' → ');
+export function tagCatalog(signal:AbortSignal){
+  return domainRequest<TagCatalog>('/api/tags',signal);
+}
+export function tagContents(id:string,signal:AbortSignal){
+  return domainRequest<{tag:Tag;contents:TagContent[]}>('/api/tags/'+encodeURIComponent(id)+'/contents',signal);
+}

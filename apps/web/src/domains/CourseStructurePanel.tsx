@@ -1,4 +1,5 @@
 import {TargetAttachmentsPanel} from '../source-attachments/Panels';
+import {TagTargetTitle,useTagNavigation} from './TagNavigation';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import {ContentTags} from './TagPanels';
 import { NotionPanel } from './NotionPanel';
@@ -18,6 +19,13 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   const [nodes,setNodes]=useState<StructureNode[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [sectionOpen,setSectionOpen]=useState<string|null>(null),[visitedSections,setVisitedSections]=useState<ReadonlySet<string>>(()=>new Set());
+  const tagged=useTagNavigation()?.target;
+  useEffect(()=>{
+    const section=tagged?.context.section?.id;
+    if(tagged?.kind==='notion'&&tagged.context.course?.id===courseId&&section){
+      setSectionOpen(section);setVisitedSections(current=>new Set([...current,section]));
+    }
+  },[tagged,courseId]);
   const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<ReadonlySet<string>>(()=>new Set());
   const [editor,setEditor]=useState<{kind:StructureKind;parentId:string;parentName:string}|null>(null);
   const [draft,setDraft]=useState<StructureFields>(blank),[attempted,setAttempted]=useState(false),[busy,setBusy]=useState(false);
@@ -115,7 +123,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
         const identity=label(node.kind)+' '+position+' : '+node.name;
         return <li key={node.id} className="domains-structure-node">
           <div className="domains-structure-summary">
-            <strong>{identity}</strong>
+            <TagTargetTitle as="strong" kind={node.kind} id={node.id}>{identity}</TagTargetTitle>
             <div className="domains-actions">
               <button type="button" disabled={busy||index===0} aria-label={'Monter '+identity} onClick={()=>void move(node,-1)}>Monter</button>
               <button type="button" disabled={busy||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}>Descendre</button>

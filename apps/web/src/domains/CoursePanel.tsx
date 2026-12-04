@@ -1,5 +1,6 @@
 import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import {RelationMapLink} from '../maps/RelationMap';
+import {TagTargetTitle,useTagNavigation} from './TagNavigation';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent } from 'react';
 import { HierarchyEditor } from './HierarchyEditor';
 import type { EditableElement } from './element-edit-model';
@@ -14,6 +15,13 @@ const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible 
 export function CoursePanel({domainId,domainName}:{domainId:string;domainName:string}){
   const id=useId();
   const [structure,setStructure]=useState<string|null>(null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
+  const tagged=useTagNavigation()?.target;
+  useEffect(()=>{
+    const targetCourse=tagged?.context.course?.id;
+    if(tagged?.context.domain.id===domainId&&targetCourse&&tagged.kind!=='course'){
+      setVisited(current=>new Set([...current,targetCourse]));setStructure(targetCourse);
+    }
+  },[tagged,domainId]);
   const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<ReadonlySet<string>>(()=>new Set());
   const [courses,setCourses]=useState<Course[]>([]),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
   const [reload,setReload]=useState(0),[forming,setForming]=useState(false),[busy,setBusy]=useState(false);
@@ -73,7 +81,7 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
       {courses.length===0&&<p>Aucun cours dans ce domaine.</p>}
       {courses.length>0&&<ul className="domains-list" aria-label="Liste des cours">
         {courses.map(course=><li key={course.id} className="domains-card">
-          <h4>{course.name}</h4>
+          <TagTargetTitle as="h4" kind="course" id={course.id}>{course.name}</TagTargetTitle>
           <TargetAttachmentsPanel target={{kind:'course',domainId,courseId:course.id,id:course.id}}/>
           <ContentTags target={{kind:'course',id:course.id,domainId,label:course.name}} names={{courses:{[course.id]:course.name},domains:{[domainId]:domainName}}}/>
           <RelationMapLink scope={{domainId,courseId:course.id}}/>

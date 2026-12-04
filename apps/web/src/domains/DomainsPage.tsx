@@ -1,4 +1,5 @@
 import {RelationMapLink} from '../maps/RelationMap';
+import {TagNavigationProvider,TagTargetTitle,useTagNavigation} from './TagNavigation';
 import {ContentTags,TagLibrary} from './TagPanels';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
 import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,rebaseFields,saveDomain } from './domain-model';
@@ -94,6 +95,10 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
   domain:Domain;onUpdated:(domain:Domain)=>void;initialOpen?:boolean;
 }){
   const [open,setOpen]=useState(initialOpen),[visited,setVisited]=useState(initialOpen);
+  const tagged=useTagNavigation()?.target;
+  useEffect(()=>{
+    if(tagged?.context.domain.id===domain.id&&tagged.kind!=='domain'){setOpen(true);setVisited(true);}
+  },[tagged,domain.id]);
   const [saved,setSaved]=useState(domain);
   const [draft,setDraft]=useState<DomainFields>(()=>fieldsOf(domain));
   const [lastName,setLastName]=useState(domain.name);
@@ -154,7 +159,7 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
   const status=phase==='saving'?'Enregistrement…':phase==='error'?'Non enregistré.':
     phase==='conflict'?'Conflit : tes modifications ne sont pas enregistrées.':dirty?'Modifications à enregistrer…':'Enregistré.';
   return <article className="domains-card">
-    <h2>{lastName}</h2>
+    <TagTargetTitle as="h2" kind="domain" id={domain.id}>{lastName}</TagTargetTitle>
     {!open&&<><p>{saved.description||'Aucune description.'}</p>{saved.goal&&<p><strong>Objectif :</strong> {saved.goal}</p>}</>}
     <div className="domains-actions">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={()=>{setVisited(true);setOpen(value=>!value);}}>
@@ -211,7 +216,7 @@ export function DomainsPage(){
     setDomains(current=>[...current.filter(item=>item.id!==domain.id),domain]);
     setCreated(domain.id);setCreating(false);setNotice('Domaine « '+domain.name+' » créé.');
   },[]);
-  return <section className="domains-page" aria-labelledby="knowledge-domains-title">
+  return <TagNavigationProvider><section className="domains-page" aria-labelledby="knowledge-domains-title">
     <header className="domains-header">
       <div><h1 id="knowledge-domains-title">Domaines de la bibliothèque</h1>
         <p>Regroupe tes cours autour de grands sujets d’apprentissage.</p></div>
@@ -227,6 +232,6 @@ export function DomainsPage(){
     {domains.length>0&&<ul className="domains-list" aria-label="Liste des domaines">
       {domains.map(domain=><li key={domain.id}><DomainCard domain={domain} onUpdated={updated} initialOpen={created===domain.id}/></li>)}
     </ul>}
-  </section>;
+  </section></TagNavigationProvider>;
 }
 export default DomainsPage;
