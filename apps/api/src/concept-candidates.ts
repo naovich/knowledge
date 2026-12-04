@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
+import type { S2RequestGuard } from './s2-request-guard.ts';
 import { maxS2RequestBytes, maxS2ResponseBytes, postS2, projectS2Input, type S2Citation, type S2Mode, type SemanticInput } from './s2-transport.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
 
@@ -81,7 +82,7 @@ function normalize(payload:unknown,input:SemanticInput,mode:S2Mode):Analysis{
     createdAt:new Date().toISOString()};
 }
 
-export async function makeConceptCandidateStore(dataDir:string,sources:SourceStore,options:{port?:number;mode?:S2Mode;timeoutMs?:number}={}){
+export async function makeConceptCandidateStore(dataDir:string,sources:SourceStore,options:{port?:number;mode?:S2Mode;timeoutMs?:number;guard?:S2RequestGuard}={}){
   const dir=join(await realpath(dataDir),'concept-candidates');
   await mkdir(dir,{mode:0o700,recursive:true});
   const stat=await lstat(dir);
@@ -159,7 +160,9 @@ export async function makeConceptCandidateStore(dataDir:string,sources:SourceSto
       try{
         const input=await sourceInput(id);
         if(!input)throw new ApiError(409,'CONCEPTS_NOT_READY','Prépare d’abord une source avec des blocs de texte exploitables.');
-        const wire=buildRequest(input),signal=AbortSignal.timeout(options.timeoutMs??60_000);
+        const wire=buildRequest(input);
+        options.guard?.(mode);
+        const signal=AbortSignal.timeout(options.timeoutMs??60_000);
         let analysis:Analysis;
         try{analysis=normalize(await postS2(port,mode,wire,signal),input,mode);}
         catch{

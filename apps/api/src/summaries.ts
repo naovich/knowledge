@@ -4,10 +4,11 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
+import type { S2RequestGuard } from './s2-request-guard.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
 import { maxS2RequestBytes, maxS2ResponseBytes, postS2, projectS2Input, type SemanticInput } from './s2-transport.ts';
 
-export type SummaryOptions={port?:number;mode?:'mock'|'llm';timeoutMs?:number};
+export type SummaryOptions={port?:number;mode?:'mock'|'llm';timeoutMs?:number;guard?:S2RequestGuard};
 type Mode = 'mock' | 'llm';
 type Unit = 'source_percent' | 'characters' | 'words';
 type Length = { unit: Unit; value: number; tolerancePercent: number };
@@ -206,6 +207,7 @@ export async function makeSummaryEngine(dataDir:string,directory:'summaries'|'bo
         if(!input)throw new ApiError(409,'SUMMARY_NOT_READY','Prépare d’abord une source avec des blocs de texte exploitables.');
         const length=requested??defaultLength(input.document.fullText.length);
         const wire=buildRequest(input,length);
+        options.guard?.(mode);
         const signal=AbortSignal.timeout(options.timeoutMs??60_000);
         let summary:Summary;
         try{

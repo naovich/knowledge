@@ -28,6 +28,7 @@ import { handleStudyReviewRequest, makeStudyReviewStore } from './study-reviews.
 import { prepareSource } from './s1.ts';
 import { makeBookSummaryStore } from './book-summaries.ts';
 import { makeSummaryStore } from './summaries.ts';
+import { makeS2RequestGuard,S2TemporarilyLimited } from './s2-request-guard.ts';
 import { makeConceptCandidateStore } from './concept-candidates.ts';
 import { imageUploadLimit, sniffImage } from './image.ts';
 import { isDocxContainer } from './docx.ts';
@@ -178,10 +179,10 @@ export type ApiConfig = {
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
   const books = await makeBookStore(config.dataDir, store);
-  const summaryOptions={port:config.s2Port,mode:config.s2Mode,timeoutMs:config.s2TimeoutMs};
+  const summaryOptions={port:config.s2Port,mode:config.s2Mode,timeoutMs:config.s2TimeoutMs,guard:makeS2RequestGuard()};
   const summaries = await makeSummaryStore(config.dataDir, store, summaryOptions);
   const bookSummaries=await makeBookSummaryStore(config.dataDir,books,summaryOptions);
-  const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, { port: config.s2Port, mode: config.s2Mode, timeoutMs: config.s2TimeoutMs });
+  const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, summaryOptions);
   const domains = await makeDomainStore(config.dataDir);
   const workspace = await makeWorkspaceStore(config.dataDir, domains.list);
   const courses = await makeCourseStore(config.dataDir, domains.get);
@@ -501,6 +502,7 @@ export async function makeApi(config: ApiConfig) {
       res.setHeader('connection', 'close');
       const detail = error instanceof ApiError ? error :
         new ApiError(500, 'INTERNAL_ERROR', 'Une erreur est survenue pendant le traitement local.');
+      if (detail instanceof S2TemporarilyLimited) res.setHeader('retry-after', String(detail.retryAfterSeconds));
       sendJson(res, detail.status, { error: { code: detail.code, message: detail.message } });
     });
   });

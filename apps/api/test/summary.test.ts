@@ -273,3 +273,38 @@ test('chapter summary sends only verified selected S1 blocks, measures percent a
     assert.equal(f.responses.at(-1)?.wire.document.fullText,first);
   }finally{await f.cleanup();}
 });
+
+test('shares the LLM guard across summary and candidate POSTs without throttling reads, validation or mock requests',async()=>{
+  const f=await fixture();
+  try{
+    await f.start({s2Port:f.s2Port,s2Mode:'llm'});
+    const {source}=await json<{source:{id:string}}>(await f.call('POST','/api/sources/text',{text:sample}),201);
+    const path='/api/sources/'+source.id;
+    const summary=path+'/summary',concepts=path+'/concept-candidates';
+    await json(await f.call('POST',summary,{length:{unit:'unknown'}}),400);
+    await json(await f.call('POST',concepts,{unexpected:true}),400);
+    assert.equal(f.responses.length,0);
+    await json(await f.call('POST',summary,{}),200);
+    await json(await f.call('POST',concepts,{}),200);
+    for(let i=0;i<3;i++)await json(await f.call('POST',concepts,{}),200);
+    f.reply('bad');
+    await json(await f.call('POST',summary,{}),502); // An upstream failure still cost an attempt.
+    f.reply('normal');
+    for(const entry of [concepts, summary, concepts]){
+      const response=await f.call('POST',entry,{});
+      const result=await json<{error:{code:string;message:string}}>(response,429);
+      assert.equal(result.error.code,'S2_TEMPORARILY_LIMITED');
+      assert.match(result.error.message,/réessaie/);
+      assert.match(response.headers.get('retry-after')??'',/^[1-9]\d?$/);
+      assert.equal(response.headers.get('x-ratelimit-remaining'),null);
+      assert.equal(f.responses.length,6);
+    }
+    const result=await json<Result>(await f.call('GET',summary),200);
+    assert(result.summary);
+    await json(await f.call('GET',concepts),200);
+    assert.equal(f.responses.length,6);
+    await f.start({s2Port:f.s2Port,s2Mode:'mock'});
+    for(let i=0;i<7;i++)await json(await f.call('POST',summary,{}),200);
+    assert.equal(f.responses.length,13);
+  }finally{await f.cleanup();}
+});
