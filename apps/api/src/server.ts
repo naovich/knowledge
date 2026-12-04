@@ -23,6 +23,7 @@ import { handleTagRequest, makeTagStore } from './tags.ts';
 import { tagCatalog } from './tag-catalog.ts';
 import { handleSourceAttachmentRequest, makeSourceAttachmentStore } from './source-attachments.ts';
 import { handleLibraryTreeRequest } from './library-tree.ts';
+import { handleCriticalAnnotations,makeCriticalAnnotationStore } from './critical-annotations.ts';
 import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
 import { handleStudyReviewRequest, makeStudyReviewStore } from './study-reviews.ts';
 import { prepareSource } from './s1.ts';
@@ -202,6 +203,7 @@ export async function makeApi(config: ApiConfig) {
     return { notionName:notion.name, domainName:notion.domainName, courseName:notion.courseName, sectionName:notion.sectionName };
   });
   const typedRelations = await makeTypedRelationStore(config.dataDir,notionLinks);
+  const criticalAnnotations=await makeCriticalAnnotationStore(config.dataDir,notionLinks);
   const relationEvidence = await makeRelationEvidenceStore(config.dataDir,typedRelations,store);
   const typedMapLibrary={resolve:notionLinks.resolve,mapLibrary:notionLinks.mapLibrary,
     async validateScope(scope:import('./notion-map.ts').NotionMapScope){
@@ -277,6 +279,13 @@ export async function makeApi(config: ApiConfig) {
       if (await handleTypedNotionMapRequest(req,res,typedRelations,typedMapLibrary)) return;
       if (await handleLibraryTreeRequest(req, res, { domains, courses, structure: courseStructure, notions })) return;
       if (await handleStudyNoteRequest(req,res,studyNotes)) return;
+      if (await handleCriticalAnnotations(req,res,criticalAnnotations,async request=>{
+        if(!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie les informations de l’annotation au format JSON.');
+        const bytes=await bodyBuffer(request,32*1024,()=>new ApiError(413,'CRITICAL_ANNOTATION_TOO_LARGE','L’annotation dépasse la taille maximale.'));
+        try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as unknown;}
+        catch{throw new ApiError(400,'INVALID_CRITICAL_ANNOTATION','L’annotation ne contient pas un JSON valide.');}
+      })) return;
       if (await handleStudyReviewRequest(req,res,studyReviews,async request=>{
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
           throw new ApiError(415,'JSON_REQUIRED','Envoie les choix de révision au format JSON.');
