@@ -9,6 +9,8 @@ const includedLabels={
   reading:'Historique des lectures explicitement consignées',
   critical_annotations:'Annotations critiques des notions actives',
   revisions:'Planning, séances, réponses personnelles et reports de révision des notions actives',
+  book_study:'Sélection et progression de l’étude manuelle des livres',
+  book_critical_annotations:'Notes critiques des livres, y compris les archives avec leur repère d’origine',
 };
 const excludedLabels={
   source_originals:'Fichiers sources d’origine',
