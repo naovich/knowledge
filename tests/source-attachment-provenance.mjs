@@ -21,7 +21,7 @@ async function close(server){
   if(!server?.listening)return;
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
 }
-let s1,api,web,browser;
+let s1,api,web,browser,releaseProofRead;
 try{
   const store=await makeSourceStore(dataDir);
   async function prepare(source,text,page){
@@ -86,11 +86,13 @@ try{
   browser=await chromium.launch({headless:true,
     ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
   const session=await browser.newContext({viewport:{width:390,height:844},locale:'fr-FR'});
-  const writes=[];
-  await session.route('**/*',route=>{
+  const writes=[];let delayProofRead=false;
+  const proofRead=new Promise(resolve=>{releaseProofRead=resolve;});
+  await session.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());
     if(![webOrigin,apiOrigin].includes(u.origin))return route.abort();
     if(!['GET','HEAD'].includes(req.method()))writes.push(u.pathname);
+    if(delayProofRead&&req.method()==='GET'&&u.pathname===attach(pdf))await proofRead;
     return route.continue();
   });
   const page=await session.newPage();page.setDefaultTimeout(20_000);
@@ -104,13 +106,16 @@ try{
   await expect(row.getByText('Page 21',{exact:false})).toHaveCount(0);
   await page.goto(webOrigin+'/sources/'+pdf.id);
   await expect(original(row)).toHaveAttribute('href',sourcePath(pdf)+'/original#page=2');
+  delayProofRead=true;
   const prepared=page.waitForResponse(item=>new URL(item.url()).pathname===sourcePath(pdf)+'/prepare');
   await page.getByRole('button',{name:'Relancer la préparation',exact:true}).click();
   const prepResponse=await prepared;assert.equal(prepResponse.status(),200);
   assert.equal((await prepResponse.json()).source?.prepared?.fullText,updated);
   assert.equal(s1Calls,1);
-  // Without a page reload, same-page reprepare invalidates the displayed old reference.
-
+  // With the refresh held in flight, the visibly stale URL must disappear, not merely be replaced on response.
+  await expect(page.getByText(updated,{exact:true}).first()).toBeVisible();
+  await expect(panel.locator('a[href*="#page="]')).toHaveCount(0);
+  delayProofRead=false;releaseProofRead();
   await expect(stale(row)).toBeVisible();
   await expect(original(row)).toHaveAttribute('href',sourcePath(pdf)+'/original');
   await expect(row.getByText(/Page 2|Bloc b0001/)).toHaveCount(0);
@@ -129,7 +134,8 @@ try{
   assert.equal((await rejection.json()).error.code,'STALE_SOURCE_ATTACHMENT_PREPARATION');
   assert.match(rejection.request().postDataJSON().expectedPreparationVersion,/^[a-f0-9]{64}$/);
   await panel.getByRole('button',{name:'Recharger le passage',exact:true}).click();
-  await expect(passages).toHaveValue('');
+  await expect(passages.locator('option:checked')).toHaveText('Choisir de nouveau la référence');
+  await expect(form.getByRole('button',{name:'Créer le rattachement',exact:true})).toBeDisabled();
   assert.equal(writes.filter(path=>path===attach(pdf)).length,1,'Refresh never replays write');
   await panel.getByRole('button',{name:'Annuler le rattachement',exact:true}).click();
   await row.getByRole('link',{name:'Ouvrir la notion'}).click();
@@ -149,6 +155,7 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   console.log('Chrome 390px : vrai rattachement, DOCX sans fausse page, repère PDF réutilisé signalé sans rechargement, sélection périmée refusée, originaux inchangés.');
 }finally{
+  releaseProofRead?.();
   await browser?.close();await web?.close();await close(api);await close(s1);
   await rm(dataDir,{recursive:true,force:true});
 }
