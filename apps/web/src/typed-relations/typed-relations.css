@@ -1,0 +1,9 @@
+.domains-page .typed-relations { display:grid;gap:.65rem; }
+.domains-page .typed-relations h3 { font-size:1.15rem;font-weight:700; }
+.domains-page .typed-relations button { justify-self:start; }
+.domains-page .typed-relations select { min-width:0;max-width:100%; }
+.typed-relation { display:grid;gap:.35rem;overflow-wrap:anywhere; }
+.typed-relation > a { color:var(--accent);text-decoration:underline;text-underline-offset:.2rem; }
+.typed-relation-label { color:var(--accent);margin-inline-end:.3rem; }
+.typed-rationale { white-space:pre-wrap;overflow-wrap:anywhere; }
+.typed-confirmation { color:var(--ink);background:var(--accent-soft);border-radius:var(--radius-control);padding:.5rem .65rem; }

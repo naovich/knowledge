@@ -1,10 +1,12 @@
 import {RelationMapLink} from '../maps/RelationMap';
-import { useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
+import { lazy,Suspense,useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
 import { NotionLinks } from './NotionLinks';
 import { DomainApiError } from './domain-model';
 import { asDraft,blockLabels,getNotion,normalizeNotion,notionCaps,notionChanges,safeSourceUrl,saveNotion,shift,sourceLabels,
   type BlockKind,type DraftBlock,type DraftSource,type Notion,type NotionBlock,type NotionDraft,type NotionScope,type NotionSource,type NotionTextKey,
 } from './notion-model';
+
+const TypedRelationsPanel=lazy(()=>import('../typed-relations/TypedRelationsPanel').then(module=>({default:module.TypedRelationsPanel})));
 
 const fields:Record<NotionTextKey,string>={
   name:'Nom de la notion',title:'Titre de lecture (facultatif)',definition:'Définition courte',explanation:'Explication',example:'Exemple',caution:'Piège ou confusion fréquente',
@@ -166,6 +168,9 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
     <NotionPreview blocks={result.values.blocks} sources={result.values.sources}/>
     <RelationMapLink scope={{...scope,notionId:notion.id}}/>
       <NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} active={active}/>
+      {active&&<Suspense fallback={<p>Chargement des relations typées…</p>}>
+      <TypedRelationsPanel scope={{...scope,notionId:notion.id}} notionName={saved.name} active={active}/>
+      </Suspense>}
     {phase==='error'&&<div className="domains-conflict">
       <p className="domains-error" role="alert">{error}</p>
       <button type="button" disabled={!dirty||invalid} onClick={()=>{setPhase('pending');setError('');}}>Réessayer l’enregistrement</button>
