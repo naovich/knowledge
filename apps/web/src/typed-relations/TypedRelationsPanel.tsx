@@ -1,5 +1,6 @@
 import {useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Link} from '@tanstack/react-router';
+import {TypedGraphLink} from '../knowledge-graph/TypedGraph';
 import {DomainApiError} from '../domains/domain-model';
 import {hierarchy,identity,listLinkCandidates,matchesTarget,type NotionIdentity,type NotionTarget} from '../domains/notion-links-model';
 import {
@@ -48,6 +49,7 @@ export function TypedRelationsPanel({scope,notionName,active=true}:{scope:Notion
   }
   return <section className="notion-group typed-relations" aria-labelledby={prefix+'heading'}>
     <h3 id={prefix+'heading'}>Relations typées (E12)</h3>
+    <TypedGraphLink scope={{...from,type:filter||undefined}} label="Afficher le graphe de cette notion"/>
     <p>Indique pourquoi deux notions sont liées. Cette liste est distincte des relations directes non typées et ne calcule aucun niveau de maîtrise.</p>
     <PrerequisitesDisclosure key={JSON.stringify(from)} scope={from} notionName={notionName} active={active} version={reload}/>
 

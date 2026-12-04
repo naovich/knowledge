@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
 import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceRef,type SourceStatus,type TextRange} from './api';
 import {BookReader,readBookSearch,bookReaderRoute,isBookKind} from './books/BookReader';
+import {TypedGraph,typedGraphRoute,typedGraphSearch} from './knowledge-graph/TypedGraph';
 import {SourceAttachmentsPanel} from './source-attachments/Panels';
 import {DashboardPage} from './dashboard/DashboardPage';
 import {WorkspacePage} from './workspace/WorkspacePage';
@@ -118,7 +119,9 @@ function LinkedNotion(){
 }
 const relationMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/notion-map',validateSearch:mapSearch,component:RelationMapScreen});
 function RelationMapScreen(){return <RelationMap scope={relationMapRoute.useSearch()}/>;}
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,dashboardRoute,linkedNotionRoute,relationMapRoute,bookRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const typedMapRoute=createRoute({getParentRoute:()=>rootRoute,path:typedGraphRoute,validateSearch:typedGraphSearch,component:TypedMapScreen});
+function TypedMapScreen(){return <TypedGraph scope={typedMapRoute.useSearch()}/>;}
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,dashboardRoute,linkedNotionRoute,relationMapRoute,typedMapRoute,bookRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

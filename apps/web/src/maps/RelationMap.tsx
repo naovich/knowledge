@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {domainRequest} from '../domains/domain-model';
 import {hierarchy,identity,matchesTarget,type NotionTarget} from '../domains/notion-links-model';
+import {TypedGraphLink} from '../knowledge-graph/TypedGraph';
 import './relation-map.css';
 
 type Scope={domainId?:string;courseId?:string;sectionId?:string;notionId?:string};
@@ -93,6 +94,7 @@ export function RelationMap({scope}:{scope:Scope}){
     <Link to="/domains">Retour aux domaines</Link>
     <h1 id="relation-title">Cartographie des notions</h1>
     <p>Les traits montrent les liens simples enregistrés entre les notions.</p>
+    <TypedGraphLink scope={scope}/>
     {scope.domainId&&<RelationMapLink scope={{}} label="Voir toute la bibliothèque"/>}
     {!result&&<p role="status">Chargement de la cartographie…</p>}
     {result&&'error'in result&&<div role="alert"><p>{result.error}</p><button className="secondary" type="button" onClick={()=>setReload(n=>n+1)}>Réessayer</button></div>}
