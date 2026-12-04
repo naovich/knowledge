@@ -15,7 +15,7 @@ s1_port="${KNOWLEDGE_TEST_S1_PORT:-4334}"
 mode="${KNOWLEDGE_ACCEPTANCE_MODE:-edge}"
 
 if [ "$mode" = edge ]; then
-  S1_STUB_PORT="$s1_port" node tests/fixtures/s1-stub.mjs >"$tmp/s1.log" 2>&1 &
+  KNOWLEDGE_S1_STUB_PORT="$s1_port" node tests/fixtures/s1-stub.mjs >"$tmp/s1.log" 2>&1 &
   pids+=("$!")
 elif [ "$mode" != native ]; then
   echo "Expected KNOWLEDGE_ACCEPTANCE_MODE=edge or native." >&2
