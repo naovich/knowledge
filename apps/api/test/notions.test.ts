@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,7 +162,23 @@ test('serves collection and item endpoints, rejecting stale and oversized bodies
     assert.equal((await stale.json() as {error:{code:string}}).error.code,'STALE_REVISION');
     assert.equal((await (await call('GET',item)).json() as {notion:Notion}).notion.definition,'Grandeur vectorielle');
     assert.equal((await call('GET',item.replace(scope[2],other.id))).status,404);
-    assert.equal((await call('POST',endpoint,{name:'x'.repeat(512*1024)})).status,413);
+    // The server rejects the declared size before reading a body. Send only headers
+    // so the test observes that response instead of racing a large upload against
+    // the intentional connection close (which can report EPIPE on the client).
+    const rejection=await new Promise<{status:number|undefined;code:string}>((resolve,reject)=>{
+      const req=request(base+endpoint,{method:'POST',headers:{'content-type':'application/json','content-length':String(512*1024+1)}},res=>{
+        let body='';
+        res.setEncoding('utf8');
+        res.on('data',chunk=>{body+=chunk;});
+        res.on('error',reject);
+        res.on('end',()=>{try{resolve({status:res.statusCode,code:JSON.parse(body).error.code});}catch(error){reject(error);}});
+      });
+      req.on('error',reject);
+      req.setTimeout(3000,()=>req.destroy(new Error('Oversized notion rejection timed out')));
+      req.flushHeaders();
+    });
+    assert.deepEqual(rejection,{status:413,code:'NOTION_BODY_TOO_LARGE'});
+    assert.equal((await (await call('GET',endpoint)).json() as {notions:Notion[]}).notions.length,1);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
