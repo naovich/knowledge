@@ -42,3 +42,5 @@ export async function makeBookSummaryStore(root:string,books:Pick<BookStore,'seg
     },
   };
 }
+
+export type BookSummaryStore=Awaited<ReturnType<typeof makeBookSummaryStore>>;

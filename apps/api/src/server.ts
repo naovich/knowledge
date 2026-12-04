@@ -33,6 +33,7 @@ import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
 import { handleStudyReviewRequest, makeStudyReviewStore } from './study-reviews.ts';
 import { prepareSource } from './s1.ts';
 import { makeBookSummaryStore } from './book-summaries.ts';
+import { decorateBookSummary, makeBookSummaryFeedbackStore, readPassageSummaryVersion } from './book-summary-feedback.ts';
 import { makeSummaryStore } from './summaries.ts';
 import { attachFeedbackVersion, makeSummaryFeedbackStore, makeSummarySourceReservations } from './summary-feedback.ts';
 import { makeS2RequestGuard,S2TemporarilyLimited } from './s2-request-guard.ts';
@@ -192,6 +193,7 @@ export async function makeApi(config: ApiConfig) {
   const summaries = await makeSummaryStore(config.dataDir, store, summaryOptions);
   const summaryFeedback = await makeSummaryFeedbackStore(config.dataDir, summaries.read, store.metadata);
   const bookSummaries=await makeBookSummaryStore(config.dataDir,books,summaryOptions);
+  const bookSummaryFeedback=await makeBookSummaryFeedbackStore(config.dataDir,bookSummaries,books);
   const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, summaryOptions);
   const structuralClock = createLibraryStructuralClock();
   const domains = await makeDomainStore(config.dataDir, structuralClock);
@@ -493,12 +495,25 @@ export async function makeApi(config: ApiConfig) {
         }finally{bookNotionReservations.delete(sourceId);}
         return;
       }
+      const passageFeedbackMatch=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/summary\/feedback(?:\?(.*))?$/.exec(target);
+      if(passageFeedbackMatch&&req.method==='POST'){
+        const sourceId=passageFeedbackMatch[1]!,segmentId=passageFeedbackMatch[2]!;
+        const preparationVersion=readPassageSummaryVersion(passageFeedbackMatch[3]);
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie le signalement au format JSON.');
+        const bytes=await bodyBuffer(req,12*1024,()=>new ApiError(413,'SUMMARY_FEEDBACK_TOO_LARGE','Le signalement dépasse la taille maximale.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_SUMMARY_FEEDBACK','Le signalement ne contient pas un JSON valide.');}
+        const feedback=await summaryReservations.run(sourceId,'feedback',()=>bookSummaryFeedback.create(sourceId,segmentId,preparationVersion,input));
+        sendJson(res,201,{feedback});
+        return;
+      }
       const bookSummaryMatch=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/summary(?:\?(.*))?$/.exec(target);
       if(bookSummaryMatch&&req.method==='GET'){
-        const params=new URLSearchParams(bookSummaryMatch[3]);
-        if([...params.keys()].some(field=>field!=='version')||params.getAll('version').length!==1)
-          throw new ApiError(400,'INVALID_BOOK_SUMMARY_VERSION','Indique une seule version du passage affiché.');
-        sendJson(res,200,await bookSummaries.read(bookSummaryMatch[1]!,bookSummaryMatch[2]!,params.get('version')));
+        const sourceId=bookSummaryMatch[1]!,segmentId=bookSummaryMatch[2]!;
+        const version=readPassageSummaryVersion(bookSummaryMatch[3]);
+        sendJson(res,200,decorateBookSummary(sourceId,segmentId,await bookSummaries.read(sourceId,segmentId,version)));
         return;
       }
       if(bookSummaryMatch&&req.method==='POST'&&bookSummaryMatch[3]===undefined){
@@ -508,7 +523,9 @@ export async function makeApi(config: ApiConfig) {
         let input:unknown;
         try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
         catch{throw new ApiError(400,'INVALID_SUMMARY_LENGTH','Les options du résumé ne sont pas un JSON valide.');}
-        sendJson(res,200,await bookSummaries.generate(bookSummaryMatch[1]!,bookSummaryMatch[2]!,input));
+        const sourceId=bookSummaryMatch[1]!,segmentId=bookSummaryMatch[2]!;
+        const generated=await summaryReservations.run(sourceId,'summary',()=>bookSummaries.generate(sourceId,segmentId,input));
+        sendJson(res,200,decorateBookSummary(sourceId,segmentId,generated));
         return;
       }
       const bookMatch = /^\/api\/sources\/([a-f0-9-]+)\/book(?:\/(progress|segments\/([a-z0-9]+)))?$/.exec(target);

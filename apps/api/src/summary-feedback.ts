@@ -10,7 +10,8 @@ import type { Summary } from './summaries.ts';
 const reasons=['inaccurate','unsafe','inappropriate','off_topic','biased','other'] as const;
 type Reason=typeof reasons[number];
 type Input={version:string;reason:Reason;comment?:string};
-type Stored=Input&{id:string;sourceId:string;createdAt:string};
+type SourceScope={sourceId:string};
+type Stored<S extends SourceScope=SourceScope>=Input&S&{id:string;createdAt:string};
 type Feedback=Pick<Stored,'id'|'reason'|'createdAt'>&{status:'recorded_locally'};
 const maxComment=1500,maxRecords=1000,maxBytes=2*1024*1024;
 const hashPattern=/^[a-f0-9]{64}$/;
@@ -28,7 +29,7 @@ const stale=()=>new ApiError(409,'STALE_SUMMARY_VERSION','Ce résumé a changé.
 const corrupt=()=>new ApiError(422,'SUMMARY_FEEDBACK_UNREADABLE','Les signalements locaux sont illisibles.');
 const capacity=()=>new ApiError(409,'SUMMARY_FEEDBACK_CAPACITY','Le journal local des signalements a atteint sa limite.');
 
-export function feedbackVersion(id:string,summary:Summary):string|undefined {
+export function feedbackVersion(id:string|readonly [string,string,string],summary:Summary):string|undefined {
   if(summary.status==='empty'||!summary.text.trim())return undefined;
   const {status,text,citations,flags,length,mode,createdAt}=summary;
   const {unit,value,tolerancePercent,isDefault,actual,minimum,maximum,withinTolerance}=length;
@@ -37,7 +38,7 @@ export function feedbackVersion(id:string,summary:Summary):string|undefined {
     .update(JSON.stringify([id,status,text,citations.map(({blockId,page})=>[blockId,page??null]),flags,
       [unit,value,tolerancePercent,isDefault,actual,minimum,maximum,withinTolerance],mode,createdAt])).digest('hex');
 }
-export function attachFeedbackVersion<T extends {summary:Summary|null}>(id:string,result:T){
+export function attachFeedbackVersion<T extends {summary:Summary|null}>(id:Parameters<typeof feedbackVersion>[0],result:T){
   const version=result.summary?feedbackVersion(id,result.summary):undefined;
   return version?{...result,summary:{...result.summary!,feedbackVersion:version}}:result;
 }
@@ -48,13 +49,14 @@ function normalizedInput(input:unknown):Input {
   if(!validComment(comment)||(input.reason==='other'&&!comment))throw invalid();
   return {version:input.version,reason:input.reason,...(comment?{comment}:{})};
 }
-function isStored(value:unknown):value is Stored {
-  return record(value)&&only(value,['id','sourceId','version','reason','comment','createdAt'])&&uuid(value.id)&&uuid(value.sourceId)&&
+function isStored<S extends SourceScope>(value:unknown,scopeFields:readonly string[],
+  validScope:(value:Record<string,unknown>)=>boolean):value is Stored<S> {
+  return record(value)&&only(value,['id','sourceId','version','reason','comment','createdAt',...scopeFields])&&
+    uuid(value.id)&&uuid(value.sourceId)&&validScope(value)&&
     typeof value.version==='string'&&hashPattern.test(value.version)&&reasonKnown(value.reason)&&
     (value.comment===undefined?value.reason!=='other':validComment(value.comment)&&!!value.comment&&value.comment===value.comment.trim().normalize('NFC'))&&
     instant(value.createdAt);
 }
-const key=(row:Pick<Stored,'sourceId'|'version'|'reason'|'comment'>)=>JSON.stringify([row.sourceId,row.version,row.reason,row.comment??'']);
 function view({id,reason,createdAt}:Stored):Feedback{return {id,reason,createdAt,status:'recorded_locally'};}
 
 const sourceBusy=()=>new ApiError(409,'SUMMARY_SOURCE_BUSY','Cette source est en cours de préparation, de génération ou de signalement. Réessaie dans un instant.');
@@ -82,14 +84,30 @@ export function makeSummarySourceReservations(isPreparing:(id:string)=>boolean){
 
 export async function makeSummaryFeedbackStore(dataDir:string,readSummary:(id:string)=>Promise<{summary:Summary|null}>,
   requireSource:(id:string)=>Promise<unknown>){
-  const dir=join(await realpath(dataDir),'summary-feedback');
+  const store=await makeScopedSummaryFeedbackStore<SourceScope>(dataDir,{
+    directory:'summary-feedback',scopeFields:[],validScope:()=>true,keyOf:({sourceId})=>sourceId,
+    readSummary:({sourceId})=>readSummary(sourceId),requireScope:({sourceId})=>requireSource(sourceId),
+  });
+  return {create:(sourceId:string,input:unknown)=>store.create({sourceId},input)};
+}
+
+type Policy<S extends SourceScope>={
+  directory:'summary-feedback'|'book-summary-feedback';scopeFields:readonly string[];
+  validScope:(value:Record<string,unknown>)=>boolean;
+  keyOf:(value:S)=>Parameters<typeof feedbackVersion>[0];
+  readSummary:(value:S)=>Promise<{summary:Summary|null}>;
+  requireScope:(value:S)=>Promise<unknown>;
+};
+export async function makeScopedSummaryFeedbackStore<S extends SourceScope>(dataDir:string,policy:Policy<S>){
+  const key=(row:S&Input)=>JSON.stringify([policy.keyOf(row),row.version,row.reason,row.comment??'']);
+  const dir=join(await realpath(dataDir),policy.directory);
   await mkdir(dir,{mode:0o700}).catch(error=>{if(!record(error)||error.code!=='EEXIST')throw error;});
   const stat=await lstat(dir);
   if(!stat.isDirectory()||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))
     throw new Error('Dossier local des signalements non privé.');
   const location=join(dir,'feedback.json');
 
-  async function read():Promise<Stored[]> {
+  async function read():Promise<Stored<S>[]> {
     try {
       const file=await open(location,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
       try {
@@ -97,7 +115,7 @@ export async function makeSummaryFeedbackStore(dataDir:string,readSummary:(id:st
         if(!stat.isFile()||stat.size>maxBytes||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))throw corrupt();
         const value:unknown=JSON.parse(await file.readFile('utf8'));
         if(!record(value)||!only(value,['schema','entries'])||value.schema!==1||!Array.isArray(value.entries)||
-          value.entries.length>maxRecords||!value.entries.every(isStored)||
+          value.entries.length>maxRecords||!value.entries.every((row):row is Stored<S>=>isStored<S>(row,policy.scopeFields,policy.validScope))||
           new Set(value.entries.map(item=>item.id)).size!==value.entries.length||
           new Set(value.entries.map(key)).size!==value.entries.length)throw corrupt();
         return value.entries;
@@ -109,7 +127,7 @@ export async function makeSummaryFeedbackStore(dataDir:string,readSummary:(id:st
     }
   }
 
-  async function persist(entries:Stored[]) {
+  async function persist(entries:Stored<S>[]) {
     const data=JSON.stringify({schema:1,entries});
     if(entries.length>maxRecords||Buffer.byteLength(data)>maxBytes)throw capacity();
     const temporary=join(dir,'.feedback-'+randomUUID());
@@ -120,25 +138,26 @@ export async function makeSummaryFeedbackStore(dataDir:string,readSummary:(id:st
     }finally{await rm(temporary,{force:true});}
   }
 
-  return {async create(id:string,object:unknown){
-    if(!uuid(id))throw missing();
+  return {async create(scope:S,object:unknown){
+    if(!uuid(scope.sourceId))throw missing();
+    if(!policy.validScope(scope))throw invalid();
     const input=normalizedInput(object);
     const pending=(queues.get(location)??Promise.resolve()).then(async()=>{
       const entries=await read();
-      const candidate={...input,sourceId:id};
+      const candidate={...scope,...input};
       const identity=key(candidate);
       const duplicate=entries.find(item=>key(item)===identity);
       if(duplicate){
         // This only returns a previously accepted receipt for this exact source and payload.
-        await requireSource(id);
+        await policy.requireScope(scope);
         return view(duplicate);
       }
-      const {summary}=await readSummary(id);
-      const current=summary?feedbackVersion(id,summary):undefined;
+      const {summary}=await policy.readSummary(scope);
+      const current=summary?feedbackVersion(policy.keyOf(scope),summary):undefined;
       if(!current)throw missing();
       if(current!==input.version)throw stale();
 
-      const item:Stored={...candidate,id:randomUUID(),createdAt:new Date().toISOString()};
+      const item:Stored<S>={...candidate,id:randomUUID(),createdAt:new Date().toISOString()};
       await persist([...entries,item]);
       return view(item);
     });
