@@ -5,6 +5,7 @@ import {errorMessage,importDocument,importText,listSources,prepareSource,readOri
 import {SourceAttachmentsPanel} from './source-attachments/Panels';
 import {WorkspacePage} from './workspace/WorkspacePage';
 import {DomainsPage} from './domains';
+import {mapSearch,RelationMap} from './maps/RelationMap';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import './style.css';
 
@@ -86,7 +87,9 @@ function LinkedNotion(){
   const params=linkedNotionRoute.useParams();
   return <LinkedNotionPage key={params.notionId} identity={params}/>;
 }
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,workspaceRoute,linkedNotionRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const relationMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/notion-map',validateSearch:mapSearch,component:RelationMapScreen});
+function RelationMapScreen(){return <RelationMap scope={relationMapRoute.useSearch()}/>;}
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,workspaceRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

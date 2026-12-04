@@ -1,3 +1,4 @@
+import {RelationMapLink} from '../maps/RelationMap';
 import {ContentTags,TagLibrary} from './TagPanels';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
 import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,rebaseFields,saveDomain } from './domain-model';
@@ -184,7 +185,8 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
       </div>
       {visited&&<CoursePanel domainId={domain.id} domainName={lastName}/>}
     </div>
-    <ContentTags target={{kind:'domain',id:domain.id,label:lastName}} names={{domains:{[domain.id]:lastName}}}/>
+    <RelationMapLink scope={{domainId:domain.id}}/>
+      <ContentTags target={{kind:'domain',id:domain.id,label:lastName}} names={{domains:{[domain.id]:lastName}}}/>
   </article>;
 }
 

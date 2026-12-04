@@ -1,4 +1,5 @@
 import {TargetAttachmentsPanel} from '../source-attachments/Panels';
+import {RelationMapLink} from '../maps/RelationMap';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent } from 'react';
 import { HierarchyEditor } from './HierarchyEditor';
 import type { EditableElement } from './element-edit-model';
@@ -75,6 +76,7 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
           <h4>{course.name}</h4>
           <TargetAttachmentsPanel target={{kind:'course',domainId,courseId:course.id,id:course.id}}/>
           <ContentTags target={{kind:'course',id:course.id,domainId,label:course.name}} names={{courses:{[course.id]:course.name},domains:{[domainId]:domainName}}}/>
+          <RelationMapLink scope={{domainId,courseId:course.id}}/>
           <p><strong>Niveau cible :</strong> {targetLevels[course.level]}</p>
           {course.description&&<p>{course.description}</p>}
           {course.goal&&<p><strong>Objectif d’apprentissage :</strong> {course.goal}</p>}

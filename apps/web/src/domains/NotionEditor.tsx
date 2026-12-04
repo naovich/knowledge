@@ -1,3 +1,4 @@
+import {RelationMapLink} from '../maps/RelationMap';
 import { useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
 import { NotionLinks } from './NotionLinks';
 import { DomainApiError } from './domain-model';
@@ -163,7 +164,8 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
       }}>Ajouter une source</button>
     </fieldset>
     <NotionPreview blocks={result.values.blocks} sources={result.values.sources}/>
-    <NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} active={active}/>
+    <RelationMapLink scope={{...scope,notionId:notion.id}}/>
+      <NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} active={active}/>
     {phase==='error'&&<div className="domains-conflict">
       <p className="domains-error" role="alert">{error}</p>
       <button type="button" disabled={!dirty||invalid} onClick={()=>{setPhase('pending');setError('');}}>Réessayer l’enregistrement</button>
