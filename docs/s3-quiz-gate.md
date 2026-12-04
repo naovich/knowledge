@@ -1,0 +1,14 @@
+# Garde-fou Knowledge pour des propositions S3 de QCM et vrai/faux
+
+Le backlog S3 décrit `{ result: { kind: "quiz", questions: Array<object> } }` sans définir les objets. Ce module **prépare un contrat local provisoire à ratifier avec le service S3**, pas un générateur de questions, une correction ou une route. Il ne fait aucun I/O et ne change ni progression ni maîtrise.
+
+- L'appelant construit un instantané fiable du niveau choisi, des identifiants exacts des notions dans son périmètre et des associations déjà vérifiées vers les blocs S1 effectivement fournis. Les références sont identifiées par la paire `(documentId, blockId)` : deux documents peuvent contenir le même identifiant de bloc. Une notion locale sans source S1 vérifiable n'est pas admissible dans cette première tranche.
+- Chaque question porte son propre `id`, le niveau exact demandé, un ou plusieurs `conceptIds` distincts, une explication et des `sourceRefs` par paire. Chaque notion ciblée est couverte par au moins une référence issue de ses associations approuvées ; un bloc seulement présent dans un document mais sans lien prouvé avec l'une des notions est refusé. Toute page ou coordonnée temporelle affichable est réconciliée depuis S1, jamais acceptée depuis S3.
+- Deux variantes seulement : `multiple_choice` fournit `question`, 2 à 8 `choices: [{id,text}]` discernables, et un **unique** `correctChoiceId` fourni ; `true_false` fournit `statement` et un `expectedAnswer` strictement booléen, y compris `false`. Le validateur ne choisit pas de réponse manquante, ne normalise pas le texte pédagogique, ne présente aucun score et n'exécute pas la correction. La normalisation Unicode des choix sert exclusivement à rejeter des doublons ambigus.
+- Une liste vide authentique reste vide. Un lot opaque, contradictoire, non sourcé, hors périmètre, trop volumineux ou partiellement invalide est rejeté en entier, avec un code et un emplacement. Les parties uniquement IA et non sourcées ne sont pas prises en charge dans ce contrat. Les chaînes de texte sont des données non fiables à afficher en texte, jamais des instructions.
+
+## Avant une intégration réelle
+
+Il reste à ratifier cette forme et les limites avec S3, créer le chemin d'appel réel avec déclenchement explicite et contexte minimal, et contrôler les révisions de la source et du périmètre au retour. Vérifier la vérité de l'affirmation, la qualité des distracteurs, le niveau et les explications avec des jeux de références réels et une validation adaptée : un identifiant valide ne garantit pas la justesse pédagogique.
+
+L'interface devra séparer questions et corrigés, laisser répondre ou identifier une non-réponse, présenter les limites/l'incertitude et le feedback S3 après l'action appropriée, et distinguer un résultat de l'enregistrement de progression. Le validateur ne fournit aucune de ces fonctions ; E6-US01 et E6-US02 restent ouverts.
