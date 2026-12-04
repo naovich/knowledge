@@ -17,6 +17,7 @@ import { handleSourceAttachmentRequest, makeSourceAttachmentStore } from './sour
 import { handleLibraryTreeRequest } from './library-tree.ts';
 import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
 import { prepareSource } from './s1.ts';
+import { makeSummaryStore } from './summaries.ts';
 import { isDocxContainer } from './docx.ts';
 
 const headerSlack = 64 * 1024;
@@ -133,10 +134,14 @@ export type ApiConfig = {
   webPort: number;
   maxPdfBytes?: number;
   s1TimeoutMs?: number;
+  s2Port?: number;
+  s2Mode?: 'mock' | 'llm';
+  s2TimeoutMs?: number;
 };
 
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
+  const summaries = await makeSummaryStore(config.dataDir, store, { port: config.s2Port, mode: config.s2Mode, timeoutMs: config.s2TimeoutMs });
   const domains = await makeDomainStore(config.dataDir);
   const workspace = await makeWorkspaceStore(config.dataDir, domains.list);
   const courses = await makeCourseStore(config.dataDir, domains.get);
@@ -254,6 +259,22 @@ export async function makeApi(config: ApiConfig) {
         } finally {
           uploads--;
         }
+        return;
+      }
+      const summaryMatch = /^\/api\/sources\/([a-f0-9-]+)\/summary$/.exec(target);
+      if (summaryMatch && req.method === 'GET') {
+        sendJson(res, 200, await summaries.read(summaryMatch[1]!));
+        return;
+      }
+      if (summaryMatch && req.method === 'POST') {
+        if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
+          throw new ApiError(415, 'JSON_REQUIRED', 'Envoie les options du résumé au format JSON.');
+        const body = await bodyBuffer(req, 2048, () =>
+          new ApiError(413, 'SUMMARY_OPTIONS_TOO_LARGE', 'Les options du résumé dépassent la taille maximale.'));
+        let options: unknown;
+        try { options = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
+        catch { throw new ApiError(400, 'INVALID_SUMMARY_LENGTH', 'Les options du résumé ne sont pas un JSON valide.'); }
+        sendJson(res, 200, await summaries.generate(summaryMatch[1]!, options));
         return;
       }
       const match = /^\/api\/sources\/([a-f0-9-]+)(?:\/(original|prepare))?$/.exec(target);
