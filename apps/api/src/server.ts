@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises';
 
 import { ApiError, docxMime, type Source } from './model.ts';
 import { handleReadingStatusRequest, makeReadingStatus } from './reading-status.ts';
+import { handleDataExport,makeDataExport } from './data-export.ts';
 import { handleActivityHistory, makeActivityHistory } from './activity-history.ts';
 import { handleDashboardRequest, makeDashboard } from './dashboard.ts';
 import { handleWorkspaceRequest, makeWorkspaceStore } from './workspace.ts';
@@ -233,6 +234,7 @@ export async function makeApi(config: ApiConfig) {
   }, tagCatalog({ domains, courses, courseStructure, notions }));
   const studyNotes = await makeStudyNoteStore(config.dataDir,{courses,structure:courseStructure,notions});
   const activityHistory=makeActivityHistory({reading:learningActivity,notes:studyNotes,sources:store,reviews:studyReviews});
+  const dataExport=makeDataExport({workspace,domains,courses,structure:courseStructure,notions,notes:studyNotes,reading:learningActivity});
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const maxMediaBytes = config.maxMediaBytes ?? defaultMediaSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
@@ -282,6 +284,13 @@ export async function makeApi(config: ApiConfig) {
         catch { throw new ApiError(400,'INVALID_STUDY_REVIEW','Les choix de révision ne sont pas un JSON valide.'); }
       })) return;
       if (await handleActivityHistory(req,res,activityHistory)) return;
+      if (await handleDataExport(req,res,dataExport,async request=>{
+        if(!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Demande l’export au format JSON.');
+        const bytes=await bodyBuffer(request,1024,()=>new ApiError(413,'DATA_EXPORT_REQUEST_TOO_LARGE','La demande d’export est trop volumineuse.'));
+        try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as unknown;}
+        catch{throw new ApiError(400,'INVALID_DATA_EXPORT_REQUEST','La demande d’export ne contient pas un JSON valide.');}
+      })) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       const [relationPath,relationQuery]= (req.url??'').split(/\?(.*)/s);
       const evidenceMatch=/^\/api\/typed-relations\/([a-f0-9-]+)\/evidence$/.exec(relationPath!);
