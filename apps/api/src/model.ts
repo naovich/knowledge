@@ -1,8 +1,10 @@
+import type { BlockKind } from './prepared-schema.ts';
+
 export type PageRef = { page?: number };
 export type Prepared = {
   metadata?: { title?: string; wordCount?: number };
   fullText?: string;
-  blocks?: { blockId: string; text: string; sourceRef?: PageRef; fullTextRange?: { start: number; end: number; unit: 'character'; format: 'plain' } }[];
+  blocks?: { blockId: string; text: string; kind?: BlockKind; sourceRef?: PageRef; fullTextRange?: { start: number; end: number; unit: 'character'; format: 'plain' } }[];
   tableOfContents?: { kind: string; title?: string; level?: number; blockId?: string; sourceRef?: PageRef }[];
   processingLimits?: { code: string; message: string; sourceRef?: PageRef }[];
 };
