@@ -48,9 +48,9 @@ try{
  await web.listen();
  const webPort=web.httpServer.address().port;
  opts.webPort=webPort;
- const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode};
+ const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode,KNOWLEDGE_TEST_READER_LINK:'1'};
  const scenarios=['tests/acceptance.mjs'];
- if(process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs','tests/tag-filter.mjs','tests/tag-merge.mjs','tests/source-attachments.mjs','tests/workspace.mjs');
+ if(process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs','tests/tag-filter.mjs','tests/tag-merge.mjs','tests/source-attachments.mjs','tests/workspace.mjs','tests/library-tree.mjs','tests/course-reader.mjs','tests/learning-activity.mjs');
  for(const scenario of scenarios){
    runner=spawn(process.execPath,[join(project,scenario)],{cwd:project,stdio:'inherit',env});
    const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});
