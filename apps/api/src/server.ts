@@ -25,6 +25,7 @@ import { handleLibraryTreeRequest } from './library-tree.ts';
 import { handleStudyNoteRequest, makeStudyNoteStore } from './study-notes.ts';
 import { handleStudyReviewRequest, makeStudyReviewStore } from './study-reviews.ts';
 import { prepareSource } from './s1.ts';
+import { makeBookSummaryStore } from './book-summaries.ts';
 import { makeSummaryStore } from './summaries.ts';
 import { makeConceptCandidateStore } from './concept-candidates.ts';
 import { imageUploadLimit, sniffImage } from './image.ts';
@@ -176,7 +177,9 @@ export type ApiConfig = {
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
   const books = await makeBookStore(config.dataDir, store);
-  const summaries = await makeSummaryStore(config.dataDir, store, { port: config.s2Port, mode: config.s2Mode, timeoutMs: config.s2TimeoutMs });
+  const summaryOptions={port:config.s2Port,mode:config.s2Mode,timeoutMs:config.s2TimeoutMs};
+  const summaries = await makeSummaryStore(config.dataDir, store, summaryOptions);
+  const bookSummaries=await makeBookSummaryStore(config.dataDir,books,summaryOptions);
   const conceptCandidates = await makeConceptCandidateStore(config.dataDir, store, { port: config.s2Port, mode: config.s2Mode, timeoutMs: config.s2TimeoutMs });
   const domains = await makeDomainStore(config.dataDir);
   const workspace = await makeWorkspaceStore(config.dataDir, domains.list);
@@ -387,6 +390,24 @@ export async function makeApi(config: ApiConfig) {
         try { options = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)); }
         catch { throw new ApiError(400, 'INVALID_CONCEPTS_OPTIONS', 'La demande de notions n’est pas un JSON valide.'); }
         sendJson(res, 200, await conceptCandidates.generate(conceptsMatch[1]!, options));
+        return;
+      }
+      const bookSummaryMatch=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/summary(?:\?(.*))?$/.exec(target);
+      if(bookSummaryMatch&&req.method==='GET'){
+        const params=new URLSearchParams(bookSummaryMatch[3]);
+        if([...params.keys()].some(field=>field!=='version')||params.getAll('version').length!==1)
+          throw new ApiError(400,'INVALID_BOOK_SUMMARY_VERSION','Indique une seule version du passage affiché.');
+        sendJson(res,200,await bookSummaries.read(bookSummaryMatch[1]!,bookSummaryMatch[2]!,params.get('version')));
+        return;
+      }
+      if(bookSummaryMatch&&req.method==='POST'&&bookSummaryMatch[3]===undefined){
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie les options du résumé au format JSON.');
+        const bytes=await bodyBuffer(req,2048,()=>new ApiError(413,'SUMMARY_OPTIONS_TOO_LARGE','Les options du résumé dépassent la taille maximale.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_SUMMARY_LENGTH','Les options du résumé ne sont pas un JSON valide.');}
+        sendJson(res,200,await bookSummaries.generate(bookSummaryMatch[1]!,bookSummaryMatch[2]!,input));
         return;
       }
       const bookMatch = /^\/api\/sources\/([a-f0-9-]+)\/book(?:\/(progress|segments\/([a-z0-9]+)))?$/.exec(target);

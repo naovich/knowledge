@@ -178,6 +178,37 @@ export async function makeBookStore(dataDir: string, sources: Pick<SourceStore,'
       const {source,projection}=await load(id);
       return {book:view(source,projection,await progress(id,projection.version))};
     },
+    async segmentPreparation(id:string,segmentId:string,version:string) {
+      if(!versionPattern.test(version))
+        throw new ApiError(400,'INVALID_BOOK_SUMMARY_VERSION','Indique la version du livre affichée.');
+      const {source,projection}=await load(id);
+      if(projection.version!==version)throw stale();
+      const slice=projection.slices.find(slice=>slice.segment.id===segmentId);
+      if(!slice)throw missing();
+      const blocks:NonNullable<Prepared['blocks']>=[];
+      const pages=new Set<number>();
+      if(slice.segment.page)pages.add(slice.segment.page);
+      let text='', omitted=false;
+      for(const index of slice.indexes){
+        const block=projection.blocks[index];
+        const page=block?.sourceRef?.page;
+        if(pageNumber(page))pages.add(page);
+        const excerpt=block?.text.trim();
+        if(!block||!excerpt)continue;
+        const separator=text?'\n\n':'';
+        const start=text.length+separator.length;
+        const end=start+excerpt.length;
+        // Never widen a passage to adjacent segments or transmit an incomplete fabricated block.
+        if(omitted||end>maxSegmentChars){omitted=true;continue;}
+        text+=separator+excerpt;
+        blocks.push({blockId:block.blockId,text:excerpt,kind:block.kind,
+          ...(pageNumber(page)?{sourceRef:{page}}:{}),fullTextRange:{start,end,unit:'character',format:'plain'}});
+      }
+      const processingLimits=(source.prepared?.processingLimits??[]).filter(limit=>
+        !pageNumber(limit.sourceRef?.page)||pages.has(limit.sourceRef.page)).slice(0,maxWarnings);
+      if(source.status==='error')processingLimits.push({code:'BOOK_OLDER_PREPARATION',message:'La dernière préparation n’a pas abouti.'});
+      return {prepared:{fullText:text,blocks,processingLimits} satisfies Prepared,omitted};
+    },
     async segment(id:string, segmentId:string) {
       const {projection}=await load(id);
       const slice=projection.slices.find(slice=>slice.segment.id===segmentId);
@@ -223,3 +254,5 @@ export async function makeBookStore(dataDir: string, sources: Pick<SourceStore,'
     },
   };
 }
+
+export type BookStore=Awaited<ReturnType<typeof makeBookStore>>;

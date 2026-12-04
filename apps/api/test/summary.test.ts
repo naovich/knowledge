@@ -210,3 +210,66 @@ test('rejects invalid lengths, non-analyzable sources and stale preparation; nev
     assert.equal(f.responses.length,1);
   }finally{await f.cleanup();}
 });
+
+test('chapter summary sends only verified selected S1 blocks, measures percent against that excerpt, and isolates cache by passage/version',async()=>{
+  const f=await fixture();
+  try{
+    await f.start({s2Port:f.s2Port});
+    const pdfFixture=await import(new URL('../../../tests/fixtures/pdf.mjs',import.meta.url).href) as {makePdf():Buffer};
+    const source=await f.storage.create('PRIVATE-BOOK-NAME.pdf','PRIVATE-BOOK-CONTEXT',pdfFixture.makePdf(),{kind:'pdf'});
+    const document:Prepared={...prepared(),tableOfContents:[
+      {kind:'chapter',level:1,blockId:'b0001',title:'Chapter One',sourceRef:{page:1}},
+      {kind:'chapter',level:1,blockId:'b0002',title:'Chapter Two',sourceRef:{page:2}},
+    ]};
+    await f.storage.save({...source,status:'ready',prepared:document});
+    const base='/api/sources/'+source.id,bookRoute=base+'/book';
+    const getBook=async()=>await json<{book:{version:string;segments:{id:string}[]}}>(await f.call('GET',bookRoute),200);
+    const {book}=await getBook(),version=book.version;
+    const chapterOne=bookRoute+'/segments/'+book.segments[0]!.id+'/summary';
+    const chapterTwo=bookRoute+'/segments/'+book.segments[1]!.id+'/summary';
+    const path=(route:string,v=version)=>route+'?version='+v;
+    assert.equal((await f.call('GET',chapterOne)).status,400);
+    assert.equal((await f.call('GET',path(chapterOne)+'&version='+version)).status,400);
+    assert.equal((await json<Result>(await f.call('GET',path(chapterOne)),200)).summary,null);
+    assert.equal(f.responses.length,0);
+    const summaryText='Le Soleil est une étoile.';
+    f.reply('normal',summaryText);
+    const length={unit:'source_percent' as const,value:40,tolerancePercent:20};
+    const result=await json<Result&{version:string}>(await f.call('POST',chapterOne,{version,length}),200);
+    assert.equal(result.version,version);
+    assert.equal(result.summary?.status,'partial'); // S2 fixture reports one foreign block ID; omit it.
+    assert.equal(result.summary?.length.actual,summaryText.length*100/first.length);
+    assert.deepEqual(result.summary?.citations,[{blockId:'b0001',page:1}]);
+    const sent=f.responses[0]!.wire;
+    assert.equal(sent.document.fullText,first);
+    assert.deepEqual(sent.document.blocks.map(block=>[block.blockId,block.fullTextRange.start,block.fullTextRange.end]),[['b0001',0,first.length]]);
+    assert(!JSON.stringify(sent).includes('PRIVATE-')&&!JSON.stringify(sent).includes(second));
+    assert.deepEqual(sent.options.summary.length,length);
+    assert.equal((await json<Result>(await f.call('GET',path(chapterTwo)),200)).summary,null);
+    assert.equal((await json<Result>(await f.call('GET',base+'/summary'),200)).summary,null);
+    f.reply('empty');
+    const empty=await json<Result>(await f.call('POST',chapterTwo,{version}),200);
+    assert.equal(empty.summary?.status,'empty');
+    assert.equal(f.responses.at(-1)?.wire.document.fullText,second);
+    f.reply('bad');
+    assert.equal((await f.call('POST',chapterOne,{version})).status,502);
+    assert.deepEqual(await json(await f.call('GET',path(chapterOne)),200),result);
+
+    f.reply('normal');
+    const updated={...document,blocks:document.blocks!.map(block=>block.blockId==='b0002'?{...block,text:'Nouveau passage.'}:block)};
+    f.onRequest(async()=>{ await f.storage.save({...source,status:'ready',prepared:updated}); });
+    assert.equal((await json<{error:{code:string}}>(await f.call('POST',chapterOne,{version}),409)).error.code,'STALE_BOOK_VERSION');
+    f.onRequest(undefined);
+    assert.equal((await f.call('GET',path(chapterOne))).status,409);
+    const {book:newBook}=await getBook();
+    assert.equal((await json<Result>(await f.call('GET',path(chapterOne,newBook.version)),200)).summary,null);
+    assert.equal((await json<Result>(await f.call('GET',path(chapterTwo,newBook.version)),200)).summary,null);
+    const huge={...document,blocks:[document.blocks![0]!,{blockId:'b0003',text:'x'.repeat(80_001),sourceRef:{page:1}},document.blocks![1]!]};
+    await f.storage.save({...source,status:'ready',prepared:huge});
+    const {book:bounded}=await getBook();
+    const partial=await json<Result>(await f.call('POST',chapterOne,{version:bounded.version}),200);
+    assert.equal(partial.summary?.status,'partial');
+    assert(partial.summary?.flags.includes('Le résumé repose sur les blocs de texte disponibles.'));
+    assert.equal(f.responses.at(-1)?.wire.document.fullText,first);
+  }finally{await f.cleanup();}
+});

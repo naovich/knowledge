@@ -7,6 +7,7 @@ import { ApiError } from './model.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
 import { maxS2RequestBytes, maxS2ResponseBytes, postS2, projectS2Input, type SemanticInput } from './s2-transport.ts';
 
+export type SummaryOptions={port?:number;mode?:'mock'|'llm';timeoutMs?:number};
 type Mode = 'mock' | 'llm';
 type Unit = 'source_percent' | 'characters' | 'words';
 type Length = { unit: Unit; value: number; tolerancePercent: number };
@@ -115,8 +116,16 @@ function normalize(payload:unknown,input:SemanticInput,length:Length,isDefault:b
 }
 
 
-export async function makeSummaryStore(dataDir:string,sources:SourceStore,options:{port?:number;mode?:Mode;timeoutMs?:number}={}){
-  const dir=join(await realpath(dataDir),'summaries');
+export async function makeSummaryStore(dataDir:string,sources:SourceStore,options:SummaryOptions={}){
+  return makeSummaryEngine(dataDir,'summaries',async id=>{
+    if(!sourceIdPattern.test(id))throw new ApiError(404,'SOURCE_NOT_FOUND','Cette source n’existe pas.');
+    return projectS2Input((await sources.get(id)).prepared);
+  },options);
+}
+
+export async function makeSummaryEngine(dataDir:string,directory:'summaries'|'book-summaries',
+  sourceInput:(id:string,scope?:string)=>Promise<SemanticInput|null>,options:SummaryOptions){
+  const dir=join(await realpath(dataDir),directory);
   await mkdir(dir,{mode:0o700,recursive:true});
   const stat=await lstat(dir);
   if(!stat.isDirectory()||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))
@@ -175,14 +184,9 @@ export async function makeSummaryStore(dataDir:string,sources:SourceStore,option
     if(Buffer.byteLength(wire,'utf8')>maxS2RequestBytes)throw tooLarge();
     return wire;
   }
-  async function sourceInput(id:string){
-    if(!sourceIdPattern.test(id))throw new ApiError(404,'SOURCE_NOT_FOUND','Cette source n’existe pas.');
-    return projectS2Input((await sources.get(id)).prepared);
-  }
-
   return {
-    async read(id:string){
-      const input=await sourceInput(id);
+    async read(id:string,scope?:string){
+      const input=await sourceInput(id,scope);
       let reason:'disabled'|'not_prepared'|'too_large'|null=!enabled?'disabled':!input?'not_prepared':null;
       if(input&&enabled){
         try{buildRequest(input,defaultLength(input.document.fullText.length));}
@@ -190,14 +194,15 @@ export async function makeSummaryStore(dataDir:string,sources:SourceStore,option
       }
       return {enabled,mode:enabled?mode:null,canSummarize:reason===null,reason,summary:await load(id,input)};
     },
-    async generate(id:string,request:unknown){
+    async generate(id:string,request:unknown,scope?:string){
       const requested=requestedLength(request);
-      if(!enabled)throw new ApiError(503,'S2_SUMMARY_DISABLED','La génération de résumés est désactivée sur ce pilote.');
+      if(!enabled&&scope===undefined)throw new ApiError(503,'S2_SUMMARY_DISABLED','La génération de résumés est désactivée sur ce pilote.');
       if(jobs.has(id))throw new ApiError(409,'SUMMARY_IN_PROGRESS','Un résumé de cette source est déjà en cours.');
       if(jobs.size>=2)throw new ApiError(503,'SUMMARY_BUSY','Deux résumés sont déjà en cours. Tu peux réessayer.');
       jobs.add(id);
       try{
-        const input=await sourceInput(id);
+        const input=await sourceInput(id,scope);
+        if(!enabled)throw new ApiError(503,'S2_SUMMARY_DISABLED','La génération de résumés est désactivée sur ce pilote.');
         if(!input)throw new ApiError(409,'SUMMARY_NOT_READY','Prépare d’abord une source avec des blocs de texte exploitables.');
         const length=requested??defaultLength(input.document.fullText.length);
         const wire=buildRequest(input,length);
@@ -209,7 +214,7 @@ export async function makeSummaryStore(dataDir:string,sources:SourceStore,option
           if(signal.aborted)throw new ApiError(504,'S2_SUMMARY_TIMEOUT','S2 n’a pas répondu à temps. La source et le dernier résumé sont conservés.');
           throw failed();
         }
-        const latest=await sourceInput(id);
+        const latest=await sourceInput(id,scope);
         if(latest?.fingerprint!==input.fingerprint)
           throw new ApiError(409,'SUMMARY_PREPARATION_CHANGED','La préparation S1 a changé. Relance le résumé sur la nouvelle version.');
         await save(id,input,summary);
