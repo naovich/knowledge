@@ -3,14 +3,15 @@ import { getEditableElement } from '../domains/element-edit-model';
 import { orderedChildren,listStructure,type StructureNode } from '../domains/structure-model';
 
 export type ReaderScope={domainId:string;courseId:string};
-export type ReaderSearch={node?:string;section?:string;notion?:string;focus?:boolean;fiche?:boolean};
+export type ReaderSearch={node?:string;section?:string;notion?:string;focus?:boolean;fiche?:boolean;map?:boolean};
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export const readReaderSearch=(raw:Record<string,unknown>):ReaderSearch=>{
   const id=(value:unknown)=>typeof value==='string'&&uuid.test(value)?value.toLowerCase():undefined;
   const section=id(raw.section),node=section?undefined:id(raw.node),notion=section?id(raw.notion):undefined;
   const focus=!!notion&&(raw.focus===true||raw.focus==='true');
-  const fiche=!!notion&&!focus&&(raw.fiche===true||raw.fiche==='true');
-  return {...(node?{node}:{}),...(section?{section}:{}),...(notion?{notion}:{}),...(focus?{focus:true}:{}),...(fiche?{fiche:true}:{})};
+  const map=!focus&&(raw.map===true||raw.map==='true');
+  const fiche=!!notion&&!focus&&!map&&(raw.fiche===true||raw.fiche==='true');
+  return {...(node?{node}:{}),...(section?{section}:{}),...(notion?{notion}:{}),...(focus?{focus:true}:{}),...(fiche?{fiche:true}:{}),...(map?{map:true}:{})};
 };
 
 export function orderedTree(nodes:StructureNode[],parentId:string,depth=0):Array<{node:StructureNode;children:ReturnType<typeof orderedTree>}>{

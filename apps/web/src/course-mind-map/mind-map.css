@@ -1,0 +1,27 @@
+.course-mind-map { display: grid; gap: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.course-mind-map header h1 { margin-block: .3rem; }
+.mind-map-sheet { margin-block-start: 1rem; }
+.mind-map-modes { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-end: 1rem; }
+.mind-map-modes button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }
+.mind-map-root { width: fit-content; max-width: 100%; margin-inline: auto; margin-block-end: 1rem; padding: .65rem 1rem; text-align: center; border: 2px solid currentColor; border-radius: .7rem; }
+.mind-map-root > span,.mind-map-level { display: block; font-size: .85rem; }
+.mind-map-branches { margin: 0; padding-inline-start: .65rem; list-style: none; }
+.mind-map-canvas > .mind-map-branches { display: grid; gap: .65rem; padding-inline-start: 0; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); align-items: start; border-block-start: 1px solid currentColor; }
+.mind-map-branch { min-width: 0; position: relative; border-inline-start: 1px solid currentColor; padding-inline-start: .75rem; padding-block-start: .5rem; }
+.mind-map-branch::before { content: ''; position: absolute; inset-inline-start: 0; inset-block-start: 1.4rem; width: .75rem; border-block-start: 1px solid currentColor; }
+.mind-map-box { padding: .45rem .6rem; border: 1px solid currentColor; border-radius: .35rem; }
+.mind-map-canvas > .mind-map-branches > .mind-map-branch { padding-block-start: .85rem; }
+.mind-map-list .mind-map-root { margin-inline: 0; text-align: start; }
+.mind-map-list .mind-map-canvas > .mind-map-branches { display: block; border: 0; }
+.mind-map-list .mind-map-branch { border: 0; }
+.mind-map-list .mind-map-branch::before { display: none; }
+.mind-map-list .mind-map-box { border: 0; padding: .15rem 0; }
+.course-mind-map :is(a,button):focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
+@media (max-width: 46rem) {
+  .mind-map-root { margin-inline: 0; text-align: start; }
+  .mind-map-canvas > .mind-map-branches { display: block; border: 0; }
+  .mind-map-branch { border: 0; }
+  .mind-map-branch::before { display: none; }
+  .mind-map-box { border: 0; padding: .15rem 0; }
+  .mind-map-modes { display: none; }
+}

@@ -1,5 +1,5 @@
 import { Fragment,useEffect,useId,useMemo,useRef,useState,type ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link,useLocation } from '@tanstack/react-router';
 import { structureLabels,type StructureNode } from '../domains/structure-model';
 import { listNotions,safeSourceUrl,sourceLabels,type Notion,type NotionBlock } from '../domains/notion-model';
 import { targetLevels } from '../domains/course-model';
@@ -7,6 +7,8 @@ import { markAsRead,orderedTree,readCourse,selectionPath,type ReaderScope,type R
 import './reader.css';
 import {StudyNotesPanel} from './StudyNotesPanel';
 import {NotionStudyCard} from './NotionStudyCard';
+import {CourseMindMap} from '../course-mind-map/CourseMindMap';
+import {blockAnchor,courseBranches,notionBranches} from '../course-mind-map/model';
 
 export const courseReaderRoute='/domains/$domainId/courses/$courseId/read' as const;
 const editorRoute='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId' as const;
@@ -62,7 +64,12 @@ function Block({block}:{block:NotionBlock}){
 function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;scope:ReaderScope;sectionId:string;focus:boolean;fiche?:boolean}){
   const id=useId();
   const heading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{heading.current?.focus();},[notion.id,focus,fiche]);
+  const hash=useLocation({select:location=>location.hash});
+  useEffect(()=>{
+    const target=!fiche&&/^notion-reading-block-[0-9]+$/u.test(hash)?document.getElementById(hash):null;
+    if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'start'});}
+    else heading.current?.focus();
+  },[notion.id,focus,fiche,hash]);
   const content=notion.definition||notion.explanation||notion.example||notion.caution||notion.blocks.length>0;
   return <article className="course-reader-notion" aria-labelledby={id+'title'}>
     {focus?<h1 id={id+'title'} tabIndex={-1} ref={heading}>{notion.name}</h1>:<h2 id={id+'title'} tabIndex={-1} ref={heading}>{notion.name}</h2>}
@@ -71,7 +78,7 @@ function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;sc
     {!content&&<p>Cette notion n’a pas encore de contenu de lecture.</p>}
     {notion.definition&&<section><h3>Définition courte</h3><p>{notion.definition}</p></section>}
     {notion.explanation&&<section><h3>Explication</h3><p>{notion.explanation}</p></section>}
-    {notion.blocks.map((block,index)=><Block key={index} block={block}/>)}
+    {notion.blocks.map((block,index)=><div id={blockAnchor(index)} tabIndex={-1} key={index}><Block block={block}/></div>)}
     {notion.example&&<section><h3>Exemple</h3><p>{notion.example}</p></section>}
     {notion.caution&&<section className="course-reader-caution"><h3>Point d’attention</h3><p>{notion.caution}</p></section>}
     {notion.sources.length>0&&<section><h3>Sources de la notion</h3><ul>{notion.sources.map((source,index)=>{
@@ -79,6 +86,7 @@ function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;sc
       return <li key={index}>{sourceLabels[source.kind]} : {href?<a href={href} target="_blank" rel="noopener noreferrer">{source.label}</a>:source.label}{source.locator?' · '+source.locator:''}</li>;
     })}</ul></section>}
     </>}
+    {!focus&&<p><ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,map:true}}>Consulter la carte mentale de cette notion</ReaderLink></p>}
     <div className="course-reader-actions">
       {fiche?<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id}}>Retour à la lecture de cette notion</ReaderLink>
         :!focus&&<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,fiche:true}}>Consulter en mode fiche</ReaderLink>}
@@ -127,6 +135,12 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
   const picked=items?.find(notion=>notion.id===selection.notion);
   const focus=selection.focus===true&&Boolean(picked);
   const fiche=selection.fiche===true&&!focus&&Boolean(picked);
+  const map=selection.map===true&&!focus;
+  const reading=sectionId?{section:sectionId,...(picked?{notion:picked.id}:{})}:item?nodeSearch(item):{};
+  const mapError=active&&!item?'Cet élément n’est plus disponible dans ce cours.':
+    (sectionId&&notions.state==='error'?notions.message:items&&selection.notion&&!picked?'Cette notion n’est plus disponible dans cette section.':'');
+  const mapLabel=picked?.name??item?.name??entry.name;
+  const mapKind=picked?'Notion':item?structureLabels[item.kind]:'Cours';
   return <section className={'panel course-reader'+(focus?' course-reader-focus':'')}>
     <nav aria-label="Contexte de lecture" className="course-reader-context">
       <Link to="/domains">Retour aux domaines</Link>
@@ -139,12 +153,22 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
     <p><Link to="/library-tree" search={{...stableScope,nodeId:item?.id,readNotion:picked?.id,readMode:focus?'focus':fiche?'fiche':undefined}}>
       Consulter l’arbre de connaissance
     </Link></p>
-    {focus&&picked&&sectionId
+
+    {map?<CourseMindMap label={mapLabel} kind={mapKind} scope={stableScope} reading={reading}
+      loading={Boolean(sectionId)&&!items&&!mapError} error={mapError}
+      message={picked?'Cette carte reprend seulement les titres et sous-titres déjà rédigés. Elle n’ajoute aucun lien entre les idées.':
+        'Cette carte reprend la structure enregistrée, dans son ordre. Ouvre une branche pour explorer son contenu.'}
+      branches={picked&&sectionId?notionBranches(picked.blocks,sectionId,picked.id):courseBranches(nodes,entry.id,item?.id,items??[])}>
+      {sectionId&&notions.state==='error'&&<button type="button" onClick={()=>setReloadSection(n=>n+1)}>Recharger les notions</button>}
+    </CourseMindMap>:focus&&picked&&sectionId
       ?<><p className="course-reader-kicker">Mode focus</p><ReaderLink scope={stableScope} search={{section:sectionId,notion:picked.id}}>Quitter le mode focus</ReaderLink>
         <ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus/></>
       :<>
         <header><p className="course-reader-kicker">{fiche?'Mode fiche':'Mode lecture'}</p><h1 ref={title} tabIndex={-1}>{entry.name}</h1>
-          <p>Niveau cible : {targetLevels[entry.level]}</p></header>
+          <p>Niveau cible : {targetLevels[entry.level]}</p>
+          {!selection.notion&&(!active||item)&&<p><ReaderLink scope={stableScope} search={{...reading,map:true}}>
+            {item?'Consulter la carte mentale de cet élément':'Consulter la carte mentale du cours'}
+          </ReaderLink></p>}</header>
         <div className="course-reader-grid">
           {tree.length>0&&<nav aria-label="Sommaire du cours"><h2>Sommaire du cours</h2>{outline(tree,stableScope,active)}</nav>}
           <div className="course-reader-body">
