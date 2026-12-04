@@ -13,7 +13,7 @@ export type AttachmentTarget=TargetRef&{
 export type AttachmentReference={blockId?:string;page?:number};
 export type SourceAttachment={
   id:string;source:{id:string;filename:string;title?:string;kind?:Source['kind']};target:AttachmentTarget;
-  role:AttachmentRole;reference?:AttachmentReference;createdAt:string;
+  role:AttachmentRole;reference?:AttachmentReference;referenceStale?:true;createdAt:string;
 };
 
 export function targetKey(t:TargetRef){
@@ -48,22 +48,38 @@ export function distinguishTargets(targets:AttachmentTarget[]){
   });
 }
 
+const isPdf=(kind:Source['kind'])=>kind==='pdf'||kind===undefined;
+const validPage=(page:unknown):page is number=>typeof page==='number'&&Number.isSafeInteger(page)&&page>0;
+
+export function attachmentReferenceView(item:Pick<SourceAttachment,'source'|'reference'|'referenceStale'>):{label:string;page?:number}{
+  if(item.referenceStale===true)return {label:'Repère historique indisponible.'};
+  if(!item.reference)return {label:'Source entière'};
+  const page=isPdf(item.source.kind)&&validPage(item.reference.page)?item.reference.page:undefined;
+  const blockId=typeof item.reference.blockId==='string'&&item.reference.blockId.trim()?item.reference.blockId:undefined;
+  const parts=[...(page===undefined?[]:['Page '+page]),...(blockId?['Bloc '+blockId]:[])];
+  return {label:parts.length?parts.join(' · '):'Repère indisponible.',...(page===undefined?{}:{page})};
+}
+
 export function sourceReferences(source:Pick<Source,'prepared'|'kind'>){
-  const blocks=new Map<string,{key:string;label:string;reference:AttachmentReference}>();
-  const pdf=source.kind==='pdf'||source.kind===undefined;
+  const pdf=isPdf(source.kind);
   const pages=new Set<number>();
-  const validPage=(page:unknown):page is number=>typeof page==='number'&&Number.isSafeInteger(page)&&page>0;
-  for(const block of source.prepared?.blocks??[]){
-    if(!block.blockId||blocks.has(block.blockId))continue;
+  const prepared=source.prepared?.blocks??[],seen=new Set<string>(),duplicates=new Set<string>();
+  for(const {blockId} of prepared){
+    if(seen.has(blockId))duplicates.add(blockId);
+    else seen.add(blockId);
+  }
+  const blocks=[];
+  for(const block of prepared){
+    if(!block.blockId||duplicates.has(block.blockId))continue;
     const page=pdf&&validPage(block.sourceRef?.page)?block.sourceRef!.page:undefined;
     if(page)pages.add(page);
     const excerpt=block.text?.trim().replace(/\s+/gu,' ').slice(0,90);
-    blocks.set(block.blockId,{key:'block:'+block.blockId,label: (page?'Page '+page+' · ':'')+block.blockId+(excerpt?' · '+excerpt:''),reference:{blockId:block.blockId,...(page?{page}:{})}});
+    blocks.push({key:'block:'+block.blockId,label: (page?'Page '+page+' · ':'')+block.blockId+(excerpt?' · '+excerpt:''),reference:{blockId:block.blockId,...(page?{page}:{})}});
   }
   if(pdf)for(const entry of [...(source.prepared?.tableOfContents??[]),...(source.prepared?.processingLimits??[])])if(validPage(entry.sourceRef?.page))pages.add(entry.sourceRef.page);
   return [
     ...[...pages].sort((a,b)=>a-b).map(page=>({key:'page:'+page,label:'Page '+page,reference:{page}})),
-    ...blocks.values(),
+    ...blocks,
   ];
 }
 

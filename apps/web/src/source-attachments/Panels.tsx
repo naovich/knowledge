@@ -2,7 +2,7 @@ import { useEffect,useId,useMemo,useRef,useState,type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import { sourceOriginal,type Source } from '../api';
 import { DomainApiError } from '../domains/domain-model';
-import { addSourceAttachment,distinguishTargets,listAttachmentTargets,listSourceAttachments,listTargetAttachments,roleLabels,sourceReferences,targetKey,targetLabels,targetTrail,
+import { addSourceAttachment,attachmentReferenceView,distinguishTargets,listAttachmentTargets,listSourceAttachments,listTargetAttachments,roleLabels,sourceReferences,targetKey,targetLabels,targetTrail,
   type AttachmentRole,type AttachmentTarget,type SourceAttachment,type TargetRef,
 } from './model';
 import './attachments.css';
@@ -25,19 +25,17 @@ type Load<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:st
 function AttachmentRows({items,side}:{items:SourceAttachment[];side:'source'|'target'}){
   if(items.length===0)return <p>Aucun rattachement.</p>;
   return <ul className="source-attachments-list" aria-label="Rattachements">
-    {items.map(item=><li key={item.id}>
+    {items.map(item=>{
+      const reference=attachmentReferenceView(item);
+      return <li key={item.id}>
       <strong>{side==='source'?targetTrail(item.target):item.source.title||item.source.filename}</strong>
       <span className="source-attachment-role">{roleLabels[item.role]??item.role}</span>
-      {item.reference&&(item.reference.page||item.reference.blockId)?<span>
-        {item.reference.page?'Page '+item.reference.page:''}
-        {item.reference.page&&item.reference.blockId?' · ':''}
-        {item.reference.blockId?'Bloc '+item.reference.blockId:''}
-      </span>:<span>Source entière</span>}
-      <a href={sourceOriginal(item.source.id,item.reference?.page)} target="_blank" rel="noopener noreferrer">Consulter l’original</a>
+      <span>{reference.label}</span>
+      <a href={sourceOriginal(item.source.id,reference.page)} target="_blank" rel="noopener noreferrer">Consulter l’original</a>
       {side==='target'&&<Link to="/sources/$sourceId" params={{sourceId:item.source.id}} search={{context:''}}>Ouvrir la fiche source</Link>}
       {side==='source'&&item.target.kind==='notion'&&<Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
         params={{domainId:item.target.domainId,courseId:item.target.courseId,sectionId:item.target.sectionId,notionId:item.target.id}}>Ouvrir la notion</Link>}
-    </li>)}
+    </li>;})}
   </ul>;
 }
 
