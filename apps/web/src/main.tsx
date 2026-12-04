@@ -19,7 +19,7 @@ const kindLabels:Record<string,string>={
   quote:'Citation',appendix:'Annexe',footnote:'Note',image:'Image',
 };
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{year:'numeric',month:'short',day:'numeric'});
-const contextLimit=120;
+const contextLimit=2000;
 const readContext=(value:unknown)=>typeof value==='string'?value.trim().slice(0,contextLimit):'';
 const query=(context:string)=>context?{context}:{context:undefined};
 
