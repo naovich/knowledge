@@ -5,6 +5,8 @@ import {hierarchy,identity,listLinkCandidates,matchesTarget,type NotionIdentity,
 import {
   createTypedRelation,readTypedRelations,relationLabels,relationSentence,type RelationType,type TypedRelation,
 } from './typed-relation-model';
+import {PrerequisitesDisclosure} from './PrerequisitesDisclosure';
+
 import './typed-relations.css';
 
 type Result={relations:TypedRelation[];truncated:boolean};
@@ -47,6 +49,8 @@ export function TypedRelationsPanel({scope,notionName,active=true}:{scope:Notion
   return <section className="notion-group typed-relations" aria-labelledby={prefix+'heading'}>
     <h3 id={prefix+'heading'}>Relations typées (E12)</h3>
     <p>Indique pourquoi deux notions sont liées. Cette liste est distincte des relations directes non typées et ne calcule aucun niveau de maîtrise.</p>
+    <PrerequisitesDisclosure key={JSON.stringify(from)} scope={from} notionName={notionName} active={active} version={reload}/>
+
     <div className="notion-input">
       <label htmlFor={prefix+'filter'}>Filtrer les relations par type</label>
       <select id={prefix+'filter'} value={filter} onChange={event=>setFilter(event.currentTarget.value as RelationType|'')}>
