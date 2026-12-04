@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
 import {errorMessage,importPdf,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
+import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import './style.css';
 
 type Load<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
@@ -77,7 +78,12 @@ const sourcesRoute=createRoute({
 const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',component:LibraryIntro});
 const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',component:SourceDetail});
 const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',component:DomainsPage});
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',component:LinkedNotion});
+function LinkedNotion(){
+  const params=linkedNotionRoute.useParams();
+  return <LinkedNotionPage key={params.notionId} identity={params}/>;
+}
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,linkedNotionRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

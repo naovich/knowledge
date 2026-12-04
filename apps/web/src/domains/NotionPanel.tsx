@@ -62,7 +62,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
             {opened===notion.id?'Masquer l’éditeur':'Ouvrir l’éditeur de '+notion.name}
           </button>
           <div id={prefix+notion.id} hidden={opened!==notion.id}>
-            {visited.has(notion.id)&&<NotionEditor notion={notion} scope={scope} onUpdated={updated}/>}
+            {visited.has(notion.id)&&<NotionEditor notion={notion} scope={scope} onUpdated={updated} active={opened===notion.id}/>}
           </div>
         </li>)}
       </ul>}

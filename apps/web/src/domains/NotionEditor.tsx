@@ -1,4 +1,5 @@
 import { useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
+import { NotionLinks } from './NotionLinks';
 import { DomainApiError } from './domain-model';
 import { asDraft,blockLabels,getNotion,normalizeNotion,notionCaps,notionChanges,safeSourceUrl,saveNotion,shift,sourceLabels,
   type BlockKind,type DraftBlock,type DraftSource,type Notion,type NotionBlock,type NotionDraft,type NotionScope,type NotionSource,type NotionTextKey,
@@ -35,7 +36,7 @@ function NotionPreview({blocks,sources}:{blocks:NotionBlock[];sources:NotionSour
   </details>;
 }
 
-export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:NotionScope;onUpdated:(notion:Notion)=>void}){
+export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion;scope:NotionScope;onUpdated:(notion:Notion)=>void;active?:boolean}){
   const prefix=useId();
   const [saved,setSaved]=useState(notion),[draft,setDraft]=useState<NotionDraft>(()=>asDraft(notion));
   const [phase,setPhase]=useState<keyof typeof phaseLabels>('saved'),[error,setError]=useState('');
@@ -162,6 +163,7 @@ export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:Notio
       }}>Ajouter une source</button>
     </fieldset>
     <NotionPreview blocks={result.values.blocks} sources={result.values.sources}/>
+    <NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} active={active}/>
     {phase==='error'&&<div className="domains-conflict">
       <p className="domains-error" role="alert">{error}</p>
       <button type="button" disabled={!dirty||invalid} onClick={()=>{setPhase('pending');setError('');}}>Réessayer l’enregistrement</button>
