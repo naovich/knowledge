@@ -17,7 +17,10 @@ export function useScopeOrder<T extends Row>(rows:T[],commit:(expected:string[],
     staleCode:string,onSaved:(rows:T[])=>void,onStale:()=>void,labels:Labels){
   const [draft,setDraft]=useState<Draft|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   const pending=useRef<AbortController|null>(null),returnFocus=useRef(false);
+  const fieldset=useRef<HTMLFieldSetElement|null>(null);
+  const isDraft=draft!==null;
   useEffect(()=>()=>{pending.current?.abort();},[]);
+  useEffect(()=>{if(isDraft)fieldset.current?.focus();},[isDraft]);
   const names=new Map(rows.map(row=>[row.id,row.name]));
   const changed=draft?.proposed.some((id,i)=>id!==draft.expected[i])??false;
   function start(){
@@ -57,7 +60,7 @@ export function useScopeOrder<T extends Row>(rows:T[],commit:(expected:string[],
       if(pending.current===abort){pending.current=null;if(!abort.signal.aborted)setBusy(false);}
     }
   }
-  const editor=draft?<fieldset>
+  const editor=draft?<fieldset tabIndex={-1} ref={fieldset}>
     <legend>{labels.title}</legend>
     <p>Les déplacements restent en brouillon jusqu’à la confirmation.</p>
     <ol aria-label={labels.list}>
@@ -76,5 +79,5 @@ export function useScopeOrder<T extends Row>(rows:T[],commit:(expected:string[],
       <button type="button" disabled={busy} onClick={()=>{dismiss();setNotice('');}}>Annuler le réordonnancement</button>
     </div>
   </fieldset>:rows.length>1&&rows.length<=500?<button type="button" ref={openerRef} onClick={start}>{labels.title}</button>:null;
-  return {isDraft:draft!==null,editor,status:notice?<p role="status">{notice}</p>:null};
+  return {isDraft,editor,status:notice?<p role="status">{notice}</p>:null};
 }

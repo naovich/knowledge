@@ -56,7 +56,9 @@ try{
     await expect(persisted).toHaveText(names(baseline));
     async function swapFrom(rows){
       const [first,second,...rest]=rows;
-      await opener.click();
+      await opener.focus();
+      await opener.press('Enter');
+      await expect(edits).toBeFocused();
       await expect(confirm).toBeDisabled();
       const up=draft.getByRole('button',{name:'Monter '+second.name+' (position 2)',exact:true});
       await up.focus();await up.press('Enter');
