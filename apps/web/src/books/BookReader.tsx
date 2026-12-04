@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {sourceOriginal,type Source} from '../api';
 import {SummaryPanel} from '../summaries/SummaryPanel';
+import {BookNotionForm,type BookNotionDraft} from './BookNotionForm';
 import './book-reader.css';
 
 export const bookReaderRoute='/sources/$sourceId/book' as const;
@@ -47,6 +48,8 @@ export function BookReader({sourceId,selection}:{sourceId:string;selection:BookS
   const [book,setBook]=useState<Load<Book>>({kind:'loading'}),[attempt,refresh]=useState(0);
   const [passage,setPassage]=useState<Load<{segment:Passage;version:string}>>({kind:'loading'}),[passageAttempt,retryPassage]=useState(0);
   const [saving,setSaving]=useState(false),[failure,setFailure]=useState(''),[feedback,setFeedback]=useState('');
+  const notionDrafts=useRef(new Map<string,BookNotionDraft>());
+  const staleDraft=useRef<{sourceId:string;segmentId:string;draft:BookNotionDraft}|null>(null);
   const refreshedVersion=useRef<string|null>(null);
   const pendingWrite=useRef<AbortController|null>(null);
   const endpoint='/api/sources/'+encodeURIComponent(sourceId)+'/book';
@@ -65,6 +68,12 @@ export function BookReader({sourceId,selection}:{sourceId:string;selection:BookS
   const model=book.kind==='ready'?book.value:null;
   const active=model?.segments.find(item=>item.id===selection.segment)??model?.segments[0];
   const version=model?.version,activeId=active?.id;
+  const draftKey=JSON.stringify([sourceId,activeId]);
+  const recovery=staleDraft.current;
+  const unavailableDraft=model&&recovery?.sourceId===sourceId
+    &&(!model.segments.some(segment=>segment.id===recovery.segmentId)
+      ||(activeId===recovery.segmentId&&passage.kind==='ready'&&passage.value.version===version&&!passage.value.segment.text.trim()))
+    ?recovery.draft:null;
   useEffect(()=>{
     setPassage({kind:'loading'});
     if(!activeId||!version)return;
@@ -127,6 +136,11 @@ export function BookReader({sourceId,selection}:{sourceId:string;selection:BookS
       {model.structure==='pages'&&<p className="notice">La structure détectée par S1 est trop faible. Knowledge propose un découpage par pages référencées dans le PDF, sans inventer de chapitres.</p>}
       {model.structure==='none'&&<p className="notice">S1 n’a fourni ni structure exploitable ni page référencée. Le PDF original reste consultable.</p>}
       {selection.segment!==undefined&&selection.segment!==activeId&&<p role="status">Le passage demandé n’est plus disponible. Le premier passage est affiché s’il existe.</p>}
+      {unavailableDraft&&<section className="book-notion-form" aria-label="Brouillon du passage indisponible">
+        <p>Le passage d’origine n’est plus disponible. Voici le brouillon pour le copier ; il ne sera pas associé automatiquement à un autre passage.</p>
+        <p>Nom : {unavailableDraft.name}</p>
+        {unavailableDraft.definition&&<p>Définition : {unavailableDraft.definition}</p>}
+      </section>}
       {active&&<div className="book-layout">
         <nav aria-label="Passages dans l’ordre du livre">
           <ol className="book-segments">{model.segments.map(item=><li key={item.id} style={{paddingInlineStart:Math.min(Math.max((item.level??1)-1,0),4)*.65+'rem'}}>
@@ -145,8 +159,20 @@ export function BookReader({sourceId,selection}:{sourceId:string;selection:BookS
               :<p className="notice">Aucun texte lisible n’a été préparé pour ce passage. Consulte le PDF original.</p>}
             {passage.value.segment.truncated&&<p role="status" className="assist-note">L’extrait affiché est tronqué. Consulte le PDF pour lire la suite.</p>}
             {version&&passage.value.segment.text.trim()&&(!selection.segment||selection.segment===active.id)&&
-              <PassageSummary key={JSON.stringify([sourceId,active.id,version])} sourceId={sourceId}
+              <PassageSummary key={'summary:'+JSON.stringify([sourceId,active.id,version])} sourceId={sourceId}
                 segmentId={active.id} label={sourceLabel(active)} version={version} reloadBook={()=>refresh(value=>value+1)}/>}
+            {version&&passage.value.segment.text.trim()&&(!selection.segment||selection.segment===active.id)&&
+              <BookNotionForm key={'notion:'+JSON.stringify([sourceId,active.id,version])} sourceId={sourceId}
+                segmentId={active.id} label={sourceLabel(active)} version={version} initial={notionDrafts.current.get(draftKey)}
+                refreshBook={()=>refresh(value=>value+1)} onDraft={draft=>{
+                  const drafts=notionDrafts.current;
+                  drafts.delete(draftKey);
+                  if(draft){
+                    drafts.set(draftKey,draft);
+                    if(draft.reviewVersion)staleDraft.current={sourceId,segmentId:active.id,draft};
+                  }else if(staleDraft.current?.sourceId===sourceId&&staleDraft.current.segmentId===active.id)staleDraft.current=null;
+                  if(drafts.size>20){const oldest=drafts.keys().next().value;if(oldest)drafts.delete(oldest);}
+                }}/>}
             <button type="button" className="secondary" disabled={saving} onClick={()=>void mark(active)}>
               {active.completed?'Retirer la marque de lecture':'Marquer ce passage comme lu'}
             </button>

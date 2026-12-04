@@ -1,0 +1,4 @@
+.book-notion-form{width:100%;min-width:0;overflow-wrap:anywhere}
+.book-notion-form>div{display:grid;gap:.65rem;margin-block-start:.45rem}
+.book-notion-inputs{display:grid;gap:.45rem;min-width:0;justify-items:start}
+.book-notion-inputs select,.book-notion-inputs textarea,.book-notion-inputs input:not([type=checkbox]){width:min(100%,32rem);min-width:0}

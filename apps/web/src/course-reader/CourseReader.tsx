@@ -9,6 +9,7 @@ import {StudyNotesPanel} from './StudyNotesPanel';
 import {CriticalAnnotationsPanel} from './CriticalAnnotationsPanel';
 
 import {NotionLearningEvidence} from './NotionLearningEvidence';
+import {BookOriginDetails} from './BookOriginDetails';
 import {NotionStudyCard} from './NotionStudyCard';
 import {CourseMindMap} from '../course-mind-map/CourseMindMap';
 import {blockAnchor,courseBranches,notionBranches} from '../course-mind-map/model';
@@ -90,6 +91,7 @@ function ReadNotion({notion,scope,sectionId,focus,fiche=false,noteId}:{notion:No
       const href=source.url?safeSourceUrl(source.url):null;
       return <li key={index}>{sourceLabels[source.kind]} : {href?<a href={href} target="_blank" rel="noopener noreferrer">{source.label}</a>:source.label}{source.locator?' · '+source.locator:''}</li>;
     })}</ul></section>}
+    {notion.bookOrigin&&<BookOriginDetails origin={notion.bookOrigin}/>}
     </>}
     {!focus&&<p><ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,map:true}}>Consulter la carte mentale de cette notion</ReaderLink></p>}
     <div className="course-reader-actions">

@@ -1,5 +1,6 @@
 import {useId,type ReactNode} from 'react';
 import {safeSourceUrl, sourceLabels, type Notion, type NotionBlock} from '../domains/notion-model';
+import {BookOriginDetails} from './BookOriginDetails';
 import './study-card.css';
 
 function hasText(block:NotionBlock){
@@ -28,7 +29,7 @@ export function NotionStudyCard({notion}:{notion:Notion}){
   const points=blocks.filter(block=>block.kind!=='example'&&block.kind!=='caution');
   const examples=blocks.filter(block=>block.kind==='example');
   const cautions=blocks.filter(block=>block.kind==='caution');
-  const usable=Boolean(notion.definition.trim()||notion.explanation.trim()||notion.example.trim()||notion.caution.trim()||blocks.length||notion.sources.length);
+  const usable=Boolean(notion.definition.trim()||notion.explanation.trim()||notion.example.trim()||notion.caution.trim()||blocks.length||notion.sources.length||notion.bookOrigin);
   return <div className="notion-study-card">
     <p>Cette fiche reprend uniquement les contenus déjà enregistrés dans la notion. Aucun résumé n’est généré.</p>
     {!usable&&<p className="notice" role="status">Cette notion ne contient encore aucun élément pour sa fiche.</p>}
@@ -47,6 +48,7 @@ export function NotionStudyCard({notion}:{notion:Notion}){
       {notion.caution.trim()||cautions.length?<>{notion.caution.trim()&&<p>{notion.caution}</p>}
         {cautions.map((block,index)=><StudyPoint key={index} block={block}/>)}</>:undefined}
     </StudyGroup>
+    {notion.bookOrigin&&<BookOriginDetails origin={notion.bookOrigin}/>}
     <StudyGroup name="Sources de la notion" empty="Aucune source associée.">
       {notion.sources.length?<ul>{notion.sources.map((source,index)=>{
         const href=source.url?safeSourceUrl(source.url):null;
