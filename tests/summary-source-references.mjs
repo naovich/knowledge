@@ -101,7 +101,9 @@ try{
   tampered=[{blockId:'b0001',page:11},{blockId:'b-fantome',page:13}];
   await open(pdf);await expect(panel.getByText(syntheticSummary,{exact:true})).toBeVisible();
   await expect(panel.locator('a[href*="#page="]')).toHaveCount(0);
-  await expect(panel.getByRole('link',{name:/fantome/i})).toHaveCount(0);await focusBlock();
+  await expect(panel.getByRole('link',{name:/fantome/i})).toHaveCount(0);
+  await expect(panel.getByText('Bloc b-fantome indisponible dans la préparation actuelle.',{exact:true})).toBeVisible();
+  await focusBlock();
   assert.deepEqual(writes,[summaryPath(pdf),summaryPath(doc),summaryPath(audio)]);
   assert.equal(analyzed,3);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
