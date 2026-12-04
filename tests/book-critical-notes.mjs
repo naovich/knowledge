@@ -96,6 +96,12 @@ try{
   await page.getByRole('link',{name:'Passage suivant'}).click();
   await open.click();
   await expect(panel.getByText(text,{exact:true})).toBeVisible();
+  await type.selectOption('nuance');
+  await why.fill(text);
+  await submit.click();
+  await expect(panel.getByRole('status')).toContainText('Cette note critique figure déjà dans ce passage.');
+  await expect(panel.getByRole('listitem')).toHaveCount(1);
+  assert.equal((await request(secondPath+query)).annotations.length,1);
   await type.selectOption('old_practice');
   const draft='Ce brouillon reste lié à la préparation précédente.';
   await why.fill(draft);
@@ -111,7 +117,7 @@ try{
   await expect(panel.getByText(text,{exact:true})).toBeVisible();
   await expect(why).toHaveValue('');
   await expect(submit).toBeDisabled();
-  assert.equal(writes.length,2,'stale draft never automatically resubmits');
+  assert.equal(writes.length,3,'stale draft never automatically resubmits');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   console.log('Chrome 390px : démarrage explicite, erreur et relance, note réelle bornée au passage, brouillon obsolète non remappé, aucune progression.');
 }finally{await session.close();await browser.close();}

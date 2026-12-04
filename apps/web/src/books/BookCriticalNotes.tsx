@@ -56,8 +56,11 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
     try{
       const payload=await domainRequest<{annotation:Note}>(path,controller.signal,'POST',{type,justification:text});
       if(!controller.signal.aborted){
-        setNotes(current=>current&&({...current,annotations:[...current.annotations,payload.annotation]}));
-        setType('');setJustification('');setNotice('Note critique ajoutée à ce passage.');
+        const alreadyListed=notes.annotations.some(annotation=>annotation.id===payload.annotation.id);
+        setNotes(current=>current&&(current.annotations.some(annotation=>annotation.id===payload.annotation.id)
+          ?current:{...current,annotations:[...current.annotations,payload.annotation]}));
+        setType('');setJustification('');
+        setNotice(alreadyListed?'Cette note critique figure déjà dans ce passage.':'Note critique ajoutée à ce passage.');
       }
     }catch(cause){
       if(controller.signal.aborted)return;
