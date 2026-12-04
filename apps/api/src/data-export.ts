@@ -214,9 +214,9 @@ async function generate(stores:Stores,createdAt:string){
     }
     archive.append('],"bookCriticalAnnotations":[');
     rows=0;
-    for await(const {id,type,justification,createdAt,origin} of stores.books.annotations.exportRows(scope)){
+    for await(const {id,type,justification,createdAt,status,revision,origin} of stores.books.annotations.exportRows(scope)){
       if(rows++)archive.append(',');
-      archive.row({id,type,justification,createdAt,origin:bookOrigin(origin)});
+      archive.row({id,type,justification,createdAt,status,revision,origin:bookOrigin(origin)});
     }
   }
   archive.append(']}');

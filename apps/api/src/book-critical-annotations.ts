@@ -12,8 +12,10 @@ import {sourceIdPattern} from './storage.ts';
 
 const types=['old_practice','potentially_outdated','contradiction','nuance','modern_alternative'] as const;
 type Kind=typeof types[number];
-export type BookCriticalAnnotation={id:string;type:Kind;justification:string;createdAt:string};
-type Stored=BookCriticalAnnotation&{origin:BookOrigin};
+const statuses=['proposed','validated','ignored','archived'] as const;
+type Status=typeof statuses[number];
+export type BookCriticalAnnotation={id:string;type:Kind;justification:string;createdAt:string;status:Status;revision:number};
+type Stored=Omit<BookCriticalAnnotation,'status'|'revision'>&{origin:BookOrigin;status?:Status;revision?:number};
 export type HistoricalBookCriticalAnnotation=BookCriticalAnnotation&{origin:Omit<BookOrigin,'sourceId'>};
 const MAX_ROWS=120,MAX_BYTES=512*1024;
 const segmentPattern=/^(?:p[1-9]\d{0,15}|s\d{1,8})$/;
@@ -22,6 +24,11 @@ const writes=new Map<string,Promise<void>>();
 const record=(v:unknown):v is Record<string,unknown>=>Boolean(v&&typeof v==='object'&&!Array.isArray(v));
 const exactly=(v:Record<string,unknown>,keys:readonly string[])=>keys.length===Object.keys(v).length&&Object.keys(v).every(key=>keys.includes(key));
 const known=(v:unknown):v is Kind=>typeof v==='string'&&(types as readonly string[]).includes(v);
+const knownStatus=(v:unknown):v is Status=>typeof v==='string'&&(statuses as readonly string[]).includes(v);
+const validRevision=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=1;
+const invalidStatus=()=>new ApiError(400,'INVALID_BOOK_ANNOTATION_STATUS','Choisis un statut valide et la révision actuelle de l’annotation.');
+const staleRevision=()=>new ApiError(409,'STALE_BOOK_ANNOTATION_REVISION','Cette annotation a changé. Recharge-la avant de modifier son statut.');
+const annotationMissing=()=>new ApiError(404,'BOOK_ANNOTATION_NOT_FOUND','Cette annotation n’existe pas dans ce passage.');
 const version=(v:unknown):v is string=>typeof v==='string'&&versionPattern.test(v);
 const justification=(v:unknown):v is string=>typeof v==='string'&&v.isWellFormed()&&v.length<=4000&&
   Boolean(v.trim())&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(v);
@@ -39,11 +46,14 @@ function validOrigin(v:unknown,sourceId:string):v is BookOrigin{
     (v.page===undefined||(typeof v.page==='number'&&Number.isSafeInteger(v.page)&&v.page>0));
 }
 function stored(v:unknown,id:string):v is Stored {
-  return record(v)&&exactly(v,['id','type','justification','createdAt','origin'])&&typeof v.id==='string'&&sourceIdPattern.test(v.id)&&
+  const keys=['id','type','justification','createdAt','origin'];
+  return record(v)&&(exactly(v,keys)||(exactly(v,[...keys,'status','revision'])&&knownStatus(v.status)&&validRevision(v.revision)))&&typeof v.id==='string'&&sourceIdPattern.test(v.id)&&
     known(v.type)&&justification(v.justification)&&v.justification.trim()===v.justification&&
     typeof v.createdAt==='string'&&Number.isFinite(Date.parse(v.createdAt))&&validOrigin(v.origin,id);
 }
-function display({id,type,justification,createdAt}:Stored):BookCriticalAnnotation{return {id,type,justification,createdAt};}
+function display({id,type,justification,createdAt,status='proposed',revision=1}:Stored):BookCriticalAnnotation{
+  return {id,type,justification,createdAt,status,revision};
+}
 
 export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<BookStore,'notionOrigin'|'manualStudyProjection'>){
   const dir=join(await realpath(dataDir),'book-critical-annotations');
@@ -117,6 +127,14 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
     }finally{await rm(temp,{force:true});}
   }
 
+  async function write<T>(id:string,run:()=>Promise<T>):Promise<T>{
+    const key=path(id);
+    const pending=(writes.get(key)??Promise.resolve()).then(run);
+    const tail=pending.then(()=>{},()=>{});
+    writes.set(key,tail);
+    try{return await pending;}finally{if(writes.get(key)===tail)writes.delete(key);}
+  }
+
   return {
     async *exportRows(scope:BookSnapshotExport){
       for(const sourceId of await bookExportSnapshotIds(dir)){
@@ -155,21 +173,41 @@ export async function makeBookCriticalAnnotationStore(dataDir:string,books:Pick<
       const {type,justification:text}=input;
       const canonical=text.normalize('NFC').trim();
       if(!justification(canonical))throw invalid();
-      const key=path(id);
-      const pending=(writes.get(key)??Promise.resolve()).then(async()=>{
+      return write(id,async()=>{
         const verified=await origin(id,segmentId,bookVersion);
         const annotations=await read(id);
         const prior=annotations.find(row=>row.origin.version===verified.version&&row.origin.segmentId===verified.segmentId&&
           row.type===type&&row.justification.normalize('NFC')===canonical);
-        if(prior)return {annotation:display(prior)};
-        const row:Stored={id:randomUUID(),type,justification:canonical,createdAt:new Date().toISOString(),origin:verified};
+        if(prior){await confirmOrigin(verified);return {annotation:display(prior)};}
+        const row:Stored={id:randomUUID(),type,justification:canonical,createdAt:new Date().toISOString(),origin:verified,status:'proposed',revision:1};
         annotations.unshift(row);
         await persist(id,annotations,()=>confirmOrigin(verified));
         return {annotation:display(row)};
       });
-      const tail=pending.then(()=>{},()=>{});
-      writes.set(key,tail);
-      try{return await pending;}finally{if(writes.get(key)===tail)writes.delete(key);}
+    },
+    async updateStatus(id:string,segmentId:string,bookVersion:string,noteId:string,input:unknown){
+      if(!sourceIdPattern.test(id))throw missing();
+      if(!sourceIdPattern.test(noteId))throw annotationMissing();
+      if(!record(input)||!exactly(input,['status','expectedRevision'])||!knownStatus(input.status)||
+        !validRevision(input.expectedRevision))throw invalidStatus();
+      const {status,expectedRevision}=input;
+      return write(id,async()=>{
+        const verified=await origin(id,segmentId,bookVersion);
+        const annotations=await read(id);
+        await confirmOrigin(verified);
+        const index=annotations.findIndex(row=>row.id===noteId&&row.origin.version===verified.version&&
+          row.origin.segmentId===verified.segmentId);
+        if(index<0)throw annotationMissing();
+        const prior=annotations[index]!;
+        const current=display(prior);
+        if(current.revision!==expectedRevision)throw staleRevision();
+        if(current.status===status)return {annotation:current};
+        if(current.revision>=Number.MAX_SAFE_INTEGER)throw capacity();
+        const updated:Stored={...prior,status,revision:current.revision+1};
+        annotations[index]=updated;
+        await persist(id,annotations,()=>confirmOrigin(verified));
+        return {annotation:display(updated)};
+      });
     },
   };
 }
@@ -179,9 +217,9 @@ export async function handleBookCriticalAnnotations(req:IncomingMessage,res:Serv
   withSource?:ManualStudyReservation){
   const path=req.url??'';
   const history=/^\/api\/sources\/([a-f0-9-]+)\/book\/critical-annotation-history(?:\?(.*))?$/.exec(path);
-  const passage=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/critical-annotations(?:\?(.*))?$/.exec(path);
-  if(history?req.method!=='GET':!passage||(req.method!=='GET'&&req.method!=='POST'))return false;
-  const query=(history?history[2]:passage![3])??'';
+  const passage=/^\/api\/sources\/([a-f0-9-]+)\/book\/segments\/([a-z0-9]+)\/critical-annotations(?:\/([a-f0-9-]+))?(?:\?(.*))?$/.exec(path);
+  if(history?req.method!=='GET':!passage||(passage[3]?req.method!=='PATCH':req.method!=='GET'&&req.method!=='POST'))return false;
+  const query=(history?history[2]:passage![4])??'';
   if(query.length>160)throw invalid();
   const values=new URLSearchParams(query),pairs=[...values.entries()];
   if(pairs.length!==1||pairs[0]?.[0]!=='version'||!version(pairs[0][1]))throw invalid();
@@ -192,7 +230,8 @@ export async function handleBookCriticalAnnotations(req:IncomingMessage,res:Serv
     const id=passage![1]!,segmentId=passage![2]!;
     if(req.method==='GET')result=await store.list(id,segmentId,bookVersion);
     else{
-      const body=await readInput(req),run=()=>store.create(id,segmentId,bookVersion,body);
+      const body=await readInput(req),run=()=>req.method==='PATCH'?
+        store.updateStatus(id,segmentId,bookVersion,passage![3]!,body):store.create(id,segmentId,bookVersion,body);
       result=withSource?await withSource(id,run):await run();
     }
   }

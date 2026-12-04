@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -70,7 +70,7 @@ test('real local annotation route bounds UTF-8 input and shares the book prepara
   assert(Buffer.byteLength(escaped) > 24_000);
   const created = await post(escaped);
   assert.equal(created.status, 201);
-  const saved = await created.json() as { annotation: { justification: string } };
+  const saved = await created.json() as { annotation: { id: string; justification: string; status: string; revision: number } };
   assert.equal(saved.annotation.justification, '字'.repeat(4000));
   assert.deepEqual(await list(), { annotations: [saved.annotation], olderVersionCount: 0 });
   assert.equal(preparations, 0, 'annotation never requests preparation');
@@ -78,15 +78,61 @@ test('real local annotation route bounds UTF-8 input and shares the book prepara
   assert.deepEqual(await readdir(join(dataDir, 'book-manual-study')), []);
 
   const noteFile = join(dataDir, 'book-critical-annotations', source.id + '.json');
+  const patchUrl=url.replace('?version=', '/'+saved.annotation.id+'?version=');
+  const patch=(status:string,expectedRevision:number,target=patchUrl)=>fetch(target,{
+    method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({status,expectedRevision}),
+  });
+  assert.equal(saved.annotation.status,'proposed');
+  assert.equal(saved.annotation.revision,1);
+  // A pre-status snapshot can be used without rewriting it on GET or unchanged PATCH.
+  const legacy=JSON.parse(await readFile(noteFile,'utf8'));
+  delete legacy.annotations[0].status;
+  delete legacy.annotations[0].revision;
+  const legacyBytes=JSON.stringify(legacy);
+  await writeFile(noteFile,legacyBytes);
+  assert.deepEqual(await list(), { annotations: [saved.annotation], olderVersionCount: 0 });
+  assert.equal((await patch('proposed',1)).status,200);
+  assert.equal(await readFile(noteFile,'utf8'),legacyBytes);
+  await error(await patch('finished',1),400,'INVALID_BOOK_ANNOTATION_STATUS');
+  await error(await patch('validated',0),400,'INVALID_BOOK_ANNOTATION_STATUS');
+  const confirmed=await patch('validated',1);
+  assert.equal(confirmed.status,200);
+  assert.deepEqual(await confirmed.json(),{annotation:{...saved.annotation,status:'validated',revision:2}});
+  await error(await patch('ignored',1),409,'STALE_BOOK_ANNOTATION_REVISION');
+  const ignored=await patch('ignored',2);
+  assert.equal(ignored.status,200);
+  assert.deepEqual(await ignored.json(),{annotation:{...saved.annotation,status:'ignored',revision:3}});
+  const archived=await patch('archived',3);
+  assert.equal(archived.status,200);
+  assert.deepEqual(await archived.json(),{annotation:{...saved.annotation,status:'archived',revision:4}});
+
+  const other=await store.create('Autre livre fictif.pdf','',fixture.makePdf(),{kind:'pdf'});
+  await store.save({...other,status:'ready',prepared:{fullText:'Autre passage',blocks:[
+    {blockId:'b0001',text:'Autre passage',sourceRef:{page:1}},
+  ]}});
+  const otherUrl=origin+'/api/sources/'+other.id;
+  const otherReading=await (await fetch(otherUrl+'/book')).json() as {book:{version:string}};
+  await error(await patch('validated',4,otherUrl+'/book/segments/p1/critical-annotations/'+saved.annotation.id+
+    '?version='+otherReading.book.version),404,'BOOK_ANNOTATION_NOT_FOUND');
   const before = await readFile(noteFile);
   const pending = fetch(bookUrl + '/prepare', { method: 'POST' });
   try {
     await ready.promise;
     await error(await post(body), 409, 'STALE_BOOK_VERSION');
+    await error(await patch('validated',4),409,'STALE_BOOK_VERSION');
     assert.deepEqual(await readFile(noteFile), before);
   } finally { finish.resolve(); }
   const reprepare = await pending;
   assert.equal(reprepare.status, 200);
   await reprepare.json();
   await error(await fetch(url), 409, 'STALE_BOOK_VERSION');
+  await error(await patch('validated',4),409,'STALE_BOOK_VERSION');
+  const refreshed=await (await fetch(bookUrl+'/book')).json() as {book:{version:string}};
+  await error(await patch('validated',4,patchUrl.replace(reading.book.version,refreshed.book.version)),404,'BOOK_ANNOTATION_NOT_FOUND');
+  const history=await fetch(bookUrl+'/book/critical-annotation-history?version='+refreshed.book.version);
+  assert.equal(history.status,200);
+  assert.deepEqual(await history.json(),{annotations:[{...saved.annotation,status:'archived',revision:4,origin:{
+    version:reading.book.version,segmentId:'p1',label:'Livre fictif.pdf · Page 1',page:1,
+  }}]});
+  assert.deepEqual(await readFile(noteFile),before);
 });

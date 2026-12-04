@@ -89,9 +89,13 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   const bookStudy=await result<{version:string;revision:number;selected:string[];completed:string[]}>(
     await request('PUT',bookRoute+'/manual-study',selection),200);
   const oldAnnotationRoute=bookRoute+'/segments/'+book.segments[0]!.id+'/critical-annotations?version='+book.version;
-  const {annotation:archival}=await result<{annotation:BookCriticalAnnotation}>(await request('POST',oldAnnotationRoute,{
+  const {annotation:oldBookNote}=await result<{annotation:BookCriticalAnnotation}>(await request('POST',oldAnnotationRoute,{
     type:'nuance',justification:'Note de passage de la première version.',
   }),201);
+  const {annotation:archival}=await result<{annotation:BookCriticalAnnotation}>(await request('PATCH',
+    oldAnnotationRoute.replace('?version=','/'+oldBookNote.id+'?version='),{status:'validated',expectedRevision:1}),200);
+  assert.equal(archival.status,'validated');
+  assert.equal(archival.revision,2);
   await sourceStore.save({...source,status:'ready',prepared:{fullText:'PRIVATE_NEW_BOOK_BODY',
     blocks:[{blockId:'b0001',text:'PRIVATE_NEW_BOOK_BODY',sourceRef:{page:1}}],
     tableOfContents:[{kind:'chapter',blockId:'b0001',title:'Chapitre de test corrigé',sourceRef:{page:1}}]}});

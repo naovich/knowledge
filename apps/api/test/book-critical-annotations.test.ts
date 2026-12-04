@@ -74,7 +74,9 @@ test('manual annotations verify exact prepared passage and only count older book
     add(path(),'old_practice','  Réserve personnelle.  '),add(path('p2'),'nuance','Vérification de la deuxième page.'),
   ]);
   assert.equal(a.justification,'Réserve personnelle.');
-  assert(!('origin' in a)&&!('status' in a));
+  assert(!('origin' in a));
+  assert.equal(a.status,'proposed');
+  assert.equal(a.revision,1);
   assert.equal(reserves,5);
   assert.deepEqual(await get(),{annotations:[a],olderVersionCount:0});
   assert.deepEqual(await get(path('p2')),{annotations:[b],olderVersionCount:0});
