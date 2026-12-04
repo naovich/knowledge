@@ -8,8 +8,9 @@ function loopback(value){
   assert(['127.0.0.1','[::1]','localhost'].includes(url.hostname)&&!url.username&&!url.password);
   return url.origin;
 }
-const web=loopback(process.env.KNOWLEDGE_ORIGIN??'http://127.0.0.1:5173');
-const api=loopback(process.env.KNOWLEDGE_API_ORIGIN??'http://127.0.0.1:4320');
+assert.equal(process.env.KNOWLEDGE_DISPOSABLE_ACCEPTANCE,'1','Run this scenario with pnpm test:acceptance on disposable storage');
+const web=loopback(process.env.KNOWLEDGE_ORIGIN);
+const api=loopback(process.env.KNOWLEDGE_API_ORIGIN);
 const timeout=Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000),suffix=randomUUID().slice(0,8);
 const get=async(path,payload)=>{
   const response=await fetch(api+path,{signal:AbortSignal.timeout(timeout),redirect:'error',
@@ -89,6 +90,7 @@ try{
   assert.deepEqual(await get(tree),before,'The active library remains identical');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   limited=true;await panel.getByRole('button',{name:'Recharger les choix',exact:true}).click();
+  await expect(panel.getByRole('status')).toContainText('Aucun aperçu partiel n’est affiché');
   await expect(result).toHaveCount(0);await expect(submit).toHaveCount(0);
   assert.equal(requested.length,3);assert.deepEqual(writes,[]);
   console.log('Chrome 390px : aperçu structurel explicite, homonymes exacts, conflits et arbre incomplet, aucune écriture.');
