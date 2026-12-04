@@ -1,10 +1,12 @@
 export type SourceStatus='ready'|'partial'|'empty'|'error';
 type SourceRef={page?:number};
-export type DocumentBlock={blockId:string;text?:string;kind?:string;sourceRef?:SourceRef};
+export type TextRange={start:number;end:number;unit:string;format?:string};
+export type DocumentBlock={blockId:string;text?:string;kind?:string;sourceRef?:SourceRef;fullTextRange?:TextRange};
 export type OutlineEntry={title?:string;kind?:string;level?:number;blockId?:string;sourceRef?:SourceRef};
 export type ProcessingLimit={code:string;message?:string;sourceRef?:SourceRef};
 export type PreparedDocument={
   fullText?:string;
+  metadata?:{title?:string;wordCount?:number};
   blocks?:DocumentBlock[];
   tableOfContents?:OutlineEntry[];
   processingLimits?:ProcessingLimit[];
@@ -12,6 +14,8 @@ export type PreparedDocument={
 export type Source={
   id:string;
   filename:string;
+  kind?:'pdf'|'text';
+  title?:string;
   context:string|null;
   createdAt:string;
   status:SourceStatus;
@@ -26,6 +30,8 @@ export class ApiError extends Error {
       PDF_REQUIRED:'Choisis un fichier PDF à importer.',
       FILE_TOO_LARGE:'Ce PDF dépasse la taille maximale acceptée.',
       PAYLOAD_TOO_LARGE:'Ce PDF dépasse la taille maximale acceptée.',
+      EMPTY_TEXT:'Saisis ou colle un texte non vide.',
+      TEXT_TOO_LARGE:'Ce texte dépasse la taille maximale acceptée.',
       SOURCE_NOT_FOUND:'Cette source n’est plus disponible.',
       PREPARATION_FAILED:'La préparation n’a pas abouti. Tu peux la relancer.',
     };
@@ -35,7 +41,7 @@ export class ApiError extends Error {
 
 async function request<T>(path:string,init?:RequestInit):Promise<T>{
   let response:Response;
-  try{response=await fetch(path,{credentials:'same-origin',...init,headers:{Accept:'application/json'}});}
+  try{response=await fetch(path,{credentials:'same-origin',...init,headers:{Accept:'application/json',...init?.headers}});}
   catch(error){
     if(init?.signal?.aborted)throw error;
     throw new ApiError(503,'NETWORK_ERROR');
@@ -73,6 +79,17 @@ export function importPdf(pdf:File,context:string){
   data.set('file',pdf);
   if(context)data.set('context',context);
   return requestSource('/api/sources',{method:'POST',body:data});
+}
+export function importText(text:string,title:string,context:string){
+  return requestSource('/api/sources/text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,...(title?{title}:{}),...(context?{context}:{})})});
+}
+export async function readOriginalText(id:string,signal:AbortSignal){
+  let response:Response;
+  try{response=await fetch(sourceOriginal(id),{credentials:'same-origin',signal,headers:{Accept:'text/plain'}});}
+  catch(error){if(signal.aborted)throw error;throw new ApiError(503,'NETWORK_ERROR');}
+  if(!response.ok)throw new ApiError(response.status,'ORIGINAL_UNAVAILABLE');
+  if(response.headers.get('content-type')?.split(';')[0]!=='text/plain')throw new ApiError(502,'INVALID_RESPONSE');
+  return response.text();
 }
 export function prepareSource(id:string){
   return requestSource(sourcePath(id)+'/prepare',{method:'POST'});

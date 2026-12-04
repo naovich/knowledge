@@ -1,7 +1,7 @@
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
-import {errorMessage,importPdf,listSources,prepareSource,readSource,sourceOriginal,type PreparedDocument,type Source,type SourceStatus} from './api';
+import {errorMessage,importPdf,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
 import './style.css';
 
@@ -20,7 +20,7 @@ const kindLabels:Record<string,string>={
   quote:'Citation',appendix:'Annexe',footnote:'Note',image:'Image',
 };
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{year:'numeric',month:'short',day:'numeric'});
-const contextLimit=120;
+const contextLimit=2000;
 const readContext=(value:unknown)=>typeof value==='string'?value.trim().slice(0,contextLimit):'';
 const query=(context:string)=>context?{context}:{context:undefined};
 
@@ -49,6 +49,7 @@ function formatDate(raw:string){
   const date=new Date(raw);
   return Number.isNaN(date.getTime())?'Date non disponible':dateFormat.format(date);
 }
+const documentName=(source:Source)=>source.kind==='text'?source.title||'Texte sans titre':source.filename;
 function ContextLabel({value}:{value:string|null}){return <>{value||'Bibliothèque générale'}</>;}
 
 function RootShell(){
@@ -110,7 +111,7 @@ function Sources(){
     <section className="page-title" aria-labelledby="titre-sources">
       <p className="eyebrow"><span aria-hidden="true"/>Bibliothèque</p>
       <h1 id="titre-sources">Sources</h1>
-      <p>Importe tes documents, retrouve le texte préparé et remonte jusqu’à la page d’origine.</p>
+      <p>Importe tes sources, retrouve le texte préparé et remonte jusqu’à la source d’origine.</p>
     </section>
     <div className="workspace">
       <aside className="library-column" aria-label="Bibliothèque de sources">
@@ -126,7 +127,7 @@ function Sources(){
             ?<ul className="documents">{inventory.value.map(source=><li key={source.id}>
               <Link to="/sources/$sourceId" params={{sourceId:source.id}} search={query(scope)} className="document-link" activeProps={{'aria-current':'page'}}>
                 <span className="file-icon"><Icon kind="file"/></span>
-                <span className="source-list-text"><strong>{source.filename}</strong><small><ContextLabel value={source.context}/></small></span>
+                <span className="source-list-text"><strong>{documentName(source)}</strong><small><ContextLabel value={source.context}/></small></span>
                 <Badge status={source.status}/>
               </Link>
             </li>)}</ul>
@@ -155,17 +156,23 @@ function ContextFilter({scope,onApply}:{scope:string;onApply:(s:string)=>void}){
 
 function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,scope:string)=>Promise<void>}){
   const [loading,setLoading]=useState(false),[failure,setFailure]=useState('');
+  const [mode,setMode]=useState<'pdf'|'text'>('pdf');
+  function select(kind:'pdf'|'text'){setMode(kind);setFailure('');}
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     if(loading)return;
     const form=e.currentTarget, values=new FormData(form);
     const file=values.get('file');
     setFailure('');
-    if(!(file instanceof File)||!file.size){setFailure('Choisis un fichier PDF non vide.');return;}
-    if(!/\.pdf$/i.test(file.name)){setFailure('Choisis un fichier dont l’extension est .pdf.');return;}
+    const raw=values.get('text');
+    if(mode==='pdf'){
+      if(!(file instanceof File)||!file.size){setFailure('Choisis un fichier PDF non vide.');return;}
+      if(!/\.pdf$/i.test(file.name)){setFailure('Choisis un fichier dont l’extension est .pdf.');return;}
+    }else if(typeof raw!=='string'||!raw.trim()){setFailure('Saisis ou colle un texte non vide.');return;}
     setLoading(true);
     try{
-      const source=await importPdf(file,readContext(values.get('context')));
+      const context=readContext(values.get('context'));
+      const source=mode==='pdf'?await importPdf(file as File,context):await importText(raw as string,readContext(values.get('title')),context);
       form.reset();
       await onImported(source,scope);
     }catch(error){setFailure(errorMessage(error));}
@@ -174,14 +181,24 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
   return <section className="panel import-panel" aria-labelledby="import-titre">
     <div className="split"><div><p className="section-kicker">Nouvelle source</p><h2 id="import-titre">Importer un document</h2></div><span className="file-icon"><Icon kind="upload"/></span></div>
     <form className="upload-form" onSubmit={submit}>
-      <div className="field"><label htmlFor="file">Fichier PDF</label>
-        <input id="file" name="file" type="file" accept=".pdf,application/pdf" required disabled={loading}/>
+      <div className="format-selector" role="group" aria-label="Format de la source">
+        <button type="button" aria-pressed={mode==='pdf'} disabled={loading} onClick={()=>select('pdf')}>PDF</button>
+        <button type="button" aria-pressed={mode==='text'} disabled={loading} onClick={()=>select('text')}>Texte brut</button>
+      </div>
+      <div className="field" hidden={mode!=='pdf'}><label htmlFor="file">Fichier PDF</label>
+        <input id="file" name="file" type="file" accept=".pdf,application/pdf" required={mode==='pdf'} disabled={loading||mode!=='pdf'}/>
+      </div>
+      <div className="field" hidden={mode!=='text'}><label htmlFor="text-title">Titre du texte</label>
+        <input id="text-title" name="title" placeholder="Texte sans titre" maxLength={160} disabled={loading||mode!=='text'}/>
+      </div>
+      <div className="field" hidden={mode!=='text'}><label htmlFor="source-text">Texte à importer</label>
+        <textarea id="source-text" name="text" rows={6} placeholder="Colle ou saisis ton texte…" required={mode==='text'} disabled={loading||mode!=='text'}/>
       </div>
       <div className="field"><label htmlFor="context">Contexte pédagogique</label>
         <input id="context" name="context" placeholder="Bibliothèque générale" defaultValue={scope} maxLength={contextLimit} disabled={loading}/>
-        <small>Facultatif. Le PDF sera classé dans ce contexte.</small>
+        <small>Facultatif. La source sera classée dans ce contexte.</small>
       </div>
-      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':'Importer le PDF'}</button>
+      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':mode==='pdf'?'Importer le PDF':'Importer le texte'}</button>
       {loading&&<p className="assist-note" role="status">Le document est envoyé au module de préparation.</p>}
       {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     </form>
@@ -193,13 +210,13 @@ function LibraryIntro(){
     <div className="illustration" aria-hidden="true"><div className="illustration-lines"/><div className="illustration-card"><Icon kind="book"/><i/><i/><i/></div><span>PDF</span></div>
     <p className="eyebrow">Espace de lecture</p>
     <h2 id="lecture-titre">Tes documents, côté lecture</h2>
-    <p>Ouvre un PDF importé pour consulter le texte extrait, la structure détectée et les références aux pages.</p>
-    <span className="hint"><Icon kind="file"/> L’original reste consultable après import.</span>
+    <p>Ouvre une source importée pour consulter le texte extrait, la structure détectée et les références aux pages.</p>
+    <span className="hint"><Icon kind="file"/> Les originaux restent consultables après import.</span>
   </section>;
 }
 
 function cleanError(error:Source['error']){
-  return (typeof error==='string'?error:error?.message)||'La préparation n’a pas abouti. Relance-la depuis le PDF original.';
+  return (typeof error==='string'?error:error?.message)||'La préparation n’a pas abouti. Relance-la depuis l’original.';
 }
 
 function SourceDetail(){
@@ -245,13 +262,14 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
     <Link to="/sources" search={query(scope)} className="text-button">Retour aux sources</Link>
   </section>;
   const source=doc.value;
+  const isText=source.kind==='text';
   return <article className="panel reader" aria-labelledby="document-titre" aria-busy={preparing}>
     <div className="reader-header">
-      <div className="reader-reader-label"><Icon kind="file"/><span>Document PDF</span><Badge status={source.status}/></div>
-      <h2 id="document-titre" ref={heading} tabIndex={-1}>{source.filename}</h2>
+      <div className="reader-reader-label"><Icon kind="file"/><span>{isText?'Texte brut':'Document PDF'}</span><Badge status={source.status}/></div>
+      <h2 id="document-titre" ref={heading} tabIndex={-1}>{documentName(source)}</h2>
       <p><ContextLabel value={source.context}/><span className="metadata-dot" aria-hidden="true">·</span><time dateTime={source.createdAt}>{formatDate(source.createdAt)}</time></p>
       <div className="reader-actions">
-        <a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>Consulter le PDF original <Icon kind="external"/></a>
+        <a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':'Consulter le PDF original'} <Icon kind="external"/></a>
         <button className="secondary" type="button" disabled={preparing} onClick={()=>void retry()}>{preparing?'Préparation en cours…':'Relancer la préparation'}</button>
       </div>
     </div>
@@ -259,12 +277,35 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
     {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     {source.status==='error'&&<ErrorNotice>{cleanError(source.error)}</ErrorNotice>}
     {source.status==='partial'&&<div className="notice notice-warning" role="status">La préparation est partielle. Voici le contenu disponible.</div>}
-    {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. Le PDF original reste consultable.</div>}
+    {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':'Le PDF original reste consultable.'}</div>}
+    {isText&&<OriginalTextPanel id={source.id}/>}
     {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared}/>}
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;
 }
 
+function OriginalTextPanel({id}:{id:string}){
+  const [opened,setOpened]=useState(false);
+  const [original,setOriginal]=useState<Load<string>>({state:'loading'});
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    if(!opened||original.state==='ready')return;
+    const controller=new AbortController();
+    setOriginal({state:'loading'});
+    readOriginalText(id,controller.signal).then(result=>{
+      if(!controller.signal.aborted)setOriginal({state:'ready',value:result});
+    }).catch(error=>{
+      if(!controller.signal.aborted)setOriginal({state:'error',message:errorMessage(error)});
+    });
+    return ()=>controller.abort();
+  },[opened,id,attempt]);
+  return <details className="original-text" onToggle={event=>setOpened(event.currentTarget.open)}>
+    <summary>Afficher le texte original dans Knowledge</summary>
+    {opened&&(original.state==='loading'?<Loading>Chargement de l’original…</Loading>
+      :original.state==='error'?<ErrorNotice retry={()=>setAttempt(value=>value+1)}>{original.message}</ErrorNotice>
+      :<div className="extracted" aria-label="Texte original">{original.value}</div>)}
+  </details>;
+}
 function validPage(page:unknown):page is number{
   return typeof page==='number'&&Number.isSafeInteger(page)&&page>0;
 }
@@ -273,6 +314,23 @@ function PageReference({id,page}:{id:string;page:unknown}){
 }
 function PreparedSections({id,prepared}:{id:string;prepared:PreparedDocument}){
   const {tableOfContents:table,fullText:text,blocks,processingLimits:limits}=prepared;
+  const textBox=useRef<HTMLDivElement>(null);
+  function rangeIsUsable(range:TextRange|undefined):range is TextRange{
+    return !!text&&!!range&&range.unit==='character'&&Number.isSafeInteger(range.start)&&Number.isSafeInteger(range.end)
+      &&range.start>=0&&range.end>range.start&&range.end<=text.length;
+  }
+  function showPassage(range:TextRange){
+    const box=textBox.current, node=box?.firstChild;
+    if(!box||!(node instanceof Text)||range.end>node.length)return;
+    box.focus({preventScroll:true});
+    const marker=document.createRange();
+    marker.setStart(node,range.start);marker.setEnd(node,range.end);
+    const selection=window.getSelection();
+    selection?.removeAllRanges();selection?.addRange(marker);
+    // Keep the passage itself visible for long prepared text, without animating or changing the route.
+    const passage=marker.getBoundingClientRect();
+    window.scrollBy(0,passage.top-Math.min(120,window.innerHeight/4));
+  }
   return <div className="prepared">
     {!!limits?.length&&<section aria-labelledby="limites-titre" className="limits">
       <h3 id="limites-titre">Limites de la préparation</h3>
@@ -289,13 +347,17 @@ function PreparedSections({id,prepared}:{id:string;prepared:PreparedDocument}){
     </section>
     <section aria-labelledby="texte-titre">
       <h3 id="texte-titre">Texte extrait</h3>
-      {text?.trim()?<div className="extracted" aria-label="Contenu du texte extrait">{text}</div>
+      {typeof prepared.metadata?.wordCount==='number'&&Number.isSafeInteger(prepared.metadata.wordCount)&&prepared.metadata.wordCount>=0
+        &&<p className="assist-note">{prepared.metadata.wordCount.toLocaleString('fr-FR')} mots (préparation S1)</p>}
+      {text?.trim()?<div className="extracted" aria-label="Contenu du texte extrait" ref={textBox} tabIndex={-1}>{text}</div>
         :<p className="assist-note">Aucun texte n’a été renvoyé.</p>}
     </section>
     <section aria-labelledby="blocs-titre">
       <h3 id="blocs-titre">Blocs et références</h3>
       {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i}>
-        <div><code>{block.blockId}</code>{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/></div>
+        <div><code>{block.blockId}</code>{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/>
+          {!validPage(block.sourceRef?.page)&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
+            onClick={()=>showPassage(block.fullTextRange!)}>Repérer le passage dans le texte extrait</button>}</div>
         {block.text?.trim()?<p>{block.text}</p>:<p className="assist-note">Aucun texte associé à ce bloc.</p>}
       </li>)}</ol>:<p className="assist-note">Aucun bloc n’a été renvoyé.</p>}
     </section>
