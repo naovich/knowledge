@@ -6,3 +6,6 @@
 .summary-result { border:1px solid var(--line);border-radius:var(--radius-panel);padding:.75rem; }
 .summary-text { white-space:pre-wrap;overflow-wrap:anywhere; }
 .summary-result a { text-decoration:underline;color:var(--accent); }
+.summary-feedback{display:grid;gap:.45rem;min-width:0;overflow-wrap:anywhere}
+.summary-feedback>button{justify-self:start}
+.summary-feedback textarea{width:min(100%,32rem);min-width:0;border:1px solid var(--line);border-radius:var(--radius-control);padding:.45rem}

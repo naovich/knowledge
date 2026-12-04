@@ -1,12 +1,13 @@
 import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {DomainApiError,domainRequest} from '../domains/domain-model';
 import {sourceOriginal} from '../api';
+import {SummaryFeedback} from './SummaryFeedback';
 import './summary.css';
 
 type Unit='source_percent'|'characters'|'words';
 type Length={unit:Unit;value:number;tolerancePercent:number};
 type Summary={
-  status:'ready'|'partial'|'empty';text:string;citations:{blockId:string;page?:number}[];flags:string[];
+  status:'ready'|'partial'|'empty';feedbackVersion?:string;text:string;citations:{blockId:string;page?:number}[];flags:string[];
   length:Length&{actual:number;minimum:number;maximum:number;withinTolerance:boolean;isDefault:boolean};mode:'mock'|'llm';createdAt:string;
 };
 type State={enabled:boolean;canSummarize:boolean;summary:Summary|null;mode:'mock'|'llm'|null;reason:'disabled'|'not_prepared'|'too_large'|null};
@@ -71,6 +72,7 @@ export function SummaryPanel({sourceId,preparation,segment}:{sourceId:string;pre
   }
 
   const summary=state?.summary;
+  const feedbackVersion=!segment&&summary?.status!=='empty'&&summary?.text.trim()&&/^[a-f0-9]{64}$/.test(summary.feedbackVersion??'')?summary.feedbackVersion:undefined;
   return <section className="source-summary" aria-labelledby={prefix+'summary-title'} aria-busy={busy}>
     <h3 id={prefix+'summary-title'}>{segment?'Résumé du passage':'Résumé de la source'}</h3>
     {segment&&<p>Passage sélectionné : <strong>{segment.label}</strong>. Générer un résumé ne marque pas le passage comme lu.</p>}
@@ -122,5 +124,7 @@ export function SummaryPanel({sourceId,preparation,segment}:{sourceId:string;pre
         {summary.flags.filter(flag=>summary.length.withinTolerance||!/tolérance/i.test(flag)).map(flag=><li key={flag}>{flag}</li>)}
       </ul>}
     </div>}
+    {!segment&&<SummaryFeedback key={sourceId} sourceId={sourceId} version={feedbackVersion} disabled={busy}
+      refresh={()=>setRevision(n=>n+1)}/>}
   </section>;
 }

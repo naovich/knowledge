@@ -1,0 +1,84 @@
+import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
+import {DomainApiError,domainRequest} from '../domains/domain-model';
+
+const reasons={
+  inaccurate:'Inexact',unsafe:'Dangereux',inappropriate:'Inapproprié',off_topic:'Hors sujet',biased:'Biaisé',other:'Autre',
+} as const;
+const commentLimit=1500;
+type Reason=keyof typeof reasons;
+type Draft={version:string;reason:Reason|'';comment:string;stale?:boolean};
+type Receipt={id:string;reason:Reason;createdAt:string;status:'recorded_locally'};
+
+export function SummaryFeedback({sourceId,version,disabled,refresh}:{
+  sourceId:string;version?:string;disabled:boolean;refresh:()=>void;
+}){
+  const prefix=useId();
+  const [draft,setDraft]=useState<Draft|null>(null),[receipt,setReceipt]=useState<{version:string;data:Receipt}|null>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  const pending=useRef<AbortController|null>(null);
+  const reasonField=useRef<HTMLSelectElement>(null),opener=useRef<HTMLButtonElement>(null);
+  const restoreFocus=useRef(false);
+  const obsolete=Boolean(draft&&(draft.stale||draft.version!==version));
+  useEffect(()=>()=>{pending.current?.abort();},[]);
+  useEffect(()=>{
+    if(draft&&!obsolete)reasonField.current?.focus();
+    else if(!draft&&restoreFocus.current){restoreFocus.current=false;opener.current?.focus();}
+  },[draft?.version,obsolete]);
+
+  function discard(){
+    restoreFocus.current=true;setDraft(null);setError('');
+  }
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(disabled||obsolete||pending.current||!draft?.reason)return;
+    const comment=draft.comment.trim();
+    if(comment.length>commentLimit||(draft.reason==='other'&&!comment))return;
+    const controller=new AbortController();pending.current=controller;setBusy(true);setError('');
+    try{
+      const payload=await domainRequest<{feedback:Receipt}>('/api/sources/'+encodeURIComponent(sourceId)+'/summary/feedback',
+        controller.signal,'POST',{version:draft.version,reason:draft.reason,...(comment?{comment}:{})});
+      if(!controller.signal.aborted){
+        setReceipt({version:draft.version,data:payload.feedback});setDraft(null);
+      }
+    }catch(cause){
+      if(controller.signal.aborted)return;
+      if(cause instanceof DomainApiError&&['STALE_SUMMARY_VERSION','SUMMARY_NOT_FOUND','SOURCE_NOT_FOUND'].includes(cause.code)){
+        setDraft({...draft,stale:true});
+      }else setError('Impossible de confirmer l’enregistrement local. Ton brouillon est conservé.');
+    }finally{
+      if(pending.current===controller)pending.current=null;
+      if(!controller.signal.aborted)setBusy(false);
+    }
+  }
+
+  if(!version&&!draft&&!receipt)return null;
+  return <section className="summary-feedback" aria-labelledby={prefix+'heading'}>
+    <h4 id={prefix+'heading'}>Signalement local du résumé</h4>
+    <p id={prefix+'local'}>Le signalement reste dans cette application. Il n’est transmis ni au fournisseur d’IA ni à une équipe de modération.</p>
+    {receipt?.data.status==='recorded_locally'&&<p role="status">Signalement enregistré localement.</p>}
+    {!draft&&version&&receipt?.version!==version&&<button ref={opener} className="secondary" type="button" disabled={disabled}
+      onClick={()=>{setReceipt(null);setDraft({version,reason:'',comment:''});}}>Signaler ce résumé</button>}
+    {draft&&<form className="summary-form" aria-label="Signalement du résumé" aria-describedby={prefix+'local'} onSubmit={event=>void submit(event)}>
+      {obsolete&&<p role="alert">Ce brouillon concerne un résumé qui n’est plus disponible dans cette version. Il n’a pas été enregistré et ne sera pas associé à un autre résultat.</p>}
+      <label htmlFor={prefix+'reason'}>Motif</label>
+      <select id={prefix+'reason'} ref={reasonField} value={draft.reason} required disabled={obsolete||busy||disabled}
+        onChange={event=>{setDraft({...draft,reason:event.currentTarget.value as Reason|''});setError('');}}>
+        <option value="">Choisir un motif</option>
+        {Object.entries(reasons).map(([reason,label])=><option key={reason} value={reason}>{label}</option>)}
+      </select>
+      <label htmlFor={prefix+'comment'}>Commentaire</label>
+      <textarea id={prefix+'comment'} value={draft.comment} maxLength={commentLimit} rows={3}
+        required={draft.reason==='other'&&!obsolete} readOnly={obsolete||busy||disabled}
+        aria-describedby={prefix+'comment-hint'}
+        onChange={event=>{setDraft({...draft,comment:event.currentTarget.value});setError('');}}/>
+      <p id={prefix+'comment-hint'}>{draft.reason==='other'?'Précise le motif « Autre ».':'Facultatif. Indique ce qui pose problème.'}</p>
+      {error&&<p role="alert">{error}</p>}
+      {!obsolete&&<button className="secondary" type="submit"
+        disabled={disabled||busy||!draft.reason||(draft.reason==='other'&&!draft.comment.trim())}>
+        {busy?'Enregistrement…':'Enregistrer le signalement'}
+      </button>}
+      {draft.stale&&version===draft.version&&<button className="secondary" type="button" disabled={busy||disabled} onClick={refresh}>Actualiser le résumé</button>}
+      <button className="secondary" type="button" disabled={busy} onClick={discard}>Abandonner ce brouillon</button>
+    </form>}
+  </section>;
+}
