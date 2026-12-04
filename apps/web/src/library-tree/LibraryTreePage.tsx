@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {TreeReviews} from './TreeReviews';
+import {MovePreview} from './MovePreview';
 import {DomainApiError} from '../domains/domain-model';
 import {emptyNode,getTree,nodeLabels,nodeScope,scopeQuery,type Scope,type TreeNode,type TreeResponse} from './tree-model';
 import './library-tree.css';
@@ -43,6 +44,7 @@ function ScopedLibraryTree({scope}:{scope:Scope}){
       <h1 id="titre-arbre" ref={heading} tabIndex={-1}>{title}</h1>
       <p>{contextual?'Affiche uniquement les éléments de ce niveau et ses descendants.':'Explore la hiérarchie des domaines jusqu’aux notions, dans l’ordre défini dans ta bibliothèque.'}</p>
     </header>
+    <MovePreview/>
     <div className="panel tree-panel">
       <nav className="reader-actions tree-actions" aria-label="Navigation de l’arbre">
         {parent&&<Link className="secondary" to="/library-tree" search={parent}>Revenir au niveau parent</Link>}
