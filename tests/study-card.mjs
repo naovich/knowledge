@@ -90,7 +90,7 @@ try{
 
   await page.goto(web+reader+'?'+search(empty.id,'fiche'));
   const emptyCard=page.getByRole('article',{name:empty.name});
-  await expect(emptyCard.getByRole('status')).toContainText('aucun élément pour sa fiche');
+  await expect(emptyCard.getByRole('status').filter({hasText:'aucun élément pour sa fiche'})).toBeVisible();
   await expect(emptyCard.getByText('Aucune source associée.',{exact:true})).toBeVisible();
   assert.deepEqual(writes,[],'Reading a fiche or focus without explicit actions must not write');
   console.log('Chrome study card: persisted fields, safe source links, exact context/back, refresh, preserved focus, explicit empty and no writes.');
