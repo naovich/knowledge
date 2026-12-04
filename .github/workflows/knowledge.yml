@@ -56,3 +56,6 @@ jobs:
       - run: pnpm test:acceptance
         env:
           KNOWLEDGE_ACCEPTANCE_SCENARIO: dashboard
+      - run: pnpm test:acceptance
+        env:
+          KNOWLEDGE_ACCEPTANCE_SCENARIO: review-postpone
