@@ -17,6 +17,7 @@ const excludedLabels={
   credentials:'Mots de passe, clés et jetons d’accès',
   generated_results:'Résultats générés',
   revisions:'Planning et séances de révision',
+  critical_annotations:'Annotations critiques',
 };
 type Scope={format:'json';ttlSeconds:number;maxBytes:number;included:(keyof typeof includedLabels)[];excluded:(keyof typeof excludedLabels)[]};
 type Ready={status:'ready';createdAt:string;expiresAt:string;downloadPath:string};

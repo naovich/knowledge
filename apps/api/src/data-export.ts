@@ -11,7 +11,7 @@ import type { StudyNoteStore,StudyTarget } from './study-notes.ts';
 import type { WorkspaceStore } from './workspace.ts';
 
 const included=['workspace','library','study_notes','reading'] as const;
-const excluded=['source_originals','source_metadata','relations','scores','accounts','credentials','generated_results','revisions'] as const;
+const excluded=['source_originals','source_metadata','relations','scores','accounts','credentials','generated_results','revisions','critical_annotations'] as const;
 const TTL=600_000, MAX_BYTES=8*1024*1024, MAX_RECORDS=6000, MAX_ACTIVE=2;
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
 const root='/api/data-export', prefix=root+'/download/';
@@ -31,7 +31,7 @@ type Stores={
   reading:Pick<LearningActivityStore,'history'>;
 };
 type Active={body:Buffer;expires:number;timer:ReturnType<typeof setTimeout>};
-const nonCredentialSourceNote='Les références et fichiers sources, relations, comptes, données d’authentification, scores, résultats générés et révisions sont exclus.';
+const nonCredentialSourceNote='Les références et fichiers sources, relations, comptes, données d’authentification, scores, résultats générés, révisions et annotations critiques sont exclus.';
 
 function output(){
   let bytes=0,records=0;

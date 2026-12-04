@@ -64,6 +64,14 @@ try{
   await expect.poll(async()=>(await read(notion.id))[0]?.status).toBe('validated');
   await clickPage.reload();
   await expect(row.getByRole('combobox',{name:'Statut',exact:true})).toHaveValue('validated');
+  // A concurrent authentic API edit must not be overwritten by the stale UI.
+  const [validated]=await read(notion.id);
+  await request(entry+'/'+created.id+'?'+query(notion.id),{status:'ignored',revision:validated.revision},'PATCH',200);
+  await row.getByRole('combobox',{name:'Statut',exact:true}).selectOption('archived');
+  await row.getByRole('button',{name:'Enregistrer le statut',exact:true}).click();
+  await expect(panel.getByRole('alert')).toContainText('Cette annotation a changé ailleurs.');
+  await expect(row.getByRole('combobox',{name:'Statut',exact:true})).toHaveValue('ignored');
+  assert.equal((await read(notion.id))[0].status,'ignored');
   await clickPage.goto(reader(neighbor.id));
   await expect(add).toBeVisible();
   await expect(panel.getByText(justification,{exact:true})).toHaveCount(0);
@@ -71,5 +79,5 @@ try{
   await clickPage.goBack();
   await expect(row).toBeVisible();
   assert.equal(await clickPage.evaluate(()=>document.documentElement.scrollWidth),390);
-  console.log('E9 : ajout et statut manuels, persistance, portée à la notion exacte, historique de navigation et Chrome 390 px.');
+  console.log('E9 : ajout et statut manuels, persistance, conflit sans écrasement, portée à la notion exacte, historique de navigation et Chrome 390 px.');
 }finally{await session.close();await browser.close();}

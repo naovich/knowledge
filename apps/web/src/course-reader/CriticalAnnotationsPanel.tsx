@@ -44,7 +44,7 @@ function ScopedAnnotations({search,notionName}:{search:string;notionName:string}
         path+(editing?'/'+encodeURIComponent(change.annotation.id):'')+'?'+search,controller.signal,
         editing?'PATCH':'POST',editing?{status:change.status,revision:change.annotation.revision}:change);
       if(controller.signal.aborted)return;
-      setRows(current=>current&&(editing?current.map(row=>row.id===payload.annotation.id?payload.annotation:row):[...current,payload.annotation]));
+      setRows(current=>current&&(editing?current.map(row=>row.id===payload.annotation.id?payload.annotation:row):[payload.annotation,...current]));
       if(!editing){setType('');setJustification('');}
       setNotice(editing?'Statut enregistré.':'Annotation ajoutée.');
     }catch(cause){
