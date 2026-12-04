@@ -1,0 +1,61 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeApi } from '../apps/api/src/server.ts';
+import { makeS1Stub } from '../tests/fixtures/s1-stub.mjs';
+
+const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+const require=createRequire(pathToFileURL(join(project,'apps/web/package.json')));
+const {createServer:createVite}=await import(pathToFileURL(require.resolve('vite')).href);
+const host='127.0.0.1';
+const mode=process.env.KNOWLEDGE_ACCEPTANCE_MODE??'edge';
+if(!['edge','native'].includes(mode))throw Error('Use edge or native acceptance mode.');
+const port=(raw,fallback)=>{
+ const value=raw===undefined?fallback:Number(raw);
+ if(!Number.isInteger(value)||value<0||value>65535)throw Error('Invalid loopback test port.');
+ return value;
+};
+function listen(server,n){
+ return new Promise((ok,fail)=>{
+  function done(){server.off('error',fail);ok(server.address().port);}
+  server.once('error',fail);
+  server.listen(n,host,done);
+ });
+}
+async function close(server){
+ if(!server?.listening)return;
+ server.closeAllConnections();
+ await new Promise(resolve=>server.close(resolve));
+}
+const temp=await mkdtemp(join(tmpdir(),'knowledge-browser-'));
+let stub,api,web,runner;
+try{
+ let s1Port=port(process.env.KNOWLEDGE_TEST_S1_PORT,mode==='native'?4331:0);
+ if(mode==='edge'){stub=makeS1Stub();s1Port=await listen(stub,s1Port);}
+ else if(!s1Port)throw Error('Native mode needs the port of an existing local S1 server.');
+ const opts={dataDir:temp,s1Port,webPort:0};
+ api=await makeApi(opts);
+ const apiPort=await listen(api,port(process.env.KNOWLEDGE_TEST_API_PORT,0));
+ web=await createVite({
+   root:join(project,'apps/web'),
+   configFile:join(project,'apps/web/vite.config.ts'),
+   server:{host,port:port(process.env.KNOWLEDGE_TEST_WEB_PORT,0),strictPort:true,
+     proxy:{'/api':{target:'http://'+host+':'+apiPort,changeOrigin:true}}},
+ });
+ await web.listen();
+ const webPort=web.httpServer.address().port;
+ opts.webPort=webPort;
+ const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode};
+ runner=spawn(process.execPath,[join(project,'tests/acceptance.mjs')],{cwd:project,stdio:'inherit',env});
+ const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});
+ if(status!==0)process.exitCode=Number.isInteger(status)?status:1;
+}finally{
+ if(runner&&runner.exitCode===null&&runner.signalCode===null)runner.kill();
+ await web?.close();
+ await close(api);
+ await close(stub);
+ await rm(temp,{recursive:true,force:true});
+}
