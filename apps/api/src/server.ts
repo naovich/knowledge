@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { pipeline } from 'node:stream/promises';
 
 import { ApiError, docxMime, type Source } from './model.ts';
+import { handleWorkspaceRequest, makeWorkspaceStore } from './workspace.ts';
 import { makeSourceStore } from './storage.ts';
 import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { handleCourseRequest, makeCourseStore } from './courses.ts';
@@ -133,6 +134,7 @@ export type ApiConfig = {
 export async function makeApi(config: ApiConfig) {
   const store = await makeSourceStore(config.dataDir);
   const domains = await makeDomainStore(config.dataDir);
+  const workspace = await makeWorkspaceStore(config.dataDir, domains.list);
   const courses = await makeCourseStore(config.dataDir, domains.get);
   const courseStructure = await makeCourseStructureStore(config.dataDir, async (domainId, courseId) => {
     const course = (await courses.list(domainId)).find(item => item.id === courseId);
@@ -208,6 +210,7 @@ export async function makeApi(config: ApiConfig) {
       if (await handleNotionRequest(req, res, notions)) return;
       if (await handleCourseStructureRequest(req, res, courseStructure)) return;
       if (await handleCourseRequest(req, res, courses)) return;
+      if (await handleWorkspaceRequest(req, res, workspace)) return;
       if (await handleDomainRequest(req, res, domains)) return;
       const target = req.url ?? '';
       if (req.method === 'GET' && target === '/api/health') {
