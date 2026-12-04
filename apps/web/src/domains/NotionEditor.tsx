@@ -1,3 +1,4 @@
+import {useReportStructureDraft} from './structure-draft-safety';
 import {RelationMapLink} from '../maps/RelationMap';
 import { lazy,Suspense,useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
 import { NotionLinks } from './NotionLinks';
@@ -48,6 +49,10 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
   const request=useRef<AbortController|null>(null),lookup=useRef<AbortController|null>(null);
   const result=useMemo(()=>normalizeNotion(draft),[draft]);
   const dirty=Object.keys(notionChanges(saved,result.values)).length>0,invalid=Object.keys(result.issues).length>0;
+  // Active editors can also hold a typed-relation form that is not part of this text draft.
+  const uncommittedRows=draft.blocks.some(block=>!block.value.trim())||
+    draft.sources.some(source=>!source.label.trim()&&!source.url.trim()&&!source.locator.trim());
+  useReportStructureDraft(active||dirty||invalid||uncommittedRows||phase==='saving'||phase==='error'||phase==='conflict'||checking);
   useEffect(()=>()=>{request.current?.abort();lookup.current?.abort();},[]);
   useEffect(()=>{
     // Only one write can be in flight. Updates advance the baseline; typing is

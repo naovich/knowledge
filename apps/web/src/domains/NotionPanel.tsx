@@ -1,3 +1,4 @@
+import {useReportStructureDraft} from './structure-draft-safety';
 import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import {TagTargetTitle,useTagNavigation} from './TagNavigation';
 import {ContentTags} from './TagPanels';
@@ -23,6 +24,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
   const retryNotions=useRef<HTMLButtonElement|null>(null);
   const focusIntent=useRef<'draft'|'opener'|null>(null);
   const orderOpen=order!==null;
+  useReportStructureDraft(forming||busy||orderOpen||orderBusy);
   const tagged=useTagNavigation()?.target;
   useEffect(()=>{
     if(tagged?.kind==='notion'&&tagged.context.section?.id===sectionId){

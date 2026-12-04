@@ -1,6 +1,8 @@
+import {structuralNameOptions} from './structure-transfer-labels';
+import {StructureDraftScope,structuralPath} from './structure-draft-safety';
 import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import {TagTargetTitle,useTagNavigation} from './TagNavigation';
-import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
+import { useCallback,useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import {ContentTags} from './TagPanels';
 import { StructureTransferDraft } from './StructureTransferDraft';
 import { NotionPanel } from './NotionPanel';
@@ -19,6 +21,25 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   const id=useId();
   const [nodes,setNodes]=useState<StructureNode[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const draftNodes=useRef(new Map<symbol,string>()),[,refreshDrafts]=useState(0);
+  const latestNodes=useRef(nodes);
+  useLayoutEffect(()=>{latestNodes.current=nodes;},[nodes]);
+  const reportDraft=useCallback((token:symbol,nodeId:string,blocked:boolean)=>{
+    if(blocked)draftNodes.current.set(token,nodeId);
+    else draftNodes.current.delete(token);
+    refreshDrafts(n=>n+1);
+  },[]);
+  const receiveStructure=useCallback((next:StructureNode[])=>{
+    const current=new Map(latestNodes.current.map(node=>[node.id,node]));
+    const remote=new Map(next.map(node=>[node.id,node]));
+    const anchored=Array.from(draftNodes.current.values()).every(nodeId=>
+      structuralPath(current,nodeId).join('/')===structuralPath(remote,nodeId).join('/'));
+    if(!anchored){
+      setLoadError('Une branche a changé ailleurs. Termine les modifications locales en cours, puis recharge la structure.');
+      return;
+    }
+    setNodes(previous=>preserveNewerNodeEdits(previous,next));
+  },[]);
   const [transfer,setTransfer]=useState<string|null>(null);
   const transferButtons=useRef(new Map<string,HTMLButtonElement>()),restoreTransferFocus=useRef<string|null>(null);
   const heading=useRef<HTMLHeadingElement|null>(null);
@@ -43,10 +64,10 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   useEffect(()=>{
     const abort=new AbortController();
     void listStructure(domainId,courseId,abort.signal)
-      .then(result=>{if(!abort.signal.aborted){setNodes(current=>preserveNewerNodeEdits(current,result));setLoading(false);}})
+      .then(result=>{if(!abort.signal.aborted){receiveStructure(result);setLoading(false);}})
       .catch(cause=>{if(!abort.signal.aborted){setLoadError(failure(cause));setLoading(false);}});
     return ()=>abort.abort();
-  },[domainId,courseId,reload]);
+  },[domainId,courseId,reload,receiveStructure]);
   useEffect(()=>()=>{request.current?.abort();},[]);
   useEffect(()=>{if(editor)nameInput.current?.focus();},[editor]);
   const updateNode=useCallback((value:EditableElement)=>{if('kind' in value)setNodes(items=>items.map(node=>node.id===value.id&&node.revision<=value.revision
@@ -75,7 +96,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   }
 
   async function move(node:StructureNode,direction:-1|1){
-    if(request.current)return;
+    if(request.current||loading||loadError||transfer!==null)return;
     const change=neighboringOrder(nodes,node.parentId,node.id,direction);
     if(!change)return;
     const abort=new AbortController();
@@ -83,7 +104,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
     try{
       const next=await saveStructureOrder(domainId,courseId,node.parentId,change,abort.signal);
       if(!abort.signal.aborted){
-        setNodes(current=>preserveNewerNodeEdits(current,next));
+        receiveStructure(next);
         setNotice('Ordre enregistré.');
       }
     }catch(cause){
@@ -93,7 +114,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
         setError('L’ordre a changé dans une autre session. Aucun déplacement n’a été appliqué.');
         try{
           const remote=await listStructure(domainId,courseId,abort.signal);
-          if(!abort.signal.aborted)setNodes(current=>preserveNewerNodeEdits(current,remote));
+          if(!abort.signal.aborted)receiveStructure(remote);
         }catch{
           if(!abort.signal.aborted)setLoadError('Impossible de recharger l’ordre. Recharge la structure avant un nouveau déplacement.');
         }
@@ -105,10 +126,20 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   function destinationsFor(source:StructureNode){
     if(source.kind==='module')return [];
     const kind=source.kind==='chapter'?'module':'chapter';
-    return nodes.filter(node=>node.kind===kind&&node.id!==source.parentId).map(node=>{
+    const choices=nodes.filter(node=>node.kind===kind&&node.id!==source.parentId).map(node=>{
       const parent=nodesById.get(node.parentId);
       return {id:node.id,label:(parent?parent.name+' → ':'')+node.name};
     });
+    return structuralNameOptions(choices);
+  }
+  function canTransfer(nodeId:string){
+    return !Array.from(draftNodes.current.values()).some(owner=>
+      structuralPath(nodesById,owner).includes(nodeId));
+  }
+  const transferGate='Termine les modifications en cours dans cette branche avant de la déplacer. Ferme aussi les éditeurs de notion ouverts.';
+  function startTransfer(nodeId:string){
+    if(!canTransfer(nodeId)){setNotice('');setError(transferGate);return;}
+    setTransfer(nodeId);setError('');setNotice('');
   }
   const transferSource=transfer?nodesById.get(transfer):undefined;
   function finishTransfer(){
@@ -149,16 +180,18 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
       {siblings.map((node,index)=>{
         const child=nextStructureKind[node.kind],position=index+1;
         const identity=label(node.kind)+' '+position+' : '+node.name;
-        return <li key={node.id} className="domains-structure-node">
+        return <li key={node.id} className="domains-structure-node" inert={transfer===node.id}>
+          <StructureDraftScope nodeId={node.id} report={reportDraft}>
           <div className="domains-structure-summary">
             <TagTargetTitle as="strong" kind={node.kind} id={node.id}>{identity}</TagTargetTitle>
             <div className="domains-actions">
-              <button type="button" disabled={busy||transfer!==null||index===0} aria-label={'Monter '+identity} onClick={()=>void move(node,-1)}>Monter</button>
-              <button type="button" disabled={busy||transfer!==null||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}>Descendre</button>
-              {destinationsFor(node).length>0&&<button type="button" disabled={busy||Boolean(editor)||transfer!==null}
+              <button type="button" disabled={busy||loading||Boolean(loadError)||transfer!==null||index===0} aria-label={'Monter '+identity} onClick={()=>void move(node,-1)}>Monter</button>
+              <button type="button" disabled={busy||loading||Boolean(loadError)||transfer!==null||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}>Descendre</button>
+              {destinationsFor(node).length>0&&<button type="button" disabled={busy||loading||Boolean(loadError)||Boolean(editor)||transfer!==null}
+                aria-disabled={!canTransfer(node.id)}
                 ref={button=>{if(button)transferButtons.current.set(node.id,button);else transferButtons.current.delete(node.id);}}
                 aria-label={'Déplacer '+node.name+' dans ce cours'}
-                onClick={()=>{setTransfer(node.id);setError('');setNotice('');}}>Déplacer</button>}
+                onClick={()=>startTransfer(node.id)}>Déplacer</button>}
             </div>
           </div>
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
@@ -183,9 +216,10 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
           </>}
           {child&&<>
             {tree(node.id)}
-            <button type="button" disabled={busy||Boolean(editor)||transfer!==null} onClick={()=>begin(child,node.id,identity)}>Ajouter {indefinite(child)}</button>
+            <button type="button" disabled={busy||loading||Boolean(loadError)||Boolean(editor)||transfer!==null} onClick={()=>begin(child,node.id,identity)}>Ajouter {indefinite(child)}</button>
             {form(node.id)}
           </>}
+          </StructureDraftScope>
         </li>;
       })}
     </ol>;
@@ -200,9 +234,12 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
       {orderedChildren(nodes,courseId).length===0&&<p>Aucun module pour le moment.</p>}
       {transferSource&&<StructureTransferDraft key={transferSource.id} id={id+'transfer'} domainId={domainId} courseId={courseId}
         source={transferSource} destinations={destinationsFor(transferSource)} onCancel={finishTransfer}
-        onSaved={next=>{setNodes(current=>preserveNewerNodeEdits(current,next));finishTransfer();setNotice('Déplacement enregistré.');}}
+        canSubmit={()=>canTransfer(transferSource.id)} blockMessage={transferGate}
+        onSaved={next=>{receiveStructure(next);finishTransfer();setNotice('Déplacement enregistré.');}}
         onStale={()=>{finishTransfer();refreshStructure();setNotice('La structure a changé ailleurs. Prépare un nouvel aperçu après le rechargement.');}}/>}
-      {tree(courseId)}
+    </>}
+    {tree(courseId)}
+    {!loading&&!loadError&&<>
       <button type="button" disabled={busy||Boolean(editor)||transfer!==null} onClick={()=>begin('module',courseId,courseName)}>Ajouter un module</button>
       {form(courseId)}
     </>}

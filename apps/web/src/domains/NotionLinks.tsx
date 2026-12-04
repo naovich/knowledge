@@ -1,3 +1,4 @@
+import {useReportStructureDraft} from './structure-draft-safety';
 import {useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Link} from '@tanstack/react-router';
 import {DomainApiError} from './domain-model';
@@ -19,6 +20,7 @@ export function NotionLinks({scope,notionId,notionName,active=true}:{scope:Notio
   const [reload,setReload]=useState(0),[forming,setForming]=useState(false),[notice,setNotice]=useState('');
   const createButton=useRef<HTMLButtonElement>(null),focusCreate=useRef(false);
   const title=useId();
+  useReportStructureDraft(forming);
   useEffect(()=>{
     if(!active)return;
     const controller=new AbortController();
@@ -135,6 +137,7 @@ function NotionLinkRow({from,link,onUpdated,onRemoved}:{
   const [confirming,setConfirming]=useState(false),[deleting,setDeleting]=useState(false),[error,setError]=useState('');
   const request=useRef<AbortController|null>(null),deleteButton=useRef<HTMLButtonElement>(null),confirmButton=useRef<HTMLButtonElement>(null);
   const dirty=note!==saved.note;
+  useReportStructureDraft(dirty||phase==='saving'||phase==='conflict'||phase==='error'||checking||confirming||deleting);
   const visiblePhase=phase==='saved'&&dirty?'pending':phase;
   useEffect(()=>()=>{request.current?.abort();},[]);
   useEffect(()=>{if(confirming)confirmButton.current?.focus();},[confirming]);

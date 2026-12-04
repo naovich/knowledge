@@ -1,3 +1,4 @@
+import {useReportStructureDraft} from './structure-draft-safety';
 import {TagMergePanel} from './TagMergePanel';
 import {TagFilter,usageCount} from './TagFilter';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
@@ -179,6 +180,7 @@ export function ContentTags({target,names}:{target:TagTarget;names?:ScopeNames})
   const [picked,pick]=useState(''),[forming,form]=useState(false),[scope,setScope]=useState<TagScope['kind']>('global');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const path=associationPath(target);
+  useReportStructureDraft(forming||Boolean(picked)||busy);
   const request=useRef<AbortController|null>(null);
   useEffect(()=>()=>request.current?.abort(),[]);
   useEffect(()=>{

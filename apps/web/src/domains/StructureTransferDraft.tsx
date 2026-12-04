@@ -5,11 +5,11 @@ import {confirmStructureTransfer,previewStructureTransfer,structureLabels,struct
 
 type Props={
   id:string;domainId:string;courseId:string;source:StructureNode;destinations:{id:string;label:string}[];
-  onCancel:()=>void;onSaved:(nodes:StructureNode[])=>void;onStale:()=>void;
+  canSubmit:()=>boolean;blockMessage:string;onCancel:()=>void;onSaved:(nodes:StructureNode[])=>void;onStale:()=>void;
 };
 type Planned={preview:StructureTransferPreview;input:StructureTransferInput};
 
-export function StructureTransferDraft({id,domainId,courseId,source,destinations,onCancel,onSaved,onStale}:Props){
+export function StructureTransferDraft({id,domainId,courseId,source,destinations,canSubmit,blockMessage,onCancel,onSaved,onStale}:Props){
   const prefix=useId(),group=useRef<HTMLFieldSetElement|null>(null);
   const renameInput=useRef<HTMLInputElement|null>(null);
   const request=useRef<AbortController|null>(null);
@@ -25,6 +25,7 @@ export function StructureTransferDraft({id,domainId,courseId,source,destinations
 
   async function act(intent:'preview'|'commit'){
     if(request.current||!validDestination)return;
+    if(!canSubmit()){setError(blockMessage);return;}
     const candidate=renameRequired?rename.trim().normalize('NFC'):'';
     if(intent==='preview'&&renameRequired&&structureNameError(candidate)){
       setError(structureNameError(candidate));renameInput.current?.focus();return;

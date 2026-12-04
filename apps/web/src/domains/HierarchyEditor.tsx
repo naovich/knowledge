@@ -1,3 +1,4 @@
+import {useReportStructureDraft} from './structure-draft-safety';
 import { useEffect,useId,useMemo,useRef,useState } from 'react';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { targetLevels,type TargetLevel } from './course-model';
@@ -23,6 +24,7 @@ export function HierarchyEditor({element,domainId,courseId,nodeId,onUpdated}:Edi
   const write={...draft,name:lastName};
   const dirty=Object.keys(changedElementFields(kind,elementFields(saved),write)).length>0;
   const nameError=editableNameError(draft.name);
+  useReportStructureDraft(dirty||Boolean(nameError)||phase==='saving'||phase==='error'||phase==='conflict'||checking);
   useEffect(()=>()=>{request.current?.abort();lookup.current?.abort();},[]);
   useEffect(()=>{
     // Serialize writes so a slow response updates only the revision and never
