@@ -12,3 +12,4 @@
 .book-passage{min-width:0;display:grid;justify-items:start;align-content:start;gap:.85rem}
 .book-passage .extracted{width:100%;overflow-wrap:anywhere}
 @media (max-width:650px){.book-layout{grid-template-columns:minmax(0,1fr)}}
+.book-summary{width:100%;min-width:0;overflow-wrap:anywhere}

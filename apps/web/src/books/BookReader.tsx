@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {sourceOriginal,type Source} from '../api';
+import {SummaryPanel} from '../summaries/SummaryPanel';
 import './book-reader.css';
 
 export const bookReaderRoute='/sources/$sourceId/book' as const;
@@ -140,9 +141,12 @@ export function BookReader({sourceId,selection}:{sourceId:string;selection:BookS
           {passage.kind==='loading'&&<p role="status">Chargement du passage…</p>}
           {passage.kind==='error'&&<Notice text={passage.message} retry={()=>retryPassage(value=>value+1)}/>}
           {passage.kind==='ready'&&passage.value.segment.id===activeId&&passage.value.version===version&&<>
-            {passage.value.segment.text.trim()?<div className="extracted" aria-label="Texte du passage">{passage.value.segment.text}</div>
+            {passage.value.segment.text.trim()?<div id="book-passage-text" tabIndex={-1} className="extracted" aria-label="Texte du passage">{passage.value.segment.text}</div>
               :<p className="notice">Aucun texte lisible n’a été préparé pour ce passage. Consulte le PDF original.</p>}
             {passage.value.segment.truncated&&<p role="status" className="assist-note">L’extrait affiché est tronqué. Consulte le PDF pour lire la suite.</p>}
+            {version&&passage.value.segment.text.trim()&&(!selection.segment||selection.segment===active.id)&&
+              <PassageSummary key={JSON.stringify([sourceId,active.id,version])} sourceId={sourceId}
+                segmentId={active.id} label={sourceLabel(active)} version={version} reloadBook={()=>refresh(value=>value+1)}/>}
             <button type="button" className="secondary" disabled={saving} onClick={()=>void mark(active)}>
               {active.completed?'Retirer la marque de lecture':'Marquer ce passage comme lu'}
             </button>
@@ -157,4 +161,15 @@ export function BookReader({sourceId,selection}:{sourceId:string;selection:BookS
       </div>}
     </>}
   </article>;
+}
+
+
+function PassageSummary({sourceId,segmentId,label,version,reloadBook}:{
+  sourceId:string;segmentId:string;label:string;version:string;reloadBook:()=>void;
+}){
+  const [open,setOpen]=useState(false);
+  return <details className="book-summary" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>Résumé S2 du passage</summary>
+    {open&&<SummaryPanel sourceId={sourceId} preparation={version} segment={{id:segmentId,version,label,reloadBook}}/>}
+  </details>;
 }
