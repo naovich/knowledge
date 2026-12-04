@@ -106,11 +106,13 @@ export function ManualStudyPanel({sourceId,version,segments,context,refreshBook}
         <p><strong>{current.completed.length} / {current.selected.length}</strong> passages étudiés dans la sélection enregistrée</p>
         {current.selected.length>0&&<progress aria-label="Progression de l’étude manuelle" value={current.completed.length} max={current.selected.length}/>}
         {segments.length===0&&<p>Aucun passage préparé à sélectionner pour ce livre.</p>}
+        {segments.length>0&&<>
+          <label htmlFor={heading+'filter'}>Filtrer les passages</label>
+          <input id={heading+'filter'} type="search" value={search} onChange={event=>setSearch(event.currentTarget.value)}/>
+        </>}
         <form aria-label="Modifier la sélection d’étude" onSubmit={event=>void save(event)}>
           {segments.length>0&&<fieldset disabled={!editable}>
             <legend>Passages à étudier</legend>
-            <label htmlFor={heading+'filter'}>Filtrer les passages</label>
-            <input id={heading+'filter'} type="search" value={search} onChange={event=>setSearch(event.currentTarget.value)}/>
             {selected.size>=limit&&<p role="status">40 passages sélectionnés. Retire un passage avant d’en ajouter un autre.</p>}
             {visible.length===0?<p>Aucun passage ne correspond au filtre.</p>:<ul>
               {visible.map(segment=><li key={segment.id}><label>

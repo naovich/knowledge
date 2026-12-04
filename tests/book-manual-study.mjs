@@ -64,7 +64,14 @@ try{
   await panel.getByLabel('Filtrer les passages').fill('ecology');
   await expect(firstIn(select)).toHaveCount(0);
   await secondIn(select).check();
-  await panel.getByLabel('Filtrer les passages').clear();
+  await expect(save).toBeEnabled();
+  const filter=panel.getByLabel('Filtrer les passages');
+  await filter.press('Enter');
+  await expect(filter).toBeFocused();
+  await expect(firstIn(select)).toHaveCount(0);
+  assert.deepEqual(await request(endpoint),initial);
+  assert.equal(writes.length,0,'Enter in the filter must never save an enabled draft');
+  await filter.clear();
   await firstIn(select).check();
   await expect(studied.getByRole('checkbox')).toHaveCount(2);
   await expect(studied.getByRole('checkbox').first()).toHaveAccessibleName(/Synthetic astronomy/);
