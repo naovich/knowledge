@@ -146,8 +146,11 @@ async function browserChecks(source){
     await expect(originalCard).toHaveCount(2,{timeout});
     assert.equal(new Set((await json(root,200)).domains.filter(d=>d.name===name).map(d=>d.id)).size,2);
 
-    const cards=originalCard;
-    const card=cards.first(); // the newly created duplicate appends to the list
+    const mapHref='/notion-map?'+new URLSearchParams({domainId:originalDomain.id});
+    const originalMap=page.getByRole('link',{name:'Cartographie des notions',exact:true})
+      .and(page.locator('a[href="'+mapHref+'"]'));
+    const card=originalCard.filter({has:originalMap});
+    await expect(card).toHaveCount(1,{timeout});
     const edit=card.getByRole('button',{name:'Modifier le domaine'});
     if(await edit.isVisible())await edit.click();
     const endpoint=root+'/'+originalDomain.id;
