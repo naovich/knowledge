@@ -8,6 +8,8 @@ import test from 'node:test';
 
 import type { NotionRef } from '../src/notion-links.ts';
 import { buildTypedNotionMap, type TypedMap } from '../src/typed-notion-map.ts';
+import type { RelationEvidence } from '../src/relation-evidence.ts';
+import { makeSourceStore } from '../src/storage.ts';
 import { ApiError } from '../src/model.ts';
 import { makeApi } from '../src/server.ts';
 import type { RelationType, TypedRelation } from '../src/typed-relations.ts';
@@ -194,4 +196,81 @@ test('typed graph caps both nodes and edges, omits stale endpoints and respects 
   const capped=await buildTypedNotionMap({scope:{}},{graphRecords:async()=>dense},library);
   assert.equal(capped.edges.length,250);
   assert(capped.truncated);
+});
+
+test('edge evidence joins only active typed edges to real originals and never redirects a changed S1 passage',async t=>{
+  const f=await fixture();t.after(f.dispose);
+  const a=await f.notion('A'),b=await f.notion('B'),c=await f.notion('C');
+  const edge=await f.relation(a,b,'dependency','Justification manuelle');
+  const other=await f.relation(a,c,'source');
+  const simpleRes=await f.request('POST',scoped(a)+'/links',{target:b,note:'Independent E1 link'});
+  const simple=(await simpleRes.json() as {link:{id:string}}).link;
+  const path=(relationId:string)=>'/api/typed-relations/'+relationId+'/evidence';
+  const route=path(edge.id);
+  const sources=await makeSourceStore(f.dataDir);
+  const pdfFixture = await import(new URL('../../../tests/fixtures/pdf.mjs',import.meta.url).href) as {makePdf():Buffer};
+  const pdf=await sources.create('Ouvrage synthétique.pdf','Contexte secret non envoyé',pdfFixture.makePdf());
+  const detail={...pdf,status:'ready' as const,prepared:{blocks:[
+    {blockId:'b0001',text:'Fait synthétique A',sourceRef:{page:1}},
+    {blockId:'b0002',text:'Fait synthétique B',sourceRef:{page:2}},
+  ]}};
+  await sources.save(detail);
+  const pasted=await sources.create('source.txt','',Buffer.from('Original fictif'),{kind:'text'});
+  await sources.save({...pasted,status:'ready',prepared:{blocks:[{blockId:'b0001',text:'Original fictif'}]}});
+  const get=async(url=route)=>{
+    const response=await f.request('GET',url);
+    assert.equal(response.status,200,await response.clone().text());
+    return await response.json() as {evidence:RelationEvidence[];truncated:boolean};
+  };
+  const make=async(input:unknown,url=route)=>{
+    const response=await f.request('POST',url,input);
+    assert.equal(response.status,201,await response.clone().text());
+    return (await response.json() as {evidence:RelationEvidence}).evidence;
+  };
+  assert.deepEqual(await get(),{evidence:[],truncated:false});
+  await error(await f.request('GET',path(simple.id)),404,'TYPED_RELATION_NOT_FOUND');
+  await error(await f.request('POST',route,{sourceId:'00000000-0000-0000-0000-000000000001'}),404,'SOURCE_NOT_FOUND');
+  await error(await f.request('POST',route,{sourceId:pdf.id,origin:'https://example.com/'}),400,'INVALID_RELATION_EVIDENCE');
+  await error(await f.request('POST',route,{sourceId:pdf.id,reference:{page:99}}),400,'INVALID_RELATION_EVIDENCE_REFERENCE');
+  await error(await f.request('POST',route,{sourceId:pdf.id,reference:{blockId:'b0001',page:2}}),400,'INVALID_RELATION_EVIDENCE_REFERENCE');
+  await error(await f.request('POST',route,{sourceId:pasted.id,reference:{page:1}}),400,'INVALID_RELATION_EVIDENCE_REFERENCE');
+  const create={sourceId:pdf.id,reference:{blockId:'b0001'}};
+  const competing=await Promise.all([f.request('POST',route,create),f.request('POST',route,create)]);
+  assert.deepEqual(competing.map(res=>res.status).sort(),[201,409]);
+  await error(competing.find(res=>res.status===409)!,409,'DUPLICATE_RELATION_EVIDENCE');
+  const block=(await competing.find(res=>res.status===201)!.json() as {evidence:RelationEvidence}).evidence;
+  assert.deepEqual(block.reference,{blockId:'b0001',page:1});
+  assert.equal(block.relationId,edge.id);
+  assert.deepEqual(block.source,{id:pdf.id,filename:pdf.filename});
+  await error(await f.request('POST',route,{sourceId:pdf.id,reference:{blockId:'b0001',page:1}}),409,'DUPLICATE_RELATION_EVIDENCE');
+  const page=await make({sourceId:pdf.id,reference:{page:2}});
+  const original=await make({sourceId:pdf.id});
+  const textBlock=await make({sourceId:pasted.id,reference:{blockId:'b0001'}});
+  assert.deepEqual(textBlock.reference,{blockId:'b0001'});
+  assert.equal(original.reference,undefined);
+  assert.deepEqual(page.reference,{page:2});
+  assert.deepEqual(await get(path(other.id)),{evidence:[],truncated:false});
+  const originalSource=await f.request('GET','/api/sources/'+pdf.id+'/original');
+  assert.match(await originalSource.text(),/^%PDF/);
+  const attachments=await f.request('GET','/api/sources/'+pdf.id+'/attachments');
+  assert.deepEqual(await attachments.json(),{attachments:[]});
+  await f.restart();
+  assert.equal((await get()).evidence.length,4);
+  assert.equal((await stat(join(f.dataDir,'typed-relation-evidence',edge.id+'.json'))).mode&0o777,0o600);
+  await sources.save({...detail,prepared:{blocks:[
+    {blockId:'b0001',text:'Nouveau texte sans rapport',sourceRef:{page:1}},
+    detail.prepared.blocks[1]!,
+  ]}});
+  const changed=(await get()).evidence.find(item=>item.id===block.id);
+  assert.equal(changed?.reference,undefined);
+  assert.equal(changed?.referenceStale,true);
+  assert.deepEqual((await get()).evidence.find(item=>item.id===page.id)?.reference,{page:2});
+  assert.deepEqual((await make(create)).reference,{blockId:'b0001',page:1});
+  await rm(join(f.dataDir,pdf.id,'original.pdf'));
+  assert.deepEqual((await get()).evidence.map(item=>item.id),[textBlock.id]);
+  assert.equal((await f.request('DELETE',typed(a)+'/'+edge.id,{expectedRevision:1})).status,200);
+  await error(await f.request('GET',route),404,'TYPED_RELATION_NOT_FOUND');
+  await error(await f.request('POST',route,{sourceId:pasted.id}),404,'TYPED_RELATION_NOT_FOUND');
+  await writeFile(join(f.dataDir,'notions',c.domainId+'-'+c.courseId+'-'+c.sectionId+'.json'),JSON.stringify({schemaVersion:1,notions:[]}));
+  await error(await f.request('GET',path(other.id)),404,'TYPED_RELATION_NOT_FOUND');
 });

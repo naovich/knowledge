@@ -149,6 +149,11 @@ export async function makeTypedRelationStore(root:string, notions:Pick<NotionLin
     }
   }
   return {
+    async requireActive(id:string) {
+      const relation=uuid(id)?(await read()).find(entry=>entry.id===id):undefined;
+      if(!relation || !await findActive(relation.from) || !await findActive(relation.to))throw missing();
+      return {id:relation.id};
+    },
     async graphRecords(type?:RelationType) {
       return (await read()).filter(entry=>!type||entry.type===type)
         .map(({id,from,to,type,rationale})=>({id,from,to,type,rationale}));

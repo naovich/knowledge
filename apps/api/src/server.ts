@@ -11,6 +11,7 @@ import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { handleCourseRequest, makeCourseStore } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
+import { makeRelationEvidenceStore } from './relation-evidence.ts';
 import { makeTypedRelationStore } from './typed-relations.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
 import { handleTypedNotionMapRequest } from './typed-notion-map.ts';
@@ -189,6 +190,7 @@ export async function makeApi(config: ApiConfig) {
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const typedRelations = await makeTypedRelationStore(config.dataDir,notionLinks);
+  const relationEvidence = await makeRelationEvidenceStore(config.dataDir,typedRelations,store);
   const typedMapLibrary={resolve:notionLinks.resolve,mapLibrary:notionLinks.mapLibrary,
     async validateScope(scope:import('./notion-map.ts').NotionMapScope){
       if(scope.courseId)await courses.get(scope.domainId,scope.courseId);
@@ -262,6 +264,22 @@ export async function makeApi(config: ApiConfig) {
       if (await handleStudyNoteRequest(req,res,studyNotes)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       const [relationPath,relationQuery]= (req.url??'').split(/\?(.*)/s);
+      const evidenceMatch=/^\/api\/typed-relations\/([a-f0-9-]+)\/evidence$/.exec(relationPath!);
+      if(evidenceMatch&&(req.method==='GET'||req.method==='POST')){
+        if(relationQuery)throw new ApiError(400,'INVALID_RELATION_EVIDENCE','Aucun paramètre de requête ne s’applique ici.');
+        const id=evidenceMatch[1]!;
+        if(req.method==='GET')sendJson(res,200,await relationEvidence.list(id));
+        else{
+          if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+            throw new ApiError(415,'JSON_REQUIRED','Envoie les informations de la preuve au format JSON.');
+          const bytes=await bodyBuffer(req,4096,()=>new ApiError(413,'RELATION_EVIDENCE_BODY_TOO_LARGE','La preuve dépasse la taille maximale.'));
+          let input:unknown;
+          try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+          catch{throw new ApiError(400,'INVALID_RELATION_EVIDENCE','La preuve ne contient pas un JSON valide.');}
+          sendJson(res,201,{evidence:await relationEvidence.create(id,input)});
+        }
+        return;
+      }
       const typedMatch=/^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/sections\/([a-f0-9-]+)\/notions\/([a-f0-9-]+)\/typed-relations(?:\/([a-f0-9-]+))?$/.exec(relationPath!);
       if (typedMatch) {
         const [,domainId,courseId,sectionId,notionId,id]=typedMatch;
