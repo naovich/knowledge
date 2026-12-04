@@ -51,7 +51,7 @@ try{
  await web.listen();
  const webPort=web.httpServer.address().port;
  opts.webPort=webPort;
- const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode,KNOWLEDGE_TEST_READER_LINK:'1',KNOWLEDGE_TEST_BOOK_NATIVE:mode==='native'?'1':'0',KNOWLEDGE_TEST_BOOK_SUMMARY:mode==='edge'?'1':'0',KNOWLEDGE_TEST_BOOK_NOTION:mode==='edge'?'1':'0'};
+ const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode,KNOWLEDGE_TEST_READER_LINK:'1',KNOWLEDGE_TEST_BOOK_NATIVE:mode==='native'?'1':'0',KNOWLEDGE_TEST_BOOK_SUMMARY:mode==='edge'?'1':'0',KNOWLEDGE_TEST_BOOK_NOTION:mode==='edge'?'1':'0',KNOWLEDGE_TEST_MANUAL_STUDY:'1'};
  const selection=process.env.KNOWLEDGE_ACCEPTANCE_SCENARIO??'all';
  const isolatedScenarios=new Map([['dashboard','tests/dashboard.mjs'],['review-postpone','tests/review-postpone.mjs'],['critical-annotations','tests/critical-annotations-web.mjs'],['book-origin','tests/book-origin-web.mjs'],['review-tree','tests/library-tree-reviews.mjs'],['prerequisite-path','tests/prerequisite-path-web.mjs'],['data-export','tests/data-export-web.mjs'],['summary-feedback','tests/summary-feedback.mjs'],['move-preview','tests/library-move-preview-web.mjs'],['manual-book-study','tests/book-manual-study.mjs']]);
  if(selection!=='all'&&!isolatedScenarios.has(selection))throw Error('Unknown Knowledge acceptance scenario.');
