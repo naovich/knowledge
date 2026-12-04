@@ -1,0 +1,6 @@
+.notion-study-card { display:grid; gap:.65rem; }
+.notion-study-card > p { color:var(--muted); }
+.notion-study-group { padding:.65rem .8rem; border:1px solid var(--line); border-radius:var(--radius-control); }
+.notion-study-group > h3 { margin:0 0 .45rem; }
+.notion-study-group :is(p,ul,blockquote) { margin:.4rem 0; }
+.notion-study-empty { color:var(--muted); }

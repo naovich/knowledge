@@ -6,6 +6,7 @@ import { targetLevels } from '../domains/course-model';
 import { markAsRead,orderedTree,readCourse,selectionPath,type ReaderScope,type ReaderSearch,type ReadingTarget } from './model';
 import './reader.css';
 import {StudyNotesPanel} from './StudyNotesPanel';
+import {NotionStudyCard} from './NotionStudyCard';
 
 export const courseReaderRoute='/domains/$domainId/courses/$courseId/read' as const;
 const editorRoute='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId' as const;
@@ -58,14 +59,15 @@ function Block({block}:{block:NotionBlock}){
   }
 }
 
-function ReadNotion({notion,scope,sectionId,focus}:{notion:Notion;scope:ReaderScope;sectionId:string;focus:boolean}){
+function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;scope:ReaderScope;sectionId:string;focus:boolean;fiche?:boolean}){
   const id=useId();
   const heading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{heading.current?.focus();},[notion.id,focus]);
+  useEffect(()=>{heading.current?.focus();},[notion.id,focus,fiche]);
   const content=notion.definition||notion.explanation||notion.example||notion.caution||notion.blocks.length>0;
   return <article className="course-reader-notion" aria-labelledby={id+'title'}>
     {focus?<h1 id={id+'title'} tabIndex={-1} ref={heading}>{notion.name}</h1>:<h2 id={id+'title'} tabIndex={-1} ref={heading}>{notion.name}</h2>}
     {notion.title&&notion.title!==notion.name&&<p className="course-reader-subtitle">{notion.title}</p>}
+    {fiche?<NotionStudyCard notion={notion}/>:<>
     {!content&&<p>Cette notion n’a pas encore de contenu de lecture.</p>}
     {notion.definition&&<section><h3>Définition courte</h3><p>{notion.definition}</p></section>}
     {notion.explanation&&<section><h3>Explication</h3><p>{notion.explanation}</p></section>}
@@ -76,9 +78,12 @@ function ReadNotion({notion,scope,sectionId,focus}:{notion:Notion;scope:ReaderSc
       const href=source.url?safeSourceUrl(source.url):null;
       return <li key={index}>{sourceLabels[source.kind]} : {href?<a href={href} target="_blank" rel="noopener noreferrer">{source.label}</a>:source.label}{source.locator?' · '+source.locator:''}</li>;
     })}</ul></section>}
+    </>}
     <div className="course-reader-actions">
+      {fiche?<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id}}>Retour à la lecture de cette notion</ReaderLink>
+        :!focus&&<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,fiche:true}}>Consulter en mode fiche</ReaderLink>}
       <Link to={editorRoute} params={{...scope,sectionId,notionId:notion.id}}>Ouvrir l’éditeur de cette notion</Link>
-      {!focus&&<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,focus:true}}>Se concentrer sur cette notion</ReaderLink>}
+      {!focus&&!fiche&&<ReaderLink scope={scope} search={{section:sectionId,notion:notion.id,focus:true}}>Se concentrer sur cette notion</ReaderLink>}
       <ReadingMark key={notion.id} target={{...scope,kind:'notion',sectionId,notionId:notion.id}}/>
     </div>
     <StudyNotesPanel key={notion.id} target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name}/>
@@ -121,6 +126,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
   const items=notions.state==='ready'&&notions.value.sectionId===sectionId?notions.value.items:undefined;
   const picked=items?.find(notion=>notion.id===selection.notion);
   const focus=selection.focus===true&&Boolean(picked);
+  const fiche=selection.fiche===true&&!focus&&Boolean(picked);
   return <section className={'panel course-reader'+(focus?' course-reader-focus':'')}>
     <nav aria-label="Contexte de lecture" className="course-reader-context">
       <Link to="/domains">Retour aux domaines</Link>
@@ -132,7 +138,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
       ?<><p className="course-reader-kicker">Mode focus</p><ReaderLink scope={stableScope} search={{section:sectionId,notion:picked.id}}>Quitter le mode focus</ReaderLink>
         <ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus/></>
       :<>
-        <header><p className="course-reader-kicker">Mode lecture</p><h1 ref={title} tabIndex={-1}>{entry.name}</h1>
+        <header><p className="course-reader-kicker">{fiche?'Mode fiche':'Mode lecture'}</p><h1 ref={title} tabIndex={-1}>{entry.name}</h1>
           <p>Niveau cible : {targetLevels[entry.level]}</p></header>
         <div className="course-reader-grid">
           {tree.length>0&&<nav aria-label="Sommaire du cours"><h2>Sommaire du cours</h2>{outline(tree,stableScope,active)}</nav>}
@@ -162,7 +168,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
                     search={{section:sectionId,notion:notion.id}} aria-current={picked?.id===notion.id?'page':undefined}>{notion.name}</Link></li>)}</ol>
                 </nav>}
                 {items&&selection.notion&&!picked&&<p role="alert">Cette notion n’est plus disponible dans cette section.</p>}
-                {picked&&<ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus={false}/>}
+                {picked&&<ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus={false} fiche={fiche}/>}
               </>}
             </>}
           </div>
