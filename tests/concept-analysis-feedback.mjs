@@ -9,6 +9,7 @@ import {chromium,expect} from '@playwright/test';
 import {createServer as createVite} from '../apps/web/node_modules/vite/dist/node/index.js';
 import {makeApi} from '../apps/api/src/server.ts';
 import {makeSourceStore} from '../apps/api/src/storage.ts';
+import {allocateLoopbackPort} from './fixtures/loopback-port.mjs';
 
 const dataDir=await mkdtemp(join(tmpdir(),'knowledge-concept-feedback-browser-'));
 const host='127.0.0.1';
@@ -48,12 +49,12 @@ try{
       {label:'Deuxième proposition',sourceBlockIds:['b0001']},
     ]})});
   });
-  const config={dataDir,s1Port:65530,s2Port:await start(stub),s2Mode:'mock',webPort:0};
+  const config={dataDir,s1Port:65530,s2Port:await start(stub),s2Mode:'mock',webPort:await allocateLoopbackPort()};
   api=await makeApi(config);
   const apiOrigin='http://'+host+':'+await start(api);
   web=await createVite({root:webRoot,configFile:join(webRoot,'vite.config.ts'),
-    server:{host,port:49000+Math.floor(Math.random()*10000),strictPort:true,proxy:{'/api':{target:apiOrigin,changeOrigin:true}}}});
-  await web.listen();config.webPort=web.httpServer.address().port;
+    server:{host,port:config.webPort,strictPort:true,proxy:{'/api':{target:apiOrigin,changeOrigin:true}}}});
+  await web.listen();
   const webOrigin='http://'+host+':'+config.webPort;
   const analysisPath=source=>'/api/sources/'+source.id+'/concept-candidates';
   async function request(path,index=200,body){

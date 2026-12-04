@@ -25,6 +25,9 @@ const gate=()=>{
   const entered=Promise.withResolvers<void>(),released=Promise.withResolvers<void>();
   return {entered:entered.promise,release:released.resolve,pause:async()=>{entered.resolve();await released.promise;}};
 };
+const waitForEntry=(entered:Promise<void>,request:Promise<Response>,name:string)=>Promise.race([
+  entered,request.then(response=>assert.fail(`${name} request returned ${response.status} before entering the fixture`)),
+]);
 type Output={analysis:{status:string;feedbackVersion?:string;candidates:unknown[]}|null};
 type Receipt={feedback:{id:string;reason:string;status:string;createdAt:string}};
 
@@ -105,7 +108,7 @@ test('explicit candidate-list feedback is scoped, private, idempotent and guarde
     const s2Gate=gate();pauseS2=s2Gate.pause;alias='OTHER SYNTHETIC ALIAS';
     const regenerate=call(concepts,'POST',{});
     try{
-      await s2Gate.entered;
+      await waitForEntry(s2Gate.entered,regenerate,'S2');
       await failure(await call(feedback,'POST',{...payload,comment:'Different'}),409,'SUMMARY_SOURCE_BUSY');
       await failure(await call(base+'/prepare','POST'),409,'SUMMARY_SOURCE_BUSY');
       await failure(await call(concepts,'POST',{}),409,'CONCEPTS_IN_PROGRESS');
@@ -120,7 +123,7 @@ test('explicit candidate-list feedback is scoped, private, idempotent and guarde
     const s1Gate=gate();pauseS1=s1Gate.pause;generation++;
     const prepare=call(base+'/prepare','POST');
     try{
-      await s1Gate.entered;
+      await waitForEntry(s1Gate.entered,prepare,'S1');
       await failure(await call(feedback,'POST',{version:replaced?.feedbackVersion,reason:'biased'}),409,'SUMMARY_SOURCE_BUSY');
       await failure(await call(concepts,'POST',{}),409,'SUMMARY_SOURCE_BUSY');
     }finally{pauseS1=undefined;s1Gate.release();}
