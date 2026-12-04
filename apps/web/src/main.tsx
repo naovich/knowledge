@@ -301,6 +301,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
   const outlineHeading=useRef<HTMLHeadingElement>(null),detectButton=useRef<HTMLButtonElement>(null);
   const refreshList=useContext(refreshContext);
   const alive=useRef(false);
+  const preparingNow=useRef(false),preparationGeneration=useRef(0);
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   useEffect(()=>{
@@ -317,8 +318,18 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
   const loaded=doc.state==='ready';
   useEffect(()=>{if(loaded)heading.current?.focus({preventScroll:true});},[loaded]);
   useEffect(()=>{if(outlineFocus)outlineHeading.current?.focus();},[outlineFocus]);
+  async function reloadAttachmentPreparation(signal:AbortSignal){
+    if(preparingNow.current)throw new Error('Une préparation est en cours.');
+    const generation=preparationGeneration.current;
+    const result=await readSource(id,signal);
+    if(signal.aborted||!alive.current)return;
+    if(generation!==preparationGeneration.current||preparingNow.current)throw new Error('La préparation a changé pendant le rechargement.');
+    if(result.id!==id||(scope&&result.context!==scope))throw new Error('Le passage ne fait plus partie du contexte affiché.');
+    setDoc({state:'ready',value:result});
+  }
   async function retry(){
-    if(preparing)return;
+    if(preparingNow.current)return;
+    preparingNow.current=true;preparationGeneration.current++;
     setFailure('');
     setPreparing(true);
     try{
@@ -329,7 +340,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
       }
       refreshList();
     }catch(error){if(alive.current)setFailure(errorMessage(error));}
-    finally{if(alive.current)setPreparing(false);}
+    finally{preparingNow.current=false;if(alive.current)setPreparing(false);}
   }
   async function detectOutline(force=false){
     if(doc.state!=='ready'||preparing)return;
@@ -374,7 +385,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
     {source.status==='partial'&&<div className="notice notice-warning" role="status">{isMedia?'La transcription est partielle. Voici les passages disponibles.':isImage?'La reconnaissance de texte est partielle. Voici le texte disponible.':'La préparation est partielle. Voici le contenu disponible.'}</div>}
     {source.status==='empty'&&<div className="notice" role="status">{isMedia?'Aucune transcription exploitable n’est disponible. Le média original reste téléchargeable.':isImage?'Aucun texte exploitable n’a été reconnu. L’image originale reste disponible.':<>Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':'Le PDF original reste consultable.'}</>}</div>}
     {isImage&&<OriginalImage source={source}/>}
-    <SourceAttachmentsPanel source={source}/>
+    <SourceAttachmentsPanel source={source} preparing={preparing} reloadPreparation={reloadAttachmentPreparation}/>
     {isText&&<OriginalTextPanel id={source.id}/>}
     {!isMedia&&!isImage&&(source.prepared||outline!=='summary')?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
       <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>

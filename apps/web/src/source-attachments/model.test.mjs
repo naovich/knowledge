@@ -55,3 +55,15 @@ test('seule une référence PDF valide est une page et un repère ancien ne prod
   assert.deepEqual(attachmentReferenceView({source,referenceStale:true}),{label:'Repère historique indisponible.'});
   assert.deepEqual(attachmentReferenceView({source}),{label:'Source entière'});
 });
+
+test('le jeton de préparation accompagne seulement le passage explicitement choisi',async t=>{
+  const got=[];
+  t.mock.method(globalThis,'fetch',async (_path,options)=>{
+    got.push(JSON.parse(options.body));return Response.json({attachment:{id:'a'}});
+  });
+  const signal=new AbortController().signal,version='1'.repeat(64);
+  await addSourceAttachment('a',target,'primary',{blockId:'b0001'},signal,version);
+  await addSourceAttachment('a',target,'primary',undefined,signal,version);
+  assert.deepEqual(got.map(body=>body.expectedPreparationVersion),[version,undefined]);
+  assert.deepEqual(got.map(body=>body.reference),[{blockId:'b0001'},undefined]);
+});

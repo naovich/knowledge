@@ -90,9 +90,9 @@ export async function listAttachmentTargets(sourceId:string,signal:AbortSignal){
 export async function listSourceAttachments(sourceId:string,signal:AbortSignal){
   return (await domainRequest<{attachments:SourceAttachment[]}>(sourcePath(sourceId)+'/attachments',signal)).attachments;
 }
-export async function addSourceAttachment(sourceId:string,target:TargetRef,role:AttachmentRole,reference:AttachmentReference|undefined,signal:AbortSignal){
+export async function addSourceAttachment(sourceId:string,target:TargetRef,role:AttachmentRole,reference:AttachmentReference|undefined,signal:AbortSignal,expectedPreparationVersion?:string){
   return (await domainRequest<{attachment:SourceAttachment}>(sourcePath(sourceId)+'/attachments',signal,'POST',{
-    target:bareTarget(target),role,...(reference?{reference}:{}),
+    target:bareTarget(target),role,...(reference?{reference,...(expectedPreparationVersion?{expectedPreparationVersion}:{})}:{}),
   })).attachment;
 }
 export async function listTargetAttachments(target:TargetRef,signal:AbortSignal){

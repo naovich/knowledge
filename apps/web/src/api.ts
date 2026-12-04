@@ -23,6 +23,7 @@ export type Source={
   createdAt:string;
   status:SourceStatus;
   prepared:PreparedDocument|null;
+  attachmentPreparationVersion?:string;
   error?:string|{message:string};
 };
 
