@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
+import { readLibraryOrder,readLibraryOrderBody,reorderLibraryRows } from './root-course-order.ts';
 
 export type DomainCourseReadBudget = { readUtf8(file: FileHandle): Promise<string> };
 
@@ -175,6 +176,10 @@ export async function makeDomainStore(dataDir: string, structuralClock?: Pick<Li
         return { value: domain, changed: true };
       });
     },
+    async reorder(input:unknown){
+      const order=readLibraryOrder(input,'DOMAIN');
+      return await write(domains=>({changed:reorderLibraryRows(domains,order,'DOMAIN'),value:domains}));
+    },
     async update(id: string, input: unknown) {
       if (!domainId.test(id)) throw missing();
       const { fields, confirmDuplicate, expectedRevision } = readFields(input, true);
@@ -248,6 +253,10 @@ function reply(res: ServerResponse, status: number, body: unknown) {
 /** Mount after the shared loopback Origin/Host check and let the API's error handler serialize ApiError. */
 export async function handleDomainRequest(req: IncomingMessage, res: ServerResponse, domains: DomainStore): Promise<boolean> {
   const target = req.url ?? '';
+  if(target==='/api/domains/order'&&req.method==='PATCH'){
+    reply(res,200,{domains:await domains.reorder(await readLibraryOrderBody(req,'DOMAIN'))});
+    return true;
+  }
   if (target === '/api/domains') {
     if (req.method === 'GET') {
       reply(res, 200, { domains: await domains.list() });

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { DomainCourseReadBudget } from './domains.ts';
 import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
+import { readLibraryOrder,readLibraryOrderBody,reorderLibraryRows } from './root-course-order.ts';
 
 export const courseLevels = ['beginner', 'intermediate', 'advanced', 'expert'] as const;
 export type CourseLevel = typeof courseLevels[number];
@@ -22,6 +23,9 @@ export type Course = {
   updatedAt: string;
   revision: number;
 };
+
+type StoredCourse=Omit<Course,'revision'>&{revision?:number};
+const withRevision=(course:StoredCourse):Course=>({...course,revision:course.revision??1});
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const missing = () => new ApiError(404, 'DOMAIN_NOT_FOUND', 'Ce domaine n’existe pas.');
@@ -81,7 +85,7 @@ function readPatch(input: unknown) {
   return { fields, expectedRevision: input.expectedRevision };
 }
 
-function isCourse(value: unknown, domainId: string): value is Omit<Course, 'revision'> & { revision?: number } {
+function isCourse(value: unknown, domainId: string): value is StoredCourse {
   return isRecord(value) && typeof value.id === 'string' && idPattern.test(value.id) &&
     value.domainId === domainId && typeof value.name === 'string' && Boolean(value.name.trim()) &&
     isLevel(value.level) && typeof value.description === 'string' && typeof value.goal === 'string' &&
@@ -109,7 +113,7 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
     return join(dir, domainId + '.json');
   }
 
-  async function read(snapshot: string, domainId: string, budget?: DomainCourseReadBudget): Promise<Course[]> {
+  async function readStored(snapshot: string, domainId: string, budget?: DomainCourseReadBudget): Promise<StoredCourse[]> {
     let file: FileHandle;
     try {
       file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW | (budget ? constants.O_NONBLOCK : 0));
@@ -127,13 +131,17 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
         new Set(value.courses.map(course => course.id)).size !== value.courses.length ||
         new Set(value.courses.map(course => nameKey(course.name))).size !== value.courses.length)
         throw new Error('Le fichier des cours Knowledge est invalide.');
-      return value.courses.map(course => ({ ...course, revision: course.revision ?? 1 }));
+      return value.courses;
     } finally {
       await file.close();
     }
   }
 
-  async function persist(snapshot: string, courses: Course[]) {
+  async function read(snapshot:string,domainId:string,budget?:DomainCourseReadBudget){
+    return (await readStored(snapshot,domainId,budget)).map(withRevision);
+  }
+
+  async function persist(snapshot: string, courses: StoredCourse[]) {
     const temp = join(dir, '.courses-' + randomUUID());
     try {
       const file = await open(temp, 'wx', 0o600);
@@ -150,15 +158,27 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
   }
 
   function write<T>(domainId: string, mutate: (courses: Course[]) => { value: T; changed: boolean }): Promise<T> {
-    const run = () => writeQueued(domainId, mutate);
-    return structuralClock ? structuralClock.withWrite(run) : run();
+    return writeStored(domainId,rows=>{
+      const courses=rows.map(withRevision);
+      const result=mutate(courses);
+      if(result.changed){
+        rows.length=0;
+        for(const course of courses)rows.push(course);
+      }
+      return result;
+    });
   }
 
-  async function writeQueued<T>(domainId: string, mutate: (courses: Course[]) => { value: T; changed: boolean }): Promise<T> {
+  function writeStored<T>(domainId:string,mutate:(courses:StoredCourse[])=>{value:T;changed:boolean}):Promise<T>{
+    const run=()=>writeQueued(domainId,mutate);
+    return structuralClock?structuralClock.withWrite(run):run();
+  }
+
+  async function writeQueued<T>(domainId: string, mutate: (courses: StoredCourse[]) => { value: T; changed: boolean }): Promise<T> {
     const snapshot = await requireScope(domainId);
     // Compare revisions and replace the snapshot in the same slot of this API process's queue.
     const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
-      const courses = await read(snapshot, domainId);
+      const courses = await readStored(snapshot, domainId);
       const { value, changed } = mutate(courses);
       if (changed) await persist(snapshot, courses);
       return value;
@@ -191,6 +211,14 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
         const value: Course = { id: randomUUID(), domainId, ...courseInput, createdAt: now, updatedAt: now, revision: 1 };
         courses.unshift(value);
         return { value, changed: true };
+      });
+    },
+    async reorder(domainId:string,input:unknown){
+      const order=readLibraryOrder(input,'COURSE');
+      // Keep the stored records verbatim, including older records without a stored revision.
+      return await writeStored(domainId,rows=>{
+        const changed=reorderLibraryRows(rows,order,'COURSE');
+        return {changed,value:rows.map(withRevision)};
       });
     },
     async update(domainId: string, id: string, input: unknown) {
@@ -264,8 +292,13 @@ function reply(res: ServerResponse, status: number, body: unknown) {
 
 /** Mount after the shared loopback Origin/Host check and let the API's error handler serialize ApiError. */
 export async function handleCourseRequest(req: IncomingMessage, res: ServerResponse, courses: CourseStore): Promise<boolean> {
-  const [, domainId, courseId] = /^\/api\/domains\/([a-f0-9-]+)\/courses(?:\/([a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
+  const [, domainId, courseId] = /^\/api\/domains\/([a-f0-9-]+)\/courses(?:\/(order|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
   if (!domainId) return false;
+  if(courseId==='order'){
+    if(req.method!=='PATCH')return false;
+    reply(res,200,{courses:await courses.reorder(domainId,await readLibraryOrderBody(req,'COURSE'))});
+    return true;
+  }
   if (!courseId && req.method === 'GET') {
     reply(res, 200, { courses: await courses.list(domainId) });
     return true;
