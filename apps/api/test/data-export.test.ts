@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import { makeDataExport } from '../src/data-export.ts';
+import type { BookOrigin,Notion } from '../src/notions.ts';
+import { makeSourceStore } from '../src/storage.ts';
+import type { ReviewAdjustment,ReviewSession } from '../src/study-reviews.ts';
 import { makeApi } from '../src/server.ts';
 import type { Workspace } from '../src/workspace.ts';
 
@@ -33,8 +36,9 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   };
   const create=async(path:string,body:unknown,key:string,status=201)=>(await result<Record<string,{id:string}>>(await request('POST',path,body),status))[key]!.id;
   const manifest=await result<{included:string[];excluded:string[];ttlSeconds:number}>(await request('GET',route),200);
-  assert.deepEqual(manifest.included,['workspace','library','study_notes','reading']);
+  assert.deepEqual(manifest.included,['workspace','library','study_notes','reading','critical_annotations','revisions']);
   assert(manifest.excluded.includes('credentials'));
+  assert(!manifest.excluded.includes('revisions')&&!manifest.excluded.includes('critical_annotations'));
   assert.equal(manifest.ttlSeconds,600);
   assert.equal((await request('POST',route,{})).status,403);
   assert.equal((await request('POST',route,{},'https://unknown.example')).status,403);
@@ -44,9 +48,9 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   assert.equal(empty.status,'ready');
   assert.match(empty.downloadPath,/^\/api\/data-export\/download\/[A-Za-z0-9_-]{43}$/);
   assert(Date.parse(empty.expiresAt)-Date.parse(empty.createdAt)>=600_000);
-  const manifestOnly=await result<{workspace:Workspace;library:unknown[];studyNotes:unknown[];readings:unknown[]}>(await request('GET',empty.downloadPath),200);
+  const manifestOnly=await result<{workspace:Workspace;library:unknown[];studyNotes:unknown[];readings:unknown[];criticalAnnotations:unknown[];reviews:unknown[]}>(await request('GET',empty.downloadPath),200);
   assert.equal(manifestOnly.workspace.revision,0);
-  assert.deepEqual([manifestOnly.library,manifestOnly.studyNotes,manifestOnly.readings],[[],[],[]]);
+  assert.deepEqual([manifestOnly.library,manifestOnly.studyNotes,manifestOnly.readings,manifestOnly.criticalAnnotations,manifestOnly.reviews],[[],[],[],[],[]]);
 
   await writeFile(join(root,'.env'),'API_TOKEN=PRIVATE_SERVICE_SECRET',{mode:0o600});
   await writeFile(join(root,'auth.json'),'{"token":"PRIVATE_AUTH_PAYLOAD"}',{mode:0o600});
@@ -69,6 +73,35 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   await create('/api/sources/text',{text:'PRIVATE_SOURCE_TEXT',title:'PRIVATE_SOURCE_TITLE'},'source');
   const mark=await request('POST','/api/learning-activity',{target:{kind:'notion',domainId:domain,courseId:course,sectionId:section,notionId:notion}});
   assert.equal(mark.status,201);
+  const sourceStore=await makeSourceStore(root);
+  const pdfFixture=await import(new URL('../../../tests/fixtures/pdf.mjs',import.meta.url).href) as {makePdf():Buffer};
+  const source=await sourceStore.create('Ouvrage synthétique.pdf','PRIVATE_BOOK_CONTEXT',pdfFixture.makePdf(),{kind:'pdf'});
+  await sourceStore.save({...source,status:'ready',prepared:{fullText:'PRIVATE_BOOK_BODY',
+    blocks:[{blockId:'b0001',text:'PRIVATE_BOOK_BODY',sourceRef:{page:1}}],
+    tableOfContents:[{kind:'chapter',blockId:'b0001',title:'Chapitre de test',sourceRef:{page:1}}]}});
+  const bookRoute='/api/sources/'+source.id+'/book';
+  const {book}=await result<{book:{version:string;segments:{id:string}[]}}>(await request('GET',bookRoute),200);
+  const {notion:fromBook}=await result<{notion:Notion}>(await request('POST',bookRoute+'/segments/'+book.segments[0]!.id+'/notions',{
+    version:book.version,domainId:domain,courseId:course,sectionId:section,name:'Issue du chapitre',
+  }),201);
+  const inactive=await create(notionRoute,{name:'Notion anciennement active'},'notion');
+  const target=(notionId:string)=>({domainId:domain,courseId:course,sectionId:section,notionId});
+  const annotationPath='/api/critical-annotations';
+  const annotation=await create(annotationPath+'?'+new URLSearchParams(target(fromBook.id)),
+    {type:'nuance',justification:'Vérification manuelle.'},'annotation');
+  await create(annotationPath+'?'+new URLSearchParams(target(inactive)),
+    {type:'nuance',justification:'PRIVATE_STALE_ANNOTATION'},'annotation');
+  const agenda='/api/study-reviews';
+  const plan=await create(agenda,{target:target(fromBook.id),dueDate:'2027-01-03',reason:'objectif'},'plan');
+  const stalePlan=await create(agenda,{target:target(inactive),dueDate:'2027-01-05',reason:'entretien'},'plan');
+  const {plan:confirmed}=await result<{plan:{sessions:ReviewSession[]}}>(await request('POST',agenda+'/'+plan+'/session',
+    {expectedRevision:1,assessment:'again',nextDueDate:'2027-01-07'}),200);
+  const {plan:postponed}=await result<{plan:{adjustments:ReviewAdjustment[]}}>(await request('PATCH',agenda+'/'+plan,
+    {expectedRevision:2,dueDate:'2027-01-14'}),200);
+  const dbPath=join(root,'notions',domain+'-'+course+'-'+section+'.json');
+  const db=JSON.parse(await readFile(dbPath,'utf8')) as {schemaVersion:number;notions:Notion[]};
+  db.notions=db.notions.filter(row=>row.id!==inactive);
+  await writeFile(dbPath,JSON.stringify(db));
   const before=await readdir(root);
   const ready=await prepare();
   assert.notEqual(empty.downloadPath,ready.downloadPath);
@@ -84,15 +117,23 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   const raw=await download.text();
   assert.equal(Buffer.byteLength(raw),Number(head.headers.get('content-length')));
   const doc=JSON.parse(raw) as {schemaVersion:number;workspace:Workspace;
-    library:{kind:string;id:string;blocks?:unknown[]}[];studyNotes:{id:string;text:string}[];readings:{kind:string}[]};
+    library:{kind:string;id:string;blocks?:unknown[];bookOrigin?:BookOrigin}[];studyNotes:{id:string;text:string}[];readings:{kind:string}[];
+    criticalAnnotations:{id:string;target:ReturnType<typeof target>;justification:string}[];
+    reviews:{id:string;dueDate:string;target:ReturnType<typeof target>;sessions:ReviewSession[];adjustments:ReviewAdjustment[]}[]};
   assert.equal(doc.schemaVersion,1);
   assert.equal(doc.workspace.name,'Profil fictif');
-  assert.deepEqual(doc.library.map(row=>row.kind),['domain','course','module','chapter','section','notion']);
-  assert.deepEqual(doc.library.at(-1)?.blocks,[{kind:'paragraph',text:'Texte de cours exportable'}]);
+  assert.deepEqual(doc.library.map(row=>row.kind),['domain','course','module','chapter','section','notion','notion']);
+  assert.deepEqual(doc.library.find(row=>row.id===notion)?.blocks,[{kind:'paragraph',text:'Texte de cours exportable'}]);
+  assert.deepEqual(doc.library.find(row=>row.id===fromBook.id)?.bookOrigin,fromBook.bookOrigin);
+  assert.equal(doc.library.find(row=>row.id===notion)?.bookOrigin,undefined);
+  assert.deepEqual(doc.criticalAnnotations.map(row=>[row.id,row.target,row.justification]),[[annotation,target(fromBook.id),'Vérification manuelle.']]);
+  assert.deepEqual(doc.reviews.map(row=>[row.id,row.target,row.dueDate,row.sessions,row.adjustments]),
+    [[plan,target(fromBook.id),'2027-01-14',confirmed.sessions,postponed.adjustments]]);
+  assert(!raw.includes(stalePlan));
   assert.equal(doc.studyNotes[0]?.id,noteId);
   assert.equal(doc.studyNotes[0]?.text,'Une note exportable');
   assert.deepEqual(doc.readings.map(row=>row.kind),['reading']);
-  for(const secret of ['PRIVATE_SERVICE_SECRET','PRIVATE_AUTH_PAYLOAD','PRIVATE_REFERENCE_LABEL','PRIVATE_REFERENCE_TOKEN','PRIVATE_SOURCE_TEXT','PRIVATE_SOURCE_TITLE'])
+  for(const secret of ['PRIVATE_SERVICE_SECRET','PRIVATE_AUTH_PAYLOAD','PRIVATE_REFERENCE_LABEL','PRIVATE_REFERENCE_TOKEN','PRIVATE_SOURCE_TEXT','PRIVATE_SOURCE_TITLE','PRIVATE_STALE_ANNOTATION','PRIVATE_BOOK_CONTEXT','PRIVATE_BOOK_BODY'])
     assert(!raw.includes(secret));
   assert.deepEqual(await readdir(root),before); // No prepared archive, token or generated file written.
   assert.equal((await request('GET',ready.downloadPath,undefined,'https://unknown.example')).status,403);
@@ -101,6 +142,13 @@ test('local export requires an explicit origin and produces only scoped JSON wit
   server=await makeApi({dataDir:root,s1Port:1,webPort:5173});await start();
   assert.equal((await result<{error:{code:string}}>(await request('GET',ready.downloadPath),410)).error.code,'DATA_EXPORT_EXPIRED');
   assert.notEqual((await prepare()).downloadPath,ready.downloadPath);
+  const annotationFiles=await readdir(join(root,'critical-annotations'));
+  const activeFile=(await Promise.all(annotationFiles.map(async file=>{
+    const location=join(root,'critical-annotations',file);
+    return (await readFile(location,'utf8')).includes(annotation)?location:undefined;
+  }))).find(Boolean)!;
+  await writeFile(activeFile,'{');
+  assert.equal((await result<{error:{code:string}}>(await request('POST',route,{},local),422)).error.code,'DATA_EXPORT_FAILED');
   await writeFile(join(root,'learning-activity','reading.json'),'{');
   assert.equal((await result<{error:{code:string}}>(await request('POST',route,{},local),422)).error.code,'DATA_EXPORT_FAILED');
 });
@@ -114,6 +162,7 @@ test('export expires according to the clock, rejects concurrent or oversized wor
     workspace:{read:async()=>{await onWorkspace();return {workspace,suggestion:{kind:'create_domain',message:''}};}},
     domains:{list:async()=>[]},courses:{list:async()=>[]},structure:{list:async()=>[]},notions:{list:async()=>[]},
     notes:{list:async()=>[]},reading:{history:async()=>({events:[],partial:false})},
+    annotations:{list:async()=>[]},reviews:{list:async()=>[]},
   };
   const exp=makeDataExport(stores,{now:()=>now,ttlMs:1000});
   let resolve!:()=>void;
@@ -128,4 +177,30 @@ test('export expires according to the clock, rejects concurrent or oversized wor
   onWorkspace=async()=>{};
   workspace.name='x'.repeat(8*1024*1024);
   await assert.rejects(exp.prepare({}),{code:'DATA_EXPORT_TOO_LARGE'});
+});
+
+test('nested review session and postponement rows still count toward the fixed export record cap',async()=>{
+  const uid=(value:number)=>'00000000-0000-0000-0000-'+String(value).padStart(12,'0');
+  const at='2026-12-04T05:30:00Z', domainId=uid(1),courseId=uid(2),sectionId=uid(3),notionId=uid(4);
+  const target={domainId,courseId,sectionId,notionId};
+  const description='',goal='',revision=1,createdAt=at,updatedAt=at;
+  const stores:Parameters<typeof makeDataExport>[0]={
+    workspace:{read:async()=>({workspace:{name:'Profil',onboardingCompleted:false,startingLevel:null,goals:[],formats:[],pace:'flexible',
+      language:'fr',detail:'balanced',feedback:'summary',initialDomainIds:[],revision:0,createdAt:null,updatedAt:null},
+      suggestion:{kind:'create_domain',message:''}})},
+    domains:{list:async()=>[{id:domainId,name:'Domaine',description,goal,revision,createdAt,updatedAt}]},
+    courses:{list:async()=>[{id:courseId,domainId,name:'Cours',level:'beginner',description,goal,revision,createdAt,updatedAt}]},
+    structure:{list:async()=>[{id:sectionId,parentId:uid(5),name:'Section',kind:'section',description,goal,revision,position:0}]},
+    notions:{list:async()=>[{id:notionId,sectionId,name:'Notion',title:'',definition:'',explanation:'',example:'',caution:'',
+      blocks:[],sources:[],revision,createdAt,updatedAt}]},
+    notes:{list:async()=>[]},annotations:{list:async()=>[]},
+    reading:{history:async()=>({partial:false,events:Array.from({length:5990},(_,i)=>({id:'course:'+uid(20+i),kind:'reading',
+      target:{kind:'course',domainId,courseId:uid(20+i)},title:'Cours',occurredAt:at}))})},
+    reviews:{list:async()=>[{id:uid(9000),available:true,target,dueDate:'2027-01-30',reason:'objectif',revision:13,createdAt,
+      notionName:'Notion',domainName:'Domaine',courseName:'Cours',sectionName:'Section',
+      sessions:Array.from({length:6},(_,i)=>({id:uid(9100+i),occurredAt:at,assessment:'again',nextDueDate:`2027-01-0${i+1}`})),
+      adjustments:Array.from({length:6},(_,i)=>({id:uid(9200+i),occurredAt:at,previousDueDate:`2027-01-0${i+6}`,
+        dueDate:`2027-01-${i+15}`,atRevision:8+i}))}]},
+  };
+  await assert.rejects(makeDataExport(stores).prepare({}),{code:'DATA_EXPORT_TOO_LARGE'});
 });

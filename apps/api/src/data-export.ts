@@ -1,17 +1,20 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage,ServerResponse } from 'node:http';
 
+import type { makeCriticalAnnotationStore } from './critical-annotations.ts';
 import type { CourseStructureStore } from './course-structure.ts';
 import type { CourseStore } from './courses.ts';
 import type { DomainStore } from './domains.ts';
 import type { LearningActivityStore,ReadingTarget } from './learning-activity.ts';
 import { ApiError } from './model.ts';
-import type { NotionStore } from './notions.ts';
+import type { NotionRef } from './notion-links.ts';
+import type { BookOrigin,NotionStore } from './notions.ts';
 import type { StudyNoteStore,StudyTarget } from './study-notes.ts';
+import type { StudyReviewStore } from './study-reviews.ts';
 import type { WorkspaceStore } from './workspace.ts';
 
-const included=['workspace','library','study_notes','reading'] as const;
-const excluded=['source_originals','source_metadata','relations','scores','accounts','credentials','generated_results','revisions','critical_annotations'] as const;
+const included=['workspace','library','study_notes','reading','critical_annotations','revisions'] as const;
+const excluded=['source_originals','source_metadata','relations','scores','accounts','credentials','generated_results'] as const;
 const TTL=600_000, MAX_BYTES=8*1024*1024, MAX_RECORDS=6000, MAX_ACTIVE=2;
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
 const root='/api/data-export', prefix=root+'/download/';
@@ -29,9 +32,11 @@ type Stores={
   notions:Pick<NotionStore,'list'>;
   notes:Pick<StudyNoteStore,'list'>;
   reading:Pick<LearningActivityStore,'history'>;
+  annotations:Pick<Awaited<ReturnType<typeof makeCriticalAnnotationStore>>,'list'>;
+  reviews:Pick<StudyReviewStore,'list'>;
 };
 type Active={body:Buffer;expires:number;timer:ReturnType<typeof setTimeout>};
-const nonCredentialSourceNote='Les références et fichiers sources, relations, comptes, données d’authentification, scores, résultats générés, révisions et annotations critiques sont exclus.';
+const nonCredentialSourceNote='Seule l’origine enregistrée des notions intégrées depuis un livre est exportée ; les autres références et fichiers sources, relations, comptes, données d’authentification, scores et résultats générés sont exclus.';
 
 function output(){
   let bytes=0,records=0;
@@ -44,8 +49,9 @@ function output(){
   }
   return {
     append,
-    row(value:unknown){
-      if(++records>MAX_RECORDS)throw tooLarge();
+    row(value:unknown,nested=0){
+      records+=1+nested;
+      if(records>MAX_RECORDS)throw tooLarge();
       append(JSON.stringify(value));
     },
     bytes(){return Buffer.concat(parts,bytes);},
@@ -61,11 +67,17 @@ function markTarget(target:ReadingTarget){
     ...(target.kind==='notion'?{sectionId:target.sectionId,notionId:target.notionId}:{})};
 }
 
+const notionTarget=({domainId,courseId,sectionId,notionId}:NotionRef):NotionRef=>({domainId,courseId,sectionId,notionId});
+const targetKey=(target:NotionRef)=>[target.domainId,target.courseId,target.sectionId,target.notionId].join('/');
+function bookOrigin({sourceId,version,segmentId,label,page}:BookOrigin):BookOrigin{
+  return {sourceId,version,segmentId,label,...(page!==undefined?{page}:{})};
+}
+
 async function generate(stores:Stores,createdAt:string){
   const archive=output();
   const {workspace:w}=await stores.workspace.read();
   archive.append('{"schema":"knowledge-local-export","schemaVersion":1,"createdAt":'+JSON.stringify(createdAt)+',"scope":'+
-    JSON.stringify({included,excluded,note:nonCredentialSourceNote,library:'active_only',studyNotes:'active_contexts_only'})+',"workspace":');
+    JSON.stringify({included,excluded,note:nonCredentialSourceNote,library:'active_only',studyNotes:'active_contexts_only',criticalAnnotations:'active_notions_only',reviews:'active_notions_only'})+',"workspace":');
   archive.row({name:w.name,onboardingCompleted:w.onboardingCompleted,startingLevel:w.startingLevel,
     goals:w.goals,formats:w.formats,pace:w.pace,language:w.language,detail:w.detail,feedback:w.feedback,
     initialDomainIds:w.initialDomainIds,revision:w.revision,createdAt:w.createdAt,updatedAt:w.updatedAt});
@@ -74,6 +86,7 @@ async function generate(stores:Stores,createdAt:string){
   function library(value:unknown){if(rows++)archive.append(',');archive.row(value);}
   // Keep only validated minimal scope IDs; never walk arbitrary disk folders or export source originals.
   const scopes:StudyTarget[]=[];
+  const activeNotions=new Map<string,NotionRef>();
   for(const d of await stores.domains.list()){
     library({kind:'domain',id:d.id,name:d.name,description:d.description,goal:d.goal,revision:d.revision,
       createdAt:d.createdAt,updatedAt:d.updatedAt});
@@ -92,7 +105,9 @@ async function generate(stores:Stores,createdAt:string){
           library({kind:'notion',...context,sectionId:node.id,id:n.id,name:n.name,title:n.title,definition:n.definition,
             explanation:n.explanation,example:n.example,caution:n.caution,revision:n.revision,
             blocks:n.blocks.map(block=>block.kind==='list'?{kind:block.kind,items:block.items}:{kind:block.kind,text:block.text}),
-            createdAt:n.createdAt,updatedAt:n.updatedAt});
+            createdAt:n.createdAt,updatedAt:n.updatedAt,...(n.bookOrigin?{bookOrigin:bookOrigin(n.bookOrigin)}:{})});
+          const target={...context,sectionId:node.id,notionId:n.id};
+          activeNotions.set(targetKey(target),target);
           scopes.push({kind:'notion',...context,sectionId:node.id,id:n.id});
         }
       }
@@ -113,6 +128,24 @@ async function generate(stores:Stores,createdAt:string){
   for(const event of readings.events){
     if(rows++)archive.append(',');
     archive.row({id:event.id,kind:'reading',target:markTarget(event.target),title:event.title,occurredAt:event.occurredAt});
+  }
+  archive.append('],"criticalAnnotations":[');
+  rows=0;
+  for(const target of activeNotions.values())for(const item of await stores.annotations.list(target)){
+    if(rows++)archive.append(',');
+    archive.row({target:notionTarget(target),id:item.id,type:item.type,justification:item.justification,status:item.status,
+      revision:item.revision,createdAt:item.createdAt,updatedAt:item.updatedAt});
+  }
+  archive.append('],"reviews":[');
+  rows=0;
+  for(const review of await stores.reviews.list()){
+    if(!review.available||!activeNotions.has(targetKey(review.target)))continue;
+    if(rows++)archive.append(',');
+    const sessions=review.sessions.map(({id,occurredAt,assessment,nextDueDate})=>({id,occurredAt,assessment,nextDueDate}));
+    const adjustments=review.adjustments.map(({id,occurredAt,previousDueDate,dueDate,atRevision})=>
+      ({id,occurredAt,previousDueDate,dueDate,atRevision}));
+    archive.row({id:review.id,target:notionTarget(review.target),dueDate:review.dueDate,reason:review.reason,
+      revision:review.revision,createdAt:review.createdAt,sessions,adjustments},sessions.length+adjustments.length);
   }
   archive.append(']}');
   return archive.bytes();
