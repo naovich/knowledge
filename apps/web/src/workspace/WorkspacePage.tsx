@@ -1,5 +1,6 @@
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Link} from '@tanstack/react-router';
+import {WorkspaceExport} from './WorkspaceExport';
 import {DomainApiError,listDomains,type Domain} from '../domains/domain-model';
 import {
   detailLabels,feedbackLabels,formatLabels,goalLabels,goalPrompts,languageLabels,levelLabels,maxInitialDomains,maxWorkspaceName,paceLabels,
@@ -200,6 +201,7 @@ function WorkspaceSettings({initial}:{initial:Workspace}){
         <div className="workspace-actions"><Link className="text-button" to="/domains">Domaines et cours</Link>
           <Link className="text-button" to="/sources" search={{context:undefined}}>Sources documentaires</Link><Link className="text-button" to="/learning-activity">Historique d’activité</Link></div>
       </section>
+      <WorkspaceExport/>
     </aside>
   </div>;
 }
