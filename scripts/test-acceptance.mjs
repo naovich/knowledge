@@ -49,9 +49,13 @@ try{
  const webPort=web.httpServer.address().port;
  opts.webPort=webPort;
  const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode};
- runner=spawn(process.execPath,[join(project,'tests/acceptance.mjs')],{cwd:project,stdio:'inherit',env});
- const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});
- if(status!==0)process.exitCode=Number.isInteger(status)?status:1;
+ const scenarios=['tests/acceptance.mjs'];
+ if(process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs');
+ for(const scenario of scenarios){
+   runner=spawn(process.execPath,[join(project,scenario)],{cwd:project,stdio:'inherit',env});
+   const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});
+   if(status!==0){process.exitCode=Number.isInteger(status)?status:1;break;}
+ }
 }finally{
  if(runner&&runner.exitCode===null&&runner.signalCode===null)runner.kill();
  await web?.close();
