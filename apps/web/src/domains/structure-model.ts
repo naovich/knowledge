@@ -1,4 +1,4 @@
-import { domainRequest,maxDomainName } from './domain-model';
+import { domainRequest,maxDomainName } from './domain-model.ts';
 
 export const structureLabels={module:'Module',chapter:'Chapitre',section:'Section'} as const;
 export type StructureKind=keyof typeof structureLabels;

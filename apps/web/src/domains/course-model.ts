@@ -1,4 +1,4 @@
-import { domainRequest,maxDomainName } from './domain-model';
+import { domainRequest,maxDomainName } from './domain-model.ts';
 
 export const targetLevels={
   beginner:'Débutant',
