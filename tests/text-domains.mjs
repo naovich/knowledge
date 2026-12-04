@@ -197,7 +197,7 @@ async function browserChecks(source){
     await form.getByLabel(/^Nom du cours/).fill('Optique fictive');
     await form.getByLabel(/^Niveau cible/).selectOption('expert');
     await form.getByRole('button',{name:'Créer le cours'}).click();
-    await expect(form.getByRole('alert')).toContainText(/existe déjà/i,{timeout});
+    await expect(form.getByRole('alert')).toContainText(/porte déjà ce nom/i,{timeout});
     assert.equal((await json(courseEndpoint,200)).courses.length,1);
     console.log('Browser: persisted text/original, invalid domain, explicit duplicate, autosave conflict, course level and same-domain duplicate.');
   }finally{await session.close();await browser.close();}
