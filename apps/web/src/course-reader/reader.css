@@ -1,0 +1,20 @@
+.course-reader { margin-inline: auto; }
+.course-reader-context,.course-reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.course-reader-context > :not(:first-child)::before { content: '›'; padding-inline-end: .5rem; }
+.course-reader-kicker { font-weight: 650; margin-block-end: .25rem; }
+.course-reader-grid { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1.25rem; margin-block-start: 1rem; }
+.course-reader-grid > nav { border-inline-end: 1px solid currentColor; padding-inline-end: 1rem; }
+.course-reader ol { display: grid; gap: .35rem; padding-inline-start: 1.3rem; }
+.course-reader [aria-current] { font-weight: 700; }
+.course-reader-body { min-width: 0; }
+.course-reader-body:only-child { grid-column: 1 / -1; }
+.course-reader-notion { max-width: 75ch; overflow-wrap: anywhere; }
+.course-reader-notion p,.course-reader-notion li,.course-reader-notion blockquote { white-space: pre-wrap; }
+.course-reader-notion blockquote,.course-reader-caution { border-inline-start: .2rem solid currentColor; padding-inline-start: .75rem; }
+.course-reader-focus { max-width: 77ch; }
+body:has(.course-reader-focus) .appbar { display: none; }
+.course-reader :is(a,button):focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
+@media (max-width: 46rem) {
+  .course-reader-grid { grid-template-columns: minmax(0,1fr); }
+  .course-reader-grid > nav { border-inline-end: 0; border-block-end: 1px solid currentColor; padding: 0 0 .75rem; }
+}

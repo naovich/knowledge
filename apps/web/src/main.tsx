@@ -6,6 +6,8 @@ import {SourceAttachmentsPanel} from './source-attachments/Panels';
 import {WorkspacePage} from './workspace/WorkspacePage';
 import {LibraryTreePage} from './library-tree/LibraryTreePage';
 import {readScope,scopeQuery} from './library-tree/tree-model';
+import {CourseReader,courseReaderRoute} from './course-reader/CourseReader';
+import {readReaderSearch} from './course-reader/model';
 import {DomainsPage} from './domains';
 import {mapSearch,RelationMap} from './maps/RelationMap';
 import {LearningActivityPage} from './activity/LearningActivityPage';
@@ -91,6 +93,11 @@ function LibraryTree(){
   const scope=libraryTreeRoute.useSearch();
   return <LibraryTreePage key={scopeQuery(scope)} scope={scope}/>;
 }
+const readerRoute=createRoute({getParentRoute:()=>rootRoute,path:courseReaderRoute,validateSearch:readReaderSearch,component:CourseReaderRoute});
+function CourseReaderRoute(){
+  const scope=readerRoute.useParams(),selection=readerRoute.useSearch();
+  return <CourseReader key={scope.domainId+'/'+scope.courseId} scope={scope} selection={selection}/>;
+}
 const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',component:LinkedNotion});
 function LinkedNotion(){
   const params=linkedNotionRoute.useParams();
@@ -98,7 +105,7 @@ function LinkedNotion(){
 }
 const relationMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/notion-map',validateSearch:mapSearch,component:RelationMapScreen});
 function RelationMapScreen(){return <RelationMap scope={relationMapRoute.useSearch()}/>;}
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,activityRoute,libraryTreeRoute,workspaceRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

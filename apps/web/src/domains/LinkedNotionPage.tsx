@@ -28,7 +28,10 @@ export function LinkedNotionPage({identity}:{identity:NotionIdentity}){
     <Link to="/domains">Retour aux domaines</Link>
     <h1 id="linked-notion-title" ref={title} tabIndex={-1}>{notion?.name??'Notion liée'}</h1>
     {error?<><p role="alert" className="domains-error">{error}</p><button type="button" onClick={()=>setRevision(value=>value+1)}>Réessayer</button></>
-      :notion?<><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
+      :notion?<><div className="domains-actions">
+        <Link to="/domains/$domainId/courses/$courseId/read" params={{domainId,courseId}} search={{section:sectionId,notion:notionId}}>Lire cette notion</Link>
+        <Link to="/domains/$domainId/courses/$courseId/read" params={{domainId,courseId}} search={{section:sectionId,notion:notionId,focus:true}}>Se concentrer sur cette notion</Link>
+      </div><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
         <TargetAttachmentsPanel target={{kind:'notion',domainId,courseId,sectionId,id:notionId}}/>
         <NotionEditor notion={notion} scope={scope} onUpdated={setNotion}/></>
       :<p role="status">Chargement de la notion…</p>}

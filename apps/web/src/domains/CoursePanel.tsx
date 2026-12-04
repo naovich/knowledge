@@ -1,6 +1,7 @@
 import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import {RelationMapLink} from '../maps/RelationMap';
 import {TagTargetTitle,useTagNavigation} from './TagNavigation';
+import {Link} from '@tanstack/react-router';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent } from 'react';
 import { HierarchyEditor } from './HierarchyEditor';
 import type { EditableElement } from './element-edit-model';
@@ -83,6 +84,7 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
         {courses.map(course=><li key={course.id} className="domains-card">
           <TagTargetTitle as="h4" kind="course" id={course.id}>{course.name}</TagTargetTitle>
           <TargetAttachmentsPanel target={{kind:'course',domainId,courseId:course.id,id:course.id}}/>
+          <Link to="/domains/$domainId/courses/$courseId/read" params={{domainId,courseId:course.id}} search={{}}>Lire le cours</Link>
           <ContentTags target={{kind:'course',id:course.id,domainId,label:course.name}} names={{courses:{[course.id]:course.name},domains:{[domainId]:domainName}}}/>
           <RelationMapLink scope={{domainId,courseId:course.id}}/>
           <p><strong>Niveau cible :</strong> {targetLevels[course.level]}</p>
