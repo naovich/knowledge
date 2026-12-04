@@ -1,0 +1,6 @@
+.archive-preview{margin-block:1rem}
+.archive-preview summary{font-weight:680;cursor:pointer}
+.archive-preview-body{display:grid;gap:.65rem;min-width:0;overflow-wrap:anywhere}
+.archive-preview-body select{width:100%;min-width:0;padding:.6rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-control)}
+.archive-preview-body button{justify-self:start;max-width:100%}
+.archive-preview-body ul,.archive-preview-body ol{margin:0;padding-inline-start:1.15rem;list-style:revert}
