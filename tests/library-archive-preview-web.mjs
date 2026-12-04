@@ -45,8 +45,8 @@ try{
     return route.continue();
   });
   const page=await session.newPage();page.setDefaultTimeout(timeout);
-  await page.goto(web+'/library-tree?'+new URLSearchParams({domainId:primary.id}));
-  await expect(page.getByRole('list',{name:'Éléments de ce niveau'})).toBeVisible();
+  await page.goto(web+'/library-tree');
+  await expect(page.getByRole('list',{name:'Domaines de la bibliothèque'})).toBeVisible();
   assert.deepEqual(catalogReads,[],'Do not load the complete global catalog before disclosure');
   assert.deepEqual(requested,[],'No implicit preview during ordinary navigation');
   const disclosure=page.getByText('Aperçu du retrait',{exact:true});
@@ -68,6 +68,8 @@ try{
   assert.deepEqual(first.counts,{domain:0,course:0,module:1,chapter:0,section:0,notion:0});
   assert.deepEqual(first.descendants.map(item=>item.name),[childName]);
   await expect(result).toBeVisible();await expect(result).toContainText(primaryName);
+  await result.getByText('Voir les éléments descendants',{exact:true}).click();
+  await expect(result.getByText(new RegExp(childName))).toBeVisible();
   await select.selectOption('course:'+sibling.id);
   await expect(result).toHaveCount(0);
   assert.equal(requested.length,1);
