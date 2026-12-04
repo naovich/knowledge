@@ -5,6 +5,8 @@ import type { MoveChoice } from './library-move-plan.ts';
 import { LibraryReadBudgetError,makeLibraryReadBudget } from './library-read-budget.ts';
 import type { LibraryTree } from './library-tree.ts';
 import { ApiError } from './model.ts';
+import { archivePreviewPath,archivePreviewTarget,busyArchivePreview,changedArchivePreview,invalidArchiveQuery,
+  limitedArchivePreview,previewArchiveStructure,unavailableArchivePreview } from './library-archive-structural-preview.ts';
 
 type Dependencies={
   clock:{observeIdle():number|null};
@@ -94,32 +96,43 @@ function mapFailure(code:Extract<ReturnType<typeof previewLibraryMove>,{status:'
 export function makeLibraryMovePreviewHandler({clock,buildTree}:Dependencies){
   let active=false;
   return async function handleLibraryMovePreview(req:IncomingMessage,res:ServerResponse):Promise<boolean>{
-    if(req.url!==path||(req.method!=='POST'&&req.method!=='GET'))return false;
+    const url=req.url??'';
+    const archive=req.method==='GET'&&(url===archivePreviewPath||url.startsWith(archivePreviewPath+'?'));
+    if(!archive&&(url!==path||(req.method!=='POST'&&req.method!=='GET')))return false;
     const choicesOnly=req.method==='GET';
+    const previewChanged=archive?changedArchivePreview:changed;
+    const previewUnavailable=archive?unavailableArchivePreview:unavailable;
+    const previewLimited=archive?limitedArchivePreview:tooMany;
     if(active){
-      const error=busy();
+      const error=archive?busyArchivePreview():busy();
       reply(res,error.status,{error:{code:error.code,message:error.message}});
       return true;
     }
     active=true;
     try{
       if(choicesOnly&&(req.headers['transfer-encoding']||
-        Number(req.headers['content-length']??0)!==0))throw invalid();
+        Number(req.headers['content-length']??0)!==0))throw (archive?invalidArchiveQuery():invalid());
+      const target=archive?archivePreviewTarget(url):null;
       const request=choicesOnly?choicesProbe:await readChoice(req);
       const before=clock.observeIdle();
-      if(before===null)throw changed();
+      if(before===null)throw previewChanged();
       const budget=makeLibraryReadBudget({maxSnapshotBytes,maxTotalBytes});
       let tree:LibraryTree;
       try{tree=await buildTree(budget);}
       catch(error){
-        if(clock.observeIdle()!==before)throw changed();
+        if(clock.observeIdle()!==before)throw previewChanged();
         if(error instanceof LibraryReadBudgetError){
-          if(error.code==='snapshot_changed')throw changed();
-          if(error.code==='snapshot_byte_limit'||error.code==='total_byte_limit')throw tooMany();
+          if(error.code==='snapshot_changed')throw previewChanged();
+          if(error.code==='snapshot_byte_limit'||error.code==='total_byte_limit')throw previewLimited();
         }
-        throw unavailable();
+        throw previewUnavailable();
       }
-      const result=previewLibraryMove({before,after:clock.observeIdle(),tree},request);
+      const observation={before,after:clock.observeIdle(),tree};
+      if(target){
+        reply(res,200,previewArchiveStructure(observation,target));
+        return true;
+      }
+      const result=previewLibraryMove(observation,request);
       if(choicesOnly){
         if(result.status==='rejected'&&result.code!=='source_missing')throw mapFailure(result.code);
         reply(res,200,tree);
@@ -128,7 +141,7 @@ export function makeLibraryMovePreviewHandler({clock,buildTree}:Dependencies){
         reply(res,200,result);
       }
     }catch(error){
-      const detail=error instanceof ApiError?error:unavailable();
+      const detail=error instanceof ApiError?error:previewUnavailable();
       reply(res,detail.status,{error:{code:detail.code,message:detail.message}});
     }finally{active=false;}
     return true;

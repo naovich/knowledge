@@ -47,7 +47,7 @@ function readableName(name:unknown,max:number):name is string{
 }
 function nameKey(name:string){return name.normalize('NFC').trim().toLocaleLowerCase('fr').replace(/\s+/gu,' ');}
 
-function indexSnapshot(snapshot:unknown){
+export function indexLibraryMoveSnapshot(snapshot:unknown){
   if(!record(snapshot)||snapshot.complete!==true||!Array.isArray(snapshot.nodes)||snapshot.nodes.length>10000)
     return reject('invalid_snapshot');
   const nodes=new Map<string,MoveNode>(),children=new Map<string,MoveNode[]>();
@@ -79,7 +79,7 @@ function indexSnapshot(snapshot:unknown){
  * Omitted index appends to a new parent and keeps position in the same parent.
  */
 export function planLibraryMove(snapshot:MoveSnapshot,request:MoveChoice):MovePlan{
-  const catalog=indexSnapshot(snapshot);
+  const catalog=indexLibraryMoveSnapshot(snapshot);
   if(catalog.status!=='indexed')return catalog;
   if(!record(request)||!shape(request,['source','destination','index','rename'])||!exactIdentity(request.source)||
     (request.destination!==null&&!exactIdentity(request.destination))||(has(request,'index')&&!position(request.index))||

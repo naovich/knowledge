@@ -26,8 +26,12 @@ const nodeFields=['id','kind','name','domainId','courseId','sectionId','children
 const key=(node:Identity)=>node.kind+':'+node.id;
 const badSnapshot={status:'rejected',code:'invalid_snapshot'} as const;
 
-/** Only an advisory plan from the provided tree, not authentication or a confirmation credential. */
-export function previewLibraryMove(observation:MovePreviewObservation,choice:MoveChoice):Result{
+type SnapshotFailure={status:'rejected';code:'invalid_snapshot'|'snapshot_changed'|'snapshot_truncated'|'snapshot_too_large'};
+
+/** Prepare the same bounded idle hierarchy for structural previews; the caller
+ * must still validate global identity uniqueness and canonical sibling order. */
+export function observeMovePreviewNodes(observation:MovePreviewObservation):
+  SnapshotFailure|{status:'observed';generation:number;nodes:MoveNode[]} {
   if(!record(observation,['before','after','tree'])||
     (observation.before!==null&&!gen(observation.before))||(observation.after!==null&&!gen(observation.after)))return badSnapshot;
   const {before,after,tree}=observation;
@@ -60,6 +64,14 @@ export function previewLibraryMove(observation:MovePreviewObservation,choice:Mov
   }
   const invalid=flatten(tree.roots,null,0);
   if(invalid)return {status:'rejected',code:invalid};
+  return {status:'observed',generation:before,nodes};
+}
+
+/** Only an advisory plan from the provided tree, not authentication or a confirmation credential. */
+export function previewLibraryMove(observation:MovePreviewObservation,choice:MoveChoice):Result{
+  const snapshot=observeMovePreviewNodes(observation);
+  if(snapshot.status==='rejected')return snapshot;
+  const {nodes,generation}=snapshot;
   const plan=planLibraryMove({complete:true,nodes},choice);
   if(plan.status==='rejected')return plan;
   // Stable pre-order already encodes authoritative sibling order; fields are canonical tuples.
@@ -68,5 +80,5 @@ export function previewLibraryMove(observation:MovePreviewObservation,choice:Mov
       key(node),node.parent?key(node.parent):null,node.position,node.name,
     ]),
   ])).digest('hex');
-  return {status:'advisory',generation:before,structuralFingerprint,plan};
+  return {status:'advisory',generation,structuralFingerprint,plan};
 }
