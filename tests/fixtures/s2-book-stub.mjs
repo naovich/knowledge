@@ -18,7 +18,7 @@ export function makeS2BookStub(){
       const blocks=document?.blocks;
       if(typeof document?.documentId!=='string'||!document?.fullText?.includes('Second page reference')||
         /astronomy|First page reference/i.test(document.fullText)||!blocks?.length||
-        blocks.some(block=>block.sourceRef?.page!==2)||JSON.stringify(options?.outputs)!=='["summary"]')
+        blocks.some(block=>!['b0003','b0004'].includes(block.blockId))||JSON.stringify(options?.outputs)!=='["summary"]')
         return send(422,{error:'Expected only the ecology page and its scoped blocks'});
       const {unit,value,tolerancePercent}=options.summary.length;
       const targets={words:5,characters:17,source_percent:25};

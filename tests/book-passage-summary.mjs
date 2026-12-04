@@ -83,13 +83,17 @@ try{
 
   await units.selectOption('words');
   await target.fill('5');
+  const wordsResponse=page.waitForResponse(r=>new URL(r.url()).pathname===secondPath&&r.request().method()==='POST');
   await generate.click();
+  assert.equal((await wordsResponse).status(),200);
   await expect.poll(()=>writes.length).toBe(2);
   assert.equal(writes[1].body.length.unit,'words');
   await expect(generate).toBeEnabled();
   await units.selectOption('characters');
   await target.fill('17');
+  const charsResponse=page.waitForResponse(r=>new URL(r.url()).pathname===secondPath&&r.request().method()==='POST');
   await generate.click();
+  assert.equal((await charsResponse).status(),200);
   await expect.poll(()=>writes.length).toBe(3);
   assert.equal(writes[2].body.length.unit,'characters');
   await expect(generate).toBeEnabled();
