@@ -14,3 +14,7 @@
 .domains-page :is(button,input,textarea):focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
 .domains-page .domains-error { font-weight: 600; }
 .domains-page .domains-conflict { border: 2px solid currentColor; padding: .75rem; border-radius: .5rem; }
+.domains-page .domains-courses { margin-block-start: 1.25rem; padding-block-start: .65rem; border-top: 1px solid currentColor; }
+.domains-page .domains-courses ul { margin-block-end: .75rem; }
+.domains-page .domains-courses select { width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid currentColor; border-radius: .4rem; font: inherit; color: CanvasText; background: Canvas; }
+.domains-page .domains-courses select:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }

@@ -1,5 +1,6 @@
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
 import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,rebaseFields,saveDomain } from './domain-model';
+import { CoursePanel } from './CoursePanel';
 import './domains.css';
 
 const empty:DomainFields={name:'',description:'',goal:''};
@@ -90,7 +91,7 @@ type SavePhase='saved'|'pending'|'saving'|'error'|'conflict';
 function DomainCard({domain,onUpdated,initialOpen=false}:{
   domain:Domain;onUpdated:(domain:Domain)=>void;initialOpen?:boolean;
 }){
-  const [open,setOpen]=useState(initialOpen);
+  const [open,setOpen]=useState(initialOpen),[visited,setVisited]=useState(initialOpen);
   const [saved,setSaved]=useState(domain);
   const [draft,setDraft]=useState<DomainFields>(()=>fieldsOf(domain));
   const [lastName,setLastName]=useState(domain.name);
@@ -154,12 +155,12 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
     <h2>{lastName}</h2>
     {!open&&<><p>{saved.description||'Aucune description.'}</p>{saved.goal&&<p><strong>Objectif :</strong> {saved.goal}</p>}</>}
     <div className="domains-actions">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(value=>!value)}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={()=>{setVisited(true);setOpen(value=>!value);}}>
         {open?'Masquer les informations':'Modifier le domaine'}
       </button>
       <span className="domains-status" role="status">{status}</span>
     </div>
-    <div id={id} hidden={!open} className="domains-form">
+    <div id={id} hidden={!open}><div className="domains-form">
       <DomainFieldsForm draft={draft} change={change} error={updateName}/>
       <p>Les modifications valides sont enregistrées automatiquement. Un nom invalide ne remplace jamais le dernier nom valide.</p>
       {phase==='error'&&<div className="domains-conflict">
@@ -179,6 +180,8 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
           </div>
         </>}
       </div>}
+      </div>
+      {visited&&<CoursePanel domainId={domain.id} domainName={lastName}/>}
     </div>
   </article>;
 }

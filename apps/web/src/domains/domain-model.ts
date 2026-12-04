@@ -49,7 +49,7 @@ export class DomainApiError extends Error {
   }
 }
 
-async function call<T>(path:string,signal:AbortSignal,method='GET',body?:unknown):Promise<T>{
+export async function domainRequest<T>(path:string,signal:AbortSignal,method='GET',body?:unknown):Promise<T>{
   const response=await fetch(path,{method,signal,...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
   if(!response.ok){
     let error:{code?:unknown;message?:unknown}|undefined;
@@ -61,14 +61,14 @@ async function call<T>(path:string,signal:AbortSignal,method='GET',body?:unknown
 }
 
 export async function listDomains(signal:AbortSignal):Promise<Domain[]> {
-  return (await call<{domains:Domain[]}>('/api/domains',signal)).domains;
+  return (await domainRequest<{domains:Domain[]}>('/api/domains',signal)).domains;
 }
 export async function createDomain(fields:DomainFields,confirm:boolean,signal:AbortSignal):Promise<Domain> {
   const name=fields.name.trim().normalize('NFC'),description=fields.description.trim().normalize('NFC'),goal=fields.goal.trim().normalize('NFC');
-  return (await call<{domain:Domain}>('/api/domains',signal,'POST',{
+  return (await domainRequest<{domain:Domain}>('/api/domains',signal,'POST',{
     name,...(description?{description}:{}),...(goal?{goal}:{}),...(confirm?{confirmDuplicate:true}:{}),
   })).domain;
 }
 export async function saveDomain(id:string,change:DomainChanges,expectedRevision:number,signal:AbortSignal):Promise<Domain> {
-  return (await call<{domain:Domain}>('/api/domains/'+encodeURIComponent(id),signal,'PATCH',{...change,expectedRevision})).domain;
+  return (await domainRequest<{domain:Domain}>('/api/domains/'+encodeURIComponent(id),signal,'PATCH',{...change,expectedRevision})).domain;
 }
