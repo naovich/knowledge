@@ -1,8 +1,9 @@
+import {acceptScopeOrder,useScopeOrder} from './ScopeOrderDraft';
 import {RelationMapLink} from '../maps/RelationMap';
 import {TagNavigationProvider,TagTargetTitle,useTagNavigation} from './TagNavigation';
 import {ContentTags,TagLibrary} from './TagPanels';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
-import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,rebaseFields,saveDomain } from './domain-model';
+import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,rebaseFields,reorderDomains,saveDomain } from './domain-model';
 import { CoursePanel } from './CoursePanel';
 import './domains.css';
 
@@ -213,20 +214,26 @@ export function DomainsPage(){
     setDomains(current=>current.map(item=>item.id===domain.id&&item.revision<=domain.revision?domain:item));
   },[]);
   const add=useCallback((domain:Domain)=>{
-    setDomains(current=>[...current.filter(item=>item.id!==domain.id),domain]);
+    setDomains(current=>[domain,...current.filter(item=>item.id!==domain.id)]);
     setCreated(domain.id);setCreating(false);setNotice('Domaine « '+domain.name+' » créé.');
   },[]);
+  const reloadDomains=()=>{setLoading(true);setError('');retry(key=>key+1);};
+  const order=useScopeOrder(domains,reorderDomains,'STALE_DOMAIN_ORDER',
+    items=>setDomains(current=>acceptScopeOrder(current,items)),reloadDomains,
+    {title:'Réorganiser les domaines',list:'Ordre proposé des domaines',done:'Ordre des domaines enregistré.'});
   return <TagNavigationProvider><section className="domains-page" aria-labelledby="knowledge-domains-title">
     <header className="domains-header">
       <div><h1 id="knowledge-domains-title">Domaines de la bibliothèque</h1>
         <p>Regroupe tes cours autour de grands sujets d’apprentissage.</p></div>
-      {!loading&&!error&&!creating&&<button type="button" onClick={()=>{setCreating(true);setNotice('');}}>Nouveau domaine</button>}
+      {!loading&&!error&&!creating&&!order.isDraft&&<button type="button" onClick={()=>{setCreating(true);setNotice('');}}>Nouveau domaine</button>}
     </header>
     {loading&&<p role="status">Chargement des domaines…</p>}
     {error&&<div className="domains-card"><p role="alert" className="domains-error">{error}</p>
-      <button type="button" onClick={()=>{setLoading(true);setError('');retry(key=>key+1);}}>Recharger les domaines</button></div>}
+      <button type="button" onClick={reloadDomains}>Recharger les domaines</button></div>}
     {!loading&&!error&&<TagLibrary domains={domains}/>}
     {creating&&<CreateDomain domains={domains} onCreated={add} onCancel={()=>setCreating(false)}/>}
+    {order.status}
+    {!loading&&!error&&!creating&&order.editor}
     {notice&&<p role="status">{notice}</p>}
     {!loading&&!error&&domains.length===0&&!creating&&<p>Aucun domaine pour le moment.</p>}
     {domains.length>0&&<ul className="domains-list" aria-label="Liste des domaines">

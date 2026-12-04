@@ -1,3 +1,4 @@
+import {acceptScopeOrder,useScopeOrder} from './ScopeOrderDraft';
 import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import {RelationMapLink} from '../maps/RelationMap';
 import {TagTargetTitle,useTagNavigation} from './TagNavigation';
@@ -8,7 +9,7 @@ import type { EditableElement } from './element-edit-model';
 import {ContentTags} from './TagPanels';
 import { CourseStructurePanel } from './CourseStructurePanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
-import { courseErrors,createCourse,listCourses,targetLevels,type Course,type CourseFields } from './course-model';
+import { courseErrors,createCourse,listCourses,reorderCourses,targetLevels,type Course,type CourseFields } from './course-model';
 
 const empty:CourseFields={name:'',level:'',description:'',goal:''};
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les cours. Réessaie.';
@@ -58,7 +59,7 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
     try{
       const course=await createCourse(domainId,draft,abort.signal);
       if(!abort.signal.aborted){
-        setCourses(current=>[...current.filter(c=>c.id!==course.id),course]);
+        setCourses(current=>[course,...current.filter(c=>c.id!==course.id)]);
         setNotice('Cours « '+course.name+' » créé.');
         cancel();
       }
@@ -71,14 +72,20 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
     }
   }
 
+  const reloadCourses=()=>{setLoading(true);setLoadError('');setReload(n=>n+1);};
+  const order=useScopeOrder(courses,(expected,proposed,signal)=>reorderCourses(domainId,expected,proposed,signal),
+    'STALE_COURSE_ORDER',items=>setCourses(current=>acceptScopeOrder(current,items)),reloadCourses,
+    {title:'Réorganiser les cours',list:'Ordre proposé des cours',done:'Ordre des cours enregistré.'});
   return <section className="domains-courses" aria-labelledby={id+'heading'}>
     <h3 id={id+'heading'}>Cours de {domainName}</h3>
+    {order.status}
     {loading&&<p role="status">Chargement des cours…</p>}
     {loadError&&<div>
       <p role="alert" className="domains-error">{loadError}</p>
-      <button type="button" onClick={()=>{setLoading(true);setLoadError('');setReload(n=>n+1);}}>Recharger les cours</button>
+      <button type="button" onClick={reloadCourses}>Recharger les cours</button>
     </div>}
     {!loading&&!loadError&&<>
+      {!forming&&order.editor}
       {courses.length===0&&<p>Aucun cours dans ce domaine.</p>}
       {courses.length>0&&<ul className="domains-list" aria-label="Liste des cours">
         {courses.map(course=><li key={course.id} className="domains-card">
@@ -106,7 +113,7 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
           </div>
         </li>)}
       </ul>}
-      {!forming&&<button type="button" onClick={()=>{setNotice('');setForming(true);}}>Nouveau cours</button>}
+      {!forming&&!order.isDraft&&<button type="button" onClick={()=>{setNotice('');setForming(true);}}>Nouveau cours</button>}
       {forming&&<form className="domains-form" onSubmit={submit} aria-label="Créer un cours" noValidate>
         <label htmlFor={id+'name'}>Nom du cours <span aria-hidden="true">*</span></label>
         <input id={id+'name'} value={draft.name} maxLength={maxDomainName} disabled={busy} aria-required="true"

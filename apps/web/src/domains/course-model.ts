@@ -22,6 +22,9 @@ function coursesPath(domainId:string){return '/api/domains/'+encodeURIComponent(
 export async function listCourses(domainId:string,signal:AbortSignal){
   return (await domainRequest<{courses:Course[]}>(coursesPath(domainId),signal)).courses;
 }
+export async function reorderCourses(domainId:string,expectedOrder:string[],orderedIds:string[],signal:AbortSignal){
+  return (await domainRequest<{courses:Course[]}>(coursesPath(domainId)+'/order',signal,'PATCH',{expectedOrder,orderedIds})).courses;
+}
 export async function createCourse(domainId:string,fields:CourseFields,signal:AbortSignal){
   const name=fields.name.trim().normalize('NFC'),description=fields.description.trim().normalize('NFC'),goal=fields.goal.trim().normalize('NFC');
   return (await domainRequest<{course:Course}>(coursesPath(domainId),signal,'POST',{

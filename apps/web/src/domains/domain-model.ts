@@ -63,6 +63,9 @@ export async function domainRequest<T>(path:string,signal:AbortSignal,method='GE
 export async function listDomains(signal:AbortSignal):Promise<Domain[]> {
   return (await domainRequest<{domains:Domain[]}>('/api/domains',signal)).domains;
 }
+export async function reorderDomains(expectedOrder:string[],orderedIds:string[],signal:AbortSignal) {
+  return (await domainRequest<{domains:Domain[]}>('/api/domains/order',signal,'PATCH',{expectedOrder,orderedIds})).domains;
+}
 export async function createDomain(fields:DomainFields,confirm:boolean,signal:AbortSignal):Promise<Domain> {
   const name=fields.name.trim().normalize('NFC'),description=fields.description.trim().normalize('NFC'),goal=fields.goal.trim().normalize('NFC');
   return (await domainRequest<{domain:Domain}>('/api/domains',signal,'POST',{
