@@ -6,3 +6,5 @@
 .book-critical-notes select,.book-critical-notes textarea{width:min(100%,32rem);min-width:0}
 .book-critical-notes time{margin-inline-start:.35rem}
 .book-critical-reason{white-space:pre-wrap}
+.book-critical-history{width:100%;min-width:0;border-block-start:1px solid var(--line);padding-block-start:.45rem}
+.book-critical-history summary{cursor:pointer}

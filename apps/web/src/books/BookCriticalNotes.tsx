@@ -1,5 +1,6 @@
 import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {DomainApiError,domainRequest} from '../domains/domain-model';
+import {sourceOriginal} from '../api';
 import './book-critical-notes.css';
 
 const types={old_practice:'Pratique ancienne',potentially_outdated:'Potentiellement obsolète',
@@ -7,6 +8,7 @@ const types={old_practice:'Pratique ancienne',potentially_outdated:'Potentiellem
 type NoteType=keyof typeof types;
 type Note={id:string;type:NoteType;justification:string;createdAt:string};
 type Notes={annotations:Note[];olderVersionCount:number};
+type HistoricalNote=Note&{origin:{version:string;segmentId:string;label:string;page?:number}};
 type Props={sourceId:string;segmentId:string;version:string;label:string;reloadBook:()=>void};
 const maximum=4000;
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
@@ -88,7 +90,7 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
       <button type="button" className="secondary" onClick={reloadBook}>Recharger le livre</button>
     </>}
     {notes&&<>
-      {notes.olderVersionCount>0&&<p>Notes conservées sur d’autres préparations de ce livre : {notes.olderVersionCount}. Elles ne sont pas rattachées à ce passage.</p>}
+      {notes.olderVersionCount>0&&<BookCriticalHistory sourceId={sourceId} version={version} count={notes.olderVersionCount} reloadBook={reloadBook}/>}
       {notes.annotations.length===0?<p>Aucune note critique pour ce passage dans cette préparation.</p>:
         <ul aria-label="Notes de ce passage">{notes.annotations.map(note=><li key={note.id}>
           <p><strong>{types[note.type]}</strong> <NoteTime value={note.createdAt}/></p>
@@ -115,4 +117,54 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
 function NoteTime({value}:{value:string}){
   const date=new Date(value);
   return Number.isNaN(date.getTime())?null:<time dateTime={value}>{dateFormat.format(date)}</time>;
+}
+
+
+function BookCriticalHistory({sourceId,version,count,reloadBook}:{sourceId:string;version:string;count:number;reloadBook:()=>void}){
+  const [open,setOpen]=useState(false);
+  return <details className="book-critical-history" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>Afficher les notes des préparations précédentes ({count})</summary>
+    {open&&<HistoryResults sourceId={sourceId} version={version} reloadBook={reloadBook}/>}
+  </details>;
+}
+
+function HistoryResults({sourceId,version,reloadBook}:{sourceId:string;version:string;reloadBook:()=>void}){
+  const heading=useId();
+  const [result,setResult]=useState<{annotations:HistoricalNote[]}|null>(null),[error,setError]=useState<'stale'|'failed'|null>(null);
+  const [attempt,retry]=useState(0);
+  const endpoint='/api/sources/'+encodeURIComponent(sourceId)+'/book/critical-annotation-history?'+new URLSearchParams({version});
+  useEffect(()=>{
+    const request=new AbortController();
+    setResult(null);setError(null);
+    void domainRequest<{annotations:HistoricalNote[]}>(endpoint,request.signal).then(data=>{
+      if(!request.signal.aborted)setResult(data);
+    }).catch(cause=>{
+      if(!request.signal.aborted)setError(cause instanceof DomainApiError&&['STALE_BOOK_VERSION','SOURCE_NOT_FOUND'].includes(cause.code)?'stale':'failed');
+    });
+    return ()=>request.abort();
+  },[endpoint,attempt]);
+
+  return <section aria-labelledby={heading}>
+    <h4 id={heading}>Notes des préparations précédentes</h4>
+    <p>Archives de ce livre : ces notes gardent leur repère d’origine et ne sont pas rattachées aux passages actuels.</p>
+    {!result&&!error&&<p role="status">Chargement des notes archivées…</p>}
+    {error==='stale'&&<><p role="alert">La préparation affichée n’est plus disponible. Recharge le livre pour vérifier l’historique actuel.</p>
+      <button type="button" className="secondary" onClick={reloadBook}>Recharger le livre</button></>}
+    {error==='failed'&&<><p role="alert">Impossible de charger les notes archivées.</p>
+      <button type="button" className="secondary" onClick={()=>retry(n=>n+1)}>Réessayer</button></>}
+    {result&&(result.annotations.length===0
+      ?<p>Aucune note conservée sur une préparation précédente de ce livre.</p>
+      :<ul aria-label="Notes archivées">{result.annotations.map(note=>{
+        const page=typeof note.origin.page==='number'&&Number.isSafeInteger(note.origin.page)&&note.origin.page>0?note.origin.page:undefined;
+        return <li key={note.id}>
+          <p><strong>{types[note.type]}</strong> <NoteTime value={note.createdAt}/></p>
+          <p className="book-critical-reason">{note.justification}</p>
+          <p>Ancien repère : {note.origin.label}</p>
+          <p>Préparation : <code title={note.origin.version}>{note.origin.version.slice(0,8)}</code></p>
+          <a href={sourceOriginal(sourceId,page)} target="_blank" rel="noopener noreferrer">
+            {page?'Page '+page+' du PDF original':'Consulter le PDF original'}
+          </a>
+        </li>;
+      })}</ul>)}
+  </section>;
 }
