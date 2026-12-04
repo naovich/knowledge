@@ -8,6 +8,7 @@ import { handleCourseRequest, makeCourseStore } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
+import { handleTagRequest, makeTagStore } from './tags.ts';
 import { prepareSource } from './s1.ts';
 
 const headerSlack = 64 * 1024;
@@ -135,6 +136,20 @@ export async function makeApi(config: ApiConfig) {
     return section;
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
+  const tags = await makeTagStore(config.dataDir, async target => {
+    if (target.kind === 'domain') return await domains.get(target.id);
+    if (target.kind === 'course') {
+      const course = (await courses.list(target.domainId)).find(item => item.id === target.id);
+      if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
+      return course;
+    }
+    if (target.kind === 'notion') return await notions.get(target.domainId, target.courseId, target.sectionId, target.id);
+    const node = (await courseStructure.list(target.domainId, target.courseId)).find(
+      item => item.id === target.id && item.kind === target.kind,
+    );
+    if (!node) throw new ApiError(404, 'TAG_TARGET_NOT_FOUND', 'Cet élément n’existe pas dans ce cours.');
+    return node;
+  });
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
@@ -171,6 +186,14 @@ export async function makeApi(config: ApiConfig) {
         throw new ApiError(403, 'ORIGIN_DENIED', 'Cette API est réservée au pilote local.');
 
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
+      if (await handleTagRequest(req, res, tags, async request => {
+        if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
+          throw new ApiError(415, 'JSON_REQUIRED', 'Envoie les informations du tag au format JSON.');
+        const bytes = await bodyBuffer(request, 32 * 1024, () =>
+          new ApiError(413, 'TAG_BODY_TOO_LARGE', 'Les informations du tag dépassent la taille maximale.'));
+        try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown; }
+        catch { throw new ApiError(400, 'INVALID_TAG_FIELDS', 'Les informations du tag ne sont pas un JSON valide.'); }
+      })) return;
       if (await handleNotionRequest(req, res, notions)) return;
       if (await handleCourseStructureRequest(req, res, courseStructure)) return;
       if (await handleCourseRequest(req, res, courses)) return;
