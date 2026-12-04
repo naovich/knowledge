@@ -50,7 +50,7 @@ export function makeS1Stub(){
           if(fullText)fullText+='\n\n';
           const start=fullText.length;fullText+=line;
           const sourceRef={page:pageIdx+1,sourceId:'synthetic-fixture'};
-          const blockId='b'+String(blocks.length+1).padStart(3,'0');
+          const blockId='b'+String(blocks.length+1).padStart(4,'0');
           blocks.push({blockId,order:blocks.length+1,kind:lineIdx===0?'chapter_title':'paragraph',fullTextRange:{start,end:fullText.length,unit:'character',format:'plain'},sourceRef});
           if(!lineIdx)tableOfContents.push({title:line,kind:'chapter',level:1,blockId,sourceRef});
         }
