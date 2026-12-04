@@ -156,3 +156,5 @@ button.reference{background:none;border:0;padding:0;cursor:pointer}
 .outline-entry>span{display:grid;min-width:0}
 .outline-entry small{color:var(--muted)}
 .outline-entry .reference{flex-shrink:0}
+.format-selector:has(button:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
+.media-time-reference{color:var(--accent);background:var(--accent-soft);border-radius:.5rem;padding:.23rem .43rem;font-size:.81rem;font-weight:650;font-variant-numeric:tabular-nums}

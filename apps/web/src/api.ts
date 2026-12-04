@@ -1,12 +1,14 @@
+import type {MediaKind} from './media-model';
+
 export type SourceStatus='ready'|'partial'|'empty'|'error';
-type SourceRef={page?:number};
+export type SourceRef={page?:number;timestampStartSec?:number;timestampEndSec?:number};
 export type TextRange={start:number;end:number;unit:string;format?:string};
 export type DocumentBlock={blockId:string;text?:string;kind?:string;sourceRef?:SourceRef;fullTextRange?:TextRange};
 export type OutlineEntry={title?:string;kind?:string;level?:number;blockId?:string;sourceRef?:SourceRef};
 export type ProcessingLimit={code:string;message?:string;sourceRef?:SourceRef};
 export type PreparedDocument={
   fullText?:string;
-  metadata?:{title?:string;wordCount?:number};
+  metadata?:{title?:string;wordCount?:number;durationSec?:number};
   blocks?:DocumentBlock[];
   tableOfContents?:OutlineEntry[];
   processingLimits?:ProcessingLimit[];
@@ -14,7 +16,7 @@ export type PreparedDocument={
 export type Source={
   id:string;
   filename:string;
-  kind?:'pdf'|'text'|'docx';
+  kind?:'pdf'|'text'|'docx'|MediaKind;
   title?:string;
   context:string|null;
   createdAt:string;
@@ -28,14 +30,15 @@ export class ApiError extends Error {
     const labels:Record<string,string>={
       INVALID_PDF:'Ce fichier ne semble pas être un PDF valide. Choisis un autre PDF.',
       PDF_REQUIRED:'Choisis un fichier PDF à importer.',
-      FILE_TOO_LARGE:'Ce PDF dépasse la taille maximale acceptée.',
-      PAYLOAD_TOO_LARGE:'Ce PDF dépasse la taille maximale acceptée.',
+      FILE_TOO_LARGE:'Ce fichier dépasse la taille maximale acceptée.',
+      PAYLOAD_TOO_LARGE:'Ce fichier dépasse la taille maximale acceptée.',
       EMPTY_TEXT:'Saisis ou colle un texte non vide.',
       TEXT_TOO_LARGE:'Ce texte dépasse la taille maximale acceptée.',
       SOURCE_NOT_FOUND:'Cette source n’est plus disponible.',
       PREPARATION_FAILED:'La préparation n’a pas abouti. Tu peux la relancer.',
     };
-    super(labels[code]??(status===404?'Cette source n’est plus disponible.':status>=500?'Le service Knowledge est indisponible. Réessaie dans un instant.':serverMessage??'Cette action n’a pas pu aboutir.'));
+    const message=(code==='FILE_TOO_LARGE'||code==='PAYLOAD_TOO_LARGE')&&serverMessage?serverMessage:labels[code];
+    super(message??(status===404?'Cette source n’est plus disponible.':status>=500?'Le service Knowledge est indisponible. Réessaie dans un instant.':serverMessage??'Cette action n’a pas pu aboutir.'));
   }
 }
 
@@ -74,11 +77,11 @@ async function requestSource(path:string,init?:RequestInit){
 export function readSource(id:string,signal:AbortSignal){
   return requestSource(sourcePath(id),{signal});
 }
-export function importDocument(file:File,context:string,mode:'pdf'|'docx'){
+export function importDocument(file:File,context:string,mode:'pdf'|'docx'|MediaKind){
   const data=new FormData();
   data.set('file',file);
   if(context)data.set('context',context);
-  return requestSource(mode==='docx'?'/api/sources/docx':'/api/sources',{method:'POST',body:data});
+  return requestSource(mode==='pdf'?'/api/sources':'/api/sources/'+mode,{method:'POST',body:data});
 }
 export function importText(text:string,title:string,context:string){
   return requestSource('/api/sources/text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,...(title?{title}:{}),...(context?{context}:{})})});
