@@ -1,0 +1,4 @@
+.exam-review{display:grid;gap:.65rem;min-width:0;overflow-wrap:anywhere}
+.exam-review form{margin-block:.25rem}
+.exam-review form select{max-inline-size:min(100%,36rem)}
+.study-reviews button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}

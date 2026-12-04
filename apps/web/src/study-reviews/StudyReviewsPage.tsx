@@ -7,6 +7,7 @@ import {getTree} from '../library-tree/tree-model';
 import {assessments,formatDay,libraryCandidates,localAfter,phase,planReview,readPlans,reasons,recordSession,reviewsRoute,scopedTarget,targetKey,
   type Assessment,type Candidate,type ReviewPlan,type ReviewReason,type ReviewScope} from './model';
 import {PostponeReviewForm} from './PostponeReviewForm';
+import {ExamReviewPanel} from './ExamReviewPanel';
 import './study-reviews.css';
 
 const message=(error:unknown)=>error instanceof Error?error.message:'La révision est momentanément indisponible.';
@@ -15,6 +16,8 @@ export function StudyReviewsPage({scope}:{scope:ReviewScope}){
   const fixed=scopedTarget(scope),invalid=Object.keys(scope).length>0&&!fixed;
   const [state,setState]=useState<Load<ReviewPlan[]>>({phase:'loading'});
   const [attempt,setAttempt]=useState(0),[forming,setForming]=useState(Boolean(fixed)),[notice,setNotice]=useState('');
+  const [exam,setExam]=useState(false);
+  const examMode=exam&&!fixed&&!invalid;
   function refresh(){setAttempt(value=>value+1);}
   useEffect(()=>{
     const controller=new AbortController();
@@ -32,26 +35,31 @@ export function StudyReviewsPage({scope}:{scope:ReviewScope}){
     setState(current=>({phase:'ready',value:[plan,...(current.phase==='ready'?current.value:[]).filter(row=>row.id!==plan.id)]}));
     setNotice(note);
   }
+  const card=(plan:ReviewPlan)=><ReviewCard key={plan.id} plan={plan} today={today} refresh={refresh}
+    onSaved={newPlan=>update(newPlan,'Séance enregistrée et prochaine date mise à jour.')}
+    onPostponed={newPlan=>update(newPlan,'Révision reportée. Aucune séance ajoutée.')}/>;
   return <section className="panel study-reviews" aria-labelledby="study-reviews-title">
     <div className="reader-actions"><Link to="/workspace">Retour à mon espace</Link>
       {Object.keys(scope).length>0&&<Link to={reviewsRoute} search={{}}>Voir tout le planning</Link>}
     </div>
     <h1 id="study-reviews-title">Planning de révision</h1>
     <p>Choisis une notion, la date et la raison de la revoir. Seules tes séances explicitement enregistrées apparaissent ici. Une réponse est une auto-évaluation, pas une mesure de maîtrise.</p>
+    {!fixed&&!invalid&&<div className="reader-actions" aria-label="Vue du planning">
+      <button type="button" className="secondary" aria-pressed={!examMode} onClick={()=>setExam(false)}>Planning général</button>
+      <button type="button" className="secondary" aria-pressed={examMode} onClick={()=>setExam(true)}>Avant un examen</button>
+    </div>}
     {notice&&<p role="status">{notice}</p>}
     {state.phase==='loading'&&<p role="status">Chargement du planning…</p>}
     {state.phase==='error'&&<div role="alert" className="notice notice-error"><p>{state.error}</p><button className="secondary" type="button" onClick={()=>{setState({phase:'loading'});refresh();}}>Recharger le planning</button></div>}
     {invalid&&<p role="alert">La notion demandée n’est pas identifiée par un contexte complet. Reviens au planning général.</p>}
-    {!invalid&&state.phase==='ready'&&<>
+    {examMode&&state.phase==='ready'&&<ExamReviewPanel plans={all} today={today} renderPlan={card}/>}
+    {!invalid&&!examMode&&state.phase==='ready'&&<>
       {plans.length>0&&<p className="assist-note">Date du calendrier local : <time dateTime={today}>{formatDay(today)}</time> · Ordre : échéances les plus proches ou dépassées d’abord.</p>}
       {!plans.length&&<p className="notice">{fixed?'Aucune révision n’est planifiée pour cette notion.':'Aucune révision n’est planifiée. Choisis une notion pour commencer.'}</p>}
       {!showingForm&&(!fixed||!plans.some(plan=>plan.available))&&<button className="primary" type="button" onClick={()=>{setNotice('');setForming(true);}}>Planifier une révision</button>}
       {showingForm&&<PlanForm key={fixed?targetKey(fixed):'all'} scope={fixed} existing={new Set(all.filter(row=>row.available).map(row=>targetKey(row.target)))}
         onCancel={()=>setForming(false)} onSaved={plan=>{update(plan,'Révision planifiée.');setForming(false);}}/>}
-      {plans.length>0&&<ul className="revision-plans" aria-label="Notions à réviser">{plans.map(plan=>
-        <ReviewCard key={plan.id} plan={plan} today={today} refresh={refresh} onSaved={newPlan=>update(newPlan,'Séance enregistrée et prochaine date mise à jour.')}
-          onPostponed={newPlan=>update(newPlan,'Révision reportée. Aucune séance ajoutée.')}/>
-      )}</ul>}
+      {plans.length>0&&<ul className="revision-plans" aria-label="Notions à réviser">{plans.map(card)}</ul>}
     </>}
   </section>;
 }
@@ -92,7 +100,7 @@ function PlanForm({scope,existing,onCancel,onSaved}:{scope:Fixed;existing:Set<st
       :<>
         {scope?<p>Notion : <strong>{target?.name}</strong></p>:<>
           <label htmlFor={prefix+'search'}>Rechercher une notion</label>
-          <input type="search" id={prefix+'search'} value={filter} disabled={saving} onChange={event=>{setFilter(event.currentTarget.value);setSelection('');}}/>
+          <input type="search" id={prefix+'search'} value={filter} disabled={saving} onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();}} onChange={event=>{setFilter(event.currentTarget.value);setSelection('');}}/>
           <label htmlFor={prefix+'notion'}>Notion à réviser</label>
           <select id={prefix+'notion'} required value={selection} disabled={saving} onChange={event=>setSelection(event.currentTarget.value)}>
             <option value="">Choisir une notion</option>
