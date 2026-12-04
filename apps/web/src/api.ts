@@ -24,6 +24,9 @@ export class ApiError extends Error {
     const labels:Record<string,string>={
       INVALID_PDF:'Ce fichier ne semble pas être un PDF valide. Choisis un autre PDF.',
       PDF_REQUIRED:'Choisis un fichier PDF à importer.',
+      UPLOAD_BUSY:'Deux imports sont déjà en cours. Tu peux réessayer.',
+      PREPARATION_BUSY:'Deux préparations sont déjà en cours. Tu peux réessayer.',
+      PDF_TOO_LARGE:'Ce PDF dépasse la taille maximale acceptée.',
       FILE_TOO_LARGE:'Ce PDF dépasse la taille maximale acceptée.',
       PAYLOAD_TOO_LARGE:'Ce PDF dépasse la taille maximale acceptée.',
       SOURCE_NOT_FOUND:'Cette source n’est plus disponible.',
