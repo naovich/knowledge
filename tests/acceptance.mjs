@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { chromium, expect } from '@playwright/test';
+import { makePdf, pdfPages } from './fixtures/pdf.mjs';
+
+function loopback(value){
+  const u=new URL(value);
+  assert(u.protocol==='http:'&&['127.0.0.1','[::1]','localhost'].includes(u.hostname)&&!u.username&&!u.password,
+    'Knowledge acceptance tests require plain HTTP loopback origins only.');
+  return u.origin;
+}
+const web=loopback(process.env.KNOWLEDGE_ORIGIN??'http://127.0.0.1:5173');
+const api=loopback(process.env.KNOWLEDGE_API_ORIGIN??'http://127.0.0.1:4320');
+const runType=process.env.KNOWLEDGE_ACCEPTANCE_MODE??'native';
+assert(['native','edge'].includes(runType),'KNOWLEDGE_ACCEPTANCE_MODE must be native or edge.');
+const runId=randomUUID().slice(0,8), contextName='Cours synthétique '+runId;
+const pdf=makePdf();
+const timeout=Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000);
+const sourcePath='/api/sources';
+
+async function throughApi(path,init={}){
+  const response=await fetch(api+path,{...init,redirect:'error',signal:AbortSignal.timeout(timeout)});
+  return response;
+}
+async function sourceById(id){
+  const detail=await throughApi(sourcePath+'/'+encodeURIComponent(id));
+  assert.equal(detail.status,200);
+  return (await detail.json()).source;
+}
+async function listSources(){
+  const response=await throughApi(sourcePath);
+  assert.equal(response.status,200);
+  const {sources}=await response.json();
+  assert(Array.isArray(sources),'GET /api/sources must return a sources array');
+  return sources;
+}
+async function newBrowserContext(browser){
+  const instance=await browser.newContext();
+  // Never send browser requests to external hosts from a test using private local services.
+  await instance.route('**/*',route=>{
+    try{if([api,web].includes(loopback(route.request().url())))return route.continue();}catch{/* block */}
+    return route.abort();
+  });
+  return instance;
+}
+async function importFromBrowser(page,filename,context=contextName){
+  await page.goto(web+'/sources');
+  await expect(page.getByRole('heading',{name:'Sources',exact:true})).toBeVisible({timeout});
+  await page.getByLabel('Fichier PDF').setInputFiles({name:filename,mimeType:'application/pdf',buffer:pdf});
+  await page.getByLabel('Contexte pédagogique').fill(context);
+  const pending=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath&&r.request().method()==='POST',{timeout});
+  await page.getByRole('button',{name:'Importer le PDF'}).click();
+  const response=await pending;
+  assert(response.ok(),'Browser upload returned HTTP '+response.status());
+  const {source}=await response.json();
+  assert.equal(source.filename,filename);
+  assert.equal(source.context,context);
+  assert(typeof source.id==='string'&&source.id.length>0);
+  await expect(page.getByRole('heading',{name:filename,exact:true})).toBeVisible({timeout});
+  return source;
+}
+async function verifyOriginal(page,id){
+  const link=page.getByRole('link',{name:'Consulter le PDF original'});
+  await expect(link).toBeVisible({timeout});
+  const target=new URL(await link.getAttribute('href'),web);
+  assert([web,api].includes(loopback(target.href)));
+  assert.equal(target.pathname,sourcePath+'/'+encodeURIComponent(id)+'/original');
+  const response=await fetch(target,{redirect:'error',signal:AbortSignal.timeout(timeout)});
+  assert.equal(response.status,200);
+  assert(/^application\/pdf\b/i.test(response.headers.get('content-type')||''),'Original must be served as PDF');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()),pdf,'Original PDF bytes must be preserved unchanged');
+}
+async function assertReady(page,source){
+  assert.equal(source.status,'ready');
+  assert(source.prepared?.fullText?.includes(pdfPages[0][1]),'First page text missing');
+  assert(source.prepared?.fullText?.includes(pdfPages[1][1]),'Second page text missing');
+  const matches=pdfPages.map((lines,i)=>source.prepared.blocks.find(b=>b.text?.includes(lines[1])&&b.sourceRef?.page===i+1));
+  assert(matches.every(b=>b?.blockId),'Both page references and their citable blocks must be retained');
+  assert(source.prepared.tableOfContents?.some(x=>x.title?.includes('Synthetic astronomy')&&x.sourceRef?.page===1),
+    'The chapter returned by S1 with its page reference is missing.');
+  await expect(page.getByRole('heading',{name:'Texte extrait'})).toBeVisible({timeout});
+  await expect(page.getByRole('heading',{name:'Blocs et références'})).toBeVisible({timeout});
+  await expect(page.getByRole('heading',{name:'Structure détectée'})).toBeVisible({timeout});
+  await expect(page.getByText(pdfPages[1][1],{exact:false}).first()).toBeVisible({timeout});
+  await expect(page.getByText(/\bpage\s+2\b/i).first()).toBeVisible({timeout});
+  await verifyOriginal(page,source.id);
+}
+async function nativeChecks(browser){
+  const session=await newBrowserContext(browser);
+  const page=await session.newPage();
+  const secondSession=await newBrowserContext(browser);
+  try{
+    const first=await importFromBrowser(page,'reference-'+runId+'.pdf');
+    await assertReady(page,first);
+    const detailUrl=new URL(page.url());
+    assert.equal(detailUrl.pathname,'/sources/'+encodeURIComponent(first.id));
+    const returned=await sourceById(first.id);
+    assert.deepEqual(returned.prepared,first.prepared,'The same prepared result must be persisted');
+    const listing=await listSources();
+    assert(listing.some(s=>s.id===first.id&&s.context===contextName),'Uploaded source missing from persisted list');
+    const reloaded=await secondSession.newPage();
+    await reloaded.goto(detailUrl);
+    await expect(reloaded.getByRole('heading',{name:first.filename,exact:true})).toBeVisible({timeout});
+    await assertReady(reloaded,await sourceById(first.id));
+    await importFromBrowser(page,'autre-contexte-'+runId+'.pdf','Autre cours '+runId);
+    await reloaded.goto(web+'/sources?context='+encodeURIComponent(contextName));
+    await expect(reloaded.getByText(first.filename,{exact:true})).toBeVisible({timeout});
+    await expect(reloaded.getByText('autre-contexte-'+runId+'.pdf',{exact:true})).toHaveCount(0,{timeout});
+    console.log('Native: PDF two pages, sources scoped by context, original byte equality, prepared content/refs/structure visible after a fresh browser session.');
+  }finally{await secondSession.close();await session.close();}
+}
+async function edgeChecks(browser){
+  const session=await newBrowserContext(browser);
+  const page=await session.newPage();
+  try{
+    const empty=await importFromBrowser(page,'vide-'+runId+'.pdf');
+    assert.equal(empty.status,'empty');
+    await expect(page.getByText(/aucun contenu (extrait|exploitable)/i).first()).toBeVisible({timeout});
+    await verifyOriginal(page,empty.id);
+    assert.equal((await sourceById(empty.id)).status,'empty');
+    const partial=await importFromBrowser(page,'partiel-'+runId+'.pdf');
+    assert.equal(partial.status,'partial');
+    assert(partial.prepared?.fullText?.includes(pdfPages[0][1]));
+    assert(partial.prepared?.processingLimits?.length,'Processing limits should be saved');
+    await expect(page.getByText('Partiel',{exact:true}).first()).toBeVisible({timeout});
+    await expect(page.getByText(pdfPages[0][1],{exact:false}).first()).toBeVisible({timeout});
+    await verifyOriginal(page,partial.id);
+    const failed=await importFromBrowser(page,'erreur-'+runId+'.pdf');
+    assert.equal(failed.status,'error');
+    assert(failed.error?.trim(),'Preparation failure should return a usable explanation');
+    await expect(page.getByText('Erreur',{exact:true}).first()).toBeVisible({timeout});
+    await verifyOriginal(page,failed.id);
+    const retry=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath+'/'+failed.id+'/prepare'&&r.request().method()==='POST',{timeout});
+    await page.getByRole('button',{name:'Relancer la préparation'}).click();
+    const response=await retry;
+    assert(response.ok(),'Retry returned HTTP '+response.status());
+    const {source:ready}=await response.json();
+    assert.equal(ready.id,failed.id,'Retry must not create another source');
+    await assertReady(page,ready);
+    assert.equal((await sourceById(failed.id)).status,'ready');
+    console.log('Edge cases: originals survive empty, partial and transient S1 success/failure; partial content shown and same source can be retried.');
+  }finally{await session.close();}
+}
+const browser=await chromium.launch({headless:true,
+  ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+try{
+  if(runType==='native')await nativeChecks(browser);
+  else await edgeChecks(browser);
+}finally{await browser.close();}
