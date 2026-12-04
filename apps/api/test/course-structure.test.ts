@@ -149,7 +149,7 @@ test('serves the local structure endpoint and keeps course scopes separate', asy
     assert.deepEqual(await ordered.json(),{nodes:[node]});
     const stale=await call('PATCH',endpoint+'/order',{parentId:course.id,order:[],expectedOrder:[]});
     assert.equal(stale.status,409);
-    assert.equal((await stale.json()).error.code,'STALE_ORDER');
+    assert.equal((await stale.json() as {error:{code:string}}).error.code,'STALE_ORDER');
     assert.equal((await call('GET',endpoint.replace(domain.id,another.id))).status,404);
     assert.equal((await call('POST',endpoint,{kind:'module',parentId:course.id,name:'x'.repeat(65536)})).status,413);
     assert.deepEqual(await (await call('GET',endpoint)).json(),{nodes:[node]});
