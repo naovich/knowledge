@@ -15,3 +15,7 @@ KNOWLEDGE_ACCEPTANCE_MODE=edge node tests/acceptance.mjs
 Override `KNOWLEDGE_ORIGIN`, `KNOWLEDGE_API_ORIGIN`, `KNOWLEDGE_S1_STUB_PORT`, or `KNOWLEDGE_TEST_TIMEOUT_MS` as needed. Run both modes before release: the native mode verifies the real S1 contract, and edge mode deterministically checks empty/partial responses and transient errors without using a model provider. A source must remain downloadable byte-for-byte, and retry must keep its original identifier. Both runs use synthetic documents only.
 
 To inspect the generated fixture: `node tests/fixtures/pdf.mjs /tmp/knowledge-fixture.pdf`.
+
+The native acceptance also checks the synthetic Word file `fixtures/office.docx`
+(created from `fixtures/office.md` with Pandoc). S1 native needs Pandoc for DOCX.
+This pilot does not extract legacy binary DOC files; save them as DOCX first.
