@@ -1,0 +1,184 @@
+import { useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
+import { DomainApiError } from './domain-model';
+import { asDraft,blockLabels,getNotion,normalizeNotion,notionCaps,notionChanges,safeSourceUrl,saveNotion,shift,sourceLabels,
+  type BlockKind,type DraftBlock,type DraftSource,type Notion,type NotionBlock,type NotionDraft,type NotionScope,type NotionSource,type NotionTextKey,
+} from './notion-model';
+
+const fields:Record<NotionTextKey,string>={
+  name:'Nom de la notion',title:'Titre de lecture (facultatif)',definition:'Définition courte',explanation:'Explication',example:'Exemple',caution:'Piège ou confusion fréquente',
+};
+const phaseLabels={saved:'Enregistré.',pending:'Modifications à enregistrer…',saving:'Enregistrement…',error:'Non enregistré.',conflict:'Conflit : modifications non enregistrées.'};
+const debounceMs=450;
+const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible d’enregistrer la notion. Réessaie.';
+const isCode=(error:unknown,code:string)=>error instanceof DomainApiError&&error.code===code;
+
+function NotionPreview({blocks,sources}:{blocks:NotionBlock[];sources:NotionSource[]}){
+  function blockPreview(block:NotionBlock):ReactNode {
+    switch(block.kind){
+      case 'heading':return <p role="heading" aria-level={2} className="notion-preview-title">{block.text}</p>;
+      case 'subheading':return <p role="heading" aria-level={3} className="notion-preview-subtitle">{block.text}</p>;
+      case 'list':return <ul>{block.items.map((item,index)=><li key={index}>{item}</li>)}</ul>;
+      case 'quote':return <blockquote>{block.text}</blockquote>;
+      case 'example':return <p><strong>Exemple :</strong> {block.text}</p>;
+      case 'caution':return <p><strong>Point d’attention :</strong> {block.text}</p>;
+      case 'paragraph':return <p>{block.text}</p>;
+    }
+  }
+  return <details className="notion-preview">
+    <summary>Aperçu des blocs et des sources</summary>
+    {blocks.length===0&&<p>Aucun bloc de lecture.</p>}
+    {blocks.map((block,index)=><div key={index}>{blockPreview(block)}</div>)}
+    {sources.filter(source=>Boolean(source.label)).length>0&&<><p><strong>Sources associées</strong></p><ul>{sources.filter(source=>Boolean(source.label)).map((source,index)=>{
+      const href=source.url?safeSourceUrl(source.url):null;
+      return <li key={index}>{sourceLabels[source.kind]} : {href?<a href={href} target="_blank" rel="noopener noreferrer">{source.label}</a>:source.label}{source.locator?' · '+source.locator:''}</li>;
+    })}</ul></>}
+  </details>;
+}
+
+export function NotionEditor({notion,scope,onUpdated}:{notion:Notion;scope:NotionScope;onUpdated:(notion:Notion)=>void}){
+  const prefix=useId();
+  const [saved,setSaved]=useState(notion),[draft,setDraft]=useState<NotionDraft>(()=>asDraft(notion));
+  const [phase,setPhase]=useState<keyof typeof phaseLabels>('saved'),[error,setError]=useState('');
+  const [remote,setRemote]=useState<Notion|null>(null),[checking,setChecking]=useState(false);
+  const [nextBlock,setNextBlock]=useState<BlockKind>('paragraph');
+  const request=useRef<AbortController|null>(null),lookup=useRef<AbortController|null>(null);
+  const result=useMemo(()=>normalizeNotion(draft),[draft]);
+  const dirty=Object.keys(notionChanges(saved,result.values)).length>0,invalid=Object.keys(result.issues).length>0;
+  useEffect(()=>()=>{request.current?.abort();lookup.current?.abort();},[]);
+  useEffect(()=>{
+    // Only one write can be in flight. Updates advance the baseline; typing is
+    // never replaced by a response received after the user entered more text.
+    if(!dirty||invalid||phase==='saving'||phase==='error'||phase==='conflict')return;
+    const timer=setTimeout(()=>{
+      if(request.current)return;
+      const abort=new AbortController();
+      request.current=abort;setPhase('saving');setError('');
+      void saveNotion(scope,saved.id,notionChanges(saved,result.values),saved.revision,abort.signal)
+        .then(updated=>{
+          if(!abort.signal.aborted){setSaved(updated);onUpdated(updated);setPhase('saved');}
+        })
+        .catch(cause=>{
+          if(abort.signal.aborted)return;
+          setPhase(isCode(cause,'STALE_REVISION')?'conflict':'error');setError(failure(cause));setRemote(null);
+        })
+        .finally(()=>{if(request.current===abort)request.current=null;});
+    },debounceMs);
+    return ()=>clearTimeout(timer);
+  },[dirty,invalid,phase,result,saved,scope,onUpdated]);
+
+  function change(update:(previous:NotionDraft)=>NotionDraft){
+    setDraft(update);
+    if(phase!=='saving'&&phase!=='conflict'){setPhase('pending');setError('');}
+  }
+  async function loadRemote(){
+    if(lookup.current)return;
+    const abort=new AbortController();
+    lookup.current=abort;setChecking(true);setError('');
+    try{
+      const latest=await getNotion(scope,saved.id,abort.signal);
+      if(!abort.signal.aborted)setRemote(latest);
+    }catch(cause){if(!abort.signal.aborted)setError(failure(cause));}
+    finally{if(lookup.current===abort){lookup.current=null;if(!abort.signal.aborted)setChecking(false);}}
+  }
+  function reconcile(useMine:boolean){
+    if(!remote)return;
+    const data=useMine?{...remote,...notionChanges(saved,result.values)}:remote;
+    setSaved(remote);onUpdated(remote);setDraft(asDraft(data));setPhase('saved');setRemote(null);setError('');
+  }
+  function patchBlock(key:string,update:Partial<Omit<DraftBlock,'key'>>){
+    change(current=>({...current,blocks:current.blocks.map(block=>block.key===key?{...block,...update}:block)}));
+  }
+  function patchSource(key:string,update:Partial<Omit<DraftSource,'key'>>){
+    change(current=>({...current,sources:current.sources.map(source=>source.key===key?{...source,...update}:source)}));
+  }
+  const status=invalid&&phase!=='conflict'?'Modifications invalides non enregistrées.':phase==='saved'||phase==='pending'
+    ?(dirty?phaseLabels.pending:phaseLabels.saved):phaseLabels[phase];
+
+  return <div className="notion-editor">
+    <p role="status">{status}</p>
+    <p>Les modifications valides sont enregistrées automatiquement. Les blocs organisent cette notion, sans créer de niveaux dans le cours.</p>
+    {(Object.keys(fields) as NotionTextKey[]).map(field=>{
+      const id=prefix+field,issue=result.issues[field];
+      const input={id,value:draft[field],maxLength:notionCaps[field],onChange:(event:ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>{
+        const value=event.currentTarget.value;change(current=>({...current,[field]:value}));
+      },'aria-invalid':Boolean(issue),'aria-describedby':issue?id+'error':undefined};
+      return <div key={field} className="notion-input">
+        <label htmlFor={id}>{fields[field]}</label>
+        {field==='name'||field==='title'?<input {...input} aria-required={field==='name'}/>:<textarea {...input} rows={field==='explanation'?4:2}/>}
+        {issue&&<p id={id+'error'} className="domains-error" role="alert">{issue}</p>}
+      </div>;
+    })}
+    <fieldset className="notion-group"><legend>Blocs de lecture</legend>
+      {draft.blocks.length>0&&<ol className="notion-blocks">
+        {draft.blocks.map((block,index)=>{
+          const id=prefix+block.key,identity='Bloc '+(index+1)+' : '+blockLabels[block.kind],issue=result.issues[block.key];
+          return <li key={block.key} className="domains-card">
+            <label htmlFor={id}>{identity}</label>
+            <textarea id={id} rows={block.kind==='heading'||block.kind==='subheading'?2:3} value={block.value}
+              maxLength={block.kind==='list'?40039:4000} onChange={event=>patchBlock(block.key,{value:event.currentTarget.value})}
+              aria-describedby={block.kind==='list'?id+'hint'+(issue?' '+id+'error':''):issue?id+'error':undefined} aria-invalid={Boolean(issue)}/>
+            {block.kind==='list'&&<small id={id+'hint'}>Un élément de liste par ligne.</small>}
+            {issue&&<p id={id+'error'} role="alert" className="domains-error">{issue}</p>}
+            <div className="domains-actions">
+              <button type="button" disabled={index===0} aria-label={'Monter '+identity} onClick={()=>change(current=>({...current,blocks:shift(current.blocks,index,-1)}))}>Monter</button>
+              <button type="button" disabled={index===draft.blocks.length-1} aria-label={'Descendre '+identity} onClick={()=>change(current=>({...current,blocks:shift(current.blocks,index,1)}))}>Descendre</button>
+              <button type="button" aria-label={'Retirer '+identity} onClick={()=>change(current=>({...current,blocks:current.blocks.filter(item=>item.key!==block.key)}))}>Retirer</button>
+            </div>
+          </li>;
+        })}
+      </ol>}
+      <div className="domains-actions">
+        <label htmlFor={prefix+'block'}>Type de bloc</label>
+        <select id={prefix+'block'} value={nextBlock} onChange={event=>setNextBlock(event.currentTarget.value as BlockKind)}>
+          {Object.entries(blockLabels).map(([kind,label])=><option key={kind} value={kind}>{label}</option>)}
+        </select>
+        <button type="button" disabled={draft.blocks.length>=100} onClick={()=>{
+          const block:DraftBlock={key:crypto.randomUUID(),kind:nextBlock,value:''};
+          change(current=>({...current,blocks:[...current.blocks,block]}));
+        }}>Ajouter un bloc</button>
+      </div>
+    </fieldset>
+    <fieldset className="notion-group"><legend>Sources associées (facultatives)</legend>
+      {draft.sources.map((source,index)=>{
+        const id=prefix+source.key,indexLabel='Source '+(index+1),issue=result.issues[source.key];
+        return <fieldset key={source.key} className="domains-card notion-input"><legend>{indexLabel}</legend>
+          <label htmlFor={id+'kind'}>Type de source</label>
+          <select id={id+'kind'} value={source.kind} onChange={event=>patchSource(source.key,{kind:event.currentTarget.value as DraftSource['kind']})}>
+            {Object.entries(sourceLabels).map(([kind,label])=><option value={kind} key={kind}>{label}</option>)}
+          </select>
+          <label htmlFor={id+'label'}>Nom de la source</label>
+          <input id={id+'label'} maxLength={160} value={source.label} onChange={event=>patchSource(source.key,{label:event.currentTarget.value})}/>
+          <label htmlFor={id+'url'}>Lien HTTP ou HTTPS (facultatif)</label>
+          <input id={id+'url'} type="url" maxLength={2048} value={source.url} onChange={event=>patchSource(source.key,{url:event.currentTarget.value})}/>
+          <label htmlFor={id+'locator'}>Repère : page, minute ou passage (facultatif)</label>
+          <input id={id+'locator'} maxLength={500} value={source.locator} onChange={event=>patchSource(source.key,{locator:event.currentTarget.value})}/>
+          {issue&&<p className="domains-error" role="alert">{issue}</p>}
+          <button type="button" aria-label={'Retirer '+indexLabel} onClick={()=>change(current=>({...current,sources:current.sources.filter(item=>item.key!==source.key)}))}>Retirer</button>
+        </fieldset>;
+      })}
+      <button type="button" disabled={draft.sources.length>=30} onClick={()=>{
+        const source:DraftSource={key:crypto.randomUUID(),kind:'document',label:'',url:'',locator:''};
+        change(current=>({...current,sources:[...current.sources,source]}));
+      }}>Ajouter une source</button>
+    </fieldset>
+    <NotionPreview blocks={result.values.blocks} sources={result.values.sources}/>
+    {phase==='error'&&<div className="domains-conflict">
+      <p className="domains-error" role="alert">{error}</p>
+      <button type="button" disabled={!dirty||invalid} onClick={()=>{setPhase('pending');setError('');}}>Réessayer l’enregistrement</button>
+    </div>}
+    {phase==='conflict'&&<div className="domains-conflict">
+      <p role="alert">Cette notion a été modifiée ailleurs. Tes saisies sont conservées et n’écrasent pas la version enregistrée.</p>
+      {error&&<p>{error}</p>}
+      {!remote?<button type="button" disabled={checking} onClick={()=>void loadRemote()}>
+        {checking?'Chargement…':'Voir la version enregistrée'}
+      </button>:<>
+        <p>Version enregistrée : <strong>{remote.name}</strong> · {remote.blocks.length} bloc(s), {remote.sources.length} source(s).</p>
+        <p>Réappliquer remplace les blocs ou les sources si tu les as modifiés ; les champs non modifiés sont conservés.</p>
+        <div className="domains-actions">
+          <button type="button" onClick={()=>reconcile(false)}>Garder la version enregistrée</button>
+          <button type="button" disabled={invalid} onClick={()=>reconcile(true)}>Réappliquer mes modifications</button>
+        </div>
+      </>}
+    </div>}
+  </div>;
+}

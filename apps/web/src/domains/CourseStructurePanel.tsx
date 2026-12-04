@@ -1,4 +1,5 @@
 import { useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
+import { NotionPanel } from './NotionPanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { addStructureNode,listStructure,neighboringOrder,nextStructureKind,orderedChildren,saveStructureOrder,structureLabels,structureNameError,type StructureFields,type StructureKind,type StructureNode } from './structure-model';
 
@@ -12,6 +13,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   const id=useId();
   const [nodes,setNodes]=useState<StructureNode[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [sectionOpen,setSectionOpen]=useState<string|null>(null),[visitedSections,setVisitedSections]=useState<ReadonlySet<string>>(()=>new Set());
   const [editor,setEditor]=useState<{kind:StructureKind;parentId:string;parentName:string}|null>(null);
   const [draft,setDraft]=useState<StructureFields>(blank),[attempted,setAttempted]=useState(false),[busy,setBusy]=useState(false);
   const request=useRef<AbortController|null>(null),nameInput=useRef<HTMLInputElement|null>(null);
@@ -114,6 +116,15 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
           </div>
           {node.description&&<p>{node.description}</p>}
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
+          {node.kind==='section'&&<>
+            <button type="button" aria-expanded={sectionOpen===node.id} aria-controls={id+'notions-'+node.id}
+              onClick={()=>{setVisitedSections(current=>new Set([...current,node.id]));setSectionOpen(current=>current===node.id?null:node.id);}}>
+              {sectionOpen===node.id?'Masquer les notions':'Voir les notions de la section'}
+            </button>
+            <div id={id+'notions-'+node.id} hidden={sectionOpen!==node.id}>
+              {visitedSections.has(node.id)&&<NotionPanel domainId={domainId} courseId={courseId} sectionId={node.id} sectionName={node.name}/>}
+            </div>
+          </>}
           {child&&<>
             {tree(node.id)}
             <button type="button" disabled={busy||Boolean(editor)} onClick={()=>begin(child,node.id,identity)}>Ajouter {indefinite(child)}</button>

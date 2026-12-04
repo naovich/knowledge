@@ -22,3 +22,15 @@
 .domains-page .domains-structure .domains-structure-list { list-style: none; display: grid; gap: .65rem; padding-inline-start: .75rem; border-inline-start: 1px solid currentColor; }
 .domains-page .domains-structure-node { margin-block-end: 0; min-width: 0; }
 .domains-page .domains-structure-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.domains-page .notions-panel,.domains-page .notion-group { margin-block: 1rem; }
+.domains-page .notion-editor { display: grid; gap: .6rem; padding-block-start: .5rem; }
+.domains-page .notion-group { min-width: 0; border: 1px solid currentColor; padding: .8rem; }
+.domains-page .notion-input,.domains-page .notion-blocks { display: grid; gap: .5rem; min-width: 0; }
+.domains-page .notion-blocks { list-style: none; padding: 0; }
+.domains-page .notion-blocks label,.domains-page .notion-input label,.domains-page .notion-group legend { font-weight: 600; }
+.domains-page .notion-editor :is(input,textarea) { box-sizing: border-box; width: 100%; padding: .45rem; color: CanvasText; background: Canvas; border: 1px solid currentColor; border-radius: .35rem; font: inherit; }
+.domains-page .notion-editor textarea { resize: vertical; }
+.domains-page .notion-preview { border: 1px solid currentColor; border-radius: .35rem; padding: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.domains-page .notion-preview-title { font-size: 1.2em; font-weight: 700; }
+.domains-page .notion-preview-subtitle { font-size: 1.05em; font-weight: 600; }
+.domains-page .notion-preview blockquote { border-inline-start: .2rem solid currentColor; padding-inline-start: .7rem; }
