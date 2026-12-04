@@ -43,3 +43,20 @@ tourner S1 avec Poppler (par exemple `HOST=127.0.0.1 PORT=4431 npm start`
 depuis le dépôt S1 construit), puis lancer
 `KNOWLEDGE_TEST_S1_PORT=4431 pnpm --filter @knowledge/api test`. Le test vérifie
 l’extraction réelle, la page du bloc et l’égalité octet pour octet de l’original.
+
+## Texte brut (E2-US01)
+
+`POST /api/sources/text` accepte `{"text":"…","title":"…","context":"…"}`
+en JSON UTF-8. `title` et `context` sont facultatifs. Un texte vide ou mal
+encodé est refusé ; taille maximale 512 Kio pour le contenu UTF-8. Les espaces,
+sauts de ligne et caractères collés sont conservés sans normalisation dans
+l’original, distinct de la préparation. `kind: "text"` distingue ces sources ;
+un enregistrement sans `kind` est toujours traité comme un PDF.
+
+La préparation transmet le texte et son titre à S1 en JSON local. Le contexte
+reste dans Knowledge et n’est pas envoyé à S1. Les blocs conservent leurs
+identifiants S1 et, quand disponibles, leurs coordonnées dans le texte préparé.
+L’original se consulte sur le même lien `/original`, en
+`text/plain; charset=utf-8` et sans interprétation HTML. Une réponse partielle,
+vide ou en erreur n’efface pas le texte ; `/prepare` peut réessayer sur la
+même source.

@@ -1,7 +1,8 @@
 export type PageRef = { page?: number };
 export type Prepared = {
+  metadata?: { title?: string; wordCount?: number };
   fullText?: string;
-  blocks?: { blockId: string; text: string; sourceRef?: PageRef }[];
+  blocks?: { blockId: string; text: string; sourceRef?: PageRef; fullTextRange?: { start: number; end: number; unit: 'character'; format: 'plain' } }[];
   tableOfContents?: { kind: string; title?: string; level?: number; blockId?: string; sourceRef?: PageRef }[];
   processingLimits?: { code: string; message: string; sourceRef?: PageRef }[];
 };
@@ -9,6 +10,8 @@ export type Prepared = {
 export type Source = {
   id: string;
   filename: string;
+  kind?: 'pdf' | 'text';
+  title?: string;
   context: string;
   createdAt: string;
   status: 'ready' | 'partial' | 'empty' | 'error';

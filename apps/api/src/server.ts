@@ -9,6 +9,8 @@ import { prepareSource } from './s1.ts';
 const headerSlack = 64 * 1024;
 const defaultPdfSize = 25 * 1024 * 1024;
 const contextLimit = 2000;
+const maxTextBytes = 512 * 1024;
+const textTooLarge = () => new ApiError(413, 'TEXT_TOO_LARGE', 'Le texte dépasse 512 Kio en UTF-8.');
 const tooLarge = () => new ApiError(413, 'PDF_TOO_LARGE', 'Le PDF dépasse la taille maximale autorisée.');
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {
@@ -17,9 +19,9 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.end(serialized);
 }
 
-async function bodyBuffer(req: IncomingMessage, limit: number): Promise<Buffer> {
+async function bodyBuffer(req: IncomingMessage, limit: number, oversize = tooLarge): Promise<Buffer> {
   const rawLength = req.headers['content-length'];
-  if (rawLength !== undefined && (!/^\d+$/.test(rawLength) || Number(rawLength) > limit)) throw tooLarge();
+  if (rawLength !== undefined && (!/^\d+$/.test(rawLength) || Number(rawLength) > limit)) throw oversize();
   return await new Promise((resolve, reject) => {
     let count = 0;
     const chunks: Buffer[] = [];
@@ -34,7 +36,7 @@ async function bodyBuffer(req: IncomingMessage, limit: number): Promise<Buffer> 
       if (count > limit) {
         req.pause();
         clean();
-        reject(tooLarge());
+        reject(oversize());
       } else chunks.push(chunk);
     };
     const onEnd = () => { clean(); resolve(Buffer.concat(chunks, count)); };
@@ -78,6 +80,32 @@ async function readUpload(req: IncomingMessage, maxPdfBytes: number) {
   if (!/^%PDF-[12]\.\d[\r\n]/.test(header) || !/%%EOF[\x00\t\n\f\r ]*$/.test(tail))
     throw new ApiError(415, 'INVALID_PDF', 'La signature ou la fin du PDF est invalide.');
   return { filename, context: (context ?? '').trim(), bytes };
+}
+
+async function readPastedText(req: IncomingMessage) {
+  const type = (req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
+  if (type !== 'application/json')
+    throw new ApiError(415, 'JSON_REQUIRED', 'Envoie le texte dans un objet JSON UTF-8.');
+  const raw = await bodyBuffer(req, maxTextBytes * 6 + headerSlack, textTooLarge);
+  let input: unknown;
+  try {
+    input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)) as unknown;
+  } catch {
+    throw new ApiError(400, 'INVALID_JSON', 'Le JSON UTF-8 est invalide.');
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    Object.keys(input).some(field => field !== 'text' && field !== 'title' && field !== 'context'))
+    throw new ApiError(400, 'INVALID_TEXT_INPUT', 'Utilise les champs text, title et context.');
+  const { text, title, context } = input as Record<string, unknown>;
+  if (typeof text !== 'string' || !text.isWellFormed())
+    throw new ApiError(400, 'INVALID_TEXT', 'Le texte doit être un contenu Unicode valide.');
+  if (Buffer.byteLength(text, 'utf8') > maxTextBytes) throw textTooLarge();
+  if (!text.trim()) throw new ApiError(400, 'EMPTY_TEXT', 'Le texte est vide.');
+  if (title !== undefined && (typeof title !== 'string' || title.length > 160 || !title.isWellFormed() || /[\u0000-\u001f\u007f]/.test(title)))
+    throw new ApiError(400, 'INVALID_TITLE', 'Le titre doit être un texte de 160 caractères maximum.');
+  if (context !== undefined && (typeof context !== 'string' || context.length > contextLimit || !context.isWellFormed()))
+    throw new ApiError(400, 'INVALID_CONTEXT', 'Le contexte doit être un texte de 2 000 caractères maximum.');
+  return { bytes: Buffer.from(text, 'utf8'), context: context?.trim() ?? '', title: title?.trim() || 'Texte sans titre' };
 }
 
 export type ApiConfig = {
@@ -136,13 +164,19 @@ export async function makeApi(config: ApiConfig) {
         sendJson(res, 200, { sources: await store.list() });
         return;
       }
-      if (req.method === 'POST' && target === '/api/sources') {
+      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text')) {
         if (uploads >= 2 || jobs.size >= 2)
           throw new ApiError(503, 'UPLOAD_BUSY', 'Deux imports sont déjà en cours. Tu peux réessayer.');
         uploads++;
         try {
-          const { filename, context, bytes } = await readUpload(req, maxPdfBytes);
-          const source = await store.create(filename, context, bytes);
+          let source: Source;
+          if (target === '/api/sources/text') {
+            const { bytes, context, title } = await readPastedText(req);
+            source = await store.create('source.txt', context, bytes, { kind: 'text', title });
+          } else {
+            const { filename, context, bytes } = await readUpload(req, maxPdfBytes);
+            source = await store.create(filename, context, bytes);
+          }
           // Keep the accepted PDF even if other retries fill the preparation slots meanwhile.
           const saved = jobs.size < 2 ? await prepare(source) : source;
           sendJson(res, 201, { source: saved });
@@ -166,13 +200,15 @@ export async function makeApi(config: ApiConfig) {
         }
         if (action === 'original' && req.method === 'GET') {
           const source = await store.get(id!);
-          const file = await store.file(source.id);
+          const file = await store.file(source);
           try {
             const size = (await file.stat()).size;
+            const isText = source.kind === 'text';
+            const defaultName = isText ? 'source.txt' : 'source.pdf';
             const name = encodeURIComponent(source.filename).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
             res.writeHead(200, {
-              'content-type': 'application/pdf', 'content-length': size,
-              'content-disposition': "inline; filename=\"source.pdf\"; filename*=UTF-8''" + name,
+              'content-type': isText ? 'text/plain; charset=utf-8' : 'application/pdf', 'content-length': size,
+              'content-disposition': ['inline', 'filename="' + defaultName + '"', "filename*=UTF-8''" + name].join('; '),
               'content-security-policy': "default-src 'none'; script-src 'none'; object-src 'none'",
             });
             await pipeline(file.createReadStream({ autoClose: false }), res);

@@ -37,10 +37,11 @@ async function readS1Json(response: Response): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export function projectPrepared(raw: unknown): Prepared {
+export function projectPrepared(raw: unknown, kind: 'pdf' | 'text' = 'pdf'): Prepared {
   const row = object(raw);
-  if (!row || row.sourceKind !== 'file' || row.fileFormat !== 'pdf' || !Array.isArray(row.processingLimits))
-    throw new Error('Contrat PDF S1 non reconnu.');
+  if (!row || row.sourceKind !== (kind === 'pdf' ? 'file' : 'text') ||
+    (kind === 'pdf' && row.fileFormat !== 'pdf') || !Array.isArray(row.processingLimits))
+    throw new Error('Contrat de préparation S1 non reconnu.');
   const fullText = typeof row.fullText === 'string' ? row.fullText : undefined;
   let normalizedSize = Buffer.byteLength(fullText ?? '');
   const ids = new Set<string>();
@@ -56,7 +57,12 @@ export function projectPrepared(raw: unknown): Prepared {
     const sourceRef = ref(block.sourceRef);
     normalizedSize += Buffer.byteLength(text);
     if (normalizedSize > normalizedLimit) throw new Error('Extrait S1 trop volumineux.');
-    return [{ blockId: block.blockId, text, ...(sourceRef ? { sourceRef } : {}) }];
+    return [{
+      blockId: block.blockId, text, ...(sourceRef ? { sourceRef } : {}),
+      ...(kind === 'text' && range.unit === 'character' && range.format === 'plain'
+        ? { fullTextRange: { start: range.start, end: range.end, unit: 'character' as const, format: 'plain' as const } }
+        : {}),
+    }];
   });
   const tableOfContents = list(row.tableOfContents).flatMap(value => {
     const entry = object(value);
@@ -76,44 +82,72 @@ export function projectPrepared(raw: unknown): Prepared {
     const sourceRef = ref(item.sourceRef);
     return [{ code: item.code, message: item.message, ...(sourceRef ? { sourceRef } : {}) }];
   });
-  return { ...(fullText !== undefined ? { fullText } : {}), blocks, tableOfContents, processingLimits };
+  const sourceMeta = kind === 'text' ? object(row.metadata) : null;
+  const metadata = sourceMeta ? {
+    ...(typeof sourceMeta.title === 'string' ? { title: sourceMeta.title } : {}),
+    ...(integer(sourceMeta.wordCount) && sourceMeta.wordCount >= 0 ? { wordCount: sourceMeta.wordCount } : {}),
+  } : undefined;
+  return { ...(fullText !== undefined ? { fullText } : {}), ...(metadata ? { metadata } : {}), blocks, tableOfContents, processingLimits };
+}
+
+const preparationOptions = {
+  outputs: ['fullText', 'blocks', 'tableOfContents', 'processingLimits'],
+  segmentation: 'syntactic', textFormat: 'plain', assetDelivery: 'metadata_only',
+};
+
+async function sendToS1(store: SourceStore, source: Source, port: number, timeoutMs: number): Promise<Response> {
+  const target = 'http://127.0.0.1:' + port + '/v1/document/prepare';
+  const base = {
+    method: 'POST', redirect: 'error' as const,
+    signal: AbortSignal.timeout(timeoutMs),
+  };
+  if (source.kind === 'text') {
+    const text = await store.readText(source);
+    return await fetch(target, {
+      ...base,
+      headers: { 'x-execution-mode': 'native', accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        source: { kind: 'text', text, ...(source.title ? { title: source.title } : {}) },
+        options: preparationOptions,
+      }),
+    });
+  }
+  const blob = await store.blob(source.id);
+  const boundary = 'knowledge-' + randomBytes(18).toString('hex');
+  const json = (name: string, value: object) =>
+    '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n' +
+    'Content-Type: application/json\r\n\r\n' + JSON.stringify(value) + '\r\n';
+  const prefix = Buffer.from(
+    json('source', { kind: 'file', filename: source.filename, mimeType: 'application/pdf' }) +
+    json('options', preparationOptions) +
+    '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="source.pdf"\r\n' +
+    'Content-Type: application/pdf\r\n\r\n',
+  );
+  const suffix = Buffer.from('\r\n--' + boundary + '--\r\n');
+  const body = Readable.toWeb(Readable.from((async function* () {
+    yield prefix;
+    for await (const chunk of blob.stream()) yield chunk;
+    yield suffix;
+  })()));
+  const options = {
+    ...base, body, duplex: 'half',
+    headers: {
+      'x-execution-mode': 'native', accept: 'application/json',
+      'content-type': 'multipart/form-data; boundary=' + boundary,
+      'content-length': String(prefix.length + blob.size + suffix.length),
+    },
+  } satisfies RequestInit & { duplex: 'half' };
+  return await fetch(target, options);
 }
 
 export async function prepareSource(store: SourceStore, source: Source, port: number, timeoutMs: number): Promise<Source> {
   try {
-    const blob = await store.blob(source.id);
-    const boundary = 'knowledge-' + randomBytes(18).toString('hex');
-    const json = (name: string, value: object) =>
-      '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n' +
-      'Content-Type: application/json\r\n\r\n' + JSON.stringify(value) + '\r\n';
-    const prefix = Buffer.from(
-      json('source', { kind: 'file', filename: source.filename, mimeType: 'application/pdf' }) +
-      json('options', { outputs: ['fullText', 'blocks', 'tableOfContents', 'processingLimits'],
-        segmentation: 'syntactic', textFormat: 'plain', assetDelivery: 'metadata_only' }) +
-      '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="source.pdf"\r\n' +
-      'Content-Type: application/pdf\r\n\r\n',
-    );
-    const suffix = Buffer.from('\r\n--' + boundary + '--\r\n');
-    const body = Readable.toWeb(Readable.from((async function* () {
-      yield prefix;
-      for await (const chunk of blob.stream()) yield chunk;
-      yield suffix;
-    })()));
-    const options = {
-      method: 'POST', body, duplex: 'half',
-      headers: {
-        'x-execution-mode': 'native', accept: 'application/json',
-        'content-type': 'multipart/form-data; boundary=' + boundary,
-        'content-length': String(prefix.length + blob.size + suffix.length),
-      },
-      redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-    } satisfies RequestInit & { duplex: 'half' };
-    const response = await fetch('http://127.0.0.1:' + port + '/v1/document/prepare', options);
+    const response = await sendToS1(store, source, port, timeoutMs);
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error('S1 n’a pas accepté le PDF.');
+      throw new Error('S1 n’a pas accepté la source.');
     }
-    const prepared = projectPrepared(await readS1Json(response));
+    const prepared = projectPrepared(await readS1Json(response), source.kind);
     const hasText = Boolean(prepared.fullText?.trim() || prepared.blocks?.length);
     const { error: _priorError, ...previous } = source;
     return {
@@ -124,7 +158,9 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
   } catch {
     return {
       ...source, status: 'error', prepared: null,
-      error: 'Préparation S1 indisponible ou impossible. Le PDF original est conservé ; tu peux réessayer.',
+      error: source.kind === 'text'
+        ? 'Préparation S1 indisponible ou impossible. Le texte original est conservé ; tu peux réessayer.'
+        : 'Préparation S1 indisponible ou impossible. Le PDF original est conservé ; tu peux réessayer.',
     };
   }
 }

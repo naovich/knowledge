@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError, type Source } from './model.ts';
 
 export const sourceIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const originalName = (source: Source) => source.kind === 'text' ? 'original.txt' : 'original.pdf';
 const missing = () => new ApiError(404, 'SOURCE_NOT_FOUND', 'Ce PDF n’existe pas.');
 const isMissing = (error: unknown) =>
   typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
@@ -37,14 +38,14 @@ export async function makeSourceStore(root: string) {
       const sources = await Promise.all(dirs.filter(d => d.isDirectory() && sourceIdPattern.test(d.name)).map(d => get(d.name)));
       return sources.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
     },
-    async create(filename: string, context: string, bytes: Uint8Array): Promise<Source> {
+    async create(filename: string, context: string, bytes: Uint8Array, description: Pick<Source, 'kind' | 'title'> = {}): Promise<Source> {
       const source: Source = {
-        id: randomUUID(), filename, context, createdAt: new Date().toISOString(),
+        id: randomUUID(), filename, context, ...description, createdAt: new Date().toISOString(),
         status: 'error', prepared: null, error: 'Le PDF est conservé. La préparation n’a pas abouti ; tu peux la relancer.',
       };
       const temp = await mkdtemp(join(root, '.source-'));
       try {
-        await writeFile(join(temp, 'original.pdf'), bytes, { flag: 'wx', mode: 0o600 });
+        await writeFile(join(temp, originalName(source)), bytes, { flag: 'wx', mode: 0o600 });
         await writeFile(join(temp, 'source.json'), JSON.stringify(source), { flag: 'wx', mode: 0o600 });
         await rename(temp, sourceDir(source.id));
       } catch (error) {
@@ -68,8 +69,11 @@ export async function makeSourceStore(root: string) {
     blob(id: string) {
       return openAsBlob(join(sourceDir(id), 'original.pdf'), { type: 'application/pdf' });
     },
-    file(id: string) {
-      return open(join(sourceDir(id), 'original.pdf'), constants.O_RDONLY | constants.O_NOFOLLOW);
+    readText(source: Source) {
+      return readFile(join(sourceDir(source.id), 'original.txt'), 'utf8');
+    },
+    file(source: Source) {
+      return open(join(sourceDir(source.id), originalName(source)), constants.O_RDONLY | constants.O_NOFOLLOW);
     },
   };
 }
