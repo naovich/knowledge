@@ -51,12 +51,13 @@ try{
  await web.listen();
  const webPort=web.httpServer.address().port;
  opts.webPort=webPort;
- const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode,KNOWLEDGE_TEST_READER_LINK:'1',KNOWLEDGE_TEST_BOOK_NATIVE:mode==='native'?'1':'0'};
+ const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode,KNOWLEDGE_TEST_READER_LINK:'1',KNOWLEDGE_TEST_BOOK_NATIVE:mode==='native'?'1':'0',KNOWLEDGE_TEST_BOOK_SUMMARY:mode==='edge'?'1':'0'};
  const selection=process.env.KNOWLEDGE_ACCEPTANCE_SCENARIO??'all';
  if(!['all','dashboard'].includes(selection))throw Error('Unknown Knowledge acceptance scenario.');
  const scenarios=selection==='dashboard'?['tests/dashboard.mjs']:['tests/acceptance.mjs'];
  if(selection==='all'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs','tests/tag-filter.mjs','tests/tag-merge.mjs','tests/source-attachments.mjs','tests/workspace.mjs','tests/library-tree.mjs','tests/course-reader.mjs','tests/learning-activity.mjs','tests/study-notes.mjs','tests/summary.mjs','tests/study-card.mjs','tests/media-web.mjs','tests/concept-candidates-web.mjs','tests/book-reader.mjs','tests/course-mind-map.mjs','tests/typed-relations-web.mjs','tests/prerequisites-web.mjs','tests/typed-graph.mjs','tests/graph-create-node-web.mjs','tests/graph-evidence.mjs','tests/notion-reading-evidence.mjs','tests/activity-history-web.mjs','tests/study-reviews.mjs');
  if(mode==='native'&&selection==='all'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/image-web.mjs');
+ if(mode==='edge'&&selection==='all'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/book-passage-summary.mjs');
  for(const scenario of scenarios){
    runner=spawn(process.execPath,[join(project,scenario)],{cwd:project,stdio:'inherit',env});
    const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});

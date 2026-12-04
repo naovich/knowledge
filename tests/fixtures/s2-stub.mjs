@@ -1,4 +1,5 @@
 import {createServer} from 'node:http';
+import {bookFixtureReply} from './s2-book-stub.mjs';
 
 /** Synthetic response for browser acceptance only. Never proxies to a provider. */
 export function makeS2Stub(){
@@ -15,6 +16,10 @@ export function makeS2Stub(){
         data.push(part);
       }
       const {document,options}=JSON.parse(Buffer.concat(data).toString('utf8'));
+      if(typeof document?.fullText==='string' && /(?:First|Second) page reference/.test(document.fullText)){
+        const result=bookFixtureReply(document,options);
+        return send(result.status,result.body);
+      }
       if(typeof document?.documentId!=='string'||!document?.fullText?.includes('Synthetic Test Summary')||
         !document.blocks?.[0]?.blockId||JSON.stringify(options?.outputs)!=='["summary"]')
         return send(422,{error:'Expected the synthetic study source'});

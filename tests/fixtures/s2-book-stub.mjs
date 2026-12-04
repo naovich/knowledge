@@ -15,18 +15,23 @@ export function makeS2BookStub(){
         data.push(part);
       }
       const {document,options}=JSON.parse(Buffer.concat(data).toString('utf8'));
-      const blocks=document?.blocks;
-      if(typeof document?.documentId!=='string'||!document?.fullText?.includes('Second page reference')||
-        /astronomy|First page reference/i.test(document.fullText)||!blocks?.length||
-        blocks.some(block=>!['b0003','b0004'].includes(block.blockId))||JSON.stringify(options?.outputs)!=='["summary"]')
-        return send(422,{error:'Expected only the ecology page and its scoped blocks'});
-      const {unit,value,tolerancePercent}=options.summary.length;
-      const targets={words:5,characters:17,source_percent:25};
-      if(!Object.hasOwn(targets,unit)||targets[unit]!==value||tolerancePercent!==0)
-        return send(422,{error:'Expected user-chosen length relative to this passage'});
-      return send(200,{documentId:document.documentId,
-        summary:{text:'Synthèse synthétique du passage.',sourceBlockIds:[blocks[0].blockId,'b9999']},
-        processingLimits:[{code:'FIXTURE_PARTIAL',message:'Do not expose provider details.'}]});
+      const result=bookFixtureReply(document,options);
+      return send(result.status,result.body);
     }catch{ return send(400,{error:'Invalid fixture JSON'}); }
   });
+}
+
+export function bookFixtureReply(document,options){
+  const blocks=document?.blocks;
+  if(typeof document?.documentId!=='string'||!document?.fullText?.includes('Second page reference')||
+    /astronomy|First page reference/i.test(document.fullText)||!blocks?.length||
+    blocks.some(block=>!['b0003','b0004'].includes(block.blockId))||JSON.stringify(options?.outputs)!=='["summary"]')
+    return {status:422,body:{error:'Expected only the ecology page and its scoped blocks'}};
+  const {unit,value,tolerancePercent}=options.summary.length;
+  const targets={words:5,characters:17,source_percent:25};
+  if(!Object.hasOwn(targets,unit)||targets[unit]!==value||tolerancePercent!==0)
+    return {status:422,body:{error:'Expected user-chosen length relative to this passage'}};
+  return {status:200,body:{documentId:document.documentId,
+    summary:{text:'Synthèse synthétique du passage.',sourceBlockIds:[blocks[0].blockId,'b9999']},
+    processingLimits:[{code:'FIXTURE_PARTIAL',message:'Do not expose provider details.'}]}};
 }
