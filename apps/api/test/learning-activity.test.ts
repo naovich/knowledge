@@ -123,6 +123,7 @@ test('independent stores share a durable bounded recent list without dropping ol
     const recent=await b.list(100);
     assert.equal(recent.length,100);
     assert(!recent.some(event=>event.id===first.event.id));
+    assert.deepEqual(await b.findExact(first.event.target),first.event);
     const retry=await b.record({target:target(1)});
     assert.equal(retry.created,false);
     assert.deepEqual(retry.event,first.event);

@@ -93,6 +93,15 @@ export async function makeLearningActivityStore(dataDir: string, resolveTarget: 
         throw invalid('Demande de 1 à 100 événements de lecture.');
       return (await load()).slice(0, count);
     },
+    // Use this only after checking the live scope. Unlike the public recent list,
+    // a known item's explicit mark may predate the newest 100 events.
+    async findExact(target: ReadingTarget) {
+      return (await load()).find(({target: previous}) =>
+        previous.domainId === target.domainId && previous.courseId === target.courseId &&
+        (target.kind === 'course' ? previous.kind === 'course' :
+          previous.kind === 'notion' && previous.sectionId === target.sectionId && previous.notionId === target.notionId)
+      );
+    },
     async record(input: unknown) {
       if (!record(input) || Object.keys(input).some(k => k !== 'target'))
         throw invalid('Seul le contenu explicitement marqué comme lu peut être envoyé.');

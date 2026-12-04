@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { pipeline } from 'node:stream/promises';
 
 import { ApiError, docxMime, type Source } from './model.ts';
+import { handleReadingStatusRequest, makeReadingStatus } from './reading-status.ts';
 import { handleDashboardRequest, makeDashboard } from './dashboard.ts';
 import { handleWorkspaceRequest, makeWorkspaceStore } from './workspace.ts';
 import { handleLearningActivityRequest, makeLearningActivityStore } from './learning-activity.ts';
@@ -206,6 +207,7 @@ export async function makeApi(config: ApiConfig) {
     if (target.kind === 'course') return await courses.get(target.domainId, target.courseId);
     return await notions.get(target.domainId, target.courseId, target.sectionId, target.notionId);
   });
+  const readingStatus = makeReadingStatus({ courses, notions, activity: learningActivity });
   const dashboard = makeDashboard({
     workspace, activity: learningActivity,
     courseName: async (domainId, courseId) => (await courses.get(domainId, courseId)).name,
@@ -325,6 +327,7 @@ export async function makeApi(config: ApiConfig) {
         try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown; }
         catch { throw new ApiError(400, 'INVALID_TAG_FIELDS', 'Les informations du tag ne sont pas un JSON valide.'); }
       })) return;
+      if (await handleReadingStatusRequest(req, res, readingStatus)) return;
       if (await handleNotionRequest(req, res, notions)) return;
       if (await handleCourseStructureRequest(req, res, courseStructure)) return;
       if (await handleCourseRequest(req, res, courses)) return;
