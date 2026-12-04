@@ -62,7 +62,7 @@ function Block({block}:{block:NotionBlock}){
   }
 }
 
-function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;scope:ReaderScope;sectionId:string;focus:boolean;fiche?:boolean}){
+function ReadNotion({notion,scope,sectionId,focus,fiche=false,noteId}:{notion:Notion;scope:ReaderScope;sectionId:string;focus:boolean;fiche?:boolean;noteId?:string}){
   const id=useId();
   const heading=useRef<HTMLHeadingElement>(null);
   const [evidenceVersion,setEvidenceVersion]=useState(0);
@@ -98,7 +98,7 @@ function ReadNotion({notion,scope,sectionId,focus,fiche=false}:{notion:Notion;sc
       <ReadingMark key={notion.id} target={target} onRecorded={()=>setEvidenceVersion(version=>version+1)}/>
     </div>
     <NotionLearningEvidence target={target} version={evidenceVersion}/>
-    <StudyNotesPanel target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name}/>
+    <StudyNotesPanel key={'notes-'+notion.id} target={{...scope,kind:'notion',sectionId,id:notion.id}} title={notion.name} noteId={noteId}/>
   </article>;
 }
 
@@ -166,7 +166,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
       {sectionId&&notions.state==='error'&&<button type="button" onClick={()=>setReloadSection(n=>n+1)}>Recharger les notions</button>}
     </CourseMindMap>:focus&&picked&&sectionId
       ?<><p className="course-reader-kicker">Mode focus</p><ReaderLink scope={stableScope} search={{section:sectionId,notion:picked.id}}>Quitter le mode focus</ReaderLink>
-        <ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus/></>
+        <ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus noteId={selection.note}/></>
       :<>
         <header><p className="course-reader-kicker">{fiche?'Mode fiche':'Mode lecture'}</p><h1 ref={title} tabIndex={-1}>{entry.name}</h1>
           <p>Niveau cible : {targetLevels[entry.level]}</p>
@@ -181,7 +181,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
               {entry.goal&&<p><strong>Objectif d’apprentissage :</strong> {entry.goal}</p>}
               {tree.length===0?<p>Ce cours ne contient encore aucun module.</p>:<p>Choisis un élément dans le sommaire pour lire le cours.</p>}
               <ReadingMark target={{...stableScope,kind:'course'}}/>
-              <StudyNotesPanel key={entry.id} target={{...stableScope,kind:'course',id:entry.id}} title={entry.name}/>
+              <StudyNotesPanel key={entry.id} target={{...stableScope,kind:'course',id:entry.id}} title={entry.name} noteId={selection.note}/>
             </>}
             {active&&!item&&<p role="alert">Cet élément n’est plus disponible dans ce cours. Choisis un élément dans le sommaire.</p>}
             {item&&<>
@@ -190,7 +190,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
               {item.goal&&<p><strong>Objectif :</strong> {item.goal}</p>}
               {path.length>1&&<p><ReaderLink scope={stableScope} search={nodeSearch(path[path.length-2])}>Retour à {path[path.length-2].name}</ReaderLink></p>}
               {!sectionId&&<p>{nodes.some(node=>node.parentId===item.id)?'Choisis un élément enfant dans le sommaire.':item.kind==='module'?'Ce module ne contient encore aucun chapitre.':'Ce chapitre ne contient encore aucune section.'}</p>}
-              {!selection.notion&&item.kind!=='module'&&<StudyNotesPanel key={item.id} target={{...stableScope,kind:item.kind,id:item.id}} title={item.name}/>}
+              {!selection.notion&&item.kind!=='module'&&<StudyNotesPanel key={item.id} target={{...stableScope,kind:item.kind,id:item.id}} title={item.name} noteId={selection.note}/>}
               {sectionId&&<>
                 {notions.state==='error'&&<p role="alert">{notions.message} <button type="button" onClick={()=>setReloadSection(n=>n+1)}>Recharger les notions</button></p>}
                 {notions.state!=='error'&&!items&&<p role="status">Chargement des notions…</p>}
@@ -201,7 +201,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
                     search={{section:sectionId,notion:notion.id}} aria-current={picked?.id===notion.id?'page':undefined}>{notion.name}</Link></li>)}</ol>
                 </nav>}
                 {items&&selection.notion&&!picked&&<p role="alert">Cette notion n’est plus disponible dans cette section.</p>}
-                {picked&&<ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus={false} fiche={fiche}/>}
+                {picked&&<ReadNotion key={picked.id} notion={picked} scope={stableScope} sectionId={sectionId} focus={false} fiche={fiche} noteId={selection.note}/>}
               </>}
             </>}
           </div>

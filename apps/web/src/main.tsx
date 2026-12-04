@@ -16,6 +16,7 @@ import {formatMediaTime,isMediaKind,mediaAccept,mediaFileError,mediaKind,mediaLi
 import {DomainsPage} from './domains';
 import {mapSearch,RelationMap} from './maps/RelationMap';
 import {LearningActivityPage} from './activity/LearningActivityPage';
+import {learningActivitySearch} from './activity/learning-activity';
 import {SummaryPanel} from './summaries/SummaryPanel';
 import {ConceptCandidatesPanel} from './concepts/ConceptCandidatesPanel';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
@@ -98,7 +99,8 @@ function SourceBookReader(){
   const {sourceId}=bookRoute.useParams(),selection=bookRoute.useSearch();
   return <BookReader key={sourceId+'\u0000'+(selection.context??'')} sourceId={sourceId} selection={selection}/>;
 }
-const activityRoute=createRoute({getParentRoute:()=>rootRoute,path:'/learning-activity',component:LearningActivityPage});
+const activityRoute=createRoute({getParentRoute:()=>rootRoute,path:'/learning-activity',validateSearch:learningActivitySearch,component:ActivityScreen});
+function ActivityScreen(){return <LearningActivityPage filter={activityRoute.useSearch()}/>;}
 const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',component:DomainsPage});
 const workspaceRoute=createRoute({getParentRoute:()=>rootRoute,path:'/workspace',component:WorkspacePage});
 const dashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/dashboard',component:DashboardPage});

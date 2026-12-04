@@ -72,7 +72,7 @@ function NoteEditor({initial,target,index}:{initial:StudyNote;target:StudyTarget
     if(!useDraft){draftRef.current=remote.text;setDraft(remote.text);cacheDraft(path,null);}
     else cacheDraft(path,{text:draftRef.current,revision:remote.revision});
   }
-  return <article className="study-note">
+  return <article className="study-note" id={noteAnchor(initial.id)} tabIndex={-1}>
     <label htmlFor={id+'text'}>Texte de la note {index}</label>
     <textarea id={id+'text'} value={draft} maxLength={noteMaxLength} rows={4} aria-invalid={invalid}
       onChange={event=>change(event.currentTarget.value)}/>
@@ -97,14 +97,23 @@ function NoteEditor({initial,target,index}:{initial:StudyNote;target:StudyTarget
   </article>;
 }
 
-export function StudyNotesPanel({target,title}:{target:StudyTarget;title:string}){
+const noteAnchor=(id:string)=>'study-note-'+encodeURIComponent(id);
+
+export function StudyNotesPanel({target,title,noteId}:{target:StudyTarget;title:string;noteId?:string}){
   const id=useId(),path=studyNotesPath(target);
-  const [open,setOpen]=useState(false),[reload,retry]=useState(0),[notes,setNotes]=useState<StudyNote[]|null>(null);
+  const [open,setOpen]=useState(Boolean(noteId)),[reload,retry]=useState(0),[notes,setNotes]=useState<StudyNote[]|null>(null);
   const [text,setText]=useState(''),[mode,setMode]=useState<NoteMode>('reading'),[creating,begin]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const pending=useRef<AbortController|null>(null);
   const scoped=useMemo(()=>({...target}),[path]);
   useEffect(()=>()=>pending.current?.abort(),[]);
+  useEffect(()=>{if(noteId)setOpen(true);},[noteId]);
+  useEffect(()=>{
+    if(!noteId||!open||!notes?.some(note=>note.id===noteId))return;
+    const element=document.getElementById(noteAnchor(noteId));
+    element?.focus({preventScroll:true});element?.scrollIntoView({block:'start'});
+  },[noteId,open,notes]);
+
   useEffect(()=>{
     if(!open)return;
     const c=new AbortController();setError('');
@@ -128,11 +137,12 @@ export function StudyNotesPanel({target,title}:{target:StudyTarget;title:string}
   }
   return <section className="study-notes" aria-labelledby={id+'title'}>
     <h3 id={id+'title'}>Notes personnelles</h3>
-    <details onToggle={event=>setOpen(event.currentTarget.open)}>
+    <details open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
       <summary>Prendre des notes</summary>
       {open&&<>
         <p><strong>{targetLabels[target.kind]} :</strong> {title}. Les notes restent liées à ce contenu, séparées du cours.</p>
         {!notes&&!error&&<p role="status">Chargement des notes…</p>}
+        {noteId&&notes&&!notes.some(note=>note.id===noteId)&&<p role="status">Cette note n’est plus disponible dans ce contenu.</p>}
         {notes?.length===0&&<p>Aucune note personnelle pour ce contenu.</p>}
         {!!notes?.length&&<ol aria-label="Notes sur ce contenu" className="study-notes-list">
           {notes.map((note,index)=><li key={note.id}><NoteEditor initial={note} target={scoped} index={index+1}/></li>)}

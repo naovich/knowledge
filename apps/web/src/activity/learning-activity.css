@@ -7,3 +7,7 @@
 .activity-entry > div { min-width:0; }
 .activity-entry time,.activity-type,.activity-limit { color:var(--muted); }
 .activity-type { font-size:.8rem; font-weight:650; }
+.activity-panel { display:grid;gap:.45rem; }
+.activity-filter { max-width:20rem;margin-block:.6rem; }
+.activity-filter select { width:100%;padding:.55rem .65rem;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-control);color:var(--ink); }
+.activity-context { color:var(--muted);font-size:.87rem;overflow-wrap:anywhere; }

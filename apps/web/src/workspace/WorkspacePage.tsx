@@ -197,7 +197,7 @@ function WorkspaceSettings({initial}:{initial:Workspace}){
         <div><p className="section-kicker">Bibliothèque personnelle</p><h2 id={prefix+'library'}>Ton espace d’apprentissage</h2></div>
         <p>Retrouve tes contenus et tes sources ci-dessous. Le pilote ne calcule pas encore de progression.</p>
         <div className="workspace-actions"><Link className="text-button" to="/domains">Domaines et cours</Link>
-          <Link className="text-button" to="/sources" search={{context:undefined}}>Sources documentaires</Link><Link className="text-button" to="/learning-activity">Historique des lectures</Link></div>
+          <Link className="text-button" to="/sources" search={{context:undefined}}>Sources documentaires</Link><Link className="text-button" to="/learning-activity">Historique d’activité</Link></div>
       </section>
     </aside>
   </div>;
