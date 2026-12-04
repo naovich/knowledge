@@ -118,7 +118,7 @@ async function browserChecks(fixture){
     await expect(panel.getByRole('list',{name:'Rattachements'}).getByRole('listitem')).toHaveCount(5);
     const notionLink=panel.getByRole('link',{name:'Ouvrir la notion'});
     const selectedOriginal='/api/sources/'+source.id+'/original#page=2';
-    const attachedNotion=panel.getByRole('listitem').filter({has:notionLink});
+    const attachedNotion=panel.getByRole('listitem').filter({has:page.getByRole('link',{name:'Ouvrir la notion'})});
     await expect(attachedNotion.getByRole('link',{name:'Consulter l’original'})).toHaveAttribute('href',selectedOriginal);
     await open();await choose(targets[0]);
     await form.getByLabel('Rôle du rattachement').selectOption('primary');
@@ -128,7 +128,7 @@ async function browserChecks(fixture){
     await notionLink.click();
     await expect(page.getByRole('heading',{name:fixture.notion.name,exact:true})).toBeVisible();
     await page.getByText('Sources rattachées',{exact:true}).click();
-    const attached=page.getByRole('list',{name:'Rattachements'}).getByRole('listitem').filter({hasText:filename});
+    const attached=page.getByRole('list',{name:'Rattachements'}).getByRole('listitem').filter({hasText:source.title||filename});
     await expect(attached.getByRole('link',{name:'Consulter l’original'})).toHaveAttribute('href',selectedOriginal);
     await expect(attached.getByText('Justification',{exact:true})).toBeVisible();
     await expect(attached.getByText('Page 2 · Bloc '+block.blockId,{exact:true})).toBeVisible();
