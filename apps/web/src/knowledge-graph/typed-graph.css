@@ -22,3 +22,7 @@
 .typed-graph-notions button[aria-pressed="true"]{outline:2px solid var(--accent)}
 .typed-graph-relations{display:grid;gap:.5rem}
 .typed-graph-rationale{white-space:pre-wrap}
+.graph-create-opener{justify-self:start}
+.graph-create-form{display:grid;gap:.65rem;min-width:0;padding:.75rem;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--paper)}
+.graph-create-form p{overflow-wrap:anywhere}
+.graph-create-form .field select{justify-self:stretch;width:100%;min-width:0}

@@ -1,8 +1,10 @@
-import {useEffect,useId,useMemo,useState} from 'react';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate} from '@tanstack/react-router';
 import {domainRequest} from '../domains/domain-model';
 import {hierarchy,identity,type NotionTarget} from '../domains/notion-links-model';
 import {relationLabels,relationSentence,type RelationType} from '../typed-relations/typed-relation-model';
+import {CreateGraphNode} from './CreateGraphNode';
+import type {Notion,NotionScope} from '../domains/notion-model';
 import './typed-graph.css';
 
 export const typedGraphRoute='/knowledge-graph' as const;
@@ -112,6 +114,18 @@ export function TypedGraph({scope}:{scope:Query}){
   const search=new URLSearchParams(Object.entries(scope)).toString();
   const navigate=useNavigate();
   const [result,setResult]=useState<Result|null>(null),[retry,setRetry]=useState(0),[chosen,setChosen]=useState('');
+  const [creating,setCreating]=useState(false),[notice,setNotice]=useState('');
+  const createOpener=useRef<HTMLButtonElement>(null),chosenHeading=useRef<HTMLHeadingElement>(null),focusCreated=useRef('');
+  function created(target:NotionScope,notion:Notion){
+    setCreating(false);setChosen(notion.id);focusCreated.current=notion.id;
+    setNotice('Notion « '+notion.name+' » créée. Aucun lien n’a été ajouté.');
+    void navigate({to:typedGraphRoute,search:{...target,notionId:notion.id,type:scope.type}});
+  }
+  function cancelCreation(){
+    setCreating(false);
+    requestAnimationFrame(()=>createOpener.current?.focus());
+  }
+
   useEffect(()=>{
     const abort=new AbortController();
     void domainRequest<Graph>('/api/typed-notion-map'+(search?'?'+search:''),abort.signal)
@@ -126,6 +140,13 @@ export function TypedGraph({scope}:{scope:Query}){
   const selected=index.get(chosen)||index.get(scope.notionId??'')||nodes[0];
   const center=scope.notionId?index.get(scope.notionId):undefined;
   const edges=data?.edges??[];
+  useEffect(()=>{
+    if(focusCreated.current&&selected?.notionId===focusCreated.current){
+      chosenHeading.current?.focus();
+      focusCreated.current='';
+    }
+  },[selected?.notionId]);
+
   const changeType=(type:string)=>{
     setChosen('');
     void navigate({to:typedGraphRoute,search:{...scope,type:type||undefined}});
@@ -145,6 +166,10 @@ export function TypedGraph({scope}:{scope:Query}){
       <option value="">Tous les types</option>
       {types.map(type=><option key={type} value={type}>{relationLabels[type]}</option>)}
     </select>
+    {notice&&<p role="status">{notice}</p>}
+    {data&&(creating?<CreateGraphNode key={search} scope={scope} onCancel={cancelCreation} onCreated={created}/>
+      :<button ref={createOpener} className="secondary graph-create-opener" type="button"
+        onClick={()=>{setNotice('');setCreating(true);}}>Créer un nœud de connaissance</button>)}
     {!current&&<p role="status">Chargement du graphe…</p>}
     {current&&'error'in current&&<div role="alert" className="notice notice-error"><p>{current.error}</p>
       <button className="secondary" type="button" onClick={()=>{setResult(null);setRetry(n=>n+1);}}>Réessayer</button></div>}
@@ -154,7 +179,7 @@ export function TypedGraph({scope}:{scope:Query}){
     {data&&nodes.length>0&&<>
       <VisualGraph nodes={nodes} edges={edges} active={selected?.notionId??''} onSelect={setChosen}/>
       {selected&&<aside className="typed-graph-detail" aria-live="polite">
-        <h2>{selected.name}</h2><p>{context(selected)}</p>
+        <h2 ref={chosenHeading} tabIndex={-1}>{selected.name}</h2><p>{context(selected)}</p>
         <div className="reader-actions">
           <Link className="primary" to={notionRoute} params={identity(selected)}>Ouvrir cette notion</Link>
           <Link to="/domains/$domainId/courses/$courseId/read" params={{domainId:selected.domainId,courseId:selected.courseId}}
