@@ -37,7 +37,7 @@ try{
   api=await makeApi(config);
   const apiOrigin='http://'+host+':'+await start(api);
   web=await createVite({root:webRoot,configFile:join(webRoot,'vite.config.ts'),
-    server:{host,port:49000+Math.floor(Math.random()*10000),strictPort:true,proxy:{'/api':{target:apiOrigin,changeOrigin:true}}}});
+    server:{host,port:0,strictPort:true,proxy:{'/api':{target:apiOrigin,changeOrigin:true}}}});
   await web.listen();config.webPort=web.httpServer.address().port;
   const webOrigin='http://'+host+':'+config.webPort;
   const root='/api/sources/'+source.id+'/book';
