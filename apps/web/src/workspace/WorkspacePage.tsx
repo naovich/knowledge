@@ -26,6 +26,7 @@ export function WorkspacePage(){
       <h1 id="titre-espace">Mon espace</h1>
       <p>Un espace personnel sur cet appareil, pour organiser tes domaines et tes sources, et choisir ta façon d’apprendre.</p>
       <Link className="secondary" to="/dashboard">Voir le tableau de bord personnel</Link>
+      <Link className="secondary" to="/study-reviews" search={{}}>Ouvrir le planning de révision</Link>
     </header>
     {error?<div className="panel workspace-panel"><p role="alert">{error}</p><button className="secondary" type="button" onClick={()=>setReload(value=>value+1)}>Réessayer</button></div>
       :workspace?<WorkspaceSettings initial={workspace}/>

@@ -31,6 +31,7 @@ export function LinkedNotionPage({identity}:{identity:NotionIdentity}){
       :notion?<><div className="domains-actions">
         <Link to="/domains/$domainId/courses/$courseId/read" params={{domainId,courseId}} search={{section:sectionId,notion:notionId}}>Lire cette notion</Link>
         <Link to="/domains/$domainId/courses/$courseId/read" params={{domainId,courseId}} search={{section:sectionId,notion:notionId,focus:true}}>Se concentrer sur cette notion</Link>
+        <Link to="/study-reviews" search={identity}>Planifier la révision de cette notion</Link>
       </div><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
         <TargetAttachmentsPanel target={{kind:'notion',domainId,courseId,sectionId,id:notionId}}/>
         <NotionEditor notion={notion} scope={scope} onUpdated={setNotion}/></>

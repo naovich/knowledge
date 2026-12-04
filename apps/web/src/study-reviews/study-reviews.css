@@ -1,0 +1,8 @@
+.study-reviews,.revision-card{display:grid;gap:.65rem;min-width:0}
+.study-reviews h1{font-size:clamp(1.45rem,3vw,2rem);font-weight:700}
+.study-reviews h2{font-size:1.2rem;font-weight:650}
+.revision-card{padding:.8rem;border:1px solid var(--line);border-radius:.55rem;overflow-wrap:anywhere;justify-items:start}
+.revision-plans{list-style:none;padding:0;display:grid;gap:.6rem}
+.study-reviews :is(input,select){min-width:0;max-width:100%;border:1px solid currentColor;border-radius:.4rem;padding:.45rem;background:var(--surface,Canvas);color:var(--ink,CanvasText)}
+.study-reviews>button{justify-self:start}
+.revision-history ul{margin:.5rem 0 0;padding-inline-start:1.2rem}

@@ -4,6 +4,8 @@ import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProv
 import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceRef,type SourceStatus,type TextRange} from './api';
 import {BookReader,readBookSearch,bookReaderRoute,isBookKind} from './books/BookReader';
 import {TypedGraph,typedGraphRoute,typedGraphSearch} from './knowledge-graph/TypedGraph';
+import {StudyReviewsPage} from './study-reviews/StudyReviewsPage';
+import {reviewsRoute,scopeSearch} from './study-reviews/model';
 import {SourceAttachmentsPanel} from './source-attachments/Panels';
 import {DashboardPage} from './dashboard/DashboardPage';
 import {WorkspacePage} from './workspace/WorkspacePage';
@@ -123,7 +125,12 @@ const relationMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/notion-m
 function RelationMapScreen(){return <RelationMap scope={relationMapRoute.useSearch()}/>;}
 const typedMapRoute=createRoute({getParentRoute:()=>rootRoute,path:typedGraphRoute,validateSearch:typedGraphSearch,component:TypedMapScreen});
 function TypedMapScreen(){return <TypedGraph scope={typedMapRoute.useSearch()}/>;}
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,dashboardRoute,linkedNotionRoute,relationMapRoute,typedMapRoute,bookRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const studyReviewsRoute=createRoute({getParentRoute:()=>rootRoute,path:reviewsRoute,validateSearch:scopeSearch,component:StudyReviewsScreen});
+function StudyReviewsScreen(){
+  const scope=studyReviewsRoute.useSearch();
+  return <StudyReviewsPage key={JSON.stringify(scope)} scope={scope}/>;
+}
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,dashboardRoute,studyReviewsRoute,linkedNotionRoute,relationMapRoute,typedMapRoute,bookRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});
