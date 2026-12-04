@@ -11,6 +11,7 @@ import { handleDomainRequest, makeDomainStore } from './domains.ts';
 import { handleCourseRequest, makeCourseStore } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
+import { makeTypedRelationStore } from './typed-relations.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
 import { handleNotionMapRequest } from './notion-map.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
@@ -186,6 +187,7 @@ export async function makeApi(config: ApiConfig) {
     return section;
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
+  const typedRelations = await makeTypedRelationStore(config.dataDir,notionLinks);
   const attachments = await makeSourceAttachmentStore(config.dataDir, { domains, courses, structure: courseStructure, notions, sources: store });
   const learningActivity = await makeLearningActivityStore(config.dataDir, async target => {
     if (target.kind === 'course') return await courses.get(target.domainId, target.courseId);
@@ -252,6 +254,32 @@ export async function makeApi(config: ApiConfig) {
       if (await handleLibraryTreeRequest(req, res, { domains, courses, structure: courseStructure, notions })) return;
       if (await handleStudyNoteRequest(req,res,studyNotes)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
+      const [relationPath,relationQuery]= (req.url??'').split(/\?(.*)/s);
+      const typedMatch=/^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/sections\/([a-f0-9-]+)\/notions\/([a-f0-9-]+)\/typed-relations(?:\/([a-f0-9-]+))?$/.exec(relationPath!);
+      if (typedMatch) {
+        const [,domainId,courseId,sectionId,notionId,id]=typedMatch;
+        const current={domainId:domainId!,courseId:courseId!,sectionId:sectionId!,notionId:notionId!};
+        const params=new URLSearchParams(relationQuery);
+        if (req.method==='GET'&&!id) {
+          if ([...params.keys()].some(key=>key!=='type')||params.getAll('type').length>1)
+            throw new ApiError(400,'INVALID_TYPED_RELATION','Seul un type de relation peut filtrer cette liste.');
+          sendJson(res,200,await typedRelations.list(current,params.get('type')??undefined));
+          return;
+        }
+        if ((!id&&req.method==='POST')||(id&&(req.method==='PATCH'||req.method==='DELETE'))) {
+          if ([...params.keys()].length)throw new ApiError(400,'INVALID_TYPED_RELATION','Aucun filtre ne s’applique à cette action.');
+          if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+            throw new ApiError(415,'JSON_REQUIRED','Envoie les informations de la relation au format JSON.');
+          const bytes=await bodyBuffer(req,32*1024,()=>new ApiError(413,'TYPED_RELATION_BODY_TOO_LARGE','La relation dépasse la taille maximale.'));
+          let input:unknown;
+          try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+          catch{throw new ApiError(400,'INVALID_TYPED_RELATION','La relation ne contient pas un JSON valide.');}
+          if (req.method==='POST') sendJson(res,201,{relation:await typedRelations.create(current,input)});
+          if (req.method==='PATCH') sendJson(res,200,{relation:await typedRelations.update(current,id!,input)});
+          if (req.method==='DELETE') sendJson(res,200,await typedRelations.remove(current,id!,input));
+          return;
+        }
+      }
       if (await handleTagRequest(req, res, tags, async request => {
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
           throw new ApiError(415, 'JSON_REQUIRED', 'Envoie les informations du tag au format JSON.');
