@@ -99,7 +99,7 @@ async function nativeChecks(browser){
     const listing=await listSources();
     assert(listing.some(s=>s.id===first.id&&s.context===contextName),'Uploaded source missing from persisted list');
     const reloaded=await secondSession.newPage();
-    await reloaded.goto(detailUrl);
+    await reloaded.goto(detailUrl.href);
     await expect(reloaded.getByRole('heading',{name:first.filename,exact:true})).toBeVisible({timeout});
     await assertReady(reloaded,await sourceById(first.id));
     await importFromBrowser(page,'autre-contexte-'+runId+'.pdf','Autre cours '+runId);
