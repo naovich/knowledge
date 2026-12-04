@@ -39,3 +39,12 @@ export async function addStructureNode(domainId:string,courseId:string,kind:Stru
 export async function saveStructureOrder(domainId:string,courseId:string,parentId:string,change:{order:string[];expectedOrder:string[]},signal:AbortSignal){
   return (await domainRequest<{nodes:StructureNode[]}>(path(domainId,courseId)+'/order',signal,'PATCH',{parentId,...change})).nodes;
 }
+
+export type StructureTransferInput={nodeId:string;destinationParentId:string;rename?:string};
+export type StructureTransferPreview={status:'ready'|'rename_required'|'no_op';fingerprint:string;beforePath:string[];afterPath:string[]};
+export async function previewStructureTransfer(domainId:string,courseId:string,input:StructureTransferInput,signal:AbortSignal){
+  return await domainRequest<StructureTransferPreview>(path(domainId,courseId)+'/move-preview',signal,'POST',input);
+}
+export async function confirmStructureTransfer(domainId:string,courseId:string,input:StructureTransferInput,expectedFingerprint:string,signal:AbortSignal){
+  return (await domainRequest<{nodes:StructureNode[]}>(path(domainId,courseId)+'/move',signal,'POST',{...input,expectedFingerprint})).nodes;
+}

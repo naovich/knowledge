@@ -2,6 +2,7 @@ import {TargetAttachmentsPanel} from '../source-attachments/Panels';
 import {TagTargetTitle,useTagNavigation} from './TagNavigation';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import {ContentTags} from './TagPanels';
+import { StructureTransferDraft } from './StructureTransferDraft';
 import { NotionPanel } from './NotionPanel';
 import { HierarchyEditor } from './HierarchyEditor';
 import { preserveNewerNodeEdits,type EditableElement } from './element-edit-model';
@@ -18,6 +19,15 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   const id=useId();
   const [nodes,setNodes]=useState<StructureNode[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [transfer,setTransfer]=useState<string|null>(null);
+  const transferButtons=useRef(new Map<string,HTMLButtonElement>()),restoreTransferFocus=useRef<string|null>(null);
+  const heading=useRef<HTMLHeadingElement|null>(null);
+  useEffect(()=>{
+    if(transfer!==null||loading||!restoreTransferFocus.current)return;
+    const button=transferButtons.current.get(restoreTransferFocus.current);
+    (button??heading.current)?.focus();
+    restoreTransferFocus.current=null;
+  },[transfer,loading,loadError,nodes]);
   const [sectionOpen,setSectionOpen]=useState<string|null>(null),[visitedSections,setVisitedSections]=useState<ReadonlySet<string>>(()=>new Set());
   const tagged=useTagNavigation()?.target;
   useEffect(()=>{
@@ -91,6 +101,24 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
     }finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setBusy(false);}}
   }
 
+  const nodesById=new Map(nodes.map(node=>[node.id,node]));
+  function destinationsFor(source:StructureNode){
+    if(source.kind==='module')return [];
+    const kind=source.kind==='chapter'?'module':'chapter';
+    return nodes.filter(node=>node.kind===kind&&node.id!==source.parentId).map(node=>{
+      const parent=nodesById.get(node.parentId);
+      return {id:node.id,label:(parent?parent.name+' → ':'')+node.name};
+    });
+  }
+  const transferSource=transfer?nodesById.get(transfer):undefined;
+  function finishTransfer(){
+    restoreTransferFocus.current=transfer;
+    setTransfer(null);
+  }
+  function refreshStructure(){
+    setLoading(true);setLoadError('');setError('');setReload(n=>n+1);
+  }
+
   function form(parentId:string){
     if(!editor||editor.parentId!==parentId)return null;
     return <form className="domains-form" onSubmit={create} aria-label={'Ajouter '+indefinite(editor.kind)+' dans '+editor.parentName} noValidate>
@@ -125,8 +153,12 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
           <div className="domains-structure-summary">
             <TagTargetTitle as="strong" kind={node.kind} id={node.id}>{identity}</TagTargetTitle>
             <div className="domains-actions">
-              <button type="button" disabled={busy||index===0} aria-label={'Monter '+identity} onClick={()=>void move(node,-1)}>Monter</button>
-              <button type="button" disabled={busy||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}>Descendre</button>
+              <button type="button" disabled={busy||transfer!==null||index===0} aria-label={'Monter '+identity} onClick={()=>void move(node,-1)}>Monter</button>
+              <button type="button" disabled={busy||transfer!==null||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}>Descendre</button>
+              {destinationsFor(node).length>0&&<button type="button" disabled={busy||Boolean(editor)||transfer!==null}
+                ref={button=>{if(button)transferButtons.current.set(node.id,button);else transferButtons.current.delete(node.id);}}
+                aria-label={'Déplacer '+node.name+' dans ce cours'}
+                onClick={()=>{setTransfer(node.id);setError('');setNotice('');}}>Déplacer</button>}
             </div>
           </div>
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
@@ -151,7 +183,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
           </>}
           {child&&<>
             {tree(node.id)}
-            <button type="button" disabled={busy||Boolean(editor)} onClick={()=>begin(child,node.id,identity)}>Ajouter {indefinite(child)}</button>
+            <button type="button" disabled={busy||Boolean(editor)||transfer!==null} onClick={()=>begin(child,node.id,identity)}>Ajouter {indefinite(child)}</button>
             {form(node.id)}
           </>}
         </li>;
@@ -160,14 +192,18 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   }
 
   return <section className="domains-structure" aria-labelledby={id+'heading'}>
-    <h5 id={id+'heading'}>Structure du cours « {courseName} »</h5>
+    <h5 id={id+'heading'} ref={heading} tabIndex={-1}>Structure du cours « {courseName} »</h5>
     {loading&&<p role="status">Chargement de la structure…</p>}
     {loadError&&<><p role="alert" className="domains-error">{loadError}</p>
-      <button type="button" disabled={busy} onClick={()=>{setLoading(true);setLoadError('');setError('');setReload(n=>n+1);}}>Recharger la structure</button></>}
+      <button type="button" disabled={busy} onClick={refreshStructure}>Recharger la structure</button></>}
     {!loading&&!loadError&&<>
       {orderedChildren(nodes,courseId).length===0&&<p>Aucun module pour le moment.</p>}
+      {transferSource&&<StructureTransferDraft key={transferSource.id} id={id+'transfer'} domainId={domainId} courseId={courseId}
+        source={transferSource} destinations={destinationsFor(transferSource)} onCancel={finishTransfer}
+        onSaved={next=>{setNodes(current=>preserveNewerNodeEdits(current,next));finishTransfer();setNotice('Déplacement enregistré.');}}
+        onStale={()=>{finishTransfer();refreshStructure();setNotice('La structure a changé ailleurs. Prépare un nouvel aperçu après le rechargement.');}}/>}
       {tree(courseId)}
-      <button type="button" disabled={busy||Boolean(editor)} onClick={()=>begin('module',courseId,courseName)}>Ajouter un module</button>
+      <button type="button" disabled={busy||Boolean(editor)||transfer!==null} onClick={()=>begin('module',courseId,courseName)}>Ajouter un module</button>
       {form(courseId)}
     </>}
     {notice&&<p role="status">{notice}</p>}
