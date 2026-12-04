@@ -130,11 +130,9 @@ try{
   ]);
 
   await request(analysisPath(other),200,{});
-  await page.getByRole('link',{name:'Retour aux sources',exact:true}).click();
   await page.getByRole('link',{name:/Source de vérification 2/}).click();
   await open.click();
   await comment.fill('Brouillon réservé à la seconde source.');
-  await page.getByRole('link',{name:'Retour aux sources',exact:true}).click();
   await page.getByRole('link',{name:/Source de vérification 1/}).click();
   await open.click();
   await expect(comment).toBeEmpty();
