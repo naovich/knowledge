@@ -9,10 +9,10 @@ type Reason=keyof typeof reasons;
 type Draft={version:string;reason:Reason|'';comment:string;stale?:'summary'|'preparation'};
 type Receipt={id:string;reason:Reason;createdAt:string;status:'recorded_locally'};
 
-export function SummaryFeedback({endpoint,version,disabled,refresh,reloadPreparation}:{
-  endpoint:string;version?:string;disabled:boolean;refresh:()=>void;reloadPreparation?:()=>void;
+export function SummaryFeedback({endpoint,version,disabled,refresh,reloadPreparation,subject='summary'}:{
+  endpoint:string;version?:string;disabled:boolean;refresh:()=>void;reloadPreparation?:()=>void;subject?:'summary'|'analysis';
 }){
-  const prefix=useId();
+  const prefix=useId(),analysis=subject==='analysis';
   const [draft,setDraft]=useState<Draft|null>(null),[receipt,setReceipt]=useState<{version:string;data:Receipt}|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const pending=useRef<AbortController|null>(null);
@@ -45,7 +45,7 @@ export function SummaryFeedback({endpoint,version,disabled,refresh,reloadPrepara
       const code=cause instanceof DomainApiError?cause.code:'';
       if(reloadPreparation&&['STALE_BOOK_VERSION','BOOK_SEGMENT_NOT_FOUND'].includes(code)){
         setDraft({...draft,stale:'preparation'});
-      }else if(['STALE_SUMMARY_VERSION','SUMMARY_NOT_FOUND','SOURCE_NOT_FOUND'].includes(code)){
+      }else if(['STALE_SUMMARY_VERSION','SUMMARY_NOT_FOUND','STALE_CONCEPT_FEEDBACK_VERSION','CONCEPT_ANALYSIS_NOT_FOUND','SOURCE_NOT_FOUND'].includes(code)){
         setDraft({...draft,stale:'summary'});
       }else setError(code==='SUMMARY_SOURCE_BUSY'
         ?'La source est en cours de préparation ou de modification. Ton brouillon est conservé ; réessaie quand elle sera prête.'
@@ -58,13 +58,13 @@ export function SummaryFeedback({endpoint,version,disabled,refresh,reloadPrepara
 
   if(!version&&!draft)return null;
   return <section className="summary-feedback" aria-labelledby={prefix+'heading'}>
-    <h4 id={prefix+'heading'}>Signalement local du résumé</h4>
-    <p id={prefix+'local'}>Le signalement reste dans cette application. Il n’est transmis ni au fournisseur d’IA ni à une équipe de modération.</p>
+    <h4 id={prefix+'heading'}>{analysis?'Signalement local de l’analyse':'Signalement local du résumé'}</h4>
+    <p id={prefix+'local'}>{analysis&&'Le signalement concerne toute la liste affichée, pas une notion individuelle. '}Le signalement reste dans cette application. Il n’est transmis ni au fournisseur d’IA ni à une équipe de modération.</p>
     {currentReceipt&&<p role="status">Signalement enregistré localement.</p>}
     {!draft&&version&&receipt?.version!==version&&<button ref={opener} className="secondary" type="button" disabled={disabled}
-      onClick={()=>{setReceipt(null);setDraft({version,reason:'',comment:''});}}>Signaler ce résumé</button>}
-    {draft&&<form className="summary-form" aria-label="Signalement du résumé" aria-describedby={prefix+'local'} onSubmit={event=>void submit(event)}>
-      {obsolete&&<p role="alert">Ce brouillon concerne un résumé qui n’est plus disponible dans cette version. Ce brouillon ne sera pas associé à un autre résultat. Si une tentative précédente a été interrompue, son enregistrement n’a pas pu être confirmé.</p>}
+      onClick={()=>{setReceipt(null);setDraft({version,reason:'',comment:''});}}>{analysis?'Signaler cette analyse':'Signaler ce résumé'}</button>}
+    {draft&&<form className="summary-form" aria-label={analysis?'Signalement de l’analyse':'Signalement du résumé'} aria-describedby={prefix+'local'} onSubmit={event=>void submit(event)}>
+      {obsolete&&<p role="alert">Ce brouillon concerne {analysis?'une analyse':'un résumé'} qui n’est plus disponible dans cette version. Ce brouillon ne sera pas associé à un autre résultat. Si une tentative précédente a été interrompue, son enregistrement n’a pas pu être confirmé.</p>}
       <label htmlFor={prefix+'reason'}>Motif</label>
       <select id={prefix+'reason'} ref={reasonField} value={draft.reason} required disabled={obsolete||busy||disabled}
         onChange={event=>{setDraft({...draft,reason:event.currentTarget.value as Reason|''});setError('');}}>
@@ -82,7 +82,7 @@ export function SummaryFeedback({endpoint,version,disabled,refresh,reloadPrepara
         disabled={disabled||busy||!draft.reason||(draft.reason==='other'&&!draft.comment.trim())}>
         {busy?'Enregistrement…':'Enregistrer le signalement'}
       </button>}
-      {draft.stale==='summary'&&version===draft.version&&<button className="secondary" type="button" disabled={busy||disabled} onClick={refresh}>Actualiser le résumé</button>}
+      {draft.stale==='summary'&&version===draft.version&&<button className="secondary" type="button" disabled={busy||disabled} onClick={refresh}>{analysis?'Actualiser l’analyse':'Actualiser le résumé'}</button>}
       {draft.stale==='preparation'&&reloadPreparation&&<>
         {draft.comment&&<p>Copie le commentaire si tu souhaites le conserver avant de recharger le passage.</p>}
         <button className="secondary" type="button" disabled={busy||disabled} onClick={reloadPreparation}>Recharger le passage</button>

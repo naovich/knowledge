@@ -1,7 +1,8 @@
 import {useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react';
 import {sourceOriginal,type Source,type DocumentBlock} from '../api';
 import {formatMediaTime,isMediaKind,validMediaTime} from '../media-model';
-import {analyzeCandidates,readCandidates,type Candidate,type Citation,type ConceptState} from './concept-model';
+import {analyzeCandidates,conceptFeedbackPath,readCandidates,type Candidate,type Citation,type ConceptState} from './concept-model';
+import {SummaryFeedback} from '../summaries/SummaryFeedback';
 import './concepts.css';
 
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les notions candidates. Réessaie.';
@@ -11,8 +12,8 @@ const blockAnchor=(id:string)=>'source-block-'+encodeURIComponent(id);
 export function ConceptCandidatesPanel({source}:{source:Source}){
   const prefix=useId();
   const {id,prepared}=source;
-  const [loaded,setLoaded]=useState<{data:ConceptState;prepared:Source['prepared']}|null>(null);
-  const state=loaded?.prepared===prepared?loaded?.data:null;
+  const [loaded,setLoaded]=useState<{data:ConceptState;sourceId:string;prepared:Source['prepared']}|null>(null);
+  const state=loaded?.sourceId===id&&loaded.prepared===prepared?loaded.data:null;
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[revision,setRevision]=useState(0),[allowProvider,setAllowProvider]=useState(false);
   const job=useRef<AbortController|null>(null);
   const blocks=useMemo(()=>new Map((prepared?.blocks??[]).map(block=>[block.blockId,block])),[prepared]);
@@ -21,7 +22,7 @@ export function ConceptCandidatesPanel({source}:{source:Source}){
     job.current?.abort();job.current=null;
     setLoaded(null);setBusy(false);setError('');setAllowProvider(false);
     void readCandidates(id,request.signal).then(result=>{
-      if(!request.signal.aborted)setLoaded({data:result,prepared});
+      if(!request.signal.aborted)setLoaded({data:result,sourceId:id,prepared});
     }).catch(cause=>{if(!request.signal.aborted)setError(failure(cause));});
     return ()=>{request.abort();job.current?.abort();};
   },[id,prepared,revision]);
@@ -33,12 +34,15 @@ export function ConceptCandidatesPanel({source}:{source:Source}){
     setError('');setBusy(true);setAllowProvider(false);
     try{
       const data=await analyzeCandidates(id,controller.signal);
-      if(!controller.signal.aborted)setLoaded({data,prepared});
+      if(!controller.signal.aborted)setLoaded({data,sourceId:id,prepared});
     }catch(cause){if(!controller.signal.aborted)setError(failure(cause));}
     finally{if(job.current===controller){job.current=null;if(!controller.signal.aborted)setBusy(false);}}
   }
 
   const analysis=state?.analysis;
+  const feedbackVersion=analysis&&analysis.status!=='empty'&&analysis.candidates.length>0&&/^[a-f0-9]{64}$/.test(analysis.feedbackVersion??'')
+    ?analysis.feedbackVersion:undefined;
+  const feedbackEndpoint=conceptFeedbackPath(id);
   return <section className="source-concepts" aria-labelledby={prefix+'heading'} aria-busy={busy}>
     <h3 id={prefix+'heading'}>Notions candidates de la source (S2)</h3>
     <p>Ce sont des propositions non contextualisées. S3 n’a pas évalué leur importance ni leur proximité avec les connaissances existantes. Aucune notion n’est créée dans la bibliothèque.</p>
@@ -76,6 +80,8 @@ export function ConceptCandidatesPanel({source}:{source:Source}){
         {analysis.flags.map((flag,index)=><li key={index}>{flag}</li>)}
       </ul>}
     </div>}
+    <SummaryFeedback key={feedbackEndpoint} endpoint={feedbackEndpoint} version={feedbackVersion} disabled={busy}
+      subject="analysis" refresh={()=>setRevision(n=>n+1)}/>
   </section>;
 }
 
