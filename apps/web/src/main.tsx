@@ -4,6 +4,8 @@ import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProv
 import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {SourceAttachmentsPanel} from './source-attachments/Panels';
 import {WorkspacePage} from './workspace/WorkspacePage';
+import {LibraryTreePage} from './library-tree/LibraryTreePage';
+import {readScope,scopeQuery} from './library-tree/tree-model';
 import {DomainsPage} from './domains';
 import {mapSearch,RelationMap} from './maps/RelationMap';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
@@ -62,7 +64,7 @@ function RootShell(){
     <header className="appbar">
       <div className="appbar-inner">
         <Link to="/sources" search={query('')} className="brand"><span className="brand-icon"><Icon kind="book"/></span><span>Knowledge</span></Link>
-        <nav className="top-label workspace-nav" aria-label="Bibliothèque"><Link to="/domains">Domaines</Link><Link to="/sources" search={query('')}>Sources</Link><Link to="/workspace">Mon espace</Link></nav>
+        <nav className="top-label workspace-nav" aria-label="Bibliothèque"><Link to="/domains">Domaines</Link><Link to="/sources" search={query('')}>Sources</Link><Link to="/workspace">Mon espace</Link><Link className="library-tree-nav" to="/library-tree" search={{}}>Arbre</Link></nav>
       </div>
     </header>
     <main id="contenu" tabIndex={-1} className="shell"><Outlet/></main>
@@ -82,6 +84,11 @@ const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',compone
 const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',component:SourceDetail});
 const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',component:DomainsPage});
 const workspaceRoute=createRoute({getParentRoute:()=>rootRoute,path:'/workspace',component:WorkspacePage});
+const libraryTreeRoute=createRoute({getParentRoute:()=>rootRoute,path:'/library-tree',validateSearch:readScope,component:LibraryTree});
+function LibraryTree(){
+  const scope=libraryTreeRoute.useSearch();
+  return <LibraryTreePage key={scopeQuery(scope)} scope={scope}/>;
+}
 const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',component:LinkedNotion});
 function LinkedNotion(){
   const params=linkedNotionRoute.useParams();
@@ -89,7 +96,7 @@ function LinkedNotion(){
 }
 const relationMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/notion-map',validateSearch:mapSearch,component:RelationMapScreen});
 function RelationMapScreen(){return <RelationMap scope={relationMapRoute.useSearch()}/>;}
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,workspaceRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,libraryTreeRoute,workspaceRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});
