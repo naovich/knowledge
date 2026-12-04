@@ -179,6 +179,10 @@ export async function makeBookStore(dataDir: string, sources: Pick<SourceStore,'
       const {source,projection}=await load(id);
       return {book:view(source,projection,await progress(id,projection.version))};
     },
+    async manualStudyProjection(id:string){
+      const {projection}=await load(id);
+      return {version:projection.version,segments:projection.slices.map(({segment})=>segment.id)};
+    },
     async notionOrigin(id:string,segmentId:string,version:string):Promise<BookOrigin>{
       const {source,projection}=await load(id);
       if(projection.version!==version)throw stale();
