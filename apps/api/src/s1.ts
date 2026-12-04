@@ -50,16 +50,17 @@ export function projectPrepared(raw: unknown, kind: 'pdf' | 'text' = 'pdf'): Pre
     if (!block || typeof block.blockId !== 'string' || !/^b\d{4,}$/.test(block.blockId) || ids.has(block.blockId))
       return [];
     ids.add(block.blockId);
-    const text = fullText && range && integer(range.start) && integer(range.end) &&
+    const verifiedRange = fullText && range && integer(range.start) && integer(range.end) &&
       range.start >= 0 && range.end > range.start && range.end <= fullText.length
-      ? fullText.slice(range.start, range.end).trim() : '';
+      ? { start: range.start, end: range.end } : undefined;
+    const text = verifiedRange ? fullText!.slice(verifiedRange.start, verifiedRange.end).trim() : '';
     const sourceRef = ref(block.sourceRef);
     normalizedSize += Buffer.byteLength(text);
     if (normalizedSize > normalizedLimit) throw new Error('Extrait S1 trop volumineux.');
     return [{
       blockId: block.blockId, text, ...(sourceRef ? { sourceRef } : {}),
-      ...(kind === 'text' && range.unit === 'character' && range.format === 'plain'
-        ? { fullTextRange: { start: range.start, end: range.end, unit: 'character' as const, format: 'plain' as const } }
+      ...(kind === 'text' && verifiedRange && range?.unit === 'character' && range.format === 'plain'
+        ? { fullTextRange: { ...verifiedRange, unit: 'character' as const, format: 'plain' as const } }
         : {}),
     }];
   });
