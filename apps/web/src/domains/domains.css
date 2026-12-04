@@ -57,3 +57,6 @@
 .tag-filter select { max-width:100%; min-width:0; }
 .tag-filter li { padding:.65rem; border:1px solid currentColor; border-radius:.4rem; overflow-wrap:anywhere; }
 .tag-usage { margin:.25rem 0 0; }
+.tag-merge { margin-block:.8rem; }
+.tag-merge-sources { display:grid; gap:.3rem; padding:.45rem; }
+.domains-page .tag-merge input[type='checkbox'] { width:auto; }

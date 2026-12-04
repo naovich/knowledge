@@ -1,3 +1,4 @@
+import {TagMergePanel} from './TagMergePanel';
 import {TagFilter,usageCount} from './TagFilter';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {listCourses,type Course} from './course-model';
@@ -132,7 +133,8 @@ export function TagLibrary({domains}:{domains:Domain[]}){
       {!tags&&!error&&<p role="status">Chargement des tags…</p>}
       {error&&!creating&&!selected&&!confirm&&<p role="alert" className="domains-error">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
-      {tags&&<TagFilter tags={tags} usage={usage} names={names} serial={reload}/>}
+      {tags&&<><TagFilter tags={tags} usage={usage} names={names} serial={reload}/>
+        <TagMergePanel tags={tags} names={names} onMerged={publish}/></>}
       {tags?.length===0&&<p>Aucun tag pour le moment.</p>}
       {!!tags?.length&&<ul className="domains-list" aria-label="Tags existants">{tags.map(tag=><li key={tag.id} className="tag-library-item">
         <div><TagName tag={tag} names={names}/>

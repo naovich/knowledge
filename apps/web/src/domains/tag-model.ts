@@ -72,5 +72,19 @@ export function tagCatalog(signal:AbortSignal){
   return domainRequest<TagCatalog>('/api/tags',signal);
 }
 export function tagContents(id:string,signal:AbortSignal){
-  return domainRequest<{tag:Tag;contents:TagContent[]}>('/api/tags/'+encodeURIComponent(id)+'/contents',signal);
+  return domainRequest<TagContents>('/api/tags/'+encodeURIComponent(id)+'/contents',signal);
+}
+
+export type TagMergeInput={targetId:string;sourceIds:string[];targetLabel?:string};
+export type TagMerge={id:string;target:Tag;sources:Tag[];createdAt:string;affectedCount:number;duplicateCount:number};
+export type TagMergePreview=Omit<TagMerge,'id'|'createdAt'>&{targetLabel:string;contents:TagContent[];token:string};
+export type TagContents={tag:Tag;contents:TagContent[];mergedFrom?:{id:string;label:string}};
+export async function previewTagMerge(input:TagMergeInput,signal:AbortSignal){
+  return (await domainRequest<{preview:TagMergePreview}>('/api/tags/merge/preview',signal,'POST',input)).preview;
+}
+export function applyTagMerge(input:TagMergeInput,token:string,signal:AbortSignal){
+  return domainRequest<{tag:Tag;merge:TagMerge}>('/api/tags/merge',signal,'POST',{...input,token,confirm:true});
+}
+export async function listTagMerges(signal:AbortSignal){
+  return (await domainRequest<{merges:TagMerge[]}>('/api/tags/merges',signal)).merges;
 }
