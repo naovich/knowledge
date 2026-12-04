@@ -1,0 +1,16 @@
+.domains-page { display: grid; gap: 1rem; width: min(100%, 72rem); margin-inline: auto; }
+.domains-page .domains-header { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.domains-page .domains-list { list-style: none; padding: 0; display: grid; gap: 1rem; margin: 0; }
+.domains-page .domains-card { padding: 1rem; border: 1px solid currentColor; border-radius: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.domains-page .domains-card > h2 { margin-top: 0; }
+.domains-page .domains-form:not([hidden]) { display: grid; max-width: 42rem; gap: .45rem; margin-block: .75rem; }
+.domains-page .domains-form > label { font-weight: 600; }
+.domains-page .domains-form > label:not(:first-child) { margin-top: .35rem; }
+.domains-page .domains-form > label > span { font-weight: 400; }
+.domains-page .domains-form input,.domains-page .domains-form textarea { width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid currentColor; border-radius: .4rem; font: inherit; color: CanvasText; background: Canvas; }
+.domains-page .domains-form textarea { resize: vertical; }
+.domains-page .domains-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+.domains-page button { min-height: 2.5rem; padding: .45rem .8rem; }
+.domains-page :is(button,input,textarea):focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
+.domains-page .domains-error { font-weight: 600; }
+.domains-page .domains-conflict { border: 2px solid currentColor; padding: .75rem; border-radius: .5rem; }
