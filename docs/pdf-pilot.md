@@ -41,3 +41,18 @@ le port S2 si nécessaire). Sans `KNOWLEDGE_S2_PORT`, la génération est désac
 Le résultat de test est explicitement indiqué comme simulé. Le mode `llm`,
 si tu le configures, ne doit être utilisé que pour les textes que le fournisseur
 configuré est autorisé à traiter. Le fichier original n’est pas envoyé à S2.
+
+## Sources locales supplémentaires
+
+- Word : `.docx` avec Pandoc côté S1 ; pour un ancien `.doc`, le convertir d’abord en DOCX.
+- Audio et vidéo : WAV PCM et MP4 autonome avec piste vidéo, 25 Mio au maximum.
+  Le format doit pouvoir être transcrit par les outils natifs de S1 (FFmpeg et
+  Whisper local). Les repères ne sont affichés que si S1 peut les fournir.
+- Images : PNG ou JPEG, 8 Mio et 16 mégapixels au maximum (8 192 pixels par
+  côté). Tesseract côté S1 reconnaît le texte ; il n’interprète pas un schéma.
+  Sans sortie OCR, l’image originale reste consultable.
+
+Les tests emploient uniquement des fichiers fictifs et une instance jetable.
+Pour vérifier l’OCR réel sur macOS si Tesseract ne parvient pas à ouvrir un
+fichier de travail, utiliser un répertoire temporaire dont le chemin est
+canonique lors du lancement de S1.
