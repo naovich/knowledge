@@ -81,7 +81,7 @@ const refreshContext=createContext<()=>void>(()=>{});
 function Sources(){
   const {context}=sourcesRoute.useSearch();
   const scope=context??'';
-  const [inventory,setInventory]=useState<Load<Source[]>>({state:'loading'});
+  const [inventory,setInventory]=useState<Load<{sources:Source[];unavailableCount:number}>>({state:'loading'});
   const [revision,setRevision]=useState(0);
   const refresh=()=>setRevision(value=>value+1);
   const active=useRef(scope);
@@ -115,13 +115,14 @@ function Sources(){
         <ImportForm key={scope} scope={scope} onImported={afterImport}/>
         <section className="panel library-panel" aria-labelledby="liste-titre" aria-busy={inventory.state==='loading'}>
           <div className="split"><div><p className="section-kicker">Documents</p><h2 id="liste-titre">Sources importées</h2></div>
-            {inventory.state==='ready'&&<span className="count" aria-label={inventory.value.length+' sources'}>{inventory.value.length}</span>}
+            {inventory.state==='ready'&&<span className="count" aria-label={inventory.value.sources.length+' sources'}>{inventory.value.sources.length}</span>}
           </div>
           <ContextFilter key={scope} scope={scope} onApply={changeContext}/>
           {inventory.state==='loading'&&<Loading>Chargement des sources…</Loading>}
           {inventory.state==='error'&&<ErrorNotice retry={refresh}>{inventory.message}</ErrorNotice>}
-          {inventory.state==='ready'&&(inventory.value.length
-            ?<ul className="documents">{inventory.value.map(source=><li key={source.id}>
+          {inventory.state==='ready'&&inventory.value.unavailableCount>0&&<p className="notice" role="status">Données locales illisibles pour {inventory.value.unavailableCount} source(s). Les autres sources restent disponibles.</p>}
+          {inventory.state==='ready'&&(inventory.value.sources.length
+            ?<ul className="documents">{inventory.value.sources.map(source=><li key={source.id}>
               <Link to="/sources/$sourceId" params={{sourceId:source.id}} search={query(scope)} className="document-link" activeProps={{'aria-current':'page'}}>
                 <span className="file-icon"><Icon kind="file"/></span>
                 <span className="source-list-text"><strong>{source.filename}</strong><small><ContextLabel value={source.context}/></small></span>

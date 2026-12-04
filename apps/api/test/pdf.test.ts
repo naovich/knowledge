@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -216,4 +216,24 @@ test('round trip on an actual S1 native HTTP server', { skip: !nativePort }, asy
     await close(api);
     await rm(root, { recursive: true, force: true });
   }
+});
+
+
+test('isolates corrupt source metadata without hiding readable sources', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'knowledge-api-corruption-'));
+  const api = await makeApi({ dataDir: root, s1Port: 1, webPort: 5173, s1TimeoutMs: 200 });
+  try {
+    const port = await listen(api);
+    const imported = await fetch(url(port), { method: 'POST', body: upload('Test isolé') });
+    assert.equal(imported.status, 201);
+    const { source } = await imported.json() as { source: Source };
+    const badId = '00000000-0000-0000-0000-000000000001';
+    await mkdir(join(root, badId), { mode: 0o700 });
+    await writeFile(join(root, badId, 'source.json'), '{invalid', { mode: 0o600 });
+    const listing = await fetch(url(port));
+    assert.equal(listing.status, 200);
+    assert.deepEqual(await listing.json(), { sources: [source], unavailableCount: 1 });
+    const detail = await fetch(url(port, '/api/sources/' + badId));
+    assert.equal(detail.status, 422);
+  } finally { await close(api); await rm(root,{recursive:true,force:true}); }
 });

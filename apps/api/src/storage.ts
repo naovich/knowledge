@@ -7,6 +7,7 @@ import { ApiError, type Source } from './model.ts';
 
 export const sourceIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const missing = () => new ApiError(404, 'SOURCE_NOT_FOUND', 'Ce PDF n’existe pas.');
+const corrupt = () => new ApiError(422, 'SOURCE_UNREADABLE', 'Les données locales de cette source sont illisibles.');
 const isMissing = (error: unknown) =>
   typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
 
@@ -23,9 +24,18 @@ export async function makeSourceStore(root: string) {
 
   async function get(id: string): Promise<Source> {
     try {
-      return JSON.parse(await readFile(join(sourceDir(id), 'source.json'), 'utf8')) as Source;
+      const source: unknown = JSON.parse(await readFile(join(sourceDir(id), 'source.json'), 'utf8'));
+      if (!source || typeof source !== 'object' || Array.isArray(source)) throw corrupt();
+      const entry = source as Partial<Source>;
+      if (entry.id !== id || typeof entry.createdAt !== 'string' || !Number.isFinite(Date.parse(entry.createdAt)) ||
+        typeof entry.filename !== 'string' || typeof entry.context !== 'string' ||
+        !['ready','partial','empty','error'].includes(entry.status ?? '') ||
+        (entry.prepared !== null && (!entry.prepared || typeof entry.prepared !== 'object' || Array.isArray(entry.prepared))))
+        throw corrupt();
+      return entry as Source;
     } catch (error) {
       if (isMissing(error)) throw missing();
+      if (error instanceof SyntaxError) throw corrupt();
       throw error;
     }
   }
@@ -34,8 +44,15 @@ export async function makeSourceStore(root: string) {
     get,
     async list() {
       const dirs = await readdir(root, { withFileTypes: true });
-      const sources = await Promise.all(dirs.filter(d => d.isDirectory() && sourceIdPattern.test(d.name)).map(d => get(d.name)));
-      return sources.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+      const sources: Source[] = [];
+      let unavailableCount = 0;
+      for (const dir of dirs) {
+        if (!dir.isDirectory() || !sourceIdPattern.test(dir.name)) continue;
+        try { sources.push(await get(dir.name)); }
+        catch { unavailableCount++; }
+      }
+      sources.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+      return { sources, unavailableCount };
     },
     async create(filename: string, context: string, bytes: Uint8Array): Promise<Source> {
       const source: Source = {
