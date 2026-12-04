@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeApi } from '../apps/api/src/server.ts';
 import { makeS1Stub } from '../tests/fixtures/s1-stub.mjs';
 import { makeS2Stub } from '../tests/fixtures/s2-stub.mjs';
+import { allocateLoopbackPort } from '../tests/fixtures/loopback-port.mjs';
 
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const require=createRequire(pathToFileURL(join(project,'apps/web/package.json')));
@@ -45,7 +46,7 @@ try{
  web=await createVite({
    root:join(project,'apps/web'),
    configFile:join(project,'apps/web/vite.config.ts'),
-   server:{host,port:port(process.env.KNOWLEDGE_TEST_WEB_PORT,0),strictPort:true,
+   server:{host,port:port(process.env.KNOWLEDGE_TEST_WEB_PORT,0)||await allocateLoopbackPort(),strictPort:true,
      proxy:{'/api':{target:'http://'+host+':'+apiPort,changeOrigin:true}}},
  });
  await web.listen();
