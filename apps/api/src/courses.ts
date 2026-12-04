@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import type { DomainCourseReadBudget } from './domains.ts';
 import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
 
@@ -96,37 +98,38 @@ async function ensurePrivateDir(directory: string) {
 }
 
 /** requireDomain resolves with the existing domain (e.g. domains.get) or throws DOMAIN_NOT_FOUND. */
-export async function makeCourseStore(dataDir: string, requireDomain: (domainId: string) => Promise<unknown>, structuralClock?: Pick<LibraryStructuralClock, 'withWrite'>) {
+export async function makeCourseStore(dataDir: string, requireDomain: (domainId: string, budget?: DomainCourseReadBudget) => Promise<unknown>, structuralClock?: Pick<LibraryStructuralClock, 'withWrite'>) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'courses');
   await ensurePrivateDir(dir);
 
-  async function requireScope(domainId: string) {
+  async function requireScope(domainId: string, budget?: DomainCourseReadBudget) {
     if (!idPattern.test(domainId)) throw missing();
-    await requireDomain(domainId);
+    await requireDomain(domainId, budget);
     return join(dir, domainId + '.json');
   }
 
-  async function read(snapshot: string, domainId: string): Promise<Course[]> {
+  async function read(snapshot: string, domainId: string, budget?: DomainCourseReadBudget): Promise<Course[]> {
+    let file: FileHandle;
     try {
-      const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW);
-      try {
-        const stat = await file.stat();
-        if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
-          throw new Error('Le fichier des cours Knowledge doit être privé.');
-        const value: unknown = JSON.parse(await file.readFile('utf8'));
-        if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.courses) ||
-          !value.courses.every(course => isCourse(course, domainId)) ||
-          new Set(value.courses.map(course => course.id)).size !== value.courses.length ||
-          new Set(value.courses.map(course => nameKey(course.name))).size !== value.courses.length)
-          throw new Error('Le fichier des cours Knowledge est invalide.');
-        return value.courses.map(course => ({ ...course, revision: course.revision ?? 1 }));
-      } finally {
-        await file.close();
-      }
+      file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW | (budget ? constants.O_NONBLOCK : 0));
     } catch (error) {
       if (isMissing(error)) return [];
       throw error;
+    }
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
+        throw new Error('Le fichier des cours Knowledge doit être privé.');
+      const value: unknown = JSON.parse(budget ? await budget.readUtf8(file) : await file.readFile('utf8'));
+      if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.courses) ||
+        !value.courses.every(course => isCourse(course, domainId)) ||
+        new Set(value.courses.map(course => course.id)).size !== value.courses.length ||
+        new Set(value.courses.map(course => nameKey(course.name))).size !== value.courses.length)
+        throw new Error('Le fichier des cours Knowledge est invalide.');
+      return value.courses.map(course => ({ ...course, revision: course.revision ?? 1 }));
+    } finally {
+      await file.close();
     }
   }
 
@@ -174,11 +177,11 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
   }
 
   return {
-    async list(domainId: string) {
-      return await read(await requireScope(domainId), domainId);
+    async list(domainId: string, budget?: DomainCourseReadBudget) {
+      return await read(await requireScope(domainId, budget), domainId, budget);
     },
-    async get(domainId: string, id: string) {
-      return find(await read(await requireScope(domainId), domainId), id).course;
+    async get(domainId: string, id: string, budget?: DomainCourseReadBudget) {
+      return find(await read(await requireScope(domainId, budget), domainId, budget), id).course;
     },
     async create(domainId: string, input: unknown) {
       return await write(domainId, courses => {

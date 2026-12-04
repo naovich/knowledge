@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
+
+export type DomainCourseReadBudget = { readUtf8(file: FileHandle): Promise<string> };
 
 export type Domain = {
   id: string;
@@ -83,24 +86,25 @@ export async function makeDomainStore(dataDir: string, structuralClock?: Pick<Li
   await ensurePrivateDir(dir);
   const snapshot = join(dir, 'index.json');
 
-  async function list(): Promise<Domain[]> {
+  async function list(budget?: DomainCourseReadBudget): Promise<Domain[]> {
+    let file: FileHandle;
     try {
-      const file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW);
-      try {
-        const stat = await file.stat();
-        if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
-          throw new Error('Le fichier des domaines Knowledge doit être privé.');
-        const value: unknown = JSON.parse(await file.readFile('utf8'));
-        if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.domains) ||
-          !value.domains.every(isDomain) || new Set(value.domains.map(domain => domain.id)).size !== value.domains.length)
-          throw new Error('Le fichier des domaines Knowledge est invalide.');
-        return value.domains;
-      } finally {
-        await file.close();
-      }
+      file = await open(snapshot, constants.O_RDONLY | constants.O_NOFOLLOW | (budget ? constants.O_NONBLOCK : 0));
     } catch (error) {
       if (isMissing(error)) return [];
       throw error;
+    }
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
+        throw new Error('Le fichier des domaines Knowledge doit être privé.');
+      const value: unknown = JSON.parse(budget ? await budget.readUtf8(file) : await file.readFile('utf8'));
+      if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.domains) ||
+        !value.domains.every(isDomain) || new Set(value.domains.map(domain => domain.id)).size !== value.domains.length)
+        throw new Error('Le fichier des domaines Knowledge est invalide.');
+      return value.domains;
+    } finally {
+      await file.close();
     }
   }
 
@@ -152,9 +156,9 @@ export async function makeDomainStore(dataDir: string, structuralClock?: Pick<Li
 
   return {
     list,
-    async get(id: string) {
+    async get(id: string, budget?: DomainCourseReadBudget) {
       if (!domainId.test(id)) throw missing();
-      return get(await list(), id).domain;
+      return get(await list(budget), id).domain;
     },
     async create(input: unknown) {
       const { fields, confirmDuplicate } = readFields(input, false);
