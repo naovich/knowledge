@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash,randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -23,8 +23,8 @@ export type AttachmentTarget = AttachmentTargetRef & {
 };
 type PassageRef = { blockId?: string; page?: number };
 type Descriptor = { id: string; role: AttachmentRole; reference?: PassageRef; createdAt: string };
-type StoredAttachment = Descriptor & { sourceId: string; target: AttachmentTargetRef };
-export type SourceAttachment = Descriptor & { source: Pick<Source, 'id' | 'filename' | 'title' | 'kind'>; target: AttachmentTarget };
+type StoredAttachment = Descriptor & { sourceId: string; target: AttachmentTargetRef; fingerprint?:string };
+export type SourceAttachment = Descriptor & { referenceStale?:true; source: Pick<Source, 'id' | 'filename' | 'title' | 'kind'>; target: AttachmentTarget };
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const uuid = (value: unknown): value is string => typeof value === 'string' && idPattern.test(value);
@@ -43,6 +43,11 @@ const corrupt = () => new ApiError(422, 'SOURCE_ATTACHMENTS_UNREADABLE', 'Les ra
 const tooLarge = () => new ApiError(413, 'ATTACHMENT_BODY_TOO_LARGE', 'Les informations de rattachement dépassent la taille maximale.');
 const bodyLimit = 8 * 1024;
 const snapshotLimit = 32 * 1024 * 1024;
+const fingerprintPattern=/^[a-f0-9]{64}$/;
+// Keep proof work bounded independently of the visible source/target attachment count.
+const maxPreparedSources=8,maxUniquePassages=64;
+const isPdf=(source:Source)=>source.kind===undefined||source.kind==='pdf';
+const emptyProofs=()=>new Map<string,PassageRef>();
 const writes = new Map<string, Promise<void>>();
 const enoent = (error: unknown) => record(error) && error.code === 'ENOENT';
 
@@ -62,9 +67,10 @@ const attachmentKey = (link: Pick<StoredAttachment, 'sourceId' | 'target' | 'rol
   link.sourceId + '/' + targetKey(link.target) + '/' + link.role;
 
 function isStored(value: unknown): value is StoredAttachment {
-  return record(value) && keys(value, ['id', 'sourceId', 'target', 'role', 'reference', 'createdAt']) &&
+  return record(value) && keys(value, ['id', 'sourceId', 'target', 'role', 'reference', 'fingerprint','createdAt']) &&
     uuid(value.id) && uuid(value.sourceId) && isTarget(value.target) && known(attachmentRoles, value.role) &&
     (value.reference === undefined || isPassage(value.reference)) &&
+    (value.fingerprint===undefined||(value.reference!==undefined&&typeof value.fingerprint==='string'&&fingerprintPattern.test(value.fingerprint))) &&
     typeof value.createdAt === 'string' && Number.isFinite(Date.parse(value.createdAt));
 }
 
@@ -100,29 +106,42 @@ function projectSource(source: Source): SourceAttachment['source'] {
     ...(source.kind !== undefined ? { kind: source.kind } : {}),
   };
 }
-function view(link: StoredAttachment, source: Source, target: AttachmentTarget): SourceAttachment {
+function view(link:StoredAttachment,source:Source,target:AttachmentTarget,proof?:PassageRef):SourceAttachment{
   return {
-    id: link.id, role: link.role, createdAt: link.createdAt,
-    ...(link.reference ? { reference: link.reference } : {}),
-    source: projectSource(source), target,
+    id:link.id,role:link.role,createdAt:link.createdAt,
+    ...(proof?{reference:proof}:link.reference?{referenceStale:true as const}:{}),
+    source:projectSource(source),target,
   };
 }
-
-function resolvePassage(source: Source, reference: PassageRef): PassageRef {
-  const prepared = source.prepared;
-  if (!prepared) throw invalidRef();
-  if (reference.blockId) {
-    const matched = prepared.blocks?.find(entry => entry.blockId === reference.blockId);
-    if (!matched) throw invalidRef();
-    const page = matched.sourceRef?.page;
-    if (reference.page !== undefined && reference.page !== page) throw invalidRef();
-    return { blockId: matched.blockId, ...(page !== undefined ? { page } : {}) };
+type PassageProof={reference:PassageRef;fingerprint:string};
+function resolvePassage(source:Source,requested:PassageRef):PassageProof {
+  const prepared=source.prepared;
+  if(!prepared||(source.status!=='ready'&&source.status!=='partial')||(!isPdf(source)&&requested.page!==undefined))throw invalidRef();
+  const hash=createHash('sha256').update('knowledge-source-attachment-passage/v1\0')
+    .update(JSON.stringify([source.id,source.kind??'pdf']));
+  if(requested.blockId){
+    const matched=prepared.blocks?.find(entry=>entry.blockId===requested.blockId);
+    if(!matched||prepared.blocks?.some(entry=>entry!==matched&&entry.blockId===requested.blockId))throw invalidRef();
+    const rawPage=matched.sourceRef?.page;
+    const page=isPdf(source)&&positive(rawPage)?rawPage:undefined;
+    if(requested.page!==undefined&&requested.page!==page)throw invalidRef();
+    hash.update(JSON.stringify(['block',matched.blockId,matched.text,matched.kind??null,
+      matched.sourceRef??null,matched.fullTextRange??null]));
+    return {reference:{blockId:matched.blockId,...(page!==undefined?{page}:{})},fingerprint:hash.digest('hex')};
   }
-  const page = reference.page!;
-  const knownPage = [prepared.blocks, prepared.tableOfContents, prepared.processingLimits]
-    .some(rows => rows?.some(item => item.sourceRef?.page === page));
-  if (!knownPage) throw invalidRef();
-  return { page };
+  const page=requested.page!;
+  if(!isPdf(source)||!positive(page))throw invalidRef();
+  hash.update(JSON.stringify(['page',page]));
+  let found=false;
+  for(const rows of [prepared.blocks,prepared.tableOfContents,prepared.processingLimits]){
+    hash.update('\0');
+    for(const entry of rows??[]){
+      if(entry.sourceRef?.page!==page)continue;
+      found=true;hash.update(JSON.stringify(entry)).update('\0');
+    }
+  }
+  if(!found)throw invalidRef();
+  return {reference:{page},fingerprint:hash.digest('hex')};
 }
 
 export async function makeSourceAttachmentStore(dataDir: string, library: Library) {
@@ -210,6 +229,32 @@ export async function makeSourceAttachmentStore(dataDir: string, library: Librar
     return source;
   }
 
+  async function currentProofs(source:Source,links:readonly StoredAttachment[],budget:{remaining:number}){
+    const proofs=emptyProofs();
+    if(budget.remaining<=0||(source.status!=='ready'&&source.status!=='partial'))return proofs;
+    const eligible=links.filter(link=>link.fingerprint&&link.reference&&(isPdf(source)||link.reference.page===undefined));
+    if(!eligible.length)return proofs;
+    budget.remaining--;
+    let current:Source;
+    try{current=await library.sources.get(source.id);}
+    catch{ return proofs; } // Do not hide a still-present original if preparation is missing or unreadable.
+    if(current.kind!==source.kind||(current.status!=='ready'&&current.status!=='partial'))return proofs;
+    const cache=new Map<string,PassageProof|null>();
+    for(const link of eligible){
+      const key=JSON.stringify([link.reference!.blockId??null,link.reference!.page??null]);
+      if(!cache.has(key)){
+        if(cache.size>=maxUniquePassages)continue;
+        let proof:PassageProof|null=null;
+        try{proof=resolvePassage(current,link.reference!);}
+        catch(error){if(!(error instanceof ApiError)||error.code!=='INVALID_SOURCE_REFERENCE')throw error;}
+        cache.set(key,proof);
+      }
+      const proof=cache.get(key);
+      if(proof&&proof.fingerprint===link.fingerprint)proofs.set(link.id,proof.reference);
+    }
+    return proofs;
+  }
+
   return {
     async candidates(sourceId: string) {
       await availableSource(sourceId);
@@ -229,45 +274,59 @@ export async function makeSourceAttachmentStore(dataDir: string, library: Librar
       }
       return targets;
     },
-    async forSource(sourceId: string) {
-      const source = await availableSource(sourceId);
-      const active: SourceAttachment[] = [];
-      for (const link of await read()) {
-        if (link.sourceId !== sourceId) continue;
-        try { active.push(view(link, source, await resolveTarget(link.target))); }
-        catch (error) { if (!(error instanceof ApiError) || error.status !== 404) throw error; }
+    async forSource(sourceId:string){
+      const source=await availableSource(sourceId);
+      const active:{link:StoredAttachment;target:AttachmentTarget}[]=[];
+      for(const link of await read()){
+        if(link.sourceId!==sourceId)continue;
+        try{active.push({link,target:await resolveTarget(link.target)});}
+        catch(error){if(!(error instanceof ApiError)||error.status!==404)throw error;}
       }
-      return active;
+      const proofs=await currentProofs(source,active.map(item=>item.link),{remaining:maxPreparedSources});
+      return active.map(({link,target})=>view(link,source,target,proofs.get(link.id)));
     },
-    async forTarget(ref: AttachmentTargetRef) {
-      const target = await resolveTarget(ref);
-      const active: SourceAttachment[] = [];
-      const expected = targetKey(ref);
-      for (const link of await read()) {
-        if (targetKey(link.target) !== expected) continue;
-        try { active.push(view(link, await availableSource(link.sourceId), target)); }
-        catch (error) {
-          if (!(error instanceof ApiError) || (error.status !== 404 && error.code !== 'SOURCE_UNREADABLE')) throw error;
+    async forTarget(ref:AttachmentTargetRef){
+      const target=await resolveTarget(ref),expected=targetKey(ref);
+      const links=(await read()).filter(link=>targetKey(link.target)===expected);
+      const bySource=new Map<string,StoredAttachment[]>();
+      for(const link of links){
+        const group=bySource.get(link.sourceId)??[];
+        group.push(link);bySource.set(link.sourceId,group);
+      }
+      const active=new Map<string,{source:Source;proofs:Map<string,PassageRef>}>();
+      const budget={remaining:maxPreparedSources};
+      for(const [id,group] of bySource){
+        try{
+          const source=await availableSource(id);
+          active.set(id,{source,proofs:await currentProofs(source,group,budget)});
+        }catch(error){
+          if(!(error instanceof ApiError)||(error.status!==404&&error.code!=='SOURCE_UNREADABLE'))throw error;
         }
       }
-      return active;
+      return links.flatMap(link=>{
+        const item=active.get(link.sourceId);
+        return item?[view(link,item.source,target,item.proofs.get(link.id))]:[];
+      });
     },
     async create(sourceId: string, input: unknown) {
       if (!record(input) || !keys(input, ['target','role','reference']) || !isTarget(input.target) ||
         !known(attachmentRoles, input.role) || (input.reference !== undefined && !isPassage(input.reference)))
         throw invalid('Choisis un élément cible, un rôle explicite et, si nécessaire, un passage de la source.');
       const { target: ref, role, reference: requested } = input;
-      return await write(async attachments => {
+      const {link,source,target}=await write(async attachments => {
         const source = await availableSource(sourceId);
         const target = await resolveTarget(ref);
         const base = { sourceId, target: ref, role };
         if (attachments.some(item => attachmentKey(item) === attachmentKey(base)))
           throw new ApiError(409, 'DUPLICATE_SOURCE_ATTACHMENT', 'Cette source est déjà rattachée à cet élément avec ce rôle.');
-        const reference = requested === undefined ? undefined : resolvePassage(await library.sources.get(sourceId), requested);
-        const link = { ...base, id:randomUUID(), createdAt:new Date().toISOString(), ...(reference ? { reference } : {}) };
+        if(requested?.page!==undefined&&!isPdf(source))throw invalidRef();
+        const proof=requested===undefined?undefined:resolvePassage(await library.sources.get(sourceId),requested);
+        const link:StoredAttachment={...base,id:randomUUID(),createdAt:new Date().toISOString(),...proof};
         attachments.unshift(link);
-        return view(link, source, target);
+        return {link,source,target};
       });
+      const proofs=await currentProofs(source,[link],{remaining:1});
+      return view(link,source,target,proofs.get(link.id));
     },
   };
 }
