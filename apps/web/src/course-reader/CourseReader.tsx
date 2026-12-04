@@ -131,7 +131,7 @@ export function CourseReader({scope,selection}:{scope:ReaderScope;selection:Read
     const abort=new AbortController();
     setNotions({state:'loading'});
     void listNotions({...stableScope,sectionId},abort.signal)
-      .then(items=>{if(!abort.signal.aborted)setNotions({state:'ready',value:{sectionId,items:[...items].sort((a,b)=>a.createdAt.localeCompare(b.createdAt))}});})
+      .then(items=>{if(!abort.signal.aborted)setNotions({state:'ready',value:{sectionId,items}});})
       .catch(cause=>{if(!abort.signal.aborted)setNotions({state:'error',message:failure(cause)});});
     return ()=>abort.abort();
   },[stableScope,sectionId,reloadSection]);
