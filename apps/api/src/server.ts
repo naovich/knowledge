@@ -158,11 +158,18 @@ export async function makeApi(config: ApiConfig) {
         if (action === 'prepare' && req.method === 'POST') {
           if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
             throw new ApiError(400, 'UNEXPECTED_BODY', 'Relance la préparation sans envoyer de fichier.');
-          sendJson(res, 200, { source: await prepare(await store.get(id!)) });
+          let source: Source;
+          try { source = await store.get(id!); }
+          catch (error) {
+            if (!(error instanceof ApiError) || error.code !== 'SOURCE_UNREADABLE') throw error;
+            // A damaged preparation can be rebuilt if the metadata and the original survive.
+            source = await store.metadata(id!);
+          }
+          sendJson(res, 200, { source: await prepare(source) });
           return;
         }
         if (action === 'original' && req.method === 'GET') {
-          const source = await store.get(id!);
+          const source = await store.metadata(id!);
           const file = await store.file(source.id);
           try {
             const size = (await file.stat()).size;

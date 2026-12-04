@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -96,7 +96,7 @@ test('saves original, sends only PDF/metadata to S1, and returns persisted extra
     await close(api);
     api = await makeApi({ dataDir: root, s1Port, webPort: 5173 });
     port = await listen(api);
-    assert.deepEqual(await (await fetch(url(port))).json(), { sources: [source] });
+    assert.deepEqual(await (await fetch(url(port))).json(), { sources: [{ ...source, prepared: null }] });
     assert.deepEqual(await (await fetch(url(port) + '/' + source.id)).json(), { source });
     const original = await fetch(url(port) + '/' + source.id + '/original');
     assert.equal(original.status, 200);
@@ -120,6 +120,8 @@ test('preserves the original through S1 timeout, partial output, empty output, a
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({
         sourceKind: 'file', fileFormat: 'pdf', fullText: mode === 'empty' ? '' : text,
+        blocks: [{ blockId: 'b0002', sourceRef: { page: 1 } }],
+        tableOfContents: [{ kind: 'page', blockId: 'b0002', sourceRef: { page: 1 } }],
         processingLimits: [{ code: 'UNREADABLE_ZONE', message: 'Avertissement de test', sourceRef: { page: 1 } }],
       }));
     });
@@ -144,10 +146,19 @@ test('preserves the original through S1 timeout, partial output, empty output, a
     assert.equal(retry.source.error, undefined);
     assert.equal(retry.source.prepared?.processingLimits?.[0]?.sourceRef?.page, 1);
 
+    mode = 'timeout';
+    const failed = await (await fetch(detailUrl + '/prepare', { method: 'POST' })).json() as { source: Source };
+    assert.equal(failed.source.status, 'error');
+    assert.match(failed.source.error ?? '', /dernier résultat/);
+    assert.deepEqual(failed.source.prepared, retry.source.prepared);
+    assert.deepEqual(await (await fetch(detailUrl)).json(), failed);
+
     mode = 'empty';
     const empty = await (await fetch(detailUrl + '/prepare', { method: 'POST' })).json() as { source: Source };
     assert.equal(empty.source.status, 'empty');
     assert.equal(empty.source.prepared?.processingLimits?.length, 1);
+    assert.deepEqual(empty.source.prepared?.blocks, [{ blockId: 'b0002', text: '', sourceRef: { page: 1 } }]);
+    assert.deepEqual(empty.source.prepared?.tableOfContents, [{ kind: 'page', blockId: 'b0002', sourceRef: { page: 1 } }]);
     assert.deepEqual(new Uint8Array(await (await fetch(detailUrl + '/original')).arrayBuffer()), bytes);
   } finally {
     await close(api);
@@ -229,11 +240,46 @@ test('isolates corrupt source metadata without hiding readable sources', async (
     const { source } = await imported.json() as { source: Source };
     const badId = '00000000-0000-0000-0000-000000000001';
     await mkdir(join(root, badId), { mode: 0o700 });
-    await writeFile(join(root, badId, 'source.json'), '{invalid', { mode: 0o600 });
+    await writeFile(join(root, badId, 'metadata.json'), '{invalid', { mode: 0o600 });
+    const missingId = '00000000-0000-0000-0000-000000000002';
+    await mkdir(join(root, missingId), { mode: 0o700 });
     const listing = await fetch(url(port));
     assert.equal(listing.status, 200);
-    assert.deepEqual(await listing.json(), { sources: [source], unavailableCount: 1 });
+    assert.deepEqual(await listing.json(), { sources: [{ ...source, prepared: null }], unavailableCount: 2 });
     const detail = await fetch(url(port, '/api/sources/' + badId));
     assert.equal(detail.status, 422);
+    assert.equal((await fetch(url(port, '/api/sources/' + missingId))).status, 422);
+    assert.equal((await fetch(url(port, '/api/sources/00000000-0000-0000-0000-000000000003'))).status, 404);
   } finally { await close(api); await rm(root,{recursive:true,force:true}); }
+});
+
+test('upgrades old records and lists only metadata, without reopening heavy preparation payloads', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'knowledge-api-legacy-'));
+  const id = 'a80605fd-2f07-4817-8281-5d86510fdc99';
+  const dest = join(root, id);
+  const old: Source = {
+    id, filename: 'ancien.pdf', context: 'Ancien contexte', createdAt: new Date().toISOString(),
+    status: 'ready', prepared: { fullText: 'Un résultat préparé. '.repeat(20_000) },
+  };
+  await mkdir(dest, { mode: 0o700 });
+  await writeFile(join(dest, 'source.json'), JSON.stringify(old), { mode: 0o600 });
+  await writeFile(join(dest, 'original.pdf'), bytes, { mode: 0o600 });
+  const api = await makeApi({ dataDir: root, s1Port: 1, webPort: 5173 });
+  try {
+    const port = await listen(api);
+    const detailUrl = url(port) + '/' + id;
+    const listed = { sources: [{ ...old, prepared: null }] };
+    assert.deepEqual(await (await fetch(url(port))).json(), listed);
+    assert.deepEqual(await (await fetch(detailUrl)).json(), { source: old });
+    assert((await readdir(dest)).every(name => name !== 'source.json'));
+    const { preparedVersion } = JSON.parse(await readFile(join(dest, 'metadata.json'), 'utf8')) as { preparedVersion: string };
+    await writeFile(join(dest, 'prepared-' + preparedVersion + '.json'), '{invalid');
+    // A corrupted result is detected by detail, but list must not need to touch it.
+    assert.deepEqual(await (await fetch(url(port))).json(), listed);
+    assert.equal((await fetch(detailUrl)).status, 422);
+    assert.deepEqual(new Uint8Array(await (await fetch(detailUrl + '/original')).arrayBuffer()), bytes);
+  } finally {
+    await close(api);
+    await rm(root, { recursive: true, force: true });
+  }
 });

@@ -21,18 +21,25 @@ Aucune clé de fournisseur n’est nécessaire à Knowledge pour ce parcours.
 - `POST /api/sources` accepte exactement un fichier PDF de 25 Mio au plus et
   un contexte texte facultatif de 2 000 caractères. Une réponse 201 signifie
   que l’original est enregistré, pas que l’extraction a réussi.
-- `GET /api/sources` et `GET /api/sources/:id` lisent les sources.
+- `GET /api/sources` lit uniquement les métadonnées (`prepared: null`).
+  Les détails sur `GET /api/sources/:id` incluent la préparation complète.
+  Si une métadonnée est manquante ou corrompue, la liste fournit les autres
+  sources et indique le nombre indisponible.
 - `GET /api/sources/:id/original` sert les octets du PDF original.
 - `POST /api/sources/:id/prepare`, sans corps, relance S1 sur le PDF déjà
   enregistré. Le fichier et l’identifiant ne sont pas remplacés.
 - Les états sont `ready` (texte disponible), `partial` (texte et limites),
   `empty` (pas de texte exploitable) et `error` (S1 indisponible ou en erreur).
-  Un PDF accepté demeure consultable quels que soient ces états.
+  Un PDF accepté demeure consultable quels que soient ces états. Un échec de
+  relance conserve aussi la dernière préparation lisible.
 
 Les fichiers sont nommés sur disque par UUID, sans reprendre les chemins
 utilisateur. Le répertoire est privé (mode 0700 sur macOS/Linux) et les PDF et
 métadonnées sont écrits en mode 0600. Les renames rendent visibles ensemble
-l’original et l’enregistrement initial, puis chaque nouvelle métadonnée.
+l’original et l’enregistrement initial, puis chaque nouvelle métadonnée, qui
+pointe vers une version complète du résultat. Le démarrage migre les anciens
+enregistrements PDF avant la première requête, puis la liste ne lit plus
+les résultats lourds.
 Le traitement OCR des scans n’est pas activé dans ce parcours de base.
 
 ## Vérification

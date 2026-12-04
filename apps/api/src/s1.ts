@@ -49,10 +49,9 @@ export function projectPrepared(raw: unknown): Prepared {
     if (!block || typeof block.blockId !== 'string' || !/^b\d{4,}$/.test(block.blockId) || ids.has(block.blockId))
       return [];
     ids.add(block.blockId);
-    if (!fullText || !range || !integer(range.start) || !integer(range.end) ||
-      range.start < 0 || range.end <= range.start || range.end > fullText.length) return [];
-    const text = fullText.slice(range.start, range.end).trim();
-    if (!text) return [];
+    const text = fullText && range && integer(range.start) && integer(range.end) &&
+      range.start >= 0 && range.end > range.start && range.end <= fullText.length
+      ? fullText.slice(range.start, range.end).trim() : '';
     const sourceRef = ref(block.sourceRef);
     normalizedSize += Buffer.byteLength(text);
     if (normalizedSize > normalizedLimit) throw new Error('Extrait S1 trop volumineux.');
@@ -114,7 +113,7 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
       throw new Error('S1 n’a pas accepté le PDF.');
     }
     const prepared = projectPrepared(await readS1Json(response));
-    const hasText = Boolean(prepared.fullText?.trim() || prepared.blocks?.length);
+    const hasText = Boolean(prepared.fullText?.trim() || prepared.blocks?.some(block => block.text.trim()));
     const { error: _priorError, ...previous } = source;
     return {
       ...previous,
@@ -123,8 +122,10 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
     };
   } catch {
     return {
-      ...source, status: 'error', prepared: null,
-      error: 'Préparation S1 indisponible ou impossible. Le PDF original est conservé ; tu peux réessayer.',
+      ...source, status: 'error',
+      error: source.prepared
+        ? 'Préparation S1 indisponible ou impossible. Le PDF original et le dernier résultat sont conservés.'
+        : 'Préparation S1 indisponible ou impossible. Le PDF original est conservé ; tu peux réessayer.',
     };
   }
 }
