@@ -1,7 +1,9 @@
+import type { BlockKind } from './prepared-schema.ts';
+
 export type PageRef = { page?: number };
 export type Prepared = {
   fullText?: string;
-  blocks?: { blockId: string; text: string; sourceRef?: PageRef }[];
+  blocks?: { blockId: string; text: string; kind?: BlockKind; sourceRef?: PageRef }[];
   tableOfContents?: { kind: string; title?: string; level?: number; blockId?: string; sourceRef?: PageRef }[];
   processingLimits?: { code: string; message: string; sourceRef?: PageRef }[];
 };

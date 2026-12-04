@@ -3,7 +3,8 @@ import { lstat, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from 'nod
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
-import { ApiError, type Prepared, type Source } from './model.ts';
+import { ApiError, type Source } from './model.ts';
+import { isPrepared } from './prepared-schema.ts';
 
 export const sourceIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const versionPattern = /^[a-f0-9]{64}$/;
@@ -114,8 +115,8 @@ export async function makeSourceStore(root: string) {
         const value = await readJson(legacy, preparedLimit + metadataLimit);
         const meta = validateMetadata(value, entry.name);
         const { prepared } = value as Partial<Source>;
-        if (prepared !== null && !record(prepared)) throw corrupt();
-        await persist(dest, { ...meta, prepared: prepared as Prepared | null });
+        if (prepared !== null && !isPrepared(prepared)) throw corrupt();
+        await persist(dest, { ...meta, prepared });
         first = await index(entry.name);
       } catch {
         continue; // Leave the original and legacy file untouched; list reports this entry unavailable.
@@ -144,8 +145,8 @@ export async function makeSourceStore(root: string) {
       if (preparedVersion === null) return { ...meta, prepared: null };
       try {
         const value = await readJson(join(sourceDir(id), preparedFile(preparedVersion)), preparedLimit);
-        if (!record(value)) throw corrupt();
-        return { ...meta, prepared: value as Prepared };
+        if (!isPrepared(value)) throw corrupt();
+        return { ...meta, prepared: value };
       } catch (error) {
         if (isMissing(error)) throw corrupt();
         throw error;

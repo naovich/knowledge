@@ -70,7 +70,7 @@ test('saves original, sends only PDF/metadata to S1, and returns persisted extra
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({
         sourceKind: 'file', fileFormat: 'pdf', fullText: text, processingLimits: [],
-        blocks: [{ blockId: 'b0001', fullTextRange: { start: 0, end: text.length }, sourceRef: { page: 1 } }],
+        blocks: [{ blockId: 'b0001', kind: 'section_title', fullTextRange: { start: 0, end: text.length }, sourceRef: { page: 1 } }],
         tableOfContents: [{ kind: 'page', blockId: 'b0001', sourceRef: { page: 1 } }],
       }));
     })().catch(error => {mockError = error; res.statusCode = 500; res.end();});
@@ -88,7 +88,7 @@ test('saves original, sends only PDF/metadata to S1, and returns persisted extra
     assert.equal(source.status, 'ready');
     assert.equal(source.filename, 'Support fictif.pdf');
     assert.equal(source.context, 'Contexte local fictif');
-    assert.deepEqual(source.prepared?.blocks, [{ blockId: 'b0001', text, sourceRef: { page: 1 } }]);
+    assert.deepEqual(source.prepared?.blocks, [{ blockId: 'b0001', text, kind: 'section_title', sourceRef: { page: 1 } }]);
     assert.deepEqual(source.prepared?.tableOfContents, [{ kind: 'page', blockId: 'b0001', sourceRef: { page: 1 } }]);
     assert.equal((await stat(join(root, source.id, 'original.pdf'))).mode & 0o777, 0o600);
     assert.equal((await stat(join(root, source.id))).mode & 0o777, 0o700);
@@ -120,7 +120,7 @@ test('preserves the original through S1 timeout, partial output, empty output, a
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({
         sourceKind: 'file', fileFormat: 'pdf', fullText: mode === 'empty' ? '' : text,
-        blocks: [{ blockId: 'b0002', sourceRef: { page: 1 } }],
+        blocks: [{ blockId: 'b0002', kind: 'image', sourceRef: { page: 1 } }],
         tableOfContents: [{ kind: 'page', blockId: 'b0002', sourceRef: { page: 1 } }],
         processingLimits: [{ code: 'UNREADABLE_ZONE', message: 'Avertissement de test', sourceRef: { page: 1 } }],
       }));
@@ -157,7 +157,7 @@ test('preserves the original through S1 timeout, partial output, empty output, a
     const empty = await (await fetch(detailUrl + '/prepare', { method: 'POST' })).json() as { source: Source };
     assert.equal(empty.source.status, 'empty');
     assert.equal(empty.source.prepared?.processingLimits?.length, 1);
-    assert.deepEqual(empty.source.prepared?.blocks, [{ blockId: 'b0002', text: '', sourceRef: { page: 1 } }]);
+    assert.deepEqual(empty.source.prepared?.blocks, [{ blockId: 'b0002', text: '', kind: 'image', sourceRef: { page: 1 } }]);
     assert.deepEqual(empty.source.prepared?.tableOfContents, [{ kind: 'page', blockId: 'b0002', sourceRef: { page: 1 } }]);
     assert.deepEqual(new Uint8Array(await (await fetch(detailUrl + '/original')).arrayBuffer()), bytes);
   } finally {
@@ -277,6 +277,11 @@ test('upgrades old records and lists only metadata, without reopening heavy prep
     // A corrupted result is detected by detail, but list must not need to touch it.
     assert.deepEqual(await (await fetch(url(port))).json(), listed);
     assert.equal((await fetch(detailUrl)).status, 422);
+    await writeFile(join(dest, 'prepared-' + preparedVersion + '.json'), JSON.stringify({ tableOfContents: {} }));
+    const wrongShape = await fetch(detailUrl);
+    assert.equal(wrongShape.status, 422);
+    assert.equal((await wrongShape.json() as { error: { code: string } }).error.code, 'SOURCE_UNREADABLE');
+    assert.deepEqual(await (await fetch(url(port))).json(), listed);
     assert.deepEqual(new Uint8Array(await (await fetch(detailUrl + '/original')).arrayBuffer()), bytes);
   } finally {
     await close(api);

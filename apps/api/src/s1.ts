@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 
 import type { PageRef, Prepared, Source } from './model.ts';
+import { isBlockKind } from './prepared-schema.ts';
 import type { SourceStore } from './storage.ts';
 
 const s1ResponseLimit = 12 * 1024 * 1024;
@@ -55,7 +56,10 @@ export function projectPrepared(raw: unknown): Prepared {
     const sourceRef = ref(block.sourceRef);
     normalizedSize += Buffer.byteLength(text);
     if (normalizedSize > normalizedLimit) throw new Error('Extrait S1 trop volumineux.');
-    return [{ blockId: block.blockId, text, ...(sourceRef ? { sourceRef } : {}) }];
+    return [{
+      blockId: block.blockId, text, ...(isBlockKind(block.kind) ? { kind: block.kind } : {}),
+      ...(sourceRef ? { sourceRef } : {}),
+    }];
   });
   const tableOfContents = list(row.tableOfContents).flatMap(value => {
     const entry = object(value);
