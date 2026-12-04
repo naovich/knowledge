@@ -58,7 +58,7 @@ function ScopedNotes({sourceId,segmentId,version,label,reloadBook}:Props){
       if(!controller.signal.aborted){
         const alreadyListed=notes.annotations.some(annotation=>annotation.id===payload.annotation.id);
         setNotes(current=>current&&(current.annotations.some(annotation=>annotation.id===payload.annotation.id)
-          ?current:{...current,annotations:[...current.annotations,payload.annotation]}));
+          ?current:{...current,annotations:[payload.annotation,...current.annotations]}));
         setType('');setJustification('');
         setNotice(alreadyListed?'Cette note critique figure déjà dans ce passage.':'Note critique ajoutée à ce passage.');
       }

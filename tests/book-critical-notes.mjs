@@ -102,6 +102,16 @@ try{
   await expect(panel.getByRole('status')).toContainText('Cette note critique figure déjà dans ce passage.');
   await expect(panel.getByRole('listitem')).toHaveCount(1);
   assert.equal((await request(secondPath+query)).annotations.length,1);
+  const recent='Une deuxième note distincte doit rester en tête.';
+  await type.selectOption('contradiction');
+  await why.fill(recent);
+  await submit.click();
+  const listed=panel.getByRole('listitem');
+  await expect(listed).toHaveCount(2);
+  await expect(listed.first()).toContainText(recent);
+  await expect(listed.last()).toContainText(text);
+  assert.deepEqual((await request(secondPath+query)).annotations.map(note=>note.justification),[recent,text]);
+
   await type.selectOption('old_practice');
   const draft='Ce brouillon reste lié à la préparation précédente.';
   await why.fill(draft);
@@ -117,7 +127,14 @@ try{
   await expect(panel.getByText(text,{exact:true})).toBeVisible();
   await expect(why).toHaveValue('');
   await expect(submit).toBeDisabled();
-  assert.equal(writes.length,3,'stale draft never automatically resubmits');
+  await expect(listed.first()).toContainText(recent);
+  await expect(listed.last()).toContainText(text);
+  assert.deepEqual(writes,[
+    {path:secondPath+query,body:{type:'nuance',justification:text}},
+    {path:secondPath+query,body:{type:'nuance',justification:text}},
+    {path:secondPath+query,body:{type:'contradiction',justification:recent}},
+    {path:secondPath+query,body:{type:'old_practice',justification:draft}},
+  ],'stale draft never automatically resubmits');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   console.log('Chrome 390px : démarrage explicite, erreur et relance, note réelle bornée au passage, brouillon obsolète non remappé, aucune progression.');
 }finally{await session.close();await browser.close();}
