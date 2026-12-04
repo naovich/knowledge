@@ -189,7 +189,51 @@ async function browserChecks(){
     await expect(newBlock).toHaveValue(remoteBlocks[0].text);
     await expect(panel.getByText('Brouillon récupéré, non enregistré.',{exact:true})).toHaveCount(0);
     assert.equal(writes.length,beforeReload,'Keeping the remote version does not write');
-    console.log('Chrome notions: authored content, scoped draft recovery, explicit resume, conflict protection and no implicit overwrite.');
+    const urlInput=sourceGroup.getByRole('group',{name:'Source 1'}).getByLabel(/Lien HTTP/);
+    const definition=panel.getByLabel('Définition courte',{exact:true});
+    const unsavedDefinition='Une définition corrigée mais retenue par le brouillon invalide.';
+    const savedState=(await json(detail,200)).notion;
+    await urlInput.fill('file:///synthetic-invalid');
+    await definition.fill(unsavedDefinition);
+    await expect(panel.getByText(/aucune nouvelle modification de cette notion n’est enregistrée, même dans les autres champs/)).toBeVisible();
+    await expect(panel.getByText(/Saisis une URL HTTP ou HTTPS valide/)).toBeVisible();
+    // Go beyond the autosave delay to rule out either a whole-form or partial write.
+    await page.waitForTimeout(650);
+    assert.equal(writes.length,beforeReload);
+    assert.deepEqual((await json(detail,200)).notion,savedState);
+
+    let faultInjected=false;
+    const rejected=page.waitForResponse(item=>new URL(item.url()).pathname===detail&&item.status()===503,{timeout});
+    void rejected.catch(()=>{});
+    await page.route('**'+detail,route=>{
+      if(route.request().method()!=='PATCH'||faultInjected)return route.continue();
+      faultInjected=true;
+      return route.fulfill({status:503,json:{error:{code:'SYNTHETIC_UNAVAILABLE',message:'Erreur temporaire de test.'}}});
+    });
+    await urlInput.fill(api+'/api/health#page=5');
+    await rejected;
+    await expect(panel.getByText('Non enregistré.',{exact:true})).toBeVisible();
+    await expect(definition).toHaveValue(unsavedDefinition);
+    assert.deepEqual((await json(detail,200)).notion,savedState);
+    const failedPayload=writes.at(-1);
+    await panel.getByRole('button',{name:'Réessayer l’enregistrement',exact:true}).click();
+    await expect(panel.getByText('Enregistré.',{exact:true})).toBeVisible();
+    assert.deepEqual(writes.at(-1),failedPayload,'Explicit retry uses the same unsaved draft and revision');
+    const {notion:retried}=await json(detail,200);
+    assert.equal(retried.definition,unsavedDefinition);
+    assert.equal(retried.sources[0].url,api+'/api/health#page=5');
+
+    const existingName='Nom déjà utilisé '+suffix;
+    await json(path,201,'POST',{name:existingName});
+    const nameField=panel.getByLabel('Nom de la notion',{exact:true});
+    await nameField.fill(existingName);
+    await expect(nameField).toHaveAttribute('aria-invalid','true');
+    await expect(panel.getByText(/Une notion porte déjà ce nom dans cette section/)).toBeVisible();
+    assert.equal((await json(detail,200)).notion.name,name);
+    await nameField.fill(name+' renommée');
+    await expect(panel.getByText('Enregistré.',{exact:true})).toBeVisible();
+    assert.equal((await json(detail,200)).notion.name,name+' renommée');
+    console.log('Chrome notions: recovery and conflict protection; invalid draft blocks all autosave, explicit retry succeeds and duplicate rename is explained inline.');
   }finally{await session.close();await browser.close();}
 }
 await apiChecks();
