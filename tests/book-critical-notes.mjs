@@ -1,0 +1,115 @@
+/* E11-US08 manual book note browser acceptance on a disposable loopback API. */
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {chromium,expect} from '@playwright/test';
+import {makePdf} from './fixtures/pdf.mjs';
+
+function local(input){
+  const u=new URL(input);
+  assert(u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname)&&!u.username&&!u.password);
+  return u.origin;
+}
+const web=local(process.env.KNOWLEDGE_ORIGIN??'http://127.0.0.1:5173');
+const api=local(process.env.KNOWLEDGE_API_ORIGIN??'http://127.0.0.1:4320');
+const suffix=randomUUID().slice(0,8),timeout=Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000);
+const context='Livres synthétiques '+suffix;
+async function request(path,index=200,options={}){
+  const response=await fetch(api+path,{signal:AbortSignal.timeout(timeout),redirect:'error',...options});
+  const data=await response.json();
+  assert.equal(response.status,index,JSON.stringify(data));
+  return data;
+}
+async function pdf(name,bytes=makePdf()){
+  const form=new FormData();
+  form.set('context',context);
+  form.set('file',new Blob([bytes],{type:'application/pdf'}),name+'-'+suffix+'.pdf');
+  return (await request('/api/sources',201,{method:'POST',body:form})).source;
+}
+assert.equal(process.env.KNOWLEDGE_TEST_BOOK_CRITICAL_NOTES,'1','Run only against a fresh synthetic book instance');
+const sample=await pdf('livre');
+const root='/api/sources/'+sample.id+'/book';
+const {book}=await request(root);
+const [first,second]=book.segments;
+assert.equal(second.page,2);
+const notePath=id=>root+'/segments/'+id+'/critical-annotations';
+const query='?'+new URLSearchParams({version:book.version});
+const secondPath=notePath(second.id);
+const initial=await request(secondPath+query);
+assert.deepEqual(initial,{annotations:[],olderVersionCount:0});
+
+const browser=await chromium.launch({headless:true,
+  ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+const session=await browser.newContext({viewport:{width:390,height:844}});
+const writes=[],reads=[];
+let failReadOnce=true,failPostOnce=false;
+try{
+  await session.route('**/*',route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(![web,api].includes(url.origin))return route.abort();
+    if(req.method()==='POST')writes.push({path:url.pathname+url.search,body:req.postDataJSON()});
+    if(req.method()==='GET'&&url.pathname.endsWith('/critical-annotations')){
+      reads.push(url.pathname+url.search);
+      if(failReadOnce&&url.pathname===secondPath){
+        failReadOnce=false;
+        return route.fulfill({status:503,json:{error:{code:'TEST_OFFLINE',message:'Indisponible (fixture).'}}});
+      }
+    }
+    if(req.method()==='POST'&&url.pathname===secondPath&&failPostOnce){
+      failPostOnce=false;
+      return route.fulfill({status:409,json:{error:{code:'STALE_BOOK_VERSION',message:'Version périmée (fixture).'}}});
+    }
+    return route.continue();
+  });
+  const page=await session.newPage();page.setDefaultTimeout(timeout);
+  await page.goto(web+'/sources/'+sample.id+'/book?'+new URLSearchParams({context,segment:second.id}));
+  const open=page.getByText('Ouvrir les notes critiques du passage',{exact:true});
+  await expect(open).toBeVisible();
+  assert.deepEqual(reads,[],'no annotation access before opening');
+  await open.press('Enter');
+  const panel=page.getByRole('region',{name:'Notes critiques du passage',exact:true});
+  await expect(panel.getByRole('alert')).toContainText('Impossible de charger');
+  await panel.getByRole('button',{name:'Recharger les notes'}).click();
+  await expect(panel.getByText(/Aucune note critique/)).toBeVisible();
+  assert.deepEqual(reads,[secondPath+query,secondPath+query]);
+
+  const form=panel.getByRole('form',{name:'Nouvelle note critique du passage'});
+  const type=form.getByLabel('Type de note critique'),why=form.getByLabel('Justification');
+  const submit=form.getByRole('button',{name:'Ajouter la note critique'});
+  const text='Nuance manuelle avec la référence <strong>exemple</strong>.';
+  await type.selectOption('nuance');
+  await expect(submit).toBeDisabled();
+  await why.fill(text);
+  await expect(submit).toBeEnabled();
+  assert.deepEqual(writes,[]);
+  await submit.click();
+  await expect(panel.getByRole('status')).toContainText('Note critique ajoutée à ce passage.');
+  await expect(panel.getByText(text,{exact:true})).toBeVisible();
+  await expect(panel.locator('strong').filter({hasText:'exemple'})).toHaveCount(0);
+  assert.deepEqual(writes,[{path:secondPath+query,body:{type:'nuance',justification:text}}]);
+  assert.equal((await request(root)).book.progress.completed,0);
+
+  await page.getByRole('link',{name:'Passage précédent'}).click();
+  await open.click();
+  await expect(panel.getByText(/Aucune note critique/)).toBeVisible();
+  await expect(panel.getByText(text,{exact:true})).toHaveCount(0);
+  assert.deepEqual(await request(notePath(first.id)+query),initial);
+  await page.getByRole('link',{name:'Passage suivant'}).click();
+  await open.click();
+  await expect(panel.getByText(text,{exact:true})).toBeVisible();
+  await type.selectOption('old_practice');
+  const draft='Ce brouillon reste lié à la préparation précédente.';
+  await why.fill(draft);
+  failPostOnce=true;
+  await submit.click();
+  await expect(panel.getByRole('alert')).toContainText('n’est plus disponible');
+  await expect(panel.getByLabel('Justification du brouillon')).toHaveValue(draft);
+  await expect(submit).toHaveCount(0);
+  await panel.getByRole('button',{name:'Recharger le livre'}).click();
+  await open.click();
+  await expect(panel.getByText(text,{exact:true})).toBeVisible();
+  await expect(why).toHaveValue('');
+  await expect(submit).toBeDisabled();
+  assert.equal(writes.length,2,'stale draft never automatically resubmits');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  console.log('Chrome 390px : démarrage explicite, erreur et relance, note réelle bornée au passage, brouillon obsolète non remappé, aucune progression.');
+}finally{await session.close();await browser.close();}

@@ -1,0 +1,8 @@
+.book-critical-notes{width:100%;min-width:0;overflow-wrap:anywhere}
+.book-critical-notes section,.book-critical-notes form{display:grid;gap:.45rem;min-width:0;justify-items:start}
+.book-critical-notes section{margin-block-start:.45rem}
+.book-critical-notes ul{display:grid;gap:.45rem;list-style:none;padding:0;margin:0;width:100%}
+.book-critical-notes li{min-width:0;border:1px solid var(--line);border-radius:var(--radius-control);padding:.6rem}
+.book-critical-notes select,.book-critical-notes textarea{width:min(100%,32rem);min-width:0}
+.book-critical-notes time{margin-inline-start:.35rem}
+.book-critical-reason{white-space:pre-wrap}

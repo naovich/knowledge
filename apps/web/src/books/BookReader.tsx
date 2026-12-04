@@ -4,6 +4,7 @@ import {sourceOriginal,type Source} from '../api';
 import {SummaryPanel} from '../summaries/SummaryPanel';
 import {BookNotionForm,type BookNotionDraft} from './BookNotionForm';
 import {ManualStudyPanel} from './ManualStudyPanel';
+import {BookCriticalNotes} from './BookCriticalNotes';
 import './book-reader.css';
 
 export const bookReaderRoute='/sources/$sourceId/book' as const;
@@ -179,6 +180,9 @@ export function BookReader({sourceId,selection}:{sourceId:string;selection:BookS
                   }else if(staleDraft.current?.sourceId===sourceId&&staleDraft.current.segmentId===active.id)staleDraft.current=null;
                   if(drafts.size>20){const oldest=drafts.keys().next().value;if(oldest)drafts.delete(oldest);}
                 }}/>}
+            {version&&passage.value.segment.text.trim()&&(!selection.segment||selection.segment===active.id)&&
+              <BookCriticalNotes key={'critical:'+JSON.stringify([sourceId,active.id,version])} sourceId={sourceId}
+                segmentId={active.id} label={sourceLabel(active)} version={version} reloadBook={()=>refresh(value=>value+1)}/>}
             <button type="button" className="secondary" disabled={saving} onClick={()=>void mark(active)}>
               {active.completed?'Retirer la marque de lecture':'Marquer ce passage comme lu'}
             </button>
