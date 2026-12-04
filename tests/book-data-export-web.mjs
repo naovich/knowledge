@@ -52,7 +52,11 @@ try{
   const annotate=(book,page,justification)=>request(root+'/segments/'+passage(page,book).id+'/critical-annotations?'+
     new URLSearchParams({version:book.version}),201,{type:'nuance',justification});
   const oldText='Nuance d’archive sur la page 2.';
-  const {annotation:archived}=await annotate(old,2,oldText);
+  const {annotation:older}=await annotate(old,2,oldText);
+  const oldNotePath=root+'/segments/'+passage(2,old).id+'/critical-annotations/'+older.id+'?'+new URLSearchParams({version:old.version});
+  const {annotation:archived}=await request(oldNotePath,200,{status:'archived',expectedRevision:older.revision},'PATCH');
+  assert.equal(archived.status,'archived');
+  assert.equal(archived.revision,2);
   await prepare('synthétique révisé');
   const {book:current}=await request(root);
   assert.notEqual(current.version,old.version);
