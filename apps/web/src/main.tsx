@@ -2,6 +2,7 @@ import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type R
 import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
 import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceRef,type SourceStatus,type TextRange} from './api';
+import {BookReader,readBookSearch,bookReaderRoute,isBookKind} from './books/BookReader';
 import {SourceAttachmentsPanel} from './source-attachments/Panels';
 import {DashboardPage} from './dashboard/DashboardPage';
 import {WorkspacePage} from './workspace/WorkspacePage';
@@ -91,6 +92,11 @@ const sourcesRoute=createRoute({
 });
 const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',component:LibraryIntro});
 const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',component:SourceDetail});
+const bookRoute=createRoute({getParentRoute:()=>rootRoute,path:bookReaderRoute,validateSearch:readBookSearch,component:SourceBookReader});
+function SourceBookReader(){
+  const {sourceId}=bookRoute.useParams(),selection=bookRoute.useSearch();
+  return <BookReader key={sourceId+'\u0000'+(selection.context??'')} sourceId={sourceId} selection={selection}/>;
+}
 const activityRoute=createRoute({getParentRoute:()=>rootRoute,path:'/learning-activity',component:LearningActivityPage});
 const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',component:DomainsPage});
 const workspaceRoute=createRoute({getParentRoute:()=>rootRoute,path:'/workspace',component:WorkspacePage});
@@ -112,7 +118,7 @@ function LinkedNotion(){
 }
 const relationMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/notion-map',validateSearch:mapSearch,component:RelationMapScreen});
 function RelationMapScreen(){return <RelationMap scope={relationMapRoute.useSearch()}/>;}
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,dashboardRoute,linkedNotionRoute,relationMapRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,readerRoute,activityRoute,libraryTreeRoute,workspaceRoute,dashboardRoute,linkedNotionRoute,relationMapRoute,bookRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});
@@ -344,6 +350,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
           :isImage?<a className="primary" download href={sourceOriginal(source.id)}>Télécharger l’image originale</a>
           :<a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':isDocx?'Télécharger le document Word original':'Consulter le PDF original'} <Icon kind="external"/></a>}
         <button className="secondary" type="button" disabled={preparing} onClick={()=>void retry()}>{preparing?'Préparation en cours…':'Relancer la préparation'}</button>
+        {isBookKind(source.kind)&&<Link className="secondary" to={bookReaderRoute} params={{sourceId:source.id}} search={query(scope)}>Ouvrir la lecture complète</Link>}
         {!isMedia&&!isImage&&<button className="secondary" type="button" ref={detectButton} aria-controls="plan-source" disabled={preparing}
           onClick={()=>void detectOutline()}>Détecter les chapitres et sections</button>}
       </div>

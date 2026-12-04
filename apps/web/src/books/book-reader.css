@@ -1,0 +1,14 @@
+.book-reader{display:grid;gap:1rem}
+.book-reader h1,.book-reader h2,.book-reader p{margin-block:0}
+.book-reader h1{overflow-wrap:anywhere}
+.book-progress{display:grid;gap:.45rem}
+.book-progress progress{width:min(100%,28rem)}
+.book-layout{display:grid;grid-template-columns:minmax(11rem,1fr) minmax(0,2fr);gap:clamp(1rem,3vw,2.4rem)}
+.book-segments{display:grid;gap:.35rem;margin:0;padding:0;list-style-position:inside}
+.book-segments li{min-width:0}
+.book-segments a{display:inline-grid;gap:.15rem;text-decoration:none;padding:.45rem .6rem;border:1px solid transparent;border-radius:.45rem;overflow-wrap:anywhere;max-width:90%;vertical-align:top}
+.book-segments a[aria-current="step"]{border-color:currentColor;font-weight:650}
+.book-segments small{display:block}
+.book-passage{min-width:0;display:grid;justify-items:start;align-content:start;gap:.85rem}
+.book-passage .extracted{width:100%;overflow-wrap:anywhere}
+@media (max-width:650px){.book-layout{grid-template-columns:minmax(0,1fr)}}
