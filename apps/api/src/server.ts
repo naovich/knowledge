@@ -13,6 +13,7 @@ import { handleCourseStructureRequest, makeCourseStructureStore } from './course
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { makeTypedRelationStore } from './typed-relations.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
+import { handleTypedNotionMapRequest } from './typed-notion-map.ts';
 import { handleNotionMapRequest } from './notion-map.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
 import { tagCatalog } from './tag-catalog.ts';
@@ -188,6 +189,11 @@ export async function makeApi(config: ApiConfig) {
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const typedRelations = await makeTypedRelationStore(config.dataDir,notionLinks);
+  const typedMapLibrary={resolve:notionLinks.resolve,mapLibrary:notionLinks.mapLibrary,
+    async validateScope(scope:import('./notion-map.ts').NotionMapScope){
+      if(scope.courseId)await courses.get(scope.domainId,scope.courseId);
+      else if(scope.domainId)await domains.get(scope.domainId);
+    }};
   const attachments = await makeSourceAttachmentStore(config.dataDir, { domains, courses, structure: courseStructure, notions, sources: store });
   const learningActivity = await makeLearningActivityStore(config.dataDir, async target => {
     if (target.kind === 'course') return await courses.get(target.domainId, target.courseId);
@@ -251,6 +257,7 @@ export async function makeApi(config: ApiConfig) {
 
       if (await handleSourceAttachmentRequest(req, res, attachments)) return;
       if (await handleNotionMapRequest(req, res, notionLinks)) return;
+      if (await handleTypedNotionMapRequest(req,res,typedRelations,typedMapLibrary)) return;
       if (await handleLibraryTreeRequest(req, res, { domains, courses, structure: courseStructure, notions })) return;
       if (await handleStudyNoteRequest(req,res,studyNotes)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;

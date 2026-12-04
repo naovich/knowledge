@@ -21,7 +21,7 @@ const record=(value:unknown):value is Record<string,unknown>=>Boolean(value && t
 const only=(value:Record<string,unknown>,allowed:readonly string[])=>Object.keys(value).every(key=>allowed.includes(key));
 const positive=(value:unknown):value is number=>typeof value==='number' && Number.isSafeInteger(value) && value>=1;
 const instant=(value:unknown):value is string=>typeof value==='string' && Number.isFinite(Date.parse(value));
-const typeKnown=(value:unknown):value is RelationType=>typeof value==='string' && (types as readonly string[]).includes(value);
+export const isRelationType=(value:unknown):value is RelationType=>typeof value==='string' && (types as readonly string[]).includes(value);
 const reason=(value:unknown):value is string=>typeof value==='string' && value.isWellFormed() && value.length<=4000 &&
   !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value);
 const isRef=(value:unknown):value is NotionRef=>record(value) && only(value,['domainId','courseId','sectionId','notionId']) &&
@@ -39,7 +39,7 @@ const queues=new Map<string,Promise<void>>();
 function isStored(value:unknown):value is StoredRelation {
   return record(value) && only(value,['id','from','to','type','rationale','revision','createdAt','updatedAt']) &&
     uuid(value.id) && isRef(value.from) && isRef(value.to) && value.from.notionId!==value.to.notionId &&
-    typeKnown(value.type) && (value.type!=='contradiction'||key(value.from)<key(value.to)) &&
+    isRelationType(value.type) && (value.type!=='contradiction'||key(value.from)<key(value.to)) &&
     reason(value.rationale) && positive(value.revision) && instant(value.createdAt) && instant(value.updatedAt);
 }
 const other=(entry:StoredRelation,current:NotionRef) => key(current)===key(entry.from)?entry.to:key(current)===key(entry.to)?entry.from:undefined;
@@ -149,8 +149,12 @@ export async function makeTypedRelationStore(root:string, notions:Pick<NotionLin
     }
   }
   return {
+    async graphRecords(type?:RelationType) {
+      return (await read()).filter(entry=>!type||entry.type===type)
+        .map(({id,from,to,type,rationale})=>({id,from,to,type,rationale}));
+    },
     async list(current:NotionRef,filter?:string) {
-      if(filter!==undefined&&!typeKnown(filter))throw invalid();
+      if(filter!==undefined&&!isRelationType(filter))throw invalid();
       await resolve(current);
       const relations:TypedRelation[]=[];
       const resolved=new Map<string,Promise<NotionTarget|undefined>>();
@@ -168,7 +172,7 @@ export async function makeTypedRelationStore(root:string, notions:Pick<NotionLin
       return {relations,truncated:false};
     },
     async create(current:NotionRef,input:unknown){
-      if(!isRef(current)||!record(input)||!only(input,['type','target','rationale'])||!isRef(input.target)||!typeKnown(input.type)||
+      if(!isRef(current)||!record(input)||!only(input,['type','target','rationale'])||!isRef(input.target)||!isRelationType(input.type)||
         (input.rationale!==undefined&&!reason(input.rationale)))throw invalid();
       const {target,type,rationale=''}=input;
       if(current.notionId===target.notionId)
@@ -213,3 +217,5 @@ export async function makeTypedRelationStore(root:string, notions:Pick<NotionLin
     },
   };
 }
+
+export type TypedRelationStore = Awaited<ReturnType<typeof makeTypedRelationStore>>;

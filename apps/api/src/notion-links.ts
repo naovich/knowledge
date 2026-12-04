@@ -185,7 +185,7 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
   }
 
   return {
-    resolve,
+    resolve, mapLibrary,
     async map(scope: NotionMapScope) {
       return await buildNotionMap(scope, await read(), async ref => mapNode(await resolve(ref)), () => mapLibrary(scope));
     },

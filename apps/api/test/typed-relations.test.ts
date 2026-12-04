@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import type { NotionRef } from '../src/notion-links.ts';
+import { buildTypedNotionMap, type TypedMap } from '../src/typed-notion-map.ts';
+import { ApiError } from '../src/model.ts';
 import { makeApi } from '../src/server.ts';
 import type { RelationType, TypedRelation } from '../src/typed-relations.ts';
 
@@ -119,4 +121,77 @@ test('rejects mixed logical cycles atomically and never obstructs unrelated nonl
   ]);
   assert.deepEqual(writes.map(r=>r.status).sort(),[201,409]);
   await error(writes.find(r=>r.status===409)!,409,'TYPED_RELATION_CYCLE');
+});
+
+test('typed graph keeps exact live scope, relation direction and rationale without blending simple links',async t=>{
+  const f=await fixture();t.after(f.dispose);
+  const a=await f.notion('A'),b=await f.notion('B'),c=await f.notion('C'),d=await f.notion('Isolé');
+  await f.relation(a,b,'dependency','Justification vérifiée manuellement');
+  await f.relation(b,c,'contradiction','Hypothèses opposées');
+  await f.request('POST',scoped(a)+'/links',{target:c});
+  const route='/api/typed-notion-map';
+  async function get(query:string=''){
+    const response=await f.request('GET',route+query);
+    assert.equal(response.status,200,await response.clone().text());
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    return await response.json() as TypedMap;
+  }
+  const graph=await get();
+  assert.equal(graph.nodes.length,4);
+  assert.equal(graph.edges.length,2);
+  assert(!('sources' in graph.nodes[0]!));
+  assert.deepEqual(graph.edges.find(edge=>edge.type==='dependency'),{
+    id:graph.edges.find(edge=>edge.type==='dependency')!.id,
+    from:a.notionId,to:b.notionId,type:'dependency',directed:true,rationale:'Justification vérifiée manuellement',
+  });
+  assert.equal(graph.edges.find(edge=>edge.type==='contradiction')?.directed,false);
+  assert.deepEqual((await get('?type=dependency')).nodes.map(node=>node.notionId),[a.notionId,b.notionId]);
+  for(const scope of [{domainId:a.domainId},{domainId:a.domainId,courseId:a.courseId}]){
+    const isolated=await get('?'+new URLSearchParams(scope as Record<string,string>));
+    assert.deepEqual(isolated.nodes.map(node=>node.notionId),[a.notionId]);
+    assert.deepEqual(isolated.edges,[]);
+  }
+  const center=await get('?'+new URLSearchParams(a));
+  assert.deepEqual(center.nodes.map(node=>node.notionId),[a.notionId,b.notionId]);
+  assert.equal(center.edges.length,1);
+  const filtered=await get('?'+new URLSearchParams({...a,type:'contradiction'}));
+  assert.deepEqual(filtered.nodes.map(node=>node.notionId),[a.notionId]);
+  assert.deepEqual(filtered.edges,[]);
+  assert.deepEqual((await get('?'+new URLSearchParams(d))).nodes.map(node=>node.notionId),[d.notionId]);
+  await error(await f.request('GET',route+'?type=source&type=contradiction'),400,'INVALID_TYPED_MAP_SCOPE');
+  await error(await f.request('GET',route+'?sectionId='+a.sectionId),400,'INVALID_TYPED_MAP_SCOPE');
+  await error(await f.request('GET',route+'?domainId='+a.domainId+'&courseId='+b.courseId+'&type=source'),404,'COURSE_NOT_FOUND');
+  await error(await f.request('GET',route+'?'+new URLSearchParams({...a,notionId:b.notionId})),404,'NOTION_NOT_FOUND');
+  const simple=(await (await f.request('GET','/api/notion-map')).json()) as {edges:{a:string;b:string}[]};
+  assert.equal(simple.edges.length,1);
+  assert.deepEqual(new Set(Object.values(simple.edges[0]!).filter(x=>[a.notionId,c.notionId].includes(x))),new Set([a.notionId,c.notionId]));
+  // Remove B's notion fixture through the separate library snapshot; existing typed records are unchanged.
+  await writeFile(join(f.dataDir,'notions',b.domainId+'-'+b.courseId+'-'+b.sectionId+'.json'),JSON.stringify({schemaVersion:1,notions:[]}));
+  assert.deepEqual((await get()).edges,[]);
+  assert.deepEqual((await get('?'+new URLSearchParams(a))).nodes.map(node=>node.notionId),[a.notionId]);
+});
+
+test('typed graph caps both nodes and edges, omits stale endpoints and respects selected filters',async()=>{
+  const uid=(n:number)=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+  const ref=(n:number)=>({domainId:uid(1),courseId:uid(2),sectionId:uid(3),notionId:uid(n+4)});
+  const stored=(n:number,to:number,type:RelationType='source')=>({id:uid(1000+n),from:ref(0),to:ref(to),type,rationale:''});
+  const node=(value:NotionRef)=>({...value,name:'Node',title:'Node',domainName:'Domain',courseName:'Course',
+    moduleName:'Module',chapterName:'Chapter',sectionName:'Section',sources:[]});
+  const library={
+    async resolve(value:NotionRef){if(value.notionId===ref(101).notionId)throw new ApiError(404,'NOTION_NOT_FOUND','Archived');return node(value);},
+    async *mapLibrary(){yield node(ref(0));},
+    async validateScope(){},
+  };
+  const fan=Array.from({length:110},(_,i)=>stored(i,i+1));
+  assert.equal((await buildTypedNotionMap({scope:ref(0)}, {graphRecords:async()=>[stored(999,101)]},library)).truncated,false);
+  const result=await buildTypedNotionMap({scope:ref(0)},{graphRecords:async()=>fan},library);
+  assert.equal(result.nodes.length,100);
+  assert.equal(result.edges.length,99);
+  assert(result.truncated);
+  const actualEndpoints=new Set(result.nodes.map(node=>node.notionId));
+  assert(result.edges.every(edge=>actualEndpoints.has(edge.from)&&actualEndpoints.has(edge.to)));
+  const dense=Array.from({length:270},(_,i)=>stored(i,1+(i%85),(['source','deepening','dependency','contradiction'] as const)[Math.floor(i/85)]));
+  const capped=await buildTypedNotionMap({scope:{}},{graphRecords:async()=>dense},library);
+  assert.equal(capped.edges.length,250);
+  assert(capped.truncated);
 });
