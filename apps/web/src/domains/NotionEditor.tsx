@@ -8,7 +8,7 @@ import { asDraft,blockLabels,getNotion,hasLocalNotionDraft,normalizeNotion,notio
 const fields:Record<NotionTextKey,string>={
   name:'Nom de la notion',title:'Titre de lecture (facultatif)',definition:'Définition courte',explanation:'Explication',example:'Exemple',caution:'Piège ou confusion fréquente',
 };
-const phaseLabels={saved:'Enregistré.',pending:'Modifications à enregistrer…',saving:'Enregistrement…',error:'Non enregistré.',conflict:'Conflit : modifications non enregistrées.',recovered:'Brouillon récupéré, non enregistré.'};
+const phaseLabels={saved:'Enregistré.',pending:'Modifications à enregistrer…',saving:'Enregistrement…',error:'Non enregistré.',conflict:'Conflit : modifications non enregistrées.',recovered:'Brouillon récupéré, non enregistré.',duplicate:'Nom déjà utilisé : modifications non enregistrées.'};
 const debounceMs=450;
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible d’enregistrer la notion. Réessaie.';
 const isCode=(error:unknown,code:string)=>error instanceof DomainApiError&&error.code===code;
@@ -42,6 +42,7 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
   const [saved,setSaved]=useState(restored?.baseline??notion),[draft,setDraft]=useState<NotionDraft>(()=>restored?.draft??asDraft(notion));
   const [phase,setPhase]=useState<keyof typeof phaseLabels>(()=>!restored?'saved':saved.revision===notion.revision?'recovered':'conflict');
   const [error,setError]=useState(''),[recoverable,setRecoverable]=useState(true);
+  const [duplicateName,setDuplicateName]=useState<string|null>(null);
   const [remote,setRemote]=useState<Notion|null>(()=>phase==='conflict'?notion:null),[checking,setChecking]=useState(false);
   const live=useRef(draft),baseline=useRef(saved);
   const [nextBlock,setNextBlock]=useState<BlockKind>('paragraph');
@@ -65,7 +66,8 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
       if(request.current)return;
       const abort=new AbortController();
       request.current=abort;setPhase('saving');setError('');
-      void saveNotion(scope,saved.id,notionChanges(saved,result.values),saved.revision,abort.signal)
+      const patch=notionChanges(saved,result.values);
+      void saveNotion(scope,saved.id,patch,saved.revision,abort.signal)
         .then(updated=>{
           if(!abort.signal.aborted){
             baseline.current=updated;
@@ -75,7 +77,13 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
         })
         .catch(cause=>{
           if(abort.signal.aborted)return;
-          setPhase(isCode(cause,'STALE_REVISION')?'conflict':'error');setError(failure(cause));setRemote(null);
+          if(isCode(cause,'DUPLICATE_NOTION')&&patch.name){
+            if(normalizeNotion(live.current).values.name===patch.name){
+              setDuplicateName(patch.name);setPhase('duplicate');
+            }else setPhase('pending');
+          }else{
+            setPhase(isCode(cause,'STALE_REVISION')?'conflict':'error');setError(failure(cause));setRemote(null);
+          }
         })
         .finally(()=>{if(request.current===abort)request.current=null;});
     },debounceMs);
@@ -87,7 +95,9 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
     live.current=next;
     setRecoverable(storeNotionDraft(scope,baseline.current,next));
     setDraft(next);
-    if(phase!=='saving'&&phase!=='conflict'&&phase!=='recovered'){setPhase('pending');setError('');}
+    if(phase==='saving'||phase==='conflict'||phase==='recovered'||phase==='error')return;
+    if(phase==='duplicate'&&normalizeNotion(next).values.name===duplicateName)return;
+    setDuplicateName(null);setPhase('pending');setError('');
   }
   async function loadRemote(){
     if(lookup.current)return;
@@ -118,8 +128,10 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
   return <div className="notion-editor">
     <p role="status">{status}</p>
     <p>Les modifications valides sont enregistrées automatiquement. Les blocs organisent cette notion, sans créer de niveaux dans le cours.</p>
+    {invalid&&<p className="domains-error" role="alert">Tant qu’un champ est invalide, aucune nouvelle modification de cette notion n’est enregistrée, même dans les autres champs. Corrige les champs signalés pour reprendre l’enregistrement.</p>}
     {(Object.keys(fields) as NotionTextKey[]).map(field=>{
-      const id=prefix+field,issue=result.issues[field];
+      const id=prefix+field,issue=result.issues[field]||(field==='name'&&phase==='duplicate'
+        ?'Une notion porte déjà ce nom dans cette section. Choisis un autre nom pour enregistrer tes modifications.':'');
       const input={id,value:draft[field],maxLength:notionCaps[field],onChange:(event:ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>{
         const value=event.currentTarget.value;change(current=>({...current,[field]:value}));
       },'aria-invalid':Boolean(issue),'aria-describedby':issue?id+'error':undefined};
@@ -186,6 +198,7 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
     <NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} active={active}/>
     {phase==='error'&&<div className="domains-conflict">
       <p className="domains-error" role="alert">{error}</p>
+      <p>Tes modifications sont toujours dans l’éditeur. Réessaie sans avoir à ressaisir le contenu.</p>
       <button type="button" disabled={!dirty||invalid} onClick={()=>{setPhase('pending');setError('');}}>Réessayer l’enregistrement</button>
     </div>}
     {!recoverable&&localDirty&&<p role="alert">Ce navigateur n’a pas pu conserver le brouillon. Copie tes saisies avant de quitter cette page.</p>}
