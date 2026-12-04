@@ -92,6 +92,19 @@ async function nativeChecks(browser){
   try{
     const first=await importFromBrowser(page,'reference-'+runId+'.pdf');
     await assertReady(page,first);
+    let additionalPreparation=0;
+    page.on('request',req=>{
+      if(req.method()==='POST'&&new URL(req.url()).pathname===sourcePath+'/'+first.id+'/prepare')additionalPreparation++;
+    });
+    const detect=page.getByRole('button',{name:'Détecter les chapitres et sections'});
+    await detect.click();
+    await expect(page.getByRole('heading',{name:'Structure détectée'})).toBeFocused({timeout});
+    await expect(page.getByRole('link',{name:'Page 1',exact:true}).first()).toBeVisible({timeout});
+    await page.getByRole('button',{name:'Ignorer la structure'}).click();
+    await expect(page.getByText('Structure mise de côté pour cette consultation.',{exact:false})).toBeVisible({timeout});
+    await page.getByRole('button',{name:'Revoir la structure'}).click();
+    await expect(page.getByRole('heading',{name:'Structure détectée'})).toBeFocused({timeout});
+    assert.equal(additionalPreparation,0,'A stored outline is reopened without sending the original to S1 again');
     const detailUrl=new URL(page.url());
     assert.equal(detailUrl.pathname,'/sources/'+encodeURIComponent(first.id));
     const returned=await sourceById(first.id);
