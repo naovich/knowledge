@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
 
 const paragraphKinds = ['paragraph', 'heading', 'subheading', 'example', 'caution', 'quote'] as const;
@@ -147,6 +148,7 @@ async function ensurePrivateDir(directory: string) {
 /** requireSection resolves with the known section or throws the suitable not-found error. */
 export async function makeNotionStore(
   dataDir: string, requireSection: (domainId: string, courseId: string, sectionId: string) => Promise<unknown>,
+  structuralClock?: Pick<LibraryStructuralClock,'withWrite'>,
 ) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'notions');
@@ -192,18 +194,21 @@ export async function makeNotionStore(
   async function write<T>(domainId: string, courseId: string, sectionId: string,
     mutate: (notions: Notion[]) => { value: T; changed: boolean }|Promise<{value:T;changed:boolean}>,
   ): Promise<T> {
-    const snapshot = await scope(domainId, courseId, sectionId);
-    // Compare revisions and replace the snapshot in the same slot of this single-process pilot's queue.
-    const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
-      const notions = await read(snapshot, sectionId);
-      const { value, changed } = await mutate(notions);
-      if (changed) await persist(snapshot, notions);
-      return value;
-    });
-    const tail = pending.then(() => undefined, () => undefined);
-    writes.set(snapshot, tail);
-    try { return await pending; }
-    finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
+    const commit = async () => {
+      const snapshot = await scope(domainId, courseId, sectionId);
+      // Compare revisions and replace the snapshot in the same slot of this single-process pilot's queue.
+      const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
+        const notions = await read(snapshot, sectionId);
+        const { value, changed } = await mutate(notions);
+        if (changed) await persist(snapshot, notions);
+        return value;
+      });
+      const tail = pending.then(() => undefined, () => undefined);
+      writes.set(snapshot, tail);
+      try { return await pending; }
+      finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
+    };
+    return structuralClock ? await structuralClock.withWrite(commit) : await commit();
   }
 
   const find = (notions: Notion[], id: string) => {

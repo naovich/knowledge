@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import type { LibraryStructuralClock } from './library-structural-clock.ts';
 import { ApiError } from './model.ts';
 
 export type StructureKind = 'module' | 'chapter' | 'section';
@@ -132,6 +133,7 @@ async function ensurePrivateDir(directory: string) {
 /** requireCourse resolves with the known course or throws the suitable DOMAIN_NOT_FOUND / COURSE_NOT_FOUND. */
 export async function makeCourseStructureStore(
   dataDir: string, requireCourse: (domainId: string, courseId: string) => Promise<unknown>,
+  structuralClock?: Pick<LibraryStructuralClock,'withWrite'>,
 ) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'course-structure');
@@ -182,18 +184,21 @@ export async function makeCourseStructureStore(
   async function write<T>(domainId: string, courseId: string,
     mutate: (nodes: StructureNode[]) => { value: T; changed: boolean },
   ): Promise<T> {
-    const snapshot = await scope(domainId, courseId);
-    // Share the single pilot process's queue between stores for the same course.
-    const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
-      const nodes = await read(snapshot, courseId);
-      const { value, changed } = mutate(nodes);
-      if (changed) await persist(snapshot, nodes);
-      return value;
-    });
-    const tail = pending.then(() => undefined, () => undefined);
-    writes.set(snapshot, tail);
-    try { return await pending; }
-    finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
+    const commit = async () => {
+      const snapshot = await scope(domainId, courseId);
+      // Share the single pilot process's queue between stores for the same course.
+      const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
+        const nodes = await read(snapshot, courseId);
+        const { value, changed } = mutate(nodes);
+        if (changed) await persist(snapshot, nodes);
+        return value;
+      });
+      const tail = pending.then(() => undefined, () => undefined);
+      writes.set(snapshot, tail);
+      try { return await pending; }
+      finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
+    };
+    return structuralClock ? await structuralClock.withWrite(commit) : await commit();
   }
 
   function find(nodes: StructureNode[], id: string) {
