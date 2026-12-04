@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {chromium,expect} from '@playwright/test';
-import {makePdf,pdfPages} from './fixtures/pdf.mjs';
+import {makePdf} from './fixtures/pdf.mjs';
 
 function local(input){
   const u=new URL(input);
@@ -12,7 +12,6 @@ function local(input){
 const web=local(process.env.KNOWLEDGE_ORIGIN??'http://127.0.0.1:5173');
 const api=local(process.env.KNOWLEDGE_API_ORIGIN??'http://127.0.0.1:4320');
 const suffix=randomUUID().slice(0,8),timeout=Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000);
-const native=process.env.KNOWLEDGE_TEST_BOOK_NATIVE==='1';
 const context='Livres synthétiques '+suffix;
 async function request(path,index=200,options={}){
   const response=await fetch(api+path,{signal:AbortSignal.timeout(timeout),redirect:'error',...options});
