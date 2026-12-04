@@ -1,5 +1,7 @@
-import { useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
+import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import { NotionPanel } from './NotionPanel';
+import { HierarchyEditor } from './HierarchyEditor';
+import { preserveNewerNodeEdits,type EditableElement } from './element-edit-model';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { addStructureNode,listStructure,neighboringOrder,nextStructureKind,orderedChildren,saveStructureOrder,structureLabels,structureNameError,type StructureFields,type StructureKind,type StructureNode } from './structure-model';
 
@@ -14,18 +16,21 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
   const [nodes,setNodes]=useState<StructureNode[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [sectionOpen,setSectionOpen]=useState<string|null>(null),[visitedSections,setVisitedSections]=useState<ReadonlySet<string>>(()=>new Set());
+  const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<ReadonlySet<string>>(()=>new Set());
   const [editor,setEditor]=useState<{kind:StructureKind;parentId:string;parentName:string}|null>(null);
   const [draft,setDraft]=useState<StructureFields>(blank),[attempted,setAttempted]=useState(false),[busy,setBusy]=useState(false);
   const request=useRef<AbortController|null>(null),nameInput=useRef<HTMLInputElement|null>(null);
   useEffect(()=>{
     const abort=new AbortController();
     void listStructure(domainId,courseId,abort.signal)
-      .then(result=>{if(!abort.signal.aborted){setNodes(result);setLoading(false);}})
+      .then(result=>{if(!abort.signal.aborted){setNodes(current=>preserveNewerNodeEdits(current,result));setLoading(false);}})
       .catch(cause=>{if(!abort.signal.aborted){setLoadError(failure(cause));setLoading(false);}});
     return ()=>abort.abort();
   },[domainId,courseId,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
   useEffect(()=>{if(editor)nameInput.current?.focus();},[editor]);
+  const updateNode=useCallback((value:EditableElement)=>{if('kind' in value)setNodes(items=>items.map(node=>node.id===value.id&&node.revision<=value.revision
+    ?{...node,name:value.name,description:value.description,goal:value.goal,revision:value.revision}:node));},[]);
   const nameError=attempted?structureNameError(draft.name):'';
 
   function begin(kind:StructureKind,parentId:string,parentName:string){
@@ -58,7 +63,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
     try{
       const next=await saveStructureOrder(domainId,courseId,node.parentId,change,abort.signal);
       if(!abort.signal.aborted){
-        setNodes(next);
+        setNodes(current=>preserveNewerNodeEdits(current,next));
         setNotice('Ordre enregistré.');
       }
     }catch(cause){
@@ -68,7 +73,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
         setError('L’ordre a changé dans une autre session. Aucun déplacement n’a été appliqué.');
         try{
           const remote=await listStructure(domainId,courseId,abort.signal);
-          if(!abort.signal.aborted)setNodes(remote);
+          if(!abort.signal.aborted)setNodes(current=>preserveNewerNodeEdits(current,remote));
         }catch{
           if(!abort.signal.aborted)setLoadError('Impossible de recharger l’ordre. Recharge la structure avant un nouveau déplacement.');
         }
@@ -116,6 +121,13 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
           </div>
           {node.description&&<p>{node.description}</p>}
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
+          <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}
+            onClick={()=>{setEdited(current=>new Set([...current,node.id]));setEditing(current=>current===node.id?null:node.id);}}>
+            {editing===node.id?'Masquer l’édition':'Modifier '+(node.kind==='section'?'la section':'le '+lower(node.kind))}
+          </button>
+          <div id={id+'edit-'+node.id} hidden={editing!==node.id}>
+            {edited.has(node.id)&&<HierarchyEditor element={node} domainId={domainId} courseId={courseId} nodeId={node.id} onUpdated={updateNode}/>}
+          </div>
           {node.kind==='section'&&<>
             <button type="button" aria-expanded={sectionOpen===node.id} aria-controls={id+'notions-'+node.id}
               onClick={()=>{setVisitedSections(current=>new Set([...current,node.id]));setSectionOpen(current=>current===node.id?null:node.id);}}>

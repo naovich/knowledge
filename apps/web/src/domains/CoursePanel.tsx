@@ -1,4 +1,6 @@
-import { useEffect,useId,useRef,useState,type FormEvent } from 'react';
+import { useCallback,useEffect,useId,useRef,useState,type FormEvent } from 'react';
+import { HierarchyEditor } from './HierarchyEditor';
+import type { EditableElement } from './element-edit-model';
 import { CourseStructurePanel } from './CourseStructurePanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { courseErrors,createCourse,listCourses,targetLevels,type Course,type CourseFields } from './course-model';
@@ -9,6 +11,7 @@ const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible 
 export function CoursePanel({domainId,domainName}:{domainId:string;domainName:string}){
   const id=useId();
   const [structure,setStructure]=useState<string|null>(null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
+  const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<ReadonlySet<string>>(()=>new Set());
   const [courses,setCourses]=useState<Course[]>([]),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
   const [reload,setReload]=useState(0),[forming,setForming]=useState(false),[busy,setBusy]=useState(false);
   const [draft,setDraft]=useState<CourseFields>(empty),[attempted,setAttempted]=useState(false);
@@ -22,6 +25,7 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
     return ()=>abort.abort();
   },[domainId,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
+  const updateCourse=useCallback((value:EditableElement)=>{if('level' in value)setCourses(items=>items.map(course=>course.id===value.id&&course.revision<=value.revision?value:course));},[]);
   const validation=courseErrors(draft),nameError=duplicate?'Un cours porte déjà ce nom dans ce domaine.':attempted?validation.name:'';
   const levelError=attempted?validation.level:'';
 
@@ -70,6 +74,13 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
           <p><strong>Niveau cible :</strong> {targetLevels[course.level]}</p>
           {course.description&&<p>{course.description}</p>}
           {course.goal&&<p><strong>Objectif d’apprentissage :</strong> {course.goal}</p>}
+          <button type="button" aria-expanded={editing===course.id} aria-controls={id+'edit-'+course.id}
+            onClick={()=>{setEdited(current=>new Set([...current,course.id]));setEditing(current=>current===course.id?null:course.id);}}>
+            {editing===course.id?'Masquer l’édition du cours':'Modifier le cours'}
+          </button>
+          <div id={id+'edit-'+course.id} hidden={editing!==course.id}>
+            {edited.has(course.id)&&<HierarchyEditor element={course} domainId={domainId} courseId={course.id} onUpdated={updateCourse}/>}
+          </div>
           <button type="button" aria-expanded={structure===course.id} aria-controls={id+'structure-'+course.id}
             onClick={()=>{setVisited(current=>new Set([...current,course.id]));setStructure(current=>current===course.id?null:course.id);}}>
             {structure===course.id?'Masquer la structure':'Ouvrir la structure du cours'}

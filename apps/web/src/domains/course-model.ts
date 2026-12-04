@@ -8,7 +8,7 @@ export const targetLevels={
 } as const;
 export type TargetLevel=keyof typeof targetLevels;
 export type CourseFields={name:string;level:TargetLevel|'';description:string;goal:string};
-export type Course=CourseFields&{id:string;domainId:string;level:TargetLevel;createdAt:string;updatedAt:string};
+export type Course=CourseFields&{id:string;domainId:string;level:TargetLevel;revision:number;createdAt:string;updatedAt:string};
 
 export function courseErrors(draft:CourseFields){
   const name=draft.name.trim().normalize('NFC');

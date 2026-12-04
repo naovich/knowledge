@@ -34,3 +34,4 @@
 .domains-page .notion-preview-title { font-size: 1.2em; font-weight: 700; }
 .domains-page .notion-preview-subtitle { font-size: 1.05em; font-weight: 600; }
 .domains-page .notion-preview blockquote { border-inline-start: .2rem solid currentColor; padding-inline-start: .7rem; }
+.domains-page .domains-form select { width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid currentColor; border-radius: .4rem; font: inherit; color: CanvasText; background: Canvas; }
