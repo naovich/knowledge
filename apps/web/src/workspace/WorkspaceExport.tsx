@@ -4,9 +4,11 @@ import {domainRequest,DomainApiError} from '../domains/domain-model';
 const endpoint='/api/data-export';
 const includedLabels={
   workspace:'Espace personnel et préférences enregistrées',
-  library:'Bibliothèque active : domaines, cours, structure et notions',
+  library:'Bibliothèque active : domaines, cours, structure et notions, avec la provenance de livre enregistrée',
   study_notes:'Notes personnelles',
   reading:'Historique des lectures explicitement consignées',
+  critical_annotations:'Annotations critiques des notions actives',
+  revisions:'Planning, séances et reports de révision des notions actives',
 };
 const excludedLabels={
   source_originals:'Fichiers sources d’origine',
@@ -16,8 +18,6 @@ const excludedLabels={
   accounts:'Comptes en ligne',
   credentials:'Mots de passe, clés et jetons d’accès',
   generated_results:'Résultats générés',
-  revisions:'Planning et séances de révision',
-  critical_annotations:'Annotations critiques',
 };
 type Scope={format:'json';ttlSeconds:number;maxBytes:number;included:(keyof typeof includedLabels)[];excluded:(keyof typeof excludedLabels)[]};
 type Ready={status:'ready';createdAt:string;expiresAt:string;downloadPath:string};
