@@ -1,0 +1,45 @@
+# API PDF Knowledge : pilote local
+
+Node.js 24 et `pnpm --filter @knowledge/api dev`. L’API écoute exclusivement
+sur `127.0.0.1`, en HTTP. Ce pilote n’est pas destiné à une exposition réseau
+ni à un déploiement multi-utilisateur.
+
+| Variable serveur | Valeur par défaut |
+| --- | --- |
+| `KNOWLEDGE_API_PORT` | `4320` |
+| `KNOWLEDGE_S1_PORT` | `4331` |
+| `KNOWLEDGE_WEB_PORT` | `5173` |
+| `KNOWLEDGE_DATA_DIR` | `.knowledge-data` à la racine du dépôt |
+
+Le proxy Vite doit viser le port API avec `changeOrigin: true`. La passerelle
+serveur n’accepte qu’un port S1 local, sans URL fournie par le client, toujours
+vers `POST /v1/document/prepare`, mode natif, multipart et segmentation
+syntaxique. Le contexte est conservé dans Knowledge, jamais transmis à S1.
+Aucune clé de fournisseur n’est nécessaire à Knowledge pour ce parcours.
+
+- `GET /api/health` vérifie la disponibilité locale de l’API.
+- `POST /api/sources` accepte exactement un fichier PDF de 25 Mio au plus et
+  un contexte texte facultatif de 2 000 caractères. Une réponse 201 signifie
+  que l’original est enregistré, pas que l’extraction a réussi.
+- `GET /api/sources` et `GET /api/sources/:id` lisent les sources.
+- `GET /api/sources/:id/original` sert les octets du PDF original.
+- `POST /api/sources/:id/prepare`, sans corps, relance S1 sur le PDF déjà
+  enregistré. Le fichier et l’identifiant ne sont pas remplacés.
+- Les états sont `ready` (texte disponible), `partial` (texte et limites),
+  `empty` (pas de texte exploitable) et `error` (S1 indisponible ou en erreur).
+  Un PDF accepté demeure consultable quels que soient ces états.
+
+Les fichiers sont nommés sur disque par UUID, sans reprendre les chemins
+utilisateur. Le répertoire est privé (mode 0700 sur macOS/Linux) et les PDF et
+métadonnées sont écrits en mode 0600. Les renames rendent visibles ensemble
+l’original et l’enregistrement initial, puis chaque nouvelle métadonnée.
+Le traitement OCR des scans n’est pas activé dans ce parcours de base.
+
+## Vérification
+
+`pnpm --filter @knowledge/api test` lance les tests HTTP isolés avec PDF fictif,
+fournisseur S1 de test et répertoires temporaires. Pour le parcours natif, faire
+tourner S1 avec Poppler (par exemple `HOST=127.0.0.1 PORT=4431 npm start`
+depuis le dépôt S1 construit), puis lancer
+`KNOWLEDGE_TEST_S1_PORT=4431 pnpm --filter @knowledge/api test`. Le test vérifie
+l’extraction réelle, la page du bloc et l’égalité octet pour octet de l’original.
