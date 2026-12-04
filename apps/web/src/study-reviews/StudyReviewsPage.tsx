@@ -18,14 +18,23 @@ export function StudyReviewsPage({scope}:{scope:ReviewScope}){
   const [state,setState]=useState<Load<ReviewPlan[]>>({phase:'loading'});
   const [attempt,setAttempt]=useState(0),[forming,setForming]=useState(Boolean(fixed)),[notice,setNotice]=useState('');
   const [exam,setExam]=useState(false);
+  const planningRequest=useRef<AbortController|null>(null);
   const examMode=exam&&!fixed&&!invalid;
   function refresh(){setAttempt(value=>value+1);}
+  function replacePlans(plans:ReviewPlan[]){
+    planningRequest.current?.abort();
+    setState({phase:'ready',value:plans});
+  }
   useEffect(()=>{
     const controller=new AbortController();
+    planningRequest.current=controller;
     void readPlans(controller.signal).then(result=>{
       if(!controller.signal.aborted)setState({phase:'ready',value:result.plans});
     }).catch(error=>{if(!controller.signal.aborted)setState({phase:'error',error:message(error)});});
-    return ()=>controller.abort();
+    return ()=>{
+      controller.abort();
+      if(planningRequest.current===controller)planningRequest.current=null;
+    };
   },[attempt]);
   const all=state.phase==='ready'?state.value:[];
   const scoped=fixed?all.filter(row=>targetKey(fixed)===targetKey(row.target)):all;
@@ -53,7 +62,7 @@ export function StudyReviewsPage({scope}:{scope:ReviewScope}){
     {state.phase==='loading'&&<p role="status">Chargement du planning…</p>}
     {state.phase==='error'&&<div role="alert" className="notice notice-error"><p>{state.error}</p><button className="secondary" type="button" onClick={()=>{setState({phase:'loading'});refresh();}}>Recharger le planning</button></div>}
     {invalid&&<p role="alert">La notion demandée n’est pas identifiée par un contexte complet. Reviens au planning général.</p>}
-    {examMode&&state.phase==='ready'&&<ExamReviewPanel plans={all} today={today} renderPlan={card}/>}
+    {examMode&&state.phase==='ready'&&<ExamReviewPanel plans={all} today={today} renderPlan={card} onRefreshPlans={replacePlans}/>}
     {!invalid&&!examMode&&state.phase==='ready'&&<>
       {plans.length>0&&<p className="assist-note">Date du calendrier local : <time dateTime={today}>{formatDay(today)}</time> · Ordre : échéances les plus proches ou dépassées d’abord.</p>}
       {!plans.length&&<p className="notice">{fixed?'Aucune révision n’est planifiée pour cette notion.':'Aucune révision n’est planifiée. Choisis une notion pour commencer.'}</p>}

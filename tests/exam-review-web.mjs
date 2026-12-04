@@ -10,8 +10,8 @@ const web=local(process.env.KNOWLEDGE_ORIGIN??'http://127.0.0.1:5173');
 const api=local(process.env.KNOWLEDGE_API_ORIGIN??'http://127.0.0.1:4320');
 const suffix=randomUUID().slice(0,8),timeout=Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000);
 const day=delta=>new Date(Date.UTC(2027,5,10+delta)).toISOString().slice(0,10);
-async function request(path,data,status=data===undefined?200:201){
-  const response=await fetch(api+path,{method:data===undefined?'GET':'POST',signal:AbortSignal.timeout(timeout),redirect:'error',
+async function request(path,data,status=data===undefined?200:201,method=data===undefined?'GET':'POST'){
+  const response=await fetch(api+path,{method,signal:AbortSignal.timeout(timeout),redirect:'error',
     ...(data===undefined?{}:{headers:{'content-type':'application/json'},body:JSON.stringify(data)})});
   const body=await response.json();assert.equal(response.status,status,JSON.stringify(body));return body;
 }
@@ -34,7 +34,7 @@ const schedule=async (owner,name,dueDate,reason)=>{
   return (await request('/api/study-reviews',{target:owner.target(notion.id),dueDate,reason})).plan;
 };
 await schedule(a,'Retard réel',day(-2),'entretien');
-await schedule(a,'Raison objectif',day(2),'objectif');
+const goal=await schedule(a,'Raison objectif',day(2),'objectif');
 const due=await schedule(a,'Raison échéance',day(2),'echeance');
 await schedule(a,'Après examen',day(3),'objectif');
 await schedule(b,'Autre domaine exact',day(0),'echeance');
@@ -45,9 +45,15 @@ const browser=await chromium.launch({headless:true,
 const session=await browser.newContext({viewport:{width:390,height:844},timezoneId:'America/Los_Angeles'});
 try{
   const writes=[];
-  await session.route('**/*',route=>{
+  let failPlans=false;
+  let holdPlans;
+  await session.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());
     if(![web,api].includes(u.origin))return route.abort();
+    if(req.method()==='GET'&&u.pathname==='/api/study-reviews'){
+      if(holdPlans)await holdPlans;
+      if(failPlans)return route.fulfill({status:503,json:{error:{code:'TEST_FAILURE',message:'Indisponible'}}});
+    }
     if(!['GET','HEAD'].includes(req.method()))writes.push({path:u.pathname,body:req.postDataJSON()});
     return route.continue();
   });
@@ -83,6 +89,25 @@ try{
   await dueCard.getByRole('button',{name:'Enregistrer la séance'}).click();
   await expect(result.getByRole('heading')).toHaveText(['Retard réel','Raison objectif']);
   assert.deepEqual(writes,[{path:'/api/study-reviews/'+due.id+'/session',body:{assessment:'again',nextDueDate:day(4),expectedRevision:due.revision}}]);
+
+  await request('/api/study-reviews/'+goal.id,{dueDate:day(4),expectedRevision:goal.revision},200,'PATCH');
+  await schedule(a,'Nouvelle révision ailleurs',day(1),'echeance');
+  let releasePlans;
+  holdPlans=new Promise(resolve=>{releasePlans=resolve;});
+  try{
+    await view.click();
+    await expect(panel.getByRole('button',{name:'Vérification du cours et des révisions…'})).toBeDisabled();
+    await expect(result).toHaveCount(0);
+  }finally{releasePlans();holdPlans=undefined;}
+  await expect(result.getByRole('heading')).toHaveText(['Retard réel','Nouvelle révision ailleurs']);
+  assert.equal(writes.length,1,'Showing fresh data never writes.');
+  failPlans=true;
+  await view.click();
+  await expect(panel.getByRole('alert')).toContainText('recharger les révisions');
+  await expect(result).toHaveCount(0);
+  failPlans=false;
+  await view.click();
+  await expect(result.getByRole('heading')).toHaveText(['Retard réel','Nouvelle révision ailleurs']);
 
   await panel.getByLabel('Domaine de l’examen').selectOption(b.domain.id);
   await panel.getByLabel('Cours de l’examen').selectOption(emptyCourse.id);

@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'rea
 import {listCourses,targetLevels,type Course,type TargetLevel} from '../domains/course-model';
 import {listDomains,type Domain} from '../domains/domain-model';
 import {buildExamReviewPlan} from './exam-review-model';
-import {formatDay,type ReviewPlan} from './model';
+import {formatDay,readPlans,type ReviewPlan} from './model';
 import './exam-review.css';
 
 type Load<T>={kind:'loading'|'failure'}|{kind:'ready';value:T};
@@ -15,7 +15,9 @@ function choices<T extends Domain|Course>(items:T[]){
   </option>);
 }
 
-export function ExamReviewPanel({plans,today,renderPlan}:{plans:ReviewPlan[];today:string;renderPlan:(plan:ReviewPlan)=>ReactNode}){
+export function ExamReviewPanel({plans,today,renderPlan,onRefreshPlans}:{
+  plans:ReviewPlan[];today:string;renderPlan:(plan:ReviewPlan)=>ReactNode;onRefreshPlans:(plans:ReviewPlan[])=>void;
+}){
   const prefix=useId();
   const [domains,setDomains]=useState<Load<Domain[]>>({kind:'loading'});
   const [courses,setCourses]=useState<Load<Course[]>>({kind:'loading'});
@@ -41,7 +43,7 @@ export function ExamReviewPanel({plans,today,renderPlan}:{plans:ReviewPlan[];tod
     }).catch(()=>{if(!controller.signal.aborted)setCourses({kind:'failure'});});
     return ()=>controller.abort();
   },[domainId,courseReload]);
-  useEffect(()=>()=>{request.current?.abort();},[]);
+  useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
   const currentCourse=courses.kind==='ready'?courses.value.find(course=>course.id===courseId&&course.domainId===domainId):undefined;
   const result=applied?buildExamReviewPlan(applied.query,applied.course,plans):null;
   function clear(){setApplied(null);setError('');}
@@ -52,14 +54,25 @@ export function ExamReviewPanel({plans,today,renderPlan}:{plans:ReviewPlan[];tod
     request.current=controller;setReading(true);clear();
     const query={domainId,courseId,examDate,expectedLevel:level};
     try{
-      const latest=await listCourses(domainId,controller.signal);
+      const [latest,{plans:freshPlans}]=await Promise.all([
+        listCourses(domainId,controller.signal),
+        readPlans(controller.signal),
+      ]);
       if(controller.signal.aborted)return;
-      setCourses({kind:'ready',value:latest});
+      if(!Array.isArray(freshPlans))throw new Error('Planning invalide');
       const verified=latest.find(course=>course.id===courseId&&course.domainId===domainId);
+      setCourses({kind:'ready',value:latest});
       if(!verified){setCourse('');setError('Ce cours n’est plus disponible dans ce domaine. Choisis un autre cours.');return;}
+      onRefreshPlans(freshPlans);
       setApplied({query,course:verified});
-    }catch{if(!controller.signal.aborted)setError('Impossible de vérifier le niveau actuel du cours. Réessaie.');}
-    finally{if(request.current===controller)request.current=null;if(!controller.signal.aborted)setReading(false);}
+    }catch{
+      if(!controller.signal.aborted){
+        setError('Impossible de vérifier le cours et de recharger les révisions. Réessaie.');
+        controller.abort();
+      }
+    }finally{
+      if(request.current===controller){request.current=null;setReading(false);}
+    }
   }
   return <section className="exam-review" aria-labelledby={prefix+'heading'}>
     <h2 id={prefix+'heading'}>Réviser avant un examen</h2>
@@ -94,7 +107,7 @@ export function ExamReviewPanel({plans,today,renderPlan}:{plans:ReviewPlan[];tod
           onChange={event=>{setExamDate(event.currentTarget.value);clear();}}/>
         {examDate&&examDate<today&&<p className="notice">Choisis une date d’examen à partir d’aujourd’hui.</p>}
         <button className="primary" type="submit" disabled={!currentCourse||!level||!examDate||examDate<today||reading}>
-          {reading?'Vérification du cours…':'Afficher les révisions avant l’examen'}
+          {reading?'Vérification du cours et des révisions…':'Afficher les révisions avant l’examen'}
         </button>
       </form>)}
     {error&&<p role="alert">{error}</p>}
