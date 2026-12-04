@@ -62,20 +62,45 @@ try{
   const mine=after.filter(event=>[course.name,notion.name,sourceTitle].includes(event.title));
   assert.deepEqual(mine.map(event=>event.kind),['source_import','study_note','reading']);
   assert(!JSON.stringify(mine).includes(noteText)&&!JSON.stringify(mine).includes(sourceText));
-  assert((await request(history,undefined,'GET',200)).unavailableKinds.includes('revision'));
+  assert.deepEqual((await request(history,undefined,'GET',200)).unavailableKinds,['assessment']);
   const note=mine[1],source=mine[0];
+  const target={domainId:domain.id,courseId:course.id,sectionId:section.id,notionId:notion.id};
+  const {plan}=await request('/api/study-reviews',{target,dueDate:'2027-01-02',reason:'objectif'});
+  const revisionHistory=history+'?kind=revision';
+  const revisionsBefore=(await request(revisionHistory,undefined,'GET',200)).events;
+  assert(!revisionsBefore.some(event=>event.planId===plan.id),'Planning never creates a revision event');
+  await request('/api/study-reviews/'+plan.id+'/session',{expectedRevision:plan.revision,assessment:'again',nextDueDate:'2027-01-03'},'POST',200);
+  const revisions=(await request(revisionHistory,undefined,'GET',200)).events;
+  const revision=revisions.find(event=>event.planId===plan.id);
+  assert(revision?.available&&revision.assessment==='again');
+  const complete=(await request(history,undefined,'GET',200)).events;
+  assert(complete.some(event=>event.id===revision.id),'Global history includes actual revision');
   await page.goto(web+'/workspace');
   await page.getByRole('link',{name:'Historique d’activité'}).click();
   await expect(page.getByRole('heading',{name:'Historique d’activité'})).toBeVisible();
   const timeline=page.getByRole('list',{name:'Activités consignées'});
-  for(const event of mine){
+  for(const event of [...mine,revision]){
     const row=timeline.getByRole('listitem').filter({has:page.getByRole('heading',{name:event.title,exact:true})});
-    await expect(row.locator('time')).toHaveAttribute('datetime',event.occurredAt);
+    await expect(row.locator('time[datetime='+JSON.stringify(event.occurredAt)+']')).toBeVisible();
   }
   await expect(page.getByText(noteText,{exact:true})).toHaveCount(0);
   await expect(page.getByText(sourceText,{exact:true})).toHaveCount(0);
-  await expect(page.getByText(/évaluations et les révisions ne sont pas encore suivies/)).toBeVisible();
+  await expect(page.getByText(/évaluations ne sont pas encore suivies/)).toBeVisible();
   const filter=page.getByRole('combobox',{name:'Type d’activité'});
+  await filter.selectOption('revision');
+  assert.equal(new URL(page.url()).searchParams.get('kind'),'revision');
+  await expect(page.getByRole('heading',{name:'Révisions manuelles'})).toBeVisible();
+  await expect(timeline.getByRole('heading',{name:sourceTitle})).toHaveCount(0);
+  const revisionRow=timeline.getByRole('listitem').filter({has:page.getByRole('heading',{name:notion.name,exact:true})});
+  await expect(revisionRow.getByText('Auto-déclaration : À revoir. Ce n’est pas une évaluation.')).toBeVisible();
+  await expect(revisionRow.locator('time').last()).toHaveAttribute('datetime','2027-01-03');
+  await expect(revisionRow.locator('time').last()).toHaveText('03/01/2027');
+  const revisionLink=revisionRow.getByRole('link',{name:'Ouvrir la notion '+notion.name});
+  await expect(revisionLink).toHaveAttribute('href',reader+'?'+notionSearch);
+  await revisionLink.click();
+  await expect(page.getByRole('heading',{name:notion.name,exact:true}).first()).toBeVisible();
+  await page.goBack();
+
   await filter.selectOption('study_note');
   assert.equal(new URL(page.url()).searchParams.get('kind'),'study_note');
   await expect(timeline.getByRole('heading',{name:sourceTitle})).toHaveCount(0);
@@ -93,6 +118,6 @@ try{
   await expect(sourceLink).toHaveAttribute('href',sourceURL);await sourceLink.click();
   await expect(page.getByRole('heading',{name:sourceTitle})).toBeVisible();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
-  assert.deepEqual((await request(history,undefined,'GET',200)).events,after,'Browsing active links and filters is passive');
-  console.log('Chrome 390px : lecture explicite, note et import réels, dates, filtres, note exacte, navigation et aucune nouvelle trace passive.');
+  assert.deepEqual((await request(history,undefined,'GET',200)).events,complete,'Browsing active links and filters is passive');
+  console.log('Chrome 390px : lecture explicite, note, import et séance manuelle réels, dates, filtres, note exacte, navigation et aucune nouvelle trace passive.');
 }finally{await session.close();await browser.close();}

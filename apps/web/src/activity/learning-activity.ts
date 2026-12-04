@@ -13,7 +13,7 @@ export function activityReadingHref(target:ReadingTarget){
   return target.kind==='course'?prefix:prefix+'?'+new URLSearchParams({section:target.sectionId,notion:target.notionId});
 }
 
-export const activityKinds=['reading','study_note','source_import'] as const;
+export const activityKinds=['reading','study_note','source_import','revision'] as const;
 export type ActivityKind=typeof activityKinds[number];
 export type ActivityFilter={kind?:ActivityKind};
 type NoteTarget={kind:'course'|'chapter'|'section'|'notion';domainId:string;courseId:string;id:string;sectionId?:string};
@@ -22,8 +22,9 @@ export type HistoryEvent=EventBase&(
   {kind:'reading';target:ReadingTarget}
   |{kind:'study_note';target:NoteTarget;noteId:string;mode:'reading'|'note'}
   |{kind:'source_import';target:{sourceId:string;context:string}}
+  |{kind:'revision';target:NotionTarget;sessionId:string;planId:string;assessment:'again'|'recalled';nextDueDate:string}
 );
-export type History={events:HistoryEvent[];truncated:boolean;partialKinds:ActivityKind[];unavailableKinds:('assessment'|'revision')[]};
+export type History={events:HistoryEvent[];truncated:boolean;partialKinds:ActivityKind[];unavailableKinds:'assessment'[]};
 export function learningActivitySearch(input:Record<string,unknown>):ActivityFilter{
   return typeof input.kind==='string'&&(activityKinds as readonly string[]).includes(input.kind)?{kind:input.kind as ActivityKind}:{};
 }
@@ -35,6 +36,7 @@ export function activityHistory(kind:ActivityKind|undefined,signal:AbortSignal){
 export function activityHref(event:HistoryEvent):string|null{
   if(!event.available)return null;
   switch(event.kind){
+    case 'revision':
     case 'reading':return activityReadingHref(event.target);
     case 'source_import':return '/sources/'+encodeURIComponent(event.target.sourceId)+
       (event.target.context?'?'+new URLSearchParams({context:event.target.context}):'');

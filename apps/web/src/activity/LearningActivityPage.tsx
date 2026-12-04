@@ -5,16 +5,23 @@ import './learning-activity.css';
 
 type State={kind:'loading'}|{kind:'ready';filter:ActivityKind|undefined;value:History}|{kind:'failure';filter:ActivityKind|undefined};
 const dateTime=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
-const filterLabels:Record<ActivityKind,string>={reading:'Lectures',study_note:'Notes personnelles',source_import:'Imports de sources'};
+const filterLabels:Record<ActivityKind,string>={reading:'Lectures',study_note:'Notes personnelles',source_import:'Imports de sources',revision:'Révisions manuelles'};
 
 function EventTime({value}:{value:string}){
   const date=new Date(value);
   return Number.isNaN(date.getTime())?<span>Date indisponible</span>:<time dateTime={value}>{dateTime.format(date)}</time>;
 }
+function RevisionDueDate({value}:{value:string}){
+  // The due date is a civil calendar date, not a timestamp to shift by time zone.
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+  const [year,month,day]=value.split('-');
+  return <p className="activity-context">Prochaine révision prévue : <time dateTime={value}>{day}/{month}/{year}</time></p>;
+}
 function action(event:HistoryEvent){
   switch(event.kind){
     case 'reading':return {type:event.target.kind==='course'?'Lecture · Cours':'Lecture · Notion',text:'Reprendre la lecture',label:'Reprendre la lecture de '+event.title};
     case 'study_note':return {type:'Note personnelle créée',text:'Ouvrir la note',label:'Ouvrir la note sur '+event.title};
+    case 'revision':return {type:'Révision manuelle consignée',text:'Ouvrir la notion',label:'Ouvrir la notion '+event.title};
     case 'source_import':return {type:'Source importée',text:'Ouvrir la source',label:'Ouvrir la source '+event.title};
   }
 }
@@ -23,6 +30,10 @@ function Entry({event}:{event:HistoryEvent}){
   return <li className="activity-entry">
     <div><p className="activity-type">{info.type}</p><h3>{event.title}</h3>
       <EventTime value={event.occurredAt}/>
+      {event.kind==='revision'&&<>
+        <p className="activity-context">Auto-déclaration : {event.assessment==='recalled'?'Je me suis souvenu':'À revoir'}. Ce n’est pas une évaluation.</p>
+        <RevisionDueDate value={event.nextDueDate}/>
+      </>}
       {event.kind==='source_import'&&event.target.context&&<p className="activity-context">{event.target.context}</p>}
     </div>
     {link?<a className="secondary" href={link} aria-label={info.label}>{info.text}</a>:<p className="activity-type">Élément indisponible</p>}
@@ -38,6 +49,8 @@ function EmptyHistory({kind}:{kind:ActivityKind|undefined}){
     <Link className="primary" to="/domains">Ouvrir un cours ou une notion</Link></div>;
   if(kind==='source_import')return <div className="activity-empty"><p>Aucune source importée pour le moment.</p>
     <Link className="primary" to="/sources" search={{context:undefined}}>Importer une source</Link></div>;
+  if(kind==='revision')return <div className="activity-empty"><p>Aucune séance de révision manuelle consignée pour le moment.</p>
+    <p>La planification seule ne crée aucune entrée dans l’historique.</p></div>;
   return <div className="activity-empty"><p>Aucune activité enregistrée pour le moment.</p>
     <p>Tu peux importer une source ou ouvrir un cours pour consigner une lecture ou créer une note.</p>
     <div className="reader-actions"><Link className="primary" to="/sources" search={{context:undefined}}>Importer une source</Link>
@@ -61,8 +74,8 @@ export function LearningActivityPage({filter}:{filter:ActivityFilter}){
       <Link to="/workspace" className="secondary">Retour à mon espace</Link>
       <p className="eyebrow"><span aria-hidden="true"/>Espace d’apprentissage</p>
       <h1 id="learning-activity-title">Historique d’activité</h1>
-      <p>Retrouve tes lectures explicitement consignées, tes créations de notes et tes imports de sources. Ouvrir une page ne crée pas d’entrée.</p>
-      <p>Le texte des sources et le contenu des notes n’apparaissent pas ici. Les évaluations et les révisions ne sont pas encore suivies dans cet historique.</p>
+      <p>Retrouve tes lectures explicitement consignées, tes créations de notes, tes imports de sources et tes révisions manuelles. Ouvrir une page ne crée pas d’entrée.</p>
+      <p>Le texte des sources et le contenu des notes n’apparaissent pas ici. Les évaluations ne sont pas encore suivies dans ce pilote.</p>
     </header>
     <section className="panel activity-panel" aria-labelledby="recent-reading-title">
       <h2 id="recent-reading-title">{kind==='reading'?'Lectures enregistrées':kind?filterLabels[kind]:'Activités récentes'}</h2>

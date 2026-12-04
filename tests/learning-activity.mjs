@@ -49,7 +49,7 @@ try{
   await expect(page.getByRole('heading',{name:'Historique d’activité'})).toBeVisible();
   await expect(page.getByText('Aucune lecture enregistrée pour le moment.')).toBeVisible();
   await expect(page.getByRole('link',{name:'Choisir un cours à lire'})).toHaveAttribute('href','/domains');
-  await expect(page.getByText(/évaluations et les révisions ne sont pas encore suivies/)).toBeVisible();
+  await expect(page.getByText(/évaluations ne sont pas encore suivies/)).toBeVisible();
   assert.deepEqual((await body(eventsPath,200)).events,initial,'Opening history must not record a reading');
 
   const target={domainId:domain.id,courseId:course.id};
