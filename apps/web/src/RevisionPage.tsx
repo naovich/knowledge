@@ -177,6 +177,11 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
     {sessions.map(session=>{const action=session.status==='preparation'?'Démarrer':'Reprendre';const created=dateFormat.format(new Date(session.createdAt));return <li className="revision-session" key={session.id}><h3>{session.course.name}</h3>
       <p>{session.notions.map(notion=>notion.name).join(' · ')}</p>
       <p>{session.status==='completed'?'Terminée '+dateFormat.format(new Date(session.completedAt!)):`${session.nextExerciseIndex} sur ${session.exerciseCount} carte(s) enregistrée(s)`}</p>
+      {session.status==='completed'&&<details><summary>Voir le bilan</summary>
+        <p>Cartes enregistrées : {session.attempts.length}</p>
+        <p>Retenues : {session.attempts.filter(attempt=>attempt.selfAssessment==='remembered').length}</p>
+        <p>À revoir : {session.attempts.filter(attempt=>attempt.selfAssessment==='missed').length}</p>
+      </details>}
       {onContinue&&<button type="button" className="secondary" aria-label={`${action} la session « ${session.course.name} », créée ${created}, référence ${session.id.slice(0,8)}`} disabled={busy} onClick={()=>onContinue(session)}>{action}</button>}
     </li>;})}
   </ul>}</section>;

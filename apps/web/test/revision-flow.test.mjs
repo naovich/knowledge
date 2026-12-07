@@ -148,6 +148,18 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal(await page.getByRole('heading',{name:'Loi de la réflexion'}).count(),0,'top navigation must clear the active turn');
   assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'top navigation must clear the recap');
 
+  const interrupted=dashboard.openSessions.find(session=>session.status==='paused');
+  assert(interrupted,'the original session is still paused');
+  await page.getByRole('button',{name:new RegExp('^Reprendre.*'+interrupted.id.slice(0,8))}).click();
+  await page.getByRole('heading',{name:second,exact:true}).waitFor();
+  await page.getByRole('button',{name:'Afficher la réponse'}).click();
+  await page.getByRole('button',{name:'À revoir',exact:true}).click();
+  await page.getByText('Session terminée. Elle apparaît maintenant dans l’historique.').waitFor();
+  await page.getByText('Voir le bilan',{exact:true}).click();
+  await page.getByText('Cartes enregistrées : 2',{exact:true}).waitFor();
+  await page.getByText('Retenues : 1',{exact:true}).waitFor();
+  await page.getByText('À revoir : 1',{exact:true}).waitFor();
+
   await page.getByRole('link',{name:'Domaines',exact:true}).click();
   await page.getByRole('button',{name:'Modifier le domaine'}).click();
   await page.locator('a[href="/revision?courseId='+records.empty.course.id+'"]').click();
