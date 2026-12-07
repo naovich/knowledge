@@ -40,10 +40,10 @@ Le seam `proposeCoursePlan` accepte des artefacts préparés et retourne un `Cou
 - `pnpm --filter @knowledge/web build` : réussi.
 - `pnpm --filter @knowledge/web typecheck` : réussi.
 - `pnpm --filter @knowledge/web test` : réussi, 18 tests.
-- `pnpm test` : les tests web et les tests API sans écoute réseau passent ; les tests ouvrant un port échouent dans le sandbox avec `listen EPERM 127.0.0.1`.
-- `pnpm test:acceptance` : non exécutable dans le sandbox pour la même interdiction d’écoute loopback.
+- `pnpm test` : 47 tests API, 18 web et 2 contrôles réussis ; les tests d’intégration optionnels n’ont pas été rejoués pour ce lot web.
+- `pnpm test:acceptance` : recette étendue Chrome réussie en mock et scénario S2 LLM fictif rejoué.
 
-Le scénario `tests/course-plan.mjs`, branché dans la suite d’acceptation étendue, couvre depuis l’accueil le portail d’import et son retour sûr, l’absence d’onglet Sources, l’absence de génération à l’ouverture, une vraie proposition à deux sources avec locators limités au cours, la désélection nominative d’une source devenue indisponible, la provenance bloc, la reprise et la protection du brouillon après rechargement, le fallback de route vers les domaines, l’absence de POST sémantique et l’absence de mutation de structure. Il doit être exécuté dans un environnement autorisant les ports loopback.
+Le scénario `tests/course-plan.mjs`, branché dans la suite d’acceptation étendue, couvre depuis l’accueil le portail d’import et son retour sûr, l’absence d’onglet Sources, l’absence de génération à l’ouverture, une vraie proposition à deux sources avec locators limités au cours, la désélection nominative d’une source devenue indisponible, la provenance bloc, la reprise et la protection du brouillon après rechargement, le fallback de route vers les domaines, l’absence de POST sémantique et l’absence de mutation de structure.
 
 ## Reste à faire avant E3-US02
 
@@ -52,4 +52,3 @@ Le scénario `tests/course-plan.mjs`, branché dans la suite d’acceptation ét
 - Définir puis implémenter une action d’intégration explicite et transactionnelle, avec aperçu des conflits et sans écrasement de structure.
 - Reprendre l’opt-in S2 du chantier propriétaire lorsqu’il sera disponible ; cette tranche ne déclenche volontairement aucune analyse.
 - Valider la qualité pédagogique multi-source et la réelle adaptation au niveau via S3. Ici le niveau est choisi et conservé, mais la proposition déterministe ne prétend pas contextualiser la pédagogie.
-- Exécuter l’acceptance étendue sous Node 24 dans un environnement loopback autorisé.

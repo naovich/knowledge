@@ -52,11 +52,11 @@ try{
   });
   async function openPlan(){
     const domainCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
-    const domainToggle=domainCard.getByRole('button',{name:'Modifier le domaine'});
+    const domainToggle=domainCard.getByRole('button',{name:/^(Modifier le domaine|Masquer les informations)$/});
     if(await domainToggle.getAttribute('aria-expanded')==='false')await domainToggle.click();
     const courseCard=domainCard.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
       .filter({has:page.getByRole('heading',{name:course.name,exact:true})}).first();
-    const planToggle=courseCard.getByRole('button',{name:'Préparer un plan depuis des sources'});
+    const planToggle=courseCard.getByRole('button',{name:/^(Préparer un plan depuis des sources|Masquer le brouillon de plan)$/});
     if(await planToggle.getAttribute('aria-expanded')==='false')await planToggle.click();
     return {courseCard,panel:courseCard.getByRole('region',{name:'Préparer un plan depuis des sources'})};
   }
