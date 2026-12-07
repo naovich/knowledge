@@ -84,7 +84,10 @@ try{
   const sourceChangeRequest=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/summary')&&request.method()==='POST');
   await summary.getByRole('button',{name:'Générer le résumé'}).click();
   await sourceChangeRequest;
-  await page.goto(web+'/sources/'+otherSource.id);
+  await page.evaluate(()=>{window.__knowledgeSpaTest='same-document';});
+  await page.getByRole('link',{name:/Autre source S2 synthétique/}).click();
+  assert.equal(new URL(page.url()).pathname,'/sources/'+otherSource.id);
+  assert.equal(await page.evaluate(()=>window.__knowledgeSpaTest),'same-document');
   await expect(page.getByRole('heading',{name:'Autre source S2 synthétique',exact:true})).toBeVisible();
   await expect.poll(async()=>{
     const state=await (await fetch(api+'/api/sources/'+source.id+'/summary')).json();
@@ -92,7 +95,9 @@ try{
   }).toBe('Une étoile produit de la lumière et structure un système planétaire.');
   await expect(page.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toHaveCount(0);
 
-  await page.goto(web+'/sources/'+source.id);
+  await page.getByRole('link',{name:/^Source S2 synthétique/}).click();
+  assert.equal(new URL(page.url()).pathname,'/sources/'+source.id);
+  assert.equal(await page.evaluate(()=>window.__knowledgeSpaTest),'same-document');
   await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toBeVisible();
   await expect(concepts.getByRole('heading',{name:'Étoile',exact:true})).toHaveCount(0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
