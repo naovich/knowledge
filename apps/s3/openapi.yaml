@@ -1,0 +1,268 @@
+openapi: 3.1.0
+info:
+  title: Knowledge S3 local learning-plan boundary
+  version: 0.1.0
+  description: >-
+    Narrow local-only v1 boundary for synthetic validation of learning_plan requests.
+    The bundled deterministic mock is not an AI or production generator and this API
+    is not connected to the Knowledge product.
+servers:
+  - url: http://127.0.0.1:4333
+    description: Loopback-only local mock process
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      responses:
+        '200':
+          description: The local process is ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { const: ok }
+        '403': { $ref: '#/components/responses/LocalServerRequired' }
+  /learning/contextualize:
+    post:
+      operationId: contextualizeLearningPlanV1
+      summary: Validate a v1 learning_plan request and invoke the injected generator.
+      description: >-
+        Accepts only the learning_plan task from the shipped workspace contract. Source
+        content must already be prepared by the caller. The service does not fetch,
+        persist, or integrate sources and does not accept user-document uploads.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearningPlanRequestV1' }
+      responses:
+        '200':
+          description: A contract-validated mock proposal. This is not a persistence command.
+          headers:
+            X-Knowledge-S3-Mode:
+              description: This local service only exposes the mock profile.
+              schema: { const: mock }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearningPlanResultV1' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '403': { $ref: '#/components/responses/LocalServerRequired' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/JsonRequired' }
+        '500': { $ref: '#/components/responses/GeneratorFailure' }
+components:
+  schemas:
+    Id:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
+    SourceBlock:
+      type: object
+      additionalProperties: false
+      required: [blockId, text]
+      properties:
+        blockId: { $ref: '#/components/schemas/Id' }
+        text: { type: string, minLength: 1, maxLength: 20000 }
+    SemanticItem:
+      type: object
+      additionalProperties: false
+      required: [text, sourceBlockIds]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 4000 }
+        sourceBlockIds:
+          type: array
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+    ConceptCandidate:
+      type: object
+      additionalProperties: false
+      required: [label, sourceBlockIds]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 300 }
+        definition: { type: string, minLength: 1, maxLength: 4000 }
+        sourceBlockIds:
+          type: array
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+    Source:
+      type: object
+      additionalProperties: false
+      required: [sourceId, blocks]
+      properties:
+        sourceId: { $ref: '#/components/schemas/Id' }
+        blocks:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/SourceBlock' }
+        semanticAnalysis:
+          type: object
+          additionalProperties: false
+          properties:
+            summary: { $ref: '#/components/schemas/SemanticItem' }
+            keyIdeas:
+              type: array
+              maxItems: 200
+              items: { $ref: '#/components/schemas/SemanticItem' }
+            conceptCandidates:
+              type: array
+              maxItems: 200
+              items: { $ref: '#/components/schemas/ConceptCandidate' }
+    LearningPlanRequestV1:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, task, targetLevel, sources]
+      properties:
+        contractVersion: { const: '1' }
+        task: { const: learning_plan }
+        targetLevel: { enum: [beginner, intermediate, advanced, expert] }
+        topic: { type: string, minLength: 1, maxLength: 500 }
+        objective: { type: string, minLength: 1, maxLength: 4000 }
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items: { $ref: '#/components/schemas/Source' }
+    SourceReference:
+      type: object
+      additionalProperties: false
+      required: [sourceId, blockIds]
+      properties:
+        sourceId: { $ref: '#/components/schemas/Id' }
+        blockIds:
+          type: array
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+    Provenance:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, references]
+          properties:
+            kind: { const: source }
+            references:
+              type: array
+              minItems: 1
+              maxItems: 32
+              items: { $ref: '#/components/schemas/SourceReference' }
+        - type: object
+          additionalProperties: false
+          required: [kind, disclosure]
+          properties:
+            kind: { const: generated }
+            disclosure: { const: generated_without_source }
+    PlanBlock:
+      type: object
+      additionalProperties: false
+      required: [blockId, title, learningObjective, provenance]
+      properties:
+        blockId: { $ref: '#/components/schemas/Id' }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        learningObjective: { type: string, minLength: 1, maxLength: 4000 }
+        provenance: { $ref: '#/components/schemas/Provenance' }
+    Module:
+      type: object
+      additionalProperties: false
+      required: [moduleId, title, blocks]
+      properties:
+        moduleId: { $ref: '#/components/schemas/Id' }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        blocks:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { $ref: '#/components/schemas/PlanBlock' }
+    Warning:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { enum: [SOURCE_UNUSED, SOURCE_PARTIAL, SOURCE_UNUSABLE, PLAN_TRUNCATED, OTHER] }
+        message: { type: string, minLength: 1, maxLength: 2000 }
+        sourceId: { $ref: '#/components/schemas/Id' }
+    UnusableSource:
+      type: object
+      additionalProperties: false
+      required: [sourceId, reason, message]
+      properties:
+        sourceId: { $ref: '#/components/schemas/Id' }
+        reason: { enum: [NO_BLOCKS, UNSUPPORTED_CONTENT, INSUFFICIENT_CONTENT, INVALID_ANALYSIS, OTHER] }
+        message: { type: string, minLength: 1, maxLength: 2000 }
+    LearningPlanResultV1:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, kind, targetLevel, title, modules, warnings, unusableSources]
+      properties:
+        contractVersion: { const: '1' }
+        kind: { const: learning_plan }
+        targetLevel: { enum: [beginner, intermediate, advanced, expert] }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        modules:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items: { $ref: '#/components/schemas/Module' }
+        warnings:
+          type: array
+          maxItems: 64
+          items: { $ref: '#/components/schemas/Warning' }
+        unusableSources:
+          type: array
+          maxItems: 16
+          items: { $ref: '#/components/schemas/UnusableSource' }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            issues:
+              type: array
+              maxItems: 12
+              items:
+                type: object
+                additionalProperties: false
+                required: [path, code, message]
+                properties:
+                  path: { type: string }
+                  code: { type: string }
+                  message: { type: string }
+  responses:
+    InvalidRequest:
+      description: Malformed JSON or an invalid v1 request.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    LocalServerRequired:
+      description: Only server-to-server requests with a loopback Host and no browser Origin are accepted.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooLarge:
+      description: Request exceeds the one-million-byte HTTP and contract limit.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    JsonRequired:
+      description: Content-Type is not application/json.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    GeneratorFailure:
+      description: Injected generator failure or invalid generator output. Details are not exposed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
