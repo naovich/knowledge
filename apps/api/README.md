@@ -61,6 +61,54 @@ KNOWLEDGE_S2_MODE=llm pnpm --filter @knowledge/api dev
 KNOWLEDGE_S2_MODE=off pnpm --filter @knowledge/api dev
 ```
 
+## Persistance PostgreSQL domaines et cours (E15-US14, lot 2)
+
+La première tranche PostgreSQL couvre ensemble les domaines et les cours. Ce
+périmètre conserve la relation parent/enfant dans une même base : la table des
+cours possède une clé étrangère vers les domaines, avec suppression restreinte,
+et une contrainte d’unicité sur le nom normalisé d’un cours dans son domaine.
+Les révisions optimistes et les conflits de noms gardent les mêmes réponses API
+que le pilote fichier. Les URLs et les corps HTTP ne changent pas.
+
+Le pilote fichier reste le choix par défaut. PostgreSQL n’est activé que si les
+deux variables serveur suivantes sont fournies explicitement :
+
+```sh
+KNOWLEDGE_DATA_DIR=/chemin/vers/un/nouveau-dossier-vide \
+KNOWLEDGE_STORAGE_DRIVER=postgres \
+KNOWLEDGE_POSTGRES_URL='postgresql://knowledge:mot-de-passe@127.0.0.1/knowledge' \
+pnpm --filter @knowledge/api start
+```
+
+Une URL PostgreSQL sans `KNOWLEDGE_STORAGE_DRIVER=postgres` est refusée pour
+éviter un basculement ambigu. L’API ne journalise pas l’URL. Les migrations SQL
+versionnées de `migrations/` sont appliquées au démarrage sous verrou PostgreSQL,
+dans une transaction. Leur empreinte est enregistrée dans
+`public.knowledge_schema_migrations` ; modifier une migration déjà appliquée
+fait échouer le démarrage.
+
+Ce lot ne copie, ne supprime et ne transforme aucune donnée utilisateur du
+pilote fichier. Pour activer PostgreSQL, indiquez un nouveau dossier vide ;
+l’API refuse les répertoires déjà peuplés et marque le nouveau dossier comme
+réservé au pilote PostgreSQL pour empêcher un retour accidentel au pilote
+fichier. Conservez ensemble ce dossier et la base associée. Les snapshots
+`domains/` et `courses/` existants restent intacts.
+Les sources, structures de cours, notions, liens et tags restent sur le pilote
+fichier. Cette coexistence est bornée : ces stores vérifient toujours le domaine
+et le cours parents via les stores PostgreSQL, et aucune suppression de domaine
+ou de cours n’est exposée actuellement. Une migration de données vérifiée sera
+nécessaire avant de basculer une installation fichier déjà peuplée.
+
+Le test d’intégration n’utilise jamais une base applicative existante. Il reçoit
+uniquement une URL d’administration, crée une base `knowledge_test_<uuid>`, y
+applique les migrations avec des fixtures synthétiques, vérifie concurrence,
+révisions, unicité et clé étrangère, puis détruit cette base :
+
+```sh
+KNOWLEDGE_TEST_POSTGRES_ADMIN_URL='postgresql://postgres:mot-de-passe@127.0.0.1/postgres' \
+pnpm --filter @knowledge/api test:postgres
+```
+
 ## Socle Fastify et couverture OpenAPI (E15-US14, lot 1)
 
 Fastify porte désormais le serveur HTTP. Le contrat source est

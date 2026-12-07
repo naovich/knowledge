@@ -35,7 +35,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isMissing = (error: unknown) => isRecord(error) && error.code === 'ENOENT';
 const isLevel = (value: unknown): value is CourseLevel =>
   typeof value === 'string' && courseLevels.some(level => level === value);
-const nameKey = (name: string) => name.normalize('NFC').trim().toLocaleLowerCase('fr');
+export const courseNameKey = (name: string) => name.normalize('NFC').trim().toLocaleLowerCase('fr');
 
 function field(value: unknown, key: 'name' | 'description' | 'goal') {
   if (typeof value !== 'string') throw invalid('Le nom, la description et l’objectif doivent être du texte.');
@@ -47,7 +47,7 @@ function field(value: unknown, key: 'name' | 'description' | 'goal') {
   return result;
 }
 
-function readCourse(input: unknown) {
+export function readCourseFields(input: unknown) {
   if (!isRecord(input) || Object.keys(input).some(key => !['name', 'level', 'description', 'goal'].includes(key)))
     throw invalid('Les informations du cours ne correspondent pas aux champs autorisés.');
   if (input.name === undefined) throw required();
@@ -61,7 +61,7 @@ function readCourse(input: unknown) {
   };
 }
 
-function readPatch(input: unknown) {
+export function readCoursePatch(input: unknown) {
   if (!isRecord(input) || Object.keys(input).some(key => !['name', 'level', 'description', 'goal', 'expectedRevision'].includes(key)))
     throw invalid('Les informations du cours ne correspondent pas aux champs autorisés.');
   const fields: Partial<Pick<Course, 'name' | 'level' | 'description' | 'goal'>> = {};
@@ -117,7 +117,7 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
         if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.courses) ||
           !value.courses.every(course => isCourse(course, domainId)) ||
           new Set(value.courses.map(course => course.id)).size !== value.courses.length ||
-          new Set(value.courses.map(course => nameKey(course.name))).size !== value.courses.length)
+          new Set(value.courses.map(course => courseNameKey(course.name))).size !== value.courses.length)
           throw new Error('Le fichier des cours Knowledge est invalide.');
         return value.courses.map(course => ({ ...course, revision: course.revision ?? 1 }));
       } finally {
@@ -176,8 +176,8 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
     },
     async create(domainId: string, input: unknown) {
       return await write(domainId, courses => {
-        const courseInput = readCourse(input);
-        if (courses.some(course => nameKey(course.name) === nameKey(courseInput.name))) throw duplicate();
+        const courseInput = readCourseFields(input);
+        if (courses.some(course => courseNameKey(course.name) === courseNameKey(courseInput.name))) throw duplicate();
         const now = new Date().toISOString();
         const value: Course = { id: randomUUID(), domainId, ...courseInput, createdAt: now, updatedAt: now, revision: 1 };
         courses.unshift(value);
@@ -185,12 +185,12 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
       });
     },
     async update(domainId: string, id: string, input: unknown) {
-      const { fields, expectedRevision } = readPatch(input);
+      const { fields, expectedRevision } = readCoursePatch(input);
       return await write(domainId, courses => {
         const { course, index } = find(courses, id);
         if (course.revision !== expectedRevision) throw stale();
         const name = fields.name;
-        if (name !== undefined && courses.some(other => other.id !== id && nameKey(other.name) === nameKey(name)))
+        if (name !== undefined && courses.some(other => other.id !== id && courseNameKey(other.name) === courseNameKey(name)))
           throw duplicate();
         const next = { ...course, ...fields };
         if (course.name === next.name && course.level === next.level &&
@@ -204,7 +204,12 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
   };
 }
 
-export type CourseStore = Awaited<ReturnType<typeof makeCourseStore>>;
+export type CourseStore = {
+  list(domainId: string): Promise<Course[]>;
+  get(domainId: string, id: string): Promise<Course>;
+  create(domainId: string, input: unknown): Promise<Course>;
+  update(domainId: string, id: string, input: unknown): Promise<Course>;
+};
 
 async function json(req: IncomingMessage): Promise<unknown> {
   const type = req.headers['content-type'] ?? '';

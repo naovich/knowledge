@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 import { makeApi } from './server.ts';
+import { persistenceConfigFromEnv } from './persistence.ts';
 
 function port(name: string, fallback: number) {
   const raw = process.env[name];
@@ -19,6 +20,9 @@ function s2Mode() {
   return value as 'mock' | 'llm' | 'off';
 }
 
+const persistence = persistenceConfigFromEnv(process.env);
+if (persistence.driver === 'postgres' && !process.env.KNOWLEDGE_DATA_DIR?.trim())
+  throw new Error('Le pilote PostgreSQL exige un KNOWLEDGE_DATA_DIR explicite et séparé.');
 const dataDir = process.env.KNOWLEDGE_DATA_DIR
   ? resolve(process.env.KNOWLEDGE_DATA_DIR)
   : fileURLToPath(new URL('../../../.knowledge-data', import.meta.url));
@@ -29,7 +33,7 @@ const s2Port = mode === 'off' ? undefined : port('KNOWLEDGE_S2_PORT', 4332);
 const webPort = port('KNOWLEDGE_WEB_PORT', 5173);
 const configuredPorts = [portNumber, s1Port, webPort, ...(s2Port === undefined ? [] : [s2Port])];
 if (new Set(configuredPorts).size !== configuredPorts.length) throw new Error('Choisis des ports API, S1, S2 et web différents.');
-const server = await makeApi({ dataDir, s1Port, s2Port, s2Mode: mode, webPort });
+const server = await makeApi({ dataDir, s1Port, s2Port, s2Mode: mode, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });

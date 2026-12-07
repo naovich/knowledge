@@ -28,7 +28,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isMissing = (error: unknown) => isRecord(error) && error.code === 'ENOENT';
 
-function nameKey(value: string) {
+export function domainNameKey(value: string) {
   return value.normalize('NFC').trim().toLocaleLowerCase('fr');
 }
 
@@ -43,7 +43,7 @@ function asString(value: unknown, key: 'name' | 'description' | 'goal') {
   return result;
 }
 
-function readFields(input: unknown, patch: boolean) {
+export function readDomainFields(input: unknown, patch: boolean) {
   if (!isRecord(input)) throw invalid('Les informations du domaine doivent former un objet.');
   const allowed = ['name', 'description', 'goal', 'confirmDuplicate', ...(patch ? ['expectedRevision'] : [])];
   if (Object.keys(input).some(key => !allowed.includes(key)) ||
@@ -151,10 +151,10 @@ export async function makeDomainStore(dataDir: string) {
       return get(await list(), id).domain;
     },
     async create(input: unknown) {
-      const { fields, confirmDuplicate } = readFields(input, false);
+      const { fields, confirmDuplicate } = readDomainFields(input, false);
       const name = fields.name!;
       return await write(domains => {
-        if (!confirmDuplicate && domains.some(domain => nameKey(domain.name) === nameKey(name)))
+        if (!confirmDuplicate && domains.some(domain => domainNameKey(domain.name) === domainNameKey(name)))
           throw duplicate();
         const now = new Date().toISOString();
         const domain: Domain = {
@@ -167,13 +167,13 @@ export async function makeDomainStore(dataDir: string) {
     },
     async update(id: string, input: unknown) {
       if (!domainId.test(id)) throw missing();
-      const { fields, confirmDuplicate, expectedRevision } = readFields(input, true);
+      const { fields, confirmDuplicate, expectedRevision } = readDomainFields(input, true);
       return await write(domains => {
         const { domain, index } = get(domains, id);
         if (domain.revision !== expectedRevision) throw stale();
         const name = fields.name;
-        if (name !== undefined && nameKey(domain.name) !== nameKey(name) && !confirmDuplicate &&
-          domains.some(other => other.id !== id && nameKey(other.name) === nameKey(name)))
+        if (name !== undefined && domainNameKey(domain.name) !== domainNameKey(name) && !confirmDuplicate &&
+          domains.some(other => other.id !== id && domainNameKey(other.name) === domainNameKey(name)))
           throw duplicate();
         const updated = { ...domain, ...fields };
         if (domain.name === updated.name && domain.description === updated.description && domain.goal === updated.goal)
@@ -186,7 +186,12 @@ export async function makeDomainStore(dataDir: string) {
   };
 }
 
-export type DomainStore = Awaited<ReturnType<typeof makeDomainStore>>;
+export type DomainStore = {
+  list(): Promise<Domain[]>;
+  get(id: string): Promise<Domain>;
+  create(input: unknown): Promise<Domain>;
+  update(id: string, input: unknown): Promise<Domain>;
+};
 
 async function json(req: IncomingMessage): Promise<unknown> {
   const type = req.headers['content-type'] ?? '';

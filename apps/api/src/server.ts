@@ -7,14 +7,15 @@ import openapiGlue from 'fastify-openapi-glue';
 
 import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
-import { handleDomainRequest, makeDomainStore } from './domains.ts';
-import { handleCourseRequest, makeCourseStore } from './courses.ts';
+import { handleDomainRequest } from './domains.ts';
+import { handleCourseRequest } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
 import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
+import { makeKnowledgePersistence, type PersistenceConfig } from './persistence.ts';
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 import type { S2ExecutionMode } from './s2.ts';
 
@@ -144,15 +145,17 @@ export type ApiConfig = {
   s2Port?: number;
   s2TimeoutMs?: number;
   s2Mode?: S2ExecutionMode;
+  persistence?: PersistenceConfig;
 };
 
 export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
-  const store = await makeSourceStore(config.dataDir);
-  const semanticAnalysis = await makeSemanticAnalysisStore(config.dataDir, store, {
-    port: config.s2Port, timeoutMs: config.s2TimeoutMs, mode: config.s2Mode,
-  });
-  const domains = await makeDomainStore(config.dataDir);
-  const courses = await makeCourseStore(config.dataDir, domains.get);
+  const persistence = await makeKnowledgePersistence(config.dataDir, config.persistence);
+  try {
+    const store = await makeSourceStore(config.dataDir);
+    const semanticAnalysis = await makeSemanticAnalysisStore(config.dataDir, store, {
+      port: config.s2Port, timeoutMs: config.s2TimeoutMs, mode: config.s2Mode,
+    });
+    const { domains, courses } = persistence;
   const courseStructure = await makeCourseStructureStore(config.dataDir, async (domainId, courseId) => {
     const course = (await courses.list(domainId)).find(item => item.id === courseId);
     if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
@@ -344,6 +347,16 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     },
   });
 
+  app.addHook('onClose', async () => { await persistence.close(); });
+  // makeApi exposes the raw node:http server for compatibility with the pilot.
+  // Closing that server directly must release PostgreSQL connections too.
+  app.server.once('close', () => {
+    void persistence.close().catch(() => {
+      // Do not leak driver messages or connection details through diagnostics.
+      console.error('Knowledge : échec de la fermeture de la persistance après l\'arrêt HTTP.');
+    });
+  });
+
   await app.register(openapiGlue, {
     specification: fileURLToPath(new URL('./openapi/api.openapi.yaml', import.meta.url)),
     operationResolver: () => async (request, reply) => {
@@ -352,7 +365,11 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     },
   });
 
-  return app;
+    return app;
+  } catch (error) {
+    await persistence.close();
+    throw error;
+  }
 }
 
 /** Preserve the node:http Server interface used by the current tests and acceptance runner. */

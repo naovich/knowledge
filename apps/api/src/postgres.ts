@@ -1,0 +1,231 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+
+import { Pool, type PoolClient } from 'pg';
+
+import { courseNameKey, readCourseFields, readCoursePatch, type Course, type CourseStore } from './courses.ts';
+import { domainNameKey, readDomainFields, type Domain, type DomainStore } from './domains.ts';
+import { ApiError } from './model.ts';
+
+const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const migrationPattern = /^\d{3}_[a-z0-9_]+\.sql$/;
+const domainMissing = () => new ApiError(404, 'DOMAIN_NOT_FOUND', 'Ce domaine n’existe pas.');
+const courseMissing = () => new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
+const staleDomain = () => new ApiError(409, 'STALE_REVISION', 'Ce domaine a changé depuis son dernier chargement.');
+const staleCourse = () => new ApiError(409, 'STALE_REVISION', 'Ce cours a changé. Recharge-le avant de reprendre la modification.');
+const duplicateDomain = () => new ApiError(409, 'DUPLICATE_DOMAIN', 'Un domaine porte déjà ce nom. Confirme pour conserver deux domaines distincts.');
+const duplicateCourse = () => new ApiError(409, 'DUPLICATE_COURSE', 'Un cours porte déjà ce nom dans ce domaine.');
+
+type DomainRow = {
+  id: string; name: string; description: string; goal: string; revision: number;
+  created_at: Date | string; updated_at: Date | string;
+};
+type CourseRow = DomainRow & { domain_id: string; level: Course['level'] };
+type PgError = { code?: string; constraint?: string };
+
+const iso = (value: Date | string) => value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+const domainFromRow = (row: DomainRow): Domain => ({
+  id: row.id, name: row.name, description: row.description, goal: row.goal, revision: row.revision,
+  createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+});
+const courseFromRow = (row: CourseRow): Course => ({
+  ...domainFromRow(row), domainId: row.domain_id, level: row.level,
+});
+const rowColumns = 'id, name, description, goal, revision, created_at, updated_at';
+const courseColumns = 'id, domain_id, name, level, description, goal, revision, created_at, updated_at';
+
+async function transaction<T>(pool: Pool, action: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let destroy = false;
+  try {
+    await client.query('BEGIN');
+    const value = await action(client);
+    await client.query('COMMIT');
+    return value;
+  } catch (error) {
+    try { await client.query('ROLLBACK'); }
+    catch { destroy = true; /* Preserve the original failure, but discard the unsafe client. */ }
+    throw error;
+  } finally {
+    client.release(destroy);
+  }
+}
+
+export async function migratePostgres(pool: Pool) {
+  const directory = new URL('../migrations/', import.meta.url);
+  const names = (await readdir(directory)).filter(name => migrationPattern.test(name)).sort();
+  if (!names.length) throw new Error('Aucune migration PostgreSQL Knowledge n’est disponible.');
+  await transaction(pool, async client => {
+    await client.query('SELECT pg_advisory_xact_lock($1, $2)', [81015, 14]);
+    await client.query(`CREATE TABLE IF NOT EXISTS public.knowledge_schema_migrations (
+      version text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    const applied = await client.query<{ version: string; checksum: string }>(
+      'SELECT version, checksum FROM public.knowledge_schema_migrations',
+    );
+    const checksums = new Map(applied.rows.map(row => [row.version, row.checksum]));
+    const available = new Set(names);
+    const missing = applied.rows.map(row => row.version).filter(version => !available.has(version)).sort();
+    if (missing.length)
+      throw new Error('Migration PostgreSQL appliquée absente de cette version de Knowledge : ' + missing.join(', '));
+    for (const name of names) {
+      const sql = await readFile(new URL(name, directory), 'utf8');
+      const checksum = createHash('sha256').update(sql).digest('hex');
+      const existing = checksums.get(name);
+      if (existing !== undefined) {
+        if (existing !== checksum) throw new Error('La migration PostgreSQL déjà appliquée a été modifiée : ' + name);
+        continue;
+      }
+      await client.query(sql);
+      await client.query('INSERT INTO public.knowledge_schema_migrations(version, checksum) VALUES ($1, $2)', [name, checksum]);
+    }
+  });
+}
+
+async function requireDomain(client: Pool | PoolClient, id: string) {
+  if (!idPattern.test(id)) throw domainMissing();
+  const result = await client.query('SELECT 1 FROM knowledge.domains WHERE id = $1', [id]);
+  if (!result.rowCount) throw domainMissing();
+}
+
+function makePostgresDomainStore(pool: Pool): DomainStore {
+  return {
+    async list() {
+      const result = await pool.query<DomainRow>(`SELECT ${rowColumns} FROM knowledge.domains ORDER BY created_at DESC, id DESC`);
+      return result.rows.map(domainFromRow);
+    },
+    async get(id) {
+      if (!idPattern.test(id)) throw domainMissing();
+      const result = await pool.query<DomainRow>(`SELECT ${rowColumns} FROM knowledge.domains WHERE id = $1`, [id]);
+      if (!result.rows[0]) throw domainMissing();
+      return domainFromRow(result.rows[0]);
+    },
+    async create(input) {
+      const { fields, confirmDuplicate } = readDomainFields(input, false);
+      const name = fields.name!;
+      return await transaction(pool, async client => {
+        // Confirmed and unconfirmed writes take the same lock so an unconfirmed
+        // request can never race past a confirmed duplicate insertion.
+        await client.query('SELECT pg_advisory_xact_lock($1, $2)', [81015, 1401]);
+        if (!confirmDuplicate) {
+          const found = await client.query('SELECT 1 FROM knowledge.domains WHERE name_key = $1 LIMIT 1', [domainNameKey(name)]);
+          if (found.rowCount) throw duplicateDomain();
+        }
+        const now = new Date().toISOString();
+        const result = await client.query<DomainRow>(`INSERT INTO knowledge.domains
+          (id, name, name_key, description, goal, revision, created_at, updated_at)
+          VALUES ($1, $2, $3, $4, $5, 1, $6, $6) RETURNING ${rowColumns}`,
+        [randomUUID(), name, domainNameKey(name), fields.description ?? '', fields.goal ?? '', now]);
+        return domainFromRow(result.rows[0]!);
+      });
+    },
+    async update(id, input) {
+      if (!idPattern.test(id)) throw domainMissing();
+      const { fields, confirmDuplicate, expectedRevision } = readDomainFields(input, true);
+      return await transaction(pool, async client => {
+        await client.query('SELECT pg_advisory_xact_lock($1, $2)', [81015, 1401]);
+        const currentResult = await client.query<DomainRow>(`SELECT ${rowColumns} FROM knowledge.domains WHERE id = $1 FOR UPDATE`, [id]);
+        const currentRow = currentResult.rows[0];
+        if (!currentRow) throw domainMissing();
+        const current = domainFromRow(currentRow);
+        if (current.revision !== expectedRevision) throw staleDomain();
+        const next = { ...current, ...fields };
+        if (fields.name !== undefined && domainNameKey(fields.name) !== domainNameKey(current.name) && !confirmDuplicate) {
+          const found = await client.query('SELECT 1 FROM knowledge.domains WHERE id <> $1 AND name_key = $2 LIMIT 1',
+            [id, domainNameKey(fields.name)]);
+          if (found.rowCount) throw duplicateDomain();
+        }
+        if (current.name === next.name && current.description === next.description && current.goal === next.goal) return current;
+        const result = await client.query<DomainRow>(`UPDATE knowledge.domains SET
+          name = $2, name_key = $3, description = $4, goal = $5, revision = revision + 1, updated_at = $6
+          WHERE id = $1 RETURNING ${rowColumns}`,
+        [id, next.name, domainNameKey(next.name), next.description, next.goal, new Date().toISOString()]);
+        return domainFromRow(result.rows[0]!);
+      });
+    },
+  };
+}
+
+function makePostgresCourseStore(pool: Pool): CourseStore {
+  return {
+    async list(domainId) {
+      await requireDomain(pool, domainId);
+      const result = await pool.query<CourseRow>(`SELECT ${courseColumns} FROM knowledge.courses
+        WHERE domain_id = $1 ORDER BY created_at DESC, id DESC`, [domainId]);
+      return result.rows.map(courseFromRow);
+    },
+    async get(domainId, id) {
+      await requireDomain(pool, domainId);
+      if (!idPattern.test(id)) throw courseMissing();
+      const result = await pool.query<CourseRow>(`SELECT ${courseColumns} FROM knowledge.courses WHERE domain_id = $1 AND id = $2`,
+        [domainId, id]);
+      if (!result.rows[0]) throw courseMissing();
+      return courseFromRow(result.rows[0]);
+    },
+    async create(domainId, input) {
+      await requireDomain(pool, domainId);
+      const fields = readCourseFields(input);
+      try {
+        const now = new Date().toISOString();
+        const result = await pool.query<CourseRow>(`INSERT INTO knowledge.courses
+          (id, domain_id, name, name_key, level, description, goal, revision, created_at, updated_at)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $8) RETURNING ${courseColumns}`,
+        [randomUUID(), domainId, fields.name, courseNameKey(fields.name), fields.level, fields.description, fields.goal, now]);
+        return courseFromRow(result.rows[0]!);
+      } catch (error) {
+        const pg = error as PgError;
+        if (pg.code === '23503') throw domainMissing();
+        if (pg.code === '23505') throw duplicateCourse();
+        throw error;
+      }
+    },
+    async update(domainId, id, input) {
+      const { fields, expectedRevision } = readCoursePatch(input);
+      try {
+        return await transaction(pool, async client => {
+          await requireDomain(client, domainId);
+          if (!idPattern.test(id)) throw courseMissing();
+          const currentResult = await client.query<CourseRow>(`SELECT ${courseColumns} FROM knowledge.courses
+            WHERE domain_id = $1 AND id = $2 FOR UPDATE`, [domainId, id]);
+          const currentRow = currentResult.rows[0];
+          if (!currentRow) throw courseMissing();
+          const current = courseFromRow(currentRow);
+          if (current.revision !== expectedRevision) throw staleCourse();
+          const next = { ...current, ...fields };
+          if (current.name === next.name && current.level === next.level &&
+            current.description === next.description && current.goal === next.goal) return current;
+          const result = await client.query<CourseRow>(`UPDATE knowledge.courses SET name = $3, name_key = $4,
+            level = $5, description = $6, goal = $7, revision = revision + 1, updated_at = $8
+            WHERE domain_id = $1 AND id = $2 RETURNING ${courseColumns}`,
+          [domainId, id, next.name, courseNameKey(next.name), next.level, next.description, next.goal, new Date().toISOString()]);
+          return courseFromRow(result.rows[0]!);
+        });
+      } catch (error) {
+        if ((error as PgError).code === '23505') throw duplicateCourse();
+        throw error;
+      }
+    },
+  };
+}
+
+export async function makePostgresStores(connectionString: string) {
+  let url: URL;
+  try { url = new URL(connectionString); } catch { throw new Error('KNOWLEDGE_POSTGRES_URL doit être une URL PostgreSQL valide.'); }
+  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:')
+    throw new Error('KNOWLEDGE_POSTGRES_URL doit utiliser le protocole postgres:// ou postgresql://.');
+  const pool = new Pool({ connectionString, max: 10, application_name: 'knowledge-api' });
+  pool.on('error', (error: unknown) => {
+    const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+      ? ' (' + error.code + ')' : '';
+    // Never print the error object: driver messages can contain connection details.
+    console.error('Knowledge PostgreSQL : connexion inactive interrompue' + code + '. Le pool tentera de se reconnecter.');
+  });
+  try { await migratePostgres(pool); }
+  catch (error) { await pool.end(); throw error; }
+  let closing: Promise<void> | undefined;
+  return {
+    domains: makePostgresDomainStore(pool),
+    courses: makePostgresCourseStore(pool),
+    close: () => closing ??= pool.end(),
+  };
+}
