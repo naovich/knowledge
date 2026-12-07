@@ -64,6 +64,11 @@ function references(value: unknown, input: S2Input): { citations: S2Citation[]; 
   return { citations: [...found.values()], invalid };
 }
 
+function sourceBlockReferences(value: unknown, input: S2Input) {
+  if (!Array.isArray(value) || value.some(id => typeof id !== 'string')) throw failed();
+  return references(value.map(blockId => ({ blockId })), input);
+}
+
 function summaryFrom(payload: unknown, input: S2Input): SourceSummary {
   if (!record(payload) || payload.documentId !== input.document.documentId) throw failed();
   const value = payload.summary;
@@ -73,7 +78,7 @@ function summaryFrom(payload: unknown, input: S2Input): SourceSummary {
   if (!record(value)) throw failed();
   const text = clean(value.text, 240_000);
   if (!text && value.text !== '') throw failed();
-  const refs = references(value.sourceRefs, input);
+  const refs = sourceBlockReferences(value.sourceBlockIds, input);
   const warnings = [...(input.partial ? [partialInput] : []), ...(refs.invalid ? [invalidRefs] : [])];
   return {
     status: !text ? 'empty' : warnings.length ? 'partial' : 'ready',
@@ -91,9 +96,9 @@ function conceptsFrom(payload: unknown, input: S2Input): ConceptAnalysis {
   for (const raw of values.slice(0, 100)) {
     if (!record(raw)) throw failed();
     const title = clean(raw.label, 240);
-    const description = raw.description === undefined ? undefined : clean(raw.description, 4_000);
-    if (!title || (raw.description !== undefined && !description)) throw failed();
-    const refs = references(raw.evidenceRefs, input);
+    const description = raw.definition === undefined ? undefined : clean(raw.definition, 4_000);
+    if (!title || (raw.definition !== undefined && !description)) throw failed();
+    const refs = sourceBlockReferences(raw.sourceBlockIds, input);
     if (refs.invalid) warnings.add(invalidRefs);
     candidates.push({ title, ...(description ? { description } : {}), citations: refs.citations });
   }
@@ -184,9 +189,7 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
   function request(input: S2Input, capability: Capability) {
     const body = JSON.stringify({
       document: input.document,
-      options: capability === 'summary'
-        ? { summarize: true, preserveSourceRefs: true }
-        : { extractConcepts: true, preserveSourceRefs: true },
+      options: { outputs: [capability === 'summary' ? 'summary' : 'conceptCandidates'] },
     });
     if (Buffer.byteLength(body) > maxS2RequestBytes) throw tooLarge();
     return body;

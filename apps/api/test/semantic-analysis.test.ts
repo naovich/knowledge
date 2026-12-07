@@ -31,15 +31,15 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
     calls.push({ url: String(input), init, body });
     const document = body.document as { documentId: string };
     const options = body.options as Record<string, unknown>;
-    if (options.summarize) return new Response(JSON.stringify({
+    if (Array.isArray(options.outputs) && options.outputs[0] === 'summary') return new Response(JSON.stringify({
       documentId: document.documentId,
-      summary: { text: 'Les étoiles éclairent des planètes en orbite.', sourceRefs: [{ blockId: 'b0001' }, { blockId: 'b9999' }] },
+      summary: { text: 'Les étoiles éclairent des planètes en orbite.', sourceBlockIds: ['b0001', 'b9999'] },
     }), { headers: { 'content-type': 'application/json' } });
     return new Response(JSON.stringify({
       documentId: document.documentId,
       conceptCandidates: [
-        { label: 'Étoile', description: 'Astre qui produit de la lumière.', evidenceRefs: [{ blockId: 'b0001' }] },
-        { label: 'Orbite', description: 'Trajectoire autour d’un astre.', evidenceRefs: [{ blockId: 'b0002' }] },
+        { label: 'Étoile', definition: 'Astre qui produit de la lumière.', sourceBlockIds: ['b0001'] },
+        { label: 'Orbite', definition: 'Trajectoire autour d’un astre.', sourceBlockIds: ['b0002'] },
       ],
     }), { headers: { 'content-type': 'application/json' } });
   };
@@ -77,14 +77,17 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   ]);
 
   assert.equal(calls.length, 2);
-  assert.equal(calls[0]?.url, 'http://127.0.0.1:4319/semantic/analyze');
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:4319/v1/semantic/analyze');
   assert.equal(new Headers(calls[0]?.init?.headers).get('x-execution-mode'), 'mock');
   const wire = JSON.stringify(calls[0]?.body);
   assert(wire.includes('b0001') && wire.includes('b0002'));
+  const request = calls[0]?.body.document as { fullText: string; fullTextFormat: string; blocks: { fullTextRange: { start: number; end: number } }[] };
+  assert.equal(request.fullTextFormat, 'plain');
+  assert.deepEqual(request.blocks.map(({fullTextRange:{start,end}}) => request.fullText.slice(start,end)),[first,second]);
   assert(!wire.includes('Contexte privé') && !wire.includes('Fixture privée'));
   assert.deepEqual(calls.map(call => call.body.options), [
-    { summarize: true, preserveSourceRefs: true },
-    { extractConcepts: true, preserveSourceRefs: true },
+    { outputs: ['summary'] },
+    { outputs: ['conceptCandidates'] },
   ]);
 
   const stored = await app.inject({ method: 'GET', url: path + '/summary', headers });

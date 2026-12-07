@@ -7,8 +7,10 @@ export type S2Input = {
   fingerprint: string;
   document: {
     documentId: string;
-    text: string;
-    blocks: Array<{ blockId: string; text: string; kind?: string }>;
+    fullText: string;
+    fullTextFormat: 'plain';
+    blocks: Array<{ blockId: string; kind: string; order: number; fullTextRange: { start: number; end: number; unit: 'character'; format: 'plain' } }>;
+    processingLimits: Array<{ code: string; message: string }>;
   };
   citations: Map<string, S2Citation>;
   partial: boolean;
@@ -19,30 +21,30 @@ export const maxS2ResponseBytes = 2 * 1024 * 1024;
 
 export function projectS2Input(prepared: Prepared | null): S2Input | null {
   if (!prepared) return null;
-  const seen = new Set<string>();
-  let partial = Boolean(prepared.processingLimits?.length);
-  const sourceBlocks = prepared.blocks ?? [];
-  const blocks = sourceBlocks.flatMap(block => {
-    if (seen.has(block.blockId) || !block.text.trim()) {
-      if (block.text.trim()) partial = true;
-      return [];
+  const citations = new Map<string, S2Citation>();
+  const processingLimits = (prepared.processingLimits ?? []).map(({ code, message }) => ({ code, message }));
+  let partial = processingLimits.length > 0;
+  let fullText = '';
+  const blocks: S2Input['document']['blocks'] = [];
+  for (const block of prepared.blocks ?? []) {
+    if (!block.text.trim()) continue;
+    if (citations.has(block.blockId) || !/^b\d{4,}$/.test(block.blockId)) {
+      partial = true;
+      continue;
     }
-    seen.add(block.blockId);
-    return [{
-      blockId: block.blockId,
-      text: block.text,
-      ...(block.kind ? { kind: block.kind } : {}),
-    }];
-  });
+    if (blocks.length) fullText += '\n\n';
+    const start = fullText.length;
+    fullText += block.text;
+    blocks.push({ blockId: block.blockId, order: blocks.length, kind: block.kind ?? 'paragraph',
+      fullTextRange: { start, end: fullText.length, unit: 'character', format: 'plain' } });
+    citations.set(block.blockId, { blockId: block.blockId, ...(block.sourceRef?.page ? { page: block.sourceRef.page } : {}) });
+  }
   if (!blocks.length) return null;
-  const text = prepared.fullText?.trim() || blocks.map(block => block.text).join('\n\n');
-  const fingerprint = createHash('sha256').update('knowledge-s2-v1\0').update(JSON.stringify(prepared)).digest('hex');
+  const fingerprint = createHash('sha256').update('knowledge-s2-v2\0').update(JSON.stringify(prepared)).digest('hex');
   return {
     fingerprint,
-    document: { documentId: fingerprint.slice(0, 16), text, blocks },
-    citations: new Map(sourceBlocks.flatMap(block => seen.has(block.blockId)
-      ? [[block.blockId, { blockId: block.blockId, ...(block.sourceRef?.page ? { page: block.sourceRef.page } : {}) }] as const]
-      : [])),
+    document: { documentId: fingerprint.slice(0, 16), fullText, fullTextFormat: 'plain', blocks, processingLimits },
+    citations,
     partial,
   };
 }
@@ -70,7 +72,7 @@ async function responseJson(response: Response): Promise<unknown> {
 }
 
 export async function analyzeWithS2(port: number, body: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch('http://127.0.0.1:' + port + '/semantic/analyze', {
+  const response = await fetch('http://127.0.0.1:' + port + '/v1/semantic/analyze', {
     method: 'POST', redirect: 'error', signal, body,
     headers: {
       accept: 'application/json',

@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 export function makeS2Stub(){
   return createServer(async(req,res)=>{
     const send=(status,body)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(body));
-    if(req.method!=='POST'||req.url!=='/semantic/analyze'||req.headers['x-execution-mode']!=='mock')
+    if(req.method!=='POST'||req.url!=='/v1/semantic/analyze'||req.headers['x-execution-mode']!=='mock')
       return send(422,{error:'unexpected S2 fixture contract'});
     try{
       const chunks=[];let size=0;
@@ -15,15 +15,15 @@ export function makeS2Stub(){
       }
       const {document,options}=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       const blockId=document?.blocks?.[0]?.blockId;
-      if(typeof document?.documentId!=='string'||typeof document?.text!=='string'||!blockId||options?.preserveSourceRefs!==true)
+      if(typeof document?.documentId!=='string'||typeof document?.fullText!=='string'||document?.fullTextFormat!=='plain'||!Array.isArray(document?.processingLimits)||!blockId||!document.blocks[0].fullTextRange||options?.outputs?.length!==1)
         return send(422,{error:'expected prepared synthetic blocks'});
-      const base={documentId:document.documentId};
-      if(options.summarize===true&&Object.keys(options).length===2)
-        return send(200,{...base,summary:{text:'Une étoile produit de la lumière et structure un système planétaire.',sourceRefs:[{blockId}]}});
-      if(options.extractConcepts===true&&Object.keys(options).length===2)
+      const base={documentId:document.documentId,processingLimits:[]};
+      if(options.outputs[0]==='summary'&&Object.keys(options).length===1)
+        return send(200,{...base,summary:{text:'Une étoile produit de la lumière et structure un système planétaire.',sourceBlockIds:[blockId]}});
+      if(options.outputs[0]==='conceptCandidates'&&Object.keys(options).length===1)
         return send(200,{...base,conceptCandidates:[
-          {label:'Étoile',description:'Astre qui produit sa propre lumière.',evidenceRefs:[{blockId}]},
-          {label:'Orbite planétaire',description:'Trajectoire d’une planète autour d’une étoile.',evidenceRefs:[{blockId}]},
+          {label:'Étoile',definition:'Astre qui produit sa propre lumière.',sourceBlockIds:[blockId]},
+          {label:'Orbite planétaire',definition:'Trajectoire d’une planète autour d’une étoile.',sourceBlockIds:[blockId]},
         ]});
       return send(422,{error:'unexpected S2 output request'});
     }catch{return send(400,{error:'invalid S2 fixture JSON'});}
