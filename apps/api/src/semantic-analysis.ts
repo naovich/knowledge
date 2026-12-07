@@ -1,0 +1,251 @@
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { ApiError } from './model.ts';
+import {
+  analyzeWithS2, maxS2RequestBytes, maxS2ResponseBytes, projectS2Input,
+  type S2Citation, type S2Input,
+} from './s2.ts';
+import { sourceIdPattern, type SourceStore } from './storage.ts';
+
+type ResultStatus = 'ready' | 'partial' | 'empty';
+export type SourceSummary = {
+  status: ResultStatus;
+  text: string;
+  citations: S2Citation[];
+  warnings: string[];
+  generatedAt: string;
+};
+export type ConceptCandidate = {
+  title: string;
+  description?: string;
+  citations: S2Citation[];
+};
+export type ConceptAnalysis = {
+  status: ResultStatus;
+  candidates: ConceptCandidate[];
+  warnings: string[];
+  generatedAt: string;
+};
+type Cache = {
+  schemaVersion: 1;
+  fingerprint: string;
+  summary?: SourceSummary;
+  concepts?: ConceptAnalysis;
+};
+type Capability = 'summary' | 'concepts';
+
+const invalidRefs = 'Certaines références S2 ne correspondent pas aux blocs de la préparation S1 et ont été ignorées.';
+const partialInput = 'La préparation S1 est partielle ; le résultat S2 peut être incomplet.';
+const record = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value && typeof value === 'object' && !Array.isArray(value));
+const clean = (value: unknown, maximum: number) => {
+  if (typeof value !== 'string' || value.length > maximum || !value.isWellFormed() ||
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)) return undefined;
+  const text = value.trim();
+  return text || undefined;
+};
+const failed = () => new ApiError(502, 'S2_ANALYSIS_FAILED', 'S2 est indisponible ou a renvoyé un résultat invalide. La source et les derniers résultats sont conservés.');
+const tooLarge = () => new ApiError(413, 'S2_INPUT_TOO_LARGE', 'Le contenu préparé dépasse la taille acceptée par S2.');
+
+function references(value: unknown, input: S2Input): { citations: S2Citation[]; invalid: boolean } {
+  if (value === undefined) return { citations: [], invalid: false };
+  if (!Array.isArray(value)) throw failed();
+  const found = new Map<string, S2Citation>();
+  let invalid = false;
+  for (const raw of value) {
+    const blockId = record(raw) && typeof raw.blockId === 'string' ? raw.blockId : undefined;
+    const citation = blockId ? input.citations.get(blockId) : undefined;
+    if (!citation) invalid = true;
+    else found.set(blockId!, citation);
+  }
+  return { citations: [...found.values()], invalid };
+}
+
+function summaryFrom(payload: unknown, input: S2Input): SourceSummary {
+  if (!record(payload) || payload.documentId !== input.document.documentId) throw failed();
+  const value = payload.summary;
+  if (value === undefined) return {
+    status: 'empty', text: '', citations: [], warnings: input.partial ? [partialInput] : [], generatedAt: new Date().toISOString(),
+  };
+  if (!record(value)) throw failed();
+  const text = clean(value.text, 240_000);
+  if (!text && value.text !== '') throw failed();
+  const refs = references(value.sourceRefs, input);
+  const warnings = [...(input.partial ? [partialInput] : []), ...(refs.invalid ? [invalidRefs] : [])];
+  return {
+    status: !text ? 'empty' : warnings.length ? 'partial' : 'ready',
+    text: text ?? '', citations: refs.citations, warnings, generatedAt: new Date().toISOString(),
+  };
+}
+
+function conceptsFrom(payload: unknown, input: S2Input): ConceptAnalysis {
+  if (!record(payload) || payload.documentId !== input.document.documentId ||
+    (payload.conceptCandidates !== undefined && !Array.isArray(payload.conceptCandidates))) throw failed();
+  const candidates: ConceptCandidate[] = [];
+  const warnings = new Set(input.partial ? [partialInput] : []);
+  const values = (payload.conceptCandidates ?? []) as unknown[];
+  if (values.length > 100) warnings.add('Seules les 100 premières notions candidates retournées par S2 sont affichées.');
+  for (const raw of values.slice(0, 100)) {
+    if (!record(raw)) throw failed();
+    const title = clean(raw.label, 240);
+    const description = raw.description === undefined ? undefined : clean(raw.description, 4_000);
+    if (!title || (raw.description !== undefined && !description)) throw failed();
+    const refs = references(raw.evidenceRefs, input);
+    if (refs.invalid) warnings.add(invalidRefs);
+    candidates.push({ title, ...(description ? { description } : {}), citations: refs.citations });
+  }
+  return {
+    status: !candidates.length ? 'empty' : warnings.size ? 'partial' : 'ready',
+    candidates, warnings: [...warnings], generatedAt: new Date().toISOString(),
+  };
+}
+
+function validateSummary(value: unknown, input: S2Input): SourceSummary | undefined {
+  if (!record(value) || !['ready', 'partial', 'empty'].includes(String(value.status)) ||
+    typeof value.text !== 'string' || !Array.isArray(value.citations) || !Array.isArray(value.warnings) ||
+    value.warnings.some(item => typeof item !== 'string') || typeof value.generatedAt !== 'string' ||
+    !Number.isFinite(Date.parse(value.generatedAt))) return undefined;
+  const refs = references(value.citations, input);
+  if (refs.invalid || (value.status === 'empty') !== !value.text) return undefined;
+  return { status: value.status as ResultStatus, text: value.text, citations: refs.citations, warnings: value.warnings, generatedAt: value.generatedAt };
+}
+
+function validateConcepts(value: unknown, input: S2Input): ConceptAnalysis | undefined {
+  if (!record(value) || !['ready', 'partial', 'empty'].includes(String(value.status)) || !Array.isArray(value.candidates) ||
+    value.candidates.length > 100 || !Array.isArray(value.warnings) || value.warnings.some(item => typeof item !== 'string') ||
+    typeof value.generatedAt !== 'string' || !Number.isFinite(Date.parse(value.generatedAt))) return undefined;
+  const candidates: ConceptCandidate[] = [];
+  for (const raw of value.candidates) {
+    if (!record(raw) || typeof raw.title !== 'string' || (raw.description !== undefined && typeof raw.description !== 'string')) return undefined;
+    const refs = references(raw.citations, input);
+    if (refs.invalid) return undefined;
+    candidates.push({ title: raw.title, ...(typeof raw.description === 'string' ? { description: raw.description } : {}), citations: refs.citations });
+  }
+  if ((value.status === 'empty') !== !candidates.length) return undefined;
+  return { status: value.status as ResultStatus, candidates, warnings: value.warnings, generatedAt: value.generatedAt };
+}
+
+export async function makeSemanticAnalysisStore(dataDir: string, sources: SourceStore, options: { port?: number; timeoutMs?: number } = {}) {
+  const root = await realpath(dataDir);
+  const dir = join(root, 'semantic-analysis');
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const info = await lstat(dir);
+  if (!info.isDirectory() || (info.mode & 0o077) !== 0 || (process.getuid && info.uid !== process.getuid()))
+    throw new Error('Choisis un dossier privé pour les résultats S2.');
+  if (options.port !== undefined && (!Number.isSafeInteger(options.port) || options.port < 1 || options.port > 65535))
+    throw new Error('Port S2 invalide.');
+  const enabled = options.port !== undefined;
+  const jobs = new Set<string>();
+  const cachePath = (id: string) => join(dir, id + '.json');
+
+  async function sourceInput(id: string) {
+    if (!sourceIdPattern.test(id)) throw new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source n’existe pas.');
+    return projectS2Input((await sources.get(id)).prepared);
+  }
+
+  async function load(id: string, input: S2Input | null): Promise<Cache | null> {
+    if (!input) return null;
+    try {
+      const file = await open(cachePath(id), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const stat = await file.stat();
+        if (!stat.isFile() || stat.size > maxS2ResponseBytes || (stat.mode & 0o077) !== 0 ||
+          (process.getuid && stat.uid !== process.getuid())) return null;
+        const value: unknown = JSON.parse(await file.readFile('utf8'));
+        if (!record(value) || value.schemaVersion !== 1 || value.fingerprint !== input.fingerprint) return null;
+        const summary = value.summary === undefined ? undefined : validateSummary(value.summary, input);
+        const concepts = value.concepts === undefined ? undefined : validateConcepts(value.concepts, input);
+        if ((value.summary !== undefined && !summary) || (value.concepts !== undefined && !concepts)) return null;
+        return { schemaVersion: 1, fingerprint: input.fingerprint, ...(summary ? { summary } : {}), ...(concepts ? { concepts } : {}) };
+      } finally {
+        await file.close();
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  async function save(id: string, cache: Cache) {
+    const body = JSON.stringify(cache);
+    if (Buffer.byteLength(body) > maxS2ResponseBytes) throw failed();
+    const temp = join(dir, '.analysis-' + randomUUID());
+    try {
+      const file = await open(temp, 'wx', 0o600);
+      try { await file.writeFile(body); await file.sync(); } finally { await file.close(); }
+      await rename(temp, cachePath(id));
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+
+  function request(input: S2Input, capability: Capability) {
+    const body = JSON.stringify({
+      document: input.document,
+      options: capability === 'summary'
+        ? { summarize: true, preserveSourceRefs: true }
+        : { extractConcepts: true, preserveSourceRefs: true },
+    });
+    if (Buffer.byteLength(body) > maxS2RequestBytes) throw tooLarge();
+    return body;
+  }
+
+  async function state(id: string, capability: Capability) {
+    const input = await sourceInput(id);
+    let reason: 'disabled' | 'not_prepared' | 'too_large' | null = !enabled ? 'disabled' : !input ? 'not_prepared' : null;
+    if (enabled && input) {
+      try { request(input, capability); } catch (error) {
+        if (error instanceof ApiError && error.code === 'S2_INPUT_TOO_LARGE') reason = 'too_large'; else throw error;
+      }
+    }
+    const cache = await load(id, input);
+    return capability === 'summary'
+      ? { enabled, simulated: enabled, canGenerate: reason === null, reason, summary: cache?.summary ?? null }
+      : { enabled, simulated: enabled, canGenerate: reason === null, reason, analysis: cache?.concepts ?? null };
+  }
+
+  async function generate(id: string, capability: Capability, body: unknown) {
+    if (!record(body) || Object.keys(body).length) throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Cette analyse S2 n’accepte aucune option.');
+    if (!enabled) throw new ApiError(503, 'S2_DISABLED', 'L’analyse S2 est désactivée sur ce pilote.');
+    if (jobs.has(id)) throw new ApiError(409, 'S2_IN_PROGRESS', 'Une analyse S2 de cette source est déjà en cours.');
+    if (jobs.size >= 2) throw new ApiError(503, 'S2_BUSY', 'Deux analyses S2 sont déjà en cours. Tu peux réessayer.');
+    jobs.add(id);
+    try {
+      const input = await sourceInput(id);
+      if (!input) throw new ApiError(409, 'S2_NOT_READY', 'Prépare d’abord une source avec des blocs de texte exploitables.');
+      const signal = AbortSignal.timeout(options.timeoutMs ?? 60_000);
+      let payload: unknown;
+      try { payload = await analyzeWithS2(options.port!, request(input, capability), signal); }
+      catch {
+        if (signal.aborted) throw new ApiError(504, 'S2_TIMEOUT', 'S2 n’a pas répondu à temps. Les derniers résultats sont conservés.');
+        throw failed();
+      }
+      const result = capability === 'summary' ? summaryFrom(payload, input) : conceptsFrom(payload, input);
+      const latest = await sourceInput(id);
+      if (latest?.fingerprint !== input.fingerprint)
+        throw new ApiError(409, 'S2_PREPARATION_CHANGED', 'La préparation S1 a changé. Relance l’analyse sur la nouvelle version.');
+      const previous = await load(id, input);
+      const cache: Cache = {
+        schemaVersion: 1, fingerprint: input.fingerprint,
+        ...(previous?.summary ? { summary: previous.summary } : {}),
+        ...(previous?.concepts ? { concepts: previous.concepts } : {}),
+        ...(capability === 'summary' ? { summary: result as SourceSummary } : { concepts: result as ConceptAnalysis }),
+      };
+      await save(id, cache);
+      return await state(id, capability);
+    } finally {
+      jobs.delete(id);
+    }
+  }
+
+  return {
+    readSummary: (id: string) => state(id, 'summary'),
+    generateSummary: (id: string, body: unknown) => generate(id, 'summary', body),
+    readConcepts: (id: string) => state(id, 'concepts'),
+    generateConcepts: (id: string, body: unknown) => generate(id, 'concepts', body),
+  };
+}
+
+export type SemanticAnalysisStore = Awaited<ReturnType<typeof makeSemanticAnalysisStore>>;

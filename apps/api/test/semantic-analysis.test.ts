@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { lstat, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { buildApi } from '../src/server.ts';
+import { makeSourceStore } from '../src/storage.ts';
+
+const headers = { host: '127.0.0.1:undefined' };
+const first = 'Les étoiles produisent de la lumière.';
+const second = 'Les planètes orbitent autour des étoiles.';
+const text = first + ' ' + second;
+
+test('requests S2 explicitly and keeps only provenance resolved to actual S1 block IDs', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-s2-analysis-'));
+  const sources = await makeSourceStore(dataDir);
+  const source = await sources.create('fixture.txt', 'Contexte privé', Buffer.from(text), { kind: 'text', title: 'Fixture privée' });
+  await sources.save({ ...source, status: 'ready', error: undefined, prepared: {
+    fullText: text,
+    blocks: [
+      { blockId: 'b0001', text: first, kind: 'paragraph', sourceRef: { page: 1 } },
+      { blockId: 'b0002', text: second, kind: 'paragraph', sourceRef: { page: 2 } },
+    ],
+  } });
+
+  const calls: Array<{ url: string; init?: RequestInit; body: Record<string, unknown> }> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    calls.push({ url: String(input), init, body });
+    const document = body.document as { documentId: string };
+    const options = body.options as Record<string, unknown>;
+    if (options.summarize) return new Response(JSON.stringify({
+      documentId: document.documentId,
+      summary: { text: 'Les étoiles éclairent des planètes en orbite.', sourceRefs: [{ blockId: 'b0001' }, { blockId: 'b9999' }] },
+    }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({
+      documentId: document.documentId,
+      conceptCandidates: [
+        { label: 'Étoile', description: 'Astre qui produit de la lumière.', evidenceRefs: [{ blockId: 'b0001' }] },
+        { label: 'Orbite', description: 'Trajectoire autour d’un astre.', evidenceRefs: [{ blockId: 'b0002' }] },
+      ],
+    }), { headers: { 'content-type': 'application/json' } });
+  };
+
+  const app = await buildApi({ dataDir, s1Port: 1, s2Port: 4319, webPort: 5173 });
+  await app.ready();
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await app.close();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  const path = '/api/sources/' + source.id;
+
+  const initial = await app.inject({ method: 'GET', url: path + '/summary', headers });
+  assert.deepEqual(initial.json(), { enabled: true, simulated: true, canGenerate: true, reason: null, summary: null });
+  assert.equal(calls.length, 0, 'GET must never start S2');
+
+  const summary = await app.inject({
+    method: 'POST', url: path + '/summary', headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(summary.statusCode, 200, summary.body);
+  assert.equal(summary.json().summary.status, 'partial');
+  assert.deepEqual(summary.json().summary.citations, [{ blockId: 'b0001', page: 1 }]);
+  assert(!summary.body.includes('b9999'));
+
+  const concepts = await app.inject({
+    method: 'POST', url: path + '/concept-candidates', headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(concepts.statusCode, 200, concepts.body);
+  assert.deepEqual(concepts.json().analysis.candidates.map((candidate: { title: string; citations: unknown }) => ({
+    title: candidate.title, citations: candidate.citations,
+  })), [
+    { title: 'Étoile', citations: [{ blockId: 'b0001', page: 1 }] },
+    { title: 'Orbite', citations: [{ blockId: 'b0002', page: 2 }] },
+  ]);
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0]?.url, 'http://127.0.0.1:4319/semantic/analyze');
+  assert.equal(new Headers(calls[0]?.init?.headers).get('x-execution-mode'), 'mock');
+  const wire = JSON.stringify(calls[0]?.body);
+  assert(wire.includes('b0001') && wire.includes('b0002'));
+  assert(!wire.includes('Contexte privé') && !wire.includes('Fixture privée'));
+  assert.deepEqual(calls.map(call => call.body.options), [
+    { summarize: true, preserveSourceRefs: true },
+    { extractConcepts: true, preserveSourceRefs: true },
+  ]);
+
+  const stored = await app.inject({ method: 'GET', url: path + '/summary', headers });
+  assert.equal(stored.json().summary.text, summary.json().summary.text);
+  assert.equal(calls.length, 2, 'persisted reads must not contact S2');
+  assert.equal((await lstat(join(dataDir, 'semantic-analysis', source.id + '.json'))).mode & 0o777, 0o600);
+});
+
+test('reports disabled and unprepared S2 states without inventing results', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-s2-disabled-'));
+  const sources = await makeSourceStore(dataDir);
+  const source = await sources.create('fixture.txt', '', Buffer.from('fixture'), { kind: 'text' });
+  const app = await buildApi({ dataDir, s1Port: 1, webPort: 5173 });
+  await app.ready();
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const path = '/api/sources/' + source.id + '/concept-candidates';
+  const state = await app.inject({ method: 'GET', url: path, headers });
+  assert.deepEqual(state.json(), { enabled: false, simulated: false, canGenerate: false, reason: 'disabled', analysis: null });
+  const generate = await app.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(generate.statusCode, 503);
+  assert.equal(generate.json().error.code, 'S2_DISABLED');
+});

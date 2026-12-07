@@ -15,6 +15,7 @@ import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts'
 import { handleTagRequest, makeTagStore } from './tags.ts';
 import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
+import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 
 const headerSlack = 64 * 1024;
 const defaultPdfSize = 25 * 1024 * 1024;
@@ -124,16 +125,30 @@ async function readPastedText(req: IncomingMessage) {
   return { bytes: Buffer.from(text, 'utf8'), context: context?.trim() ?? '', title: title?.trim() || 'Texte sans titre' };
 }
 
+async function readS2Options(req: IncomingMessage): Promise<unknown> {
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
+    throw new ApiError(415, 'JSON_REQUIRED', 'Envoie les options S2 au format JSON.');
+  const bytes = await bodyBuffer(req, 4 * 1024, () =>
+    new ApiError(413, 'S2_OPTIONS_TOO_LARGE', 'Les options S2 dépassent la taille maximale.'));
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown; }
+  catch { throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Les options S2 ne sont pas un JSON valide.'); }
+}
+
 export type ApiConfig = {
   dataDir: string;
   s1Port: number;
   webPort: number;
   maxPdfBytes?: number;
   s1TimeoutMs?: number;
+  s2Port?: number;
+  s2TimeoutMs?: number;
 };
 
 export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const store = await makeSourceStore(config.dataDir);
+  const semanticAnalysis = await makeSemanticAnalysisStore(config.dataDir, store, {
+    port: config.s2Port, timeoutMs: config.s2TimeoutMs,
+  });
   const domains = await makeDomainStore(config.dataDir);
   const courses = await makeCourseStore(config.dataDir, domains.get);
   const courseStructure = await makeCourseStructureStore(config.dataDir, async (domainId, courseId) => {
@@ -241,6 +256,23 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           uploads--;
         }
         return;
+      }
+      const analysisMatch = /^\/api\/sources\/([a-f0-9-]+)\/(summary|concept-candidates)$/.exec(target);
+      if (analysisMatch) {
+        const [, id, capability] = analysisMatch;
+        if (req.method === 'GET') {
+          sendJson(res, 200, capability === 'summary'
+            ? await semanticAnalysis.readSummary(id!)
+            : await semanticAnalysis.readConcepts(id!));
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readS2Options(req);
+          sendJson(res, 200, capability === 'summary'
+            ? await semanticAnalysis.generateSummary(id!, body)
+            : await semanticAnalysis.generateConcepts(id!, body));
+          return;
+        }
       }
       const match = /^\/api\/sources\/([a-f0-9-]+)(?:\/(original|prepare))?$/.exec(target);
       if (match) {

@@ -28,6 +28,8 @@ test('OpenAPI registers the representative read slice through Fastify glue', asy
   assert(app.hasRoute({ method: 'GET', url: '/api/sources' }));
   assert(app.hasRoute({ method: 'GET', url: '/api/sources/:sourceId' }));
   assert(app.hasRoute({ method: 'GET', url: '/api/sources/:sourceId/original' }));
+  assert(app.hasRoute({ method: 'GET', url: '/api/sources/:sourceId/summary' }));
+  assert(app.hasRoute({ method: 'GET', url: '/api/sources/:sourceId/concept-candidates' }));
   assert.equal(app.hasRoute({ method: 'POST', url: '/api/sources' }), false);
   assert.equal(app.hasRoute({ method: 'POST', url: '/api/sources/text' }), false);
 
@@ -110,10 +112,11 @@ test('compatibility adapter keeps domain JSON routes and source streaming', asyn
 
 test('contract documents guarded imports separately from glue-mounted reads', async () => {
   const contract = await readFile(new URL('../src/openapi/api.openapi.yaml', import.meta.url), 'utf8');
-  for (const operationId of ['getHealth', 'listSources', 'getSource', 'getSourceOriginal', 'importPdf', 'importText', 'importDocx', 'prepareSource']) {
+  for (const operationId of ['getHealth', 'listSources', 'getSource', 'getSourceOriginal', 'importPdf', 'importText', 'importDocx', 'prepareSource',
+    'getSourceSummary', 'generateSourceSummary', 'getSourceConceptCandidates', 'generateSourceConceptCandidates']) {
     assert.match(contract, new RegExp('operationId: ' + operationId + '\\b'));
   }
-  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 4);
+  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 6);
   assert.match(contract, /maxLength: 2000/);
   assert.match(contract, /Limited to 512 KiB after UTF-8 encoding/);
 });

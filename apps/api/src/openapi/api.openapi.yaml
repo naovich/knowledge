@@ -157,6 +157,76 @@ paths:
                     $ref: '#/components/schemas/Source'
         default:
           $ref: '#/components/responses/Error'
+  /api/sources/{sourceId}/summary:
+    parameters:
+      - $ref: '#/components/parameters/SourceId'
+    get:
+      operationId: getSourceSummary
+      tags: [Sources]
+      responses:
+        '200':
+          description: Current S2 summary state. Reading never starts an analysis.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SummaryState'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: generateSourceSummary
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyOptions'
+      responses:
+        '200':
+          description: Summary produced by the configured simulated S2 adapter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SummaryState'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/sources/{sourceId}/concept-candidates:
+    parameters:
+      - $ref: '#/components/parameters/SourceId'
+    get:
+      operationId: getSourceConceptCandidates
+      tags: [Sources]
+      responses:
+        '200':
+          description: Current S2 candidate state. Reading never starts an analysis.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConceptState'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: generateSourceConceptCandidates
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyOptions'
+      responses:
+        '200':
+          description: Candidate notions produced by the configured simulated S2 adapter.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConceptState'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   parameters:
     SourceId:
@@ -184,6 +254,84 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
   schemas:
+    EmptyOptions:
+      type: object
+      additionalProperties: false
+    S2Citation:
+      type: object
+      additionalProperties: false
+      required: [blockId]
+      properties:
+        blockId: { type: string, pattern: '^b[0-9]{4,}$' }
+        page: { type: integer, minimum: 1 }
+    S2StateBase:
+      type: object
+      required: [enabled, simulated, canGenerate, reason]
+      properties:
+        enabled: { type: boolean }
+        simulated: { type: boolean }
+        canGenerate: { type: boolean }
+        reason:
+          nullable: true
+          type: string
+          enum: [disabled, not_prepared, too_large]
+    SourceSummary:
+      type: object
+      additionalProperties: false
+      required: [status, text, citations, warnings, generatedAt]
+      properties:
+        status: { type: string, enum: [ready, partial, empty] }
+        text: { type: string }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/S2Citation' }
+        warnings:
+          type: array
+          items: { type: string }
+        generatedAt: { type: string, format: date-time }
+    SummaryState:
+      allOf:
+        - $ref: '#/components/schemas/S2StateBase'
+        - type: object
+          required: [summary]
+          properties:
+            summary:
+              nullable: true
+              allOf:
+                - $ref: '#/components/schemas/SourceSummary'
+    ConceptCandidate:
+      type: object
+      additionalProperties: false
+      required: [title, citations]
+      properties:
+        title: { type: string }
+        description: { type: string }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/S2Citation' }
+    ConceptAnalysis:
+      type: object
+      additionalProperties: false
+      required: [status, candidates, warnings, generatedAt]
+      properties:
+        status: { type: string, enum: [ready, partial, empty] }
+        candidates:
+          type: array
+          items: { $ref: '#/components/schemas/ConceptCandidate' }
+        warnings:
+          type: array
+          items: { type: string }
+        generatedAt: { type: string, format: date-time }
+    ConceptState:
+      allOf:
+        - $ref: '#/components/schemas/S2StateBase'
+        - type: object
+          required: [analysis]
+          properties:
+            analysis:
+              nullable: true
+              allOf:
+                - $ref: '#/components/schemas/ConceptAnalysis'
     FileImport:
       type: object
       additionalProperties: false
