@@ -33,7 +33,10 @@ export function makeS1Stub(){
         if(source?.kind==='text'&&typeof source.text==='string'){
           if(!source.text.trim()||!['fullText','blocks'].every(x=>options?.outputs?.includes(x)))
             return send(422,{error:'unexpected S1 text fixture contract'});
-          const fullText=source.text.replace(/\r\n?/g,'\n').trim();
+          const key='text:'+String(source.title??'');
+          const seen=(attempts.get(key)??0)+1;
+          attempts.set(key,seen);
+          const fullText=source.text.replace(/\r\n?/g,'\n').trim()+(seen>1?'\n\nNouvelle préparation S1 '+seen+'.':'');
           return send(200,{documentId:'abcdef1234567890',sourceKind:'text',fullText,fullTextFormat:'plain',
             blocks:[{blockId:'b0001',order:1,kind:'paragraph',fullTextRange:{start:0,end:fullText.length,unit:'character',format:'plain'}}],
             tableOfContents:[],processingLimits:[]});

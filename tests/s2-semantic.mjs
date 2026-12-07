@@ -17,6 +17,12 @@ assert.equal(imported.status,201);
 const {source}=await imported.json();
 assert.equal(source.status,'ready');
 assert.equal(source.prepared.blocks[0].blockId,'b0001');
+const secondImported=await fetch(api+'/api/sources/text',{
+  method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({text:'Une seconde source synthétique.',title:'Autre source S2 synthétique',context:'Fixture fonctionnelle'}),
+});
+assert.equal(secondImported.status,201);
+const {source:otherSource}=await secondImported.json();
 
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
@@ -38,6 +44,17 @@ try{
   await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toBeVisible();
   await expect(summary.getByRole('button',{name:'Bloc b0001'})).toBeVisible();
 
+  const failedSummary=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/summary')&&response.request().method()==='POST');
+  await summary.getByRole('button',{name:'Regénérer le résumé'}).click();
+  assert.equal((await failedSummary).status(),502);
+  await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toBeVisible();
+  const actionError=summary.getByRole('alert');
+  await expect(actionError.getByText(/sans perdre le dernier résultat/)).toBeVisible();
+  const retriedSummary=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/summary')&&response.request().method()==='POST');
+  await actionError.getByRole('button',{name:'Réessayer l’analyse'}).click();
+  assert.equal((await retriedSummary).status(),200);
+  await expect(actionError).toHaveCount(0);
+
   const concepts=page.getByRole('region',{name:'Notions candidates détectées (S2)'});
   await expect(concepts.getByText(/S3 n’a pas encore évalué/)).toBeVisible();
   const conceptResponse=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/concept-candidates')&&response.request().method()==='POST');
@@ -48,10 +65,37 @@ try{
   await concepts.getByRole('button',{name:'Bloc b0001'}).first().click();
   await expect(page.locator('#source-block-b0001')).toBeFocused();
 
-  await page.reload();
+  const lateSummaryRequest=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/summary')&&request.method()==='POST');
+  await summary.getByRole('button',{name:'Regénérer le résumé'}).click();
+  await lateSummaryRequest;
+  const preparationResponse=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/prepare')&&response.request().method()==='POST');
+  await page.getByRole('button',{name:'Relancer la préparation'}).click();
+  const preparedAgain=await preparationResponse;
+  assert.equal(preparedAgain.status(),200);
+  assert.match((await preparedAgain.json()).source.prepared.fullText,/Nouvelle préparation S1 2\./);
+  await expect(summary.getByRole('button',{name:'Générer le résumé'})).toBeVisible();
+  await expect(concepts.getByRole('button',{name:'Détecter les notions candidates'})).toBeVisible();
+  await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toHaveCount(0);
+  await expect(concepts.getByRole('heading',{name:'Étoile',exact:true})).toHaveCount(0);
+  await page.waitForTimeout(500);
+  const cleared=await (await fetch(api+'/api/sources/'+source.id+'/summary')).json();
+  assert.equal(cleared.summary,null,'The late response from the previous S1 preparation must not repopulate its cache');
+
+  const sourceChangeRequest=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/summary')&&request.method()==='POST');
+  await summary.getByRole('button',{name:'Générer le résumé'}).click();
+  await sourceChangeRequest;
+  await page.goto(web+'/sources/'+otherSource.id);
+  await expect(page.getByRole('heading',{name:'Autre source S2 synthétique',exact:true})).toBeVisible();
+  await expect.poll(async()=>{
+    const state=await (await fetch(api+'/api/sources/'+source.id+'/summary')).json();
+    return state.summary?.text??null;
+  }).toBe('Une étoile produit de la lumière et structure un système planétaire.');
+  await expect(page.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toHaveCount(0);
+
+  await page.goto(web+'/sources/'+source.id);
   await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toBeVisible();
-  await expect(concepts.getByRole('heading',{name:'Étoile',exact:true})).toBeVisible();
+  await expect(concepts.getByRole('heading',{name:'Étoile',exact:true})).toHaveCount(0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   assert.equal(await (await fetch(api+'/api/sources/'+source.id+'/original')).text(),text);
-  console.log('S2 simulé : résumé et notions candidates explicites, persistés et reliés au bloc S1 b0001.');
+  console.log('S2 simulé : résultat conservé après échec, retry, invalidation S1 et réponses tardives isolées entre sources.');
 }finally{await context.close();await browser.close();}

@@ -243,8 +243,9 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
   const outlineHeading=useRef<HTMLHeadingElement>(null),detectButton=useRef<HTMLButtonElement>(null);
   const refreshList=useContext(refreshContext);
   const alive=useRef(false);
+  const preparation=useRef<AbortController|null>(null);
   const heading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;preparation.current?.abort();};},[]);
   useEffect(()=>{
     const controller=new AbortController();
     setDoc({state:'loading'});
@@ -263,15 +264,17 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
     if(preparing)return;
     setFailure('');
     setPreparing(true);
+    const controller=new AbortController();
+    preparation.current=controller;
     try{
-      const result=await prepareSource(id);
+      const result=await prepareSource(id,controller.signal);
       if(alive.current){
         if(scope&&result.context!==scope)setDoc({state:'error',message:'Cette source ne fait pas partie du contexte affiché.'});
         else setDoc({state:'ready',value:result});
       }
       refreshList();
-    }catch(error){if(alive.current)setFailure(errorMessage(error));}
-    finally{if(alive.current)setPreparing(false);}
+    }catch(error){if(alive.current&&!controller.signal.aborted)setFailure(errorMessage(error));}
+    finally{if(preparation.current===controller){preparation.current=null;if(alive.current)setPreparing(false);}}
   }
   async function detectOutline(force=false){
     if(doc.state!=='ready'||preparing)return;
@@ -323,7 +326,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
         </div>}
       </>}
     </section>:null}
-    <SemanticPanels source={source}/>
+    {!preparing&&<SemanticPanels source={source}/>}
     {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared}/>}
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;

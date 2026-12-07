@@ -43,20 +43,25 @@ export function SemanticPanels({source}:{source:Source}){
 function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
   const {loaded,setLoaded,retry}=useS2State(id,readSummary);
   const [busy,setBusy]=useState(false);
+  const [actionError,setActionError]=useState('');
   const blocks=useMemo(()=>new Map((prepared.blocks??[]).map(block=>[block.blockId,block])),[prepared]);
   const active=loaded.state==='ready'?loaded.value:null;
+  const running=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{running.current?.abort();running.current=null;},[]);
   async function generate(){
     if(busy||!active?.canGenerate)return;
-    const controller=new AbortController();
-    setBusy(true);
-    try{setLoaded({state:'ready',value:await generateSummary(id,controller.signal)});}
-    catch(error){setLoaded({state:'error',message:errorMessage(error)});}
-    finally{setBusy(false);}
+    const controller=new AbortController();running.current=controller;setActionError('');setBusy(true);
+    try{
+      const value=await generateSummary(id,controller.signal);
+      if(running.current===controller&&!controller.signal.aborted)setLoaded({state:'ready',value});
+    }catch(error){if(running.current===controller&&!controller.signal.aborted)setActionError(errorMessage(error));}
+    finally{if(running.current===controller){running.current=null;setBusy(false);}}
   }
   return <Panel title="Résumé de la source (S2)" busy={busy}>
     <p className="assist-note">Synthèse agnostique : aucun cours ni aucune notion de la bibliothèque n’est créé.</p>
     {loaded.state==='loading'&&<p role="status">Chargement du dernier résumé…</p>}
     {loaded.state==='error'&&<div className="notice notice-error" role="alert"><p>{loaded.message}</p><button className="secondary" type="button" onClick={retry}>Réessayer</button></div>}
+    {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>Réessayer l’analyse</button></div>}
     {active&&!active.canGenerate&&<p className="notice">{reason(active.reason)}</p>}
     {active?.canGenerate&&<button className="secondary" type="button" disabled={busy} onClick={()=>void generate()}>
       {busy?'Résumé en cours…':active.summary?'Regénérer le résumé':'Générer le résumé'}
@@ -73,21 +78,26 @@ function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
 function ConceptPanel({source,prepared}:{source:Source;prepared:PreparedDocument}){
   const {loaded,setLoaded,retry}=useS2State(source.id,readConceptCandidates);
   const [busy,setBusy]=useState(false);
+  const [actionError,setActionError]=useState('');
   const blocks=useMemo(()=>new Map((prepared.blocks??[]).map(block=>[block.blockId,block])),[prepared]);
   const active=loaded.state==='ready'?loaded.value:null;
   const running=useRef<AbortController|null>(null);
-  useEffect(()=>()=>running.current?.abort(),[]);
+  useEffect(()=>()=>{running.current?.abort();running.current=null;},[]);
   async function generate(){
     if(busy||!active?.canGenerate)return;
-    const controller=new AbortController();running.current=controller;setBusy(true);
-    try{setLoaded({state:'ready',value:await generateConceptCandidates(source.id,controller.signal)});}
-    catch(error){if(!controller.signal.aborted)setLoaded({state:'error',message:errorMessage(error)});}
+    const controller=new AbortController();running.current=controller;setActionError('');setBusy(true);
+    try{
+      const value=await generateConceptCandidates(source.id,controller.signal);
+      if(running.current===controller&&!controller.signal.aborted)setLoaded({state:'ready',value});
+    }
+    catch(error){if(running.current===controller&&!controller.signal.aborted)setActionError(errorMessage(error));}
     finally{if(running.current===controller){running.current=null;setBusy(false);}}
   }
   return <Panel title="Notions candidates détectées (S2)" busy={busy}>
     <p className="assist-note">Propositions issues uniquement de S2. S3 n’a pas encore évalué leur importance ni leur proximité avec les connaissances existantes.</p>
     {loaded.state==='loading'&&<p role="status">Chargement des dernières notions candidates…</p>}
     {loaded.state==='error'&&<div className="notice notice-error" role="alert"><p>{loaded.message}</p><button className="secondary" type="button" onClick={retry}>Réessayer</button></div>}
+    {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>Réessayer l’analyse</button></div>}
     {active&&!active.canGenerate&&<p className="notice">{reason(active.reason)}</p>}
     {active?.canGenerate&&<button className="secondary" type="button" disabled={busy} onClick={()=>void generate()}>
       {busy?'Détection en cours…':active.analysis?'Relancer la détection':'Détecter les notions candidates'}

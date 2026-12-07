@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 
 /** Synthetic S2 fixture. It never proxies requests or contacts a model provider. */
 export function makeS2Stub(){
+  let summaryAttempts=0;
   return createServer(async(req,res)=>{
     const send=(status,body)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(body));
     if(req.method!=='POST'||req.url!=='/v1/semantic/analyze'||req.headers['x-execution-mode']!=='mock')
@@ -18,8 +19,12 @@ export function makeS2Stub(){
       if(typeof document?.documentId!=='string'||typeof document?.fullText!=='string'||document?.fullTextFormat!=='plain'||!Array.isArray(document?.processingLimits)||!blockId||!document.blocks[0].fullTextRange||options?.outputs?.length!==1)
         return send(422,{error:'expected prepared synthetic blocks'});
       const base={documentId:document.documentId,processingLimits:[]};
-      if(options.outputs[0]==='summary'&&Object.keys(options).length===1)
+      if(options.outputs[0]==='summary'&&Object.keys(options).length===1){
+        summaryAttempts++;
+        if(summaryAttempts===2)return send(503,{error:'temporary simulated S2 failure'});
+        if(summaryAttempts>=4)await new Promise(resolve=>setTimeout(resolve,350));
         return send(200,{...base,summary:{text:'Une étoile produit de la lumière et structure un système planétaire.',sourceBlockIds:[blockId]}});
+      }
       if(options.outputs[0]==='conceptCandidates'&&Object.keys(options).length===1)
         return send(200,{...base,conceptCandidates:[
           {label:'Étoile',definition:'Astre qui produit sa propre lumière.',sourceBlockIds:[blockId]},

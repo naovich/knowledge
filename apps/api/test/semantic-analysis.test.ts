@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { buildApi } from '../src/server.ts';
+import { maxS2RequestBytes } from '../src/s2.ts';
 import { makeSourceStore } from '../src/storage.ts';
 
 const headers = { host: '127.0.0.1:undefined' };
@@ -25,21 +26,26 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   } });
 
   const calls: Array<{ url: string; init?: RequestInit; body: Record<string, unknown> }> = [];
+  let rejectSummary = false;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     calls.push({ url: String(input), init, body });
     const document = body.document as { documentId: string };
     const options = body.options as Record<string, unknown>;
-    if (Array.isArray(options.outputs) && options.outputs[0] === 'summary') return new Response(JSON.stringify({
-      documentId: document.documentId,
-      summary: { text: 'Les étoiles éclairent des planètes en orbite.', sourceBlockIds: ['b0001', 'b9999'] },
-    }), { headers: { 'content-type': 'application/json' } });
+    if (Array.isArray(options.outputs) && options.outputs[0] === 'summary') {
+      if (rejectSummary) return new Response(JSON.stringify({ error: 'indisponible' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({
+        documentId: document.documentId,
+        summary: { text: 'Les étoiles éclairent des planètes en orbite.', sourceBlockIds: ['b0001', 'b9999'] },
+      }), { headers: { 'content-type': 'application/json' } });
+    }
     return new Response(JSON.stringify({
       documentId: document.documentId,
       conceptCandidates: [
         { label: 'Étoile', definition: 'Astre qui produit de la lumière.', sourceBlockIds: ['b0001'] },
         { label: 'Orbite', definition: 'Trajectoire autour d’un astre.', sourceBlockIds: ['b0002'] },
+        { label: 'Sans définition', definition: '', sourceBlockIds: ['b0002'] },
       ],
     }), { headers: { 'content-type': 'application/json' } });
   };
@@ -74,7 +80,9 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   })), [
     { title: 'Étoile', citations: [{ blockId: 'b0001', page: 1 }] },
     { title: 'Orbite', citations: [{ blockId: 'b0002', page: 2 }] },
+    { title: 'Sans définition', citations: [{ blockId: 'b0002', page: 2 }] },
   ]);
+  assert.equal('description' in concepts.json().analysis.candidates[2], false, 'an empty optional definition is omitted');
 
   assert.equal(calls.length, 2);
   assert.equal(calls[0]?.url, 'http://127.0.0.1:4319/v1/semantic/analyze');
@@ -94,6 +102,45 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   assert.equal(stored.json().summary.text, summary.json().summary.text);
   assert.equal(calls.length, 2, 'persisted reads must not contact S2');
   assert.equal((await lstat(join(dataDir, 'semantic-analysis', source.id + '.json'))).mode & 0o777, 0o600);
+
+  rejectSummary = true;
+  const failed = await app.inject({
+    method: 'POST', url: path + '/summary', headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(failed.statusCode, 502);
+  assert.equal(failed.json().error.code, 'S2_ANALYSIS_FAILED');
+  const preserved = await app.inject({ method: 'GET', url: path + '/summary', headers });
+  assert.equal(preserved.json().summary.text, summary.json().summary.text, 'a failed action preserves the previous result');
+
+  rejectSummary = false;
+  const retried = await app.inject({
+    method: 'POST', url: path + '/summary', headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(retried.statusCode, 200, retried.body);
+  assert.equal(retried.json().summary.text, summary.json().summary.text);
+});
+
+test('preserves the S2 input size error as HTTP 413', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-s2-too-large-'));
+  const sources = await makeSourceStore(dataDir);
+  const source = await sources.create('large.txt', '', Buffer.from('fixture'), { kind: 'text' });
+  const oversized = 'x'.repeat(maxS2RequestBytes);
+  await sources.save({ ...source, status: 'ready', prepared: {
+    fullText: oversized,
+    blocks: [{ blockId: 'b0001', text: oversized, kind: 'paragraph' }],
+  } });
+  const app = await buildApi({ dataDir, s1Port: 1, s2Port: 4319, webPort: 5173 });
+  await app.ready();
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const path = '/api/sources/' + source.id + '/summary';
+
+  const state = await app.inject({ method: 'GET', url: path, headers });
+  assert.deepEqual(state.json(), { enabled: true, simulated: true, canGenerate: false, reason: 'too_large', summary: null });
+  const generated = await app.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(generated.statusCode, 413, generated.body);
+  assert.equal(generated.json().error.code, 'S2_INPUT_TOO_LARGE');
 });
 
 test('reports disabled and unprepared S2 states without inventing results', async t => {

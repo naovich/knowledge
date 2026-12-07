@@ -46,6 +46,8 @@ export class ApiError extends Error {
       TEXT_TOO_LARGE:'Ce texte dépasse la taille maximale acceptée.',
       SOURCE_NOT_FOUND:'Cette source n’est plus disponible.',
       PREPARATION_FAILED:'La préparation n’a pas abouti. Tu peux la relancer.',
+      S2_ANALYSIS_FAILED:'L’analyse S2 n’a pas abouti. Tu peux réessayer sans perdre le dernier résultat.',
+      S2_TIMEOUT:'L’analyse S2 a pris trop de temps. Tu peux réessayer sans perdre le dernier résultat.',
     };
     super(labels[code]??(status===404?'Cette source n’est plus disponible.':status>=500?'Le service Knowledge est indisponible. Réessaie dans un instant.':serverMessage??'Cette action n’a pas pu aboutir.'));
   }
@@ -106,8 +108,8 @@ export async function readOriginalText(id:string,signal:AbortSignal){
   if(response.headers.get('content-type')?.split(';')[0]!=='text/plain')throw new ApiError(502,'INVALID_RESPONSE');
   return response.text();
 }
-export function prepareSource(id:string){
-  return requestSource(sourcePath(id)+'/prepare',{method:'POST'});
+export function prepareSource(id:string,signal?:AbortSignal){
+  return requestSource(sourcePath(id)+'/prepare',{method:'POST',signal});
 }
 export function readSummary(id:string,signal:AbortSignal){
   return request<SummaryState>(semanticPath(id,'summary'),{signal});

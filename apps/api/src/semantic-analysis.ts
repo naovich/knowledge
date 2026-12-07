@@ -97,7 +97,8 @@ function conceptsFrom(payload: unknown, input: S2Input): ConceptAnalysis {
     if (!record(raw)) throw failed();
     const title = clean(raw.label, 240);
     const description = raw.definition === undefined ? undefined : clean(raw.definition, 4_000);
-    if (!title || (raw.definition !== undefined && !description)) throw failed();
+    const emptyDefinition = typeof raw.definition === 'string' && !raw.definition.trim();
+    if (!title || (raw.definition !== undefined && !description && !emptyDefinition)) throw failed();
     const refs = sourceBlockReferences(raw.sourceBlockIds, input);
     if (refs.invalid) warnings.add(invalidRefs);
     candidates.push({ title, ...(description ? { description } : {}), citations: refs.citations });
@@ -219,8 +220,9 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
       const input = await sourceInput(id);
       if (!input) throw new ApiError(409, 'S2_NOT_READY', 'Prépare d’abord une source avec des blocs de texte exploitables.');
       const signal = AbortSignal.timeout(options.timeoutMs ?? 60_000);
+      const requestBody = request(input, capability);
       let payload: unknown;
-      try { payload = await analyzeWithS2(options.port!, request(input, capability), signal); }
+      try { payload = await analyzeWithS2(options.port!, requestBody, signal); }
       catch {
         if (signal.aborted) throw new ApiError(504, 'S2_TIMEOUT', 'S2 n’a pas répondu à temps. Les derniers résultats sont conservés.');
         throw failed();
