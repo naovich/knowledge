@@ -22,6 +22,15 @@ export type Source={
   prepared:PreparedDocument|null;
   error?:string|{message:string};
 };
+export type S2Citation={blockId:string;page?:number};
+type S2State={enabled:boolean;simulated:boolean;canGenerate:boolean;reason:'disabled'|'not_prepared'|'too_large'|null};
+export type SummaryState=S2State&{summary:null|{
+  status:'ready'|'partial'|'empty';text:string;citations:S2Citation[];warnings:string[];generatedAt:string;
+}};
+export type ConceptState=S2State&{analysis:null|{
+  status:'ready'|'partial'|'empty';warnings:string[];generatedAt:string;
+  candidates:Array<{title:string;description?:string;citations:S2Citation[]}>;
+}};
 
 export class ApiError extends Error {
   constructor(public readonly status:number,public readonly code:string,serverMessage?:string){
@@ -61,6 +70,9 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
 }
 
 function sourcePath(id:string){return '/api/sources/'+encodeURIComponent(id);}
+function semanticPath(id:string,capability:'summary'|'concept-candidates'){
+  return sourcePath(id)+'/'+capability;
+}
 export function sourceOriginal(id:string,page?:number){
   return sourcePath(id)+'/original'+(typeof page==='number'&&Number.isSafeInteger(page)&&page>0?'#page='+page:'');
 }
@@ -96,6 +108,18 @@ export async function readOriginalText(id:string,signal:AbortSignal){
 }
 export function prepareSource(id:string){
   return requestSource(sourcePath(id)+'/prepare',{method:'POST'});
+}
+export function readSummary(id:string,signal:AbortSignal){
+  return request<SummaryState>(semanticPath(id,'summary'),{signal});
+}
+export function generateSummary(id:string,signal:AbortSignal){
+  return request<SummaryState>(semanticPath(id,'summary'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:'{}'});
+}
+export function readConceptCandidates(id:string,signal:AbortSignal){
+  return request<ConceptState>(semanticPath(id,'concept-candidates'),{signal});
+}
+export function generateConceptCandidates(id:string,signal:AbortSignal){
+  return request<ConceptState>(semanticPath(id,'concept-candidates'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:'{}'});
 }
 export function errorMessage(error:unknown){
   return error instanceof ApiError?error.message:'Une erreur inattendue s’est produite. Réessaie dans un instant.';

@@ -4,6 +4,7 @@ import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProv
 import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
+import {SemanticPanels} from './semantic/SemanticPanels';
 import './style.css';
 
 type Load<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
@@ -322,6 +323,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
         </div>}
       </>}
     </section>:null}
+    <SemanticPanels source={source}/>
     {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared}/>}
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;

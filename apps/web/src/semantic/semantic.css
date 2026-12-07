@@ -1,0 +1,14 @@
+.semantic-results{display:grid;gap:1rem}
+.semantic-panel{display:grid;gap:.7rem;border-top:1px solid var(--line);padding-top:1rem;min-width:0}
+.semantic-panel h3{font-size:1.07rem;font-weight:700;letter-spacing:-.025em}
+.semantic-panel>.secondary{justify-self:start}
+.semantic-output{display:grid;gap:.7rem}
+.summary-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;border:1px solid var(--line);border-radius:var(--radius-control);padding:.8rem;background:var(--paper)}
+.candidate-list,.semantic-citations,.semantic-warnings{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
+.candidate-list>li{display:grid;gap:.4rem;border:1px solid var(--line);border-radius:var(--radius-control);padding:.8rem;background:var(--paper)}
+.candidate-list h4{margin:0;font-size:1rem}
+.candidate-list p{overflow-wrap:anywhere;line-height:1.5}
+.semantic-citations li{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;font-size:.84rem}
+.semantic-citations a{color:var(--accent);font-weight:620;text-underline-offset:.2rem}
+.semantic-warnings{color:var(--warn);font-size:.86rem}
+.semantic-warnings li::before{content:'— ';}

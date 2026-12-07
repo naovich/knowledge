@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeApi } from '../apps/api/src/server.ts';
 import { makeS1Stub } from '../tests/fixtures/s1-stub.mjs';
+import { makeS2Stub } from '../tests/fixtures/s2-stub.mjs';
 
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const require=createRequire(pathToFileURL(join(project,'apps/web/package.json')));
@@ -31,12 +32,14 @@ async function close(server){
  await new Promise(resolve=>server.close(resolve));
 }
 const temp=await mkdtemp(join(tmpdir(),'knowledge-browser-'));
-let stub,api,web,runner;
+let stub,s2,api,web,runner;
 try{
  let s1Port=port(process.env.KNOWLEDGE_TEST_S1_PORT,mode==='native'?4331:0);
  if(mode==='edge'){stub=makeS1Stub();s1Port=await listen(stub,s1Port);}
  else if(!s1Port)throw Error('Native mode needs the port of an existing local S1 server.');
- const opts={dataDir:temp,s1Port,webPort:0};
+ s2=makeS2Stub();
+ const s2Port=await listen(s2,0);
+ const opts={dataDir:temp,s1Port,s2Port,webPort:0};
  api=await makeApi(opts);
  const apiPort=await listen(api,port(process.env.KNOWLEDGE_TEST_API_PORT,0));
  web=await createVite({
@@ -49,7 +52,7 @@ try{
  const webPort=web.httpServer.address().port;
  opts.webPort=webPort;
  const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode};
- const scenarios=['tests/acceptance.mjs'];
+ const scenarios=['tests/acceptance.mjs','tests/s2-semantic.mjs'];
  if(process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs');
  for(const scenario of scenarios){
    runner=spawn(process.execPath,[join(project,scenario)],{cwd:project,stdio:'inherit',env});
@@ -61,5 +64,6 @@ try{
  await web?.close();
  await close(api);
  await close(stub);
+ await close(s2);
  await rm(temp,{recursive:true,force:true});
 }
