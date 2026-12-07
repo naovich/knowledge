@@ -18,6 +18,12 @@ export type SourceSummary = {
   warnings: string[];
   generatedAt: string;
   executionMode: Exclude<S2ExecutionMode, 'off'>;
+  requestedLength?: SummaryLength;
+};
+export type SummaryLength = {
+  unit: 'source_percent' | 'characters' | 'words';
+  value: number;
+  tolerancePercent: number;
 };
 export type ConceptCandidate = {
   title: string;
@@ -53,6 +59,36 @@ const clean = (value: unknown, maximum: number) => {
 const failed = () => new ApiError(502, 'S2_ANALYSIS_FAILED', 'S2 est indisponible ou a renvoyé un résultat invalide. La source et les derniers résultats sont conservés.');
 const tooLarge = () => new ApiError(413, 'S2_INPUT_TOO_LARGE', 'Le contenu préparé dépasse la taille acceptée par S2.');
 
+function summaryLength(value: unknown): SummaryLength {
+  if (!record(value) || Object.keys(value).some(key => !['unit', 'value', 'tolerancePercent'].includes(key)) ||
+    !['source_percent', 'characters', 'words'].includes(String(value.unit)) ||
+    typeof value.value !== 'number' || !Number.isFinite(value.value) || value.value <= 0 ||
+    (value.unit === 'source_percent' && value.value > 100) ||
+    (value.tolerancePercent !== undefined && (typeof value.tolerancePercent !== 'number' ||
+      !Number.isFinite(value.tolerancePercent) || value.tolerancePercent < 0 || value.tolerancePercent > 100))) {
+    throw new ApiError(400, 'INVALID_S2_OPTIONS', 'La longueur de résumé demandée est invalide.');
+  }
+  return {
+    unit: value.unit as SummaryLength['unit'], value: value.value,
+    tolerancePercent: value.tolerancePercent === undefined ? 10 : value.tolerancePercent,
+  };
+}
+
+function s2Warnings(payload: Record<string, unknown>, input: S2Input): string[] {
+  if (payload.processingLimits === undefined) return [];
+  if (!Array.isArray(payload.processingLimits) || payload.processingLimits.length > 100) throw failed();
+  const inherited = new Set(input.document.processingLimits.map(limit => limit.code + '\0' + limit.message));
+  const warnings = new Set<string>();
+  for (const raw of payload.processingLimits) {
+    if (!record(raw)) throw failed();
+    const code = clean(raw.code, 160);
+    const message = clean(raw.message, 2_000);
+    if (!code || !message) throw failed();
+    if (!inherited.has(code + '\0' + message)) warnings.add('S2 signale : ' + message);
+  }
+  return [...warnings];
+}
+
 function references(value: unknown, input: S2Input): { citations: S2Citation[]; invalid: boolean } {
   if (value === undefined) return { citations: [], invalid: false };
   if (!Array.isArray(value)) throw failed();
@@ -72,20 +108,23 @@ function sourceBlockReferences(value: unknown, input: S2Input) {
   return references(value.map(blockId => ({ blockId })), input);
 }
 
-function summaryFrom(payload: unknown, input: S2Input, executionMode: Exclude<S2ExecutionMode, 'off'>): SourceSummary {
+function summaryFrom(payload: unknown, input: S2Input, executionMode: Exclude<S2ExecutionMode, 'off'>, requestedLength?: SummaryLength): SourceSummary {
   if (!record(payload) || payload.documentId !== input.document.documentId) throw failed();
+  const reported = s2Warnings(payload, input);
   const value = payload.summary;
   if (value === undefined) return {
-    status: 'empty', text: '', citations: [], warnings: input.partial ? [partialInput] : [], generatedAt: new Date().toISOString(), executionMode,
+    status: 'empty', text: '', citations: [], warnings: [...(input.partial ? [partialInput] : []), ...reported], generatedAt: new Date().toISOString(), executionMode,
+    ...(requestedLength ? { requestedLength } : {}),
   };
   if (!record(value)) throw failed();
   const text = clean(value.text, 240_000);
   if (!text && value.text !== '') throw failed();
   const refs = sourceBlockReferences(value.sourceBlockIds, input);
-  const warnings = [...(input.partial ? [partialInput] : []), ...(refs.invalid ? [invalidRefs] : [])];
+  const warnings = [...(input.partial ? [partialInput] : []), ...(refs.invalid ? [invalidRefs] : []), ...reported];
   return {
     status: !text ? 'empty' : warnings.length ? 'partial' : 'ready',
     text: text ?? '', citations: refs.citations, warnings, generatedAt: new Date().toISOString(), executionMode,
+    ...(requestedLength ? { requestedLength } : {}),
   };
 }
 
@@ -119,7 +158,11 @@ function validateSummary(value: unknown, input: S2Input, executionMode: Exclude<
     !Number.isFinite(Date.parse(value.generatedAt)) || value.executionMode !== executionMode) return undefined;
   const refs = references(value.citations, input);
   if (refs.invalid || (value.status === 'empty') !== !value.text) return undefined;
-  return { status: value.status as ResultStatus, text: value.text, citations: refs.citations, warnings: value.warnings, generatedAt: value.generatedAt, executionMode };
+  let requestedLength: SummaryLength | undefined;
+  try { requestedLength = value.requestedLength === undefined ? undefined : summaryLength(value.requestedLength); }
+  catch { return undefined; }
+  return { status: value.status as ResultStatus, text: value.text, citations: refs.citations, warnings: value.warnings, generatedAt: value.generatedAt, executionMode,
+    ...(requestedLength ? { requestedLength } : {}) };
 }
 
 function validateConcepts(value: unknown, input: S2Input, executionMode: Exclude<S2ExecutionMode, 'off'>): ConceptAnalysis | undefined {
@@ -202,10 +245,13 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
     }
   }
 
-  function request(input: S2Input, capability: Capability) {
+  function request(input: S2Input, capability: Capability, requestedLength?: SummaryLength) {
     const body = JSON.stringify({
       document: input.document,
-      options: { outputs: [capability === 'summary' ? 'summary' : 'conceptCandidates'] },
+      options: {
+        outputs: [capability === 'summary' ? 'summary' : 'conceptCandidates'],
+        ...(capability === 'summary' && requestedLength ? { summary: { length: requestedLength } } : {}),
+      },
     });
     if (Buffer.byteLength(body) > maxS2RequestBytes) throw tooLarge();
     return body;
@@ -229,12 +275,16 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
     if (!record(body)) throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Les options S2 sont invalides.');
     if (!enabled) throw new ApiError(503, 'S2_DISABLED', 'L’analyse S2 est désactivée sur ce pilote.');
     const keys = Object.keys(body);
+    const allowed = capability === 'summary' ? ['authorizePreparedTextTransmission', 'summaryLength'] : ['authorizePreparedTextTransmission'];
+    if (keys.some(key => !allowed.includes(key)) || (capability !== 'summary' && body.summaryLength !== undefined))
+      throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Les options S2 sont invalides.');
     if (mode === 'llm') {
-      if (keys.length !== 1 || keys[0] !== 'authorizePreparedTextTransmission' || body.authorizePreparedTextTransmission !== true)
+      if (body.authorizePreparedTextTransmission !== true)
         throw new ApiError(400, 'S2_TRANSMISSION_NOT_AUTHORIZED', 'Autorise explicitement l’envoi du texte préparé au fournisseur configuré dans S2.');
-    } else if (keys.length) {
+    } else if (body.authorizePreparedTextTransmission !== undefined) {
       throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Le mode S2 est configuré exclusivement par le serveur.');
     }
+    const requestedLength = capability === 'summary' && body.summaryLength !== undefined ? summaryLength(body.summaryLength) : undefined;
     if (jobs.has(id)) throw new ApiError(409, 'S2_IN_PROGRESS', 'Une analyse S2 de cette source est déjà en cours.');
     if (jobs.size >= 2) throw new ApiError(503, 'S2_BUSY', 'Deux analyses S2 sont déjà en cours. Tu peux réessayer.');
     jobs.add(id);
@@ -242,14 +292,14 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
       const input = await sourceInput(id);
       if (!input) throw new ApiError(409, 'S2_NOT_READY', 'Prépare d’abord une source avec des blocs de texte exploitables.');
       const signal = AbortSignal.timeout(options.timeoutMs ?? 60_000);
-      const requestBody = request(input, capability);
+      const requestBody = request(input, capability, requestedLength);
       let payload: unknown;
       try { payload = await analyzeWithS2(options.port!, executionMode!, requestBody, signal); }
       catch {
         if (signal.aborted) throw new ApiError(504, 'S2_TIMEOUT', 'S2 n’a pas répondu à temps. Les derniers résultats sont conservés.');
         throw failed();
       }
-      const result = capability === 'summary' ? summaryFrom(payload, input, executionMode!) : conceptsFrom(payload, input, executionMode!);
+      const result = capability === 'summary' ? summaryFrom(payload, input, executionMode!, requestedLength) : conceptsFrom(payload, input, executionMode!);
       const latest = await sourceInput(id);
       if (latest?.fingerprint !== input.fingerprint)
         throw new ApiError(409, 'S2_PREPARATION_CHANGED', 'La préparation S1 a changé. Relance l’analyse sur la nouvelle version.');

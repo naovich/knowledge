@@ -20,11 +20,16 @@ export function makeS2Stub({executionMode='mock'}={}){
       if(typeof document?.documentId!=='string'||typeof document?.fullText!=='string'||document?.fullTextFormat!=='plain'||!Array.isArray(document?.processingLimits)||!blockId||!document.blocks[0].fullTextRange||options?.outputs?.length!==1)
         return send(422,{error:'expected prepared synthetic blocks'});
       const base={documentId:document.documentId,processingLimits:[]};
-      if(options.outputs[0]==='summary'&&Object.keys(options).length===1){
+      if(options.outputs[0]==='summary'&&Object.keys(options).every(key=>['outputs','summary'].includes(key))){
         summaryAttempts++;
         if(summaryAttempts===2)return send(503,{error:'temporary simulated S2 failure'});
         if(summaryAttempts>=4)await new Promise(resolve=>setTimeout(resolve,350));
-        return send(200,{...base,summary:{text:'Une étoile produit de la lumière et structure un système planétaire.',sourceBlockIds:[blockId]}});
+        const length=options.summary?.length;
+        if(length&&(length.unit!=='words'||length.value!==18||length.tolerancePercent!==15))
+          return send(422,{error:'unexpected synthetic summary length'});
+        return send(200,{...base,
+          ...(length?{processingLimits:[{code:'SUMMARY_LENGTH_MISMATCH',message:'La fixture S2 signale un résumé hors de la tolérance demandée.'}]}:{}),
+          summary:{text:'Une étoile produit de la lumière et structure un système planétaire.',sourceBlockIds:[blockId]}});
       }
       if(options.outputs[0]==='conceptCandidates'&&Object.keys(options).length===1)
         return send(200,{...base,conceptCandidates:[

@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 
 import {
   errorMessage,generateConceptCandidates,generateSummary,readConceptCandidates,readSummary,sourceOriginal,
-  type ConceptState,type DocumentBlock,type PreparedDocument,type S2Citation,type Source,type SummaryState,
+  type ConceptState,type DocumentBlock,type PreparedDocument,type S2Citation,type Source,type SummaryLength,type SummaryState,
 } from '../api';
 import './semantic.css';
 
@@ -44,15 +44,21 @@ function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
   const {loaded,setLoaded,retry}=useS2State(id,readSummary);
   const [busy,setBusy]=useState(false);
   const [actionError,setActionError]=useState('');
+  const [lengthUnit,setLengthUnit]=useState<'auto'|SummaryLength['unit']>('auto');
+  const [lengthValue,setLengthValue]=useState(20);
+  const [tolerancePercent,setTolerancePercent]=useState(10);
   const blocks=useMemo(()=>new Map((prepared.blocks??[]).map(block=>[block.blockId,block])),[prepared]);
   const active=loaded.state==='ready'?loaded.value:null;
+  const lengthValid=lengthUnit==='auto'||(Number.isFinite(lengthValue)&&lengthValue>0&&(lengthUnit!=='source_percent'||lengthValue<=100)&&
+    Number.isFinite(tolerancePercent)&&tolerancePercent>=0&&tolerancePercent<=100);
   const running=useRef<AbortController|null>(null);
   useEffect(()=>()=>{running.current?.abort();running.current=null;},[]);
   async function generate(){
-    if(busy||!active?.canGenerate)return;
+    if(busy||!active?.canGenerate||!lengthValid)return;
+    const requestedLength=lengthUnit==='auto'?undefined:{unit:lengthUnit,value:lengthValue,tolerancePercent};
     const controller=new AbortController();running.current=controller;setActionError('');setBusy(true);
     try{
-      const value=await generateSummary(id,active.mode==='llm',controller.signal);
+      const value=await generateSummary(id,active.mode==='llm',requestedLength,controller.signal);
       if(running.current===controller&&!controller.signal.aborted)setLoaded({state:'ready',value});
     }catch(error){if(running.current===controller&&!controller.signal.aborted)setActionError(errorMessage(error));}
     finally{if(running.current===controller){running.current=null;setBusy(false);}}
@@ -64,17 +70,38 @@ function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
     {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>{active?.mode==='llm'?'Autoriser l’envoi et réessayer':'Réessayer l’analyse'}</button></div>}
     {active&&!active.canGenerate&&<p className="notice">{reason(active.reason)}</p>}
     {active?.mode==='llm'&&active.canGenerate&&<TransmissionNotice/>}
-    {active?.canGenerate&&<button className="secondary" type="button" disabled={busy} onClick={()=>void generate()}>
+    {active?.canGenerate&&<fieldset className="summary-length"><legend>Longueur souhaitée</legend>
+      <label htmlFor={'summary-length-unit-'+id}>Cible</label>
+      <select id={'summary-length-unit-'+id} value={lengthUnit} disabled={busy} onChange={event=>setLengthUnit(event.target.value as typeof lengthUnit)}>
+        <option value="auto">Automatique (comme aujourd’hui)</option>
+        <option value="source_percent">Pourcentage de la source</option>
+        <option value="words">Nombre de mots</option>
+        <option value="characters">Nombre de caractères</option>
+      </select>
+      {lengthUnit!=='auto'&&<><label htmlFor={'summary-length-value-'+id}>Valeur</label>
+        <input id={'summary-length-value-'+id} type="number" min="0.01" max={lengthUnit==='source_percent'?100:undefined} step={lengthUnit==='source_percent'?'0.1':'1'} required value={lengthValue} disabled={busy} onChange={event=>setLengthValue(event.currentTarget.valueAsNumber)}/>
+        <label htmlFor={'summary-length-tolerance-'+id}>Tolérance S2 (%)</label>
+        <input id={'summary-length-tolerance-'+id} type="number" min="0" max="100" step="1" required value={tolerancePercent} disabled={busy} onChange={event=>setTolerancePercent(event.currentTarget.valueAsNumber)}/>
+        <p className="assist-note">S2 accepte un écart de ±{Number.isFinite(tolerancePercent)?tolerancePercent:0}% autour de cette cible.</p></>}
+    </fieldset>}
+    {active?.canGenerate&&<button className="secondary" type="button" disabled={busy||!lengthValid} onClick={()=>void generate()}>
       {busy?'Résumé en cours…':active.mode==='llm'?(active.summary?'Autoriser l’envoi et regénérer':'Autoriser l’envoi et générer le résumé'):(active.summary?'Regénérer le résumé':'Générer le résumé')}
     </button>}
     {active?.simulated&&<p className="assist-note">S2 simulé explicitement ; aucun service externe n’est appelé.</p>}
-    {active?.summary&&<ResultNotice status={active.summary.status} empty="S2 n’a retourné aucun résumé exploitable.">
+    {active?.summary&&<ResultNotice status={active.summary.status} empty="S2 n’a retourné aucun résumé exploitable."
+      showEmptyDetails={Boolean(active.summary.requestedLength||active.summary.warnings.length)}>
       <ResultProvenance mode={active.summary.executionMode}/>
+      {active.summary.requestedLength?<RequestedLength value={active.summary.requestedLength}/>:<p className="summary-length-result">Résumé généré avec la longueur automatique.</p>}
       {active.summary.text&&<p className="summary-text">{active.summary.text}</p>}
       <Citations citations={active.summary.citations} blocks={blocks} sourceId={id}/>
       <Warnings values={active.summary.warnings}/>
     </ResultNotice>}
   </Panel>;
+}
+
+function RequestedLength({value}:{value:SummaryLength}){
+  const unit=value.unit==='source_percent'?'% de la source':value.unit==='words'?'mots':'caractères';
+  return <p className="summary-length-result">Résumé généré pour une cible de <strong>{value.value} {unit}</strong>, avec une tolérance S2 de <strong>±{value.tolerancePercent}%</strong>.</p>;
 }
 
 function ConceptPanel({source,prepared}:{source:Source;prepared:PreparedDocument}){
@@ -128,9 +155,10 @@ function ResultProvenance({mode}:{mode:'mock'|'llm'}){
   return <p className="assist-note">Provenance : S2, mode {mode==='llm'?'LLM':'mock local'}.</p>;
 }
 
-function ResultNotice({status,empty,children}:{status:'ready'|'partial'|'empty';empty:string;children:ReactNode}){
-  if(status==='empty')return <p className="notice" role="status">{empty}</p>;
+function ResultNotice({status,empty,children,showEmptyDetails=false}:{status:'ready'|'partial'|'empty';empty:string;children:ReactNode;showEmptyDetails?:boolean}){
+  if(status==='empty'&&!showEmptyDetails)return <p className="notice" role="status">{empty}</p>;
   return <div className="semantic-output">
+    {status==='empty'&&<p className="notice" role="status">{empty}</p>}
     {status==='partial'&&<p className="notice notice-warning" role="status">Résultat S2 partiel. Vérifie les passages cités.</p>}
     {children}
   </div>;

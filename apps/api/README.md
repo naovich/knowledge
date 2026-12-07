@@ -26,8 +26,12 @@ acceptées sont `mock` (défaut), `llm` et `off`. Le navigateur ne peut ni chois
 ni remplacer ce mode. En `mock` et `llm`, Knowledge appelle uniquement le S2
 local sur `http://127.0.0.1:<KNOWLEDGE_S2_PORT>/v1/semantic/analyze` et transmet
 le mode dans `x-execution-mode`. Le corps reste celui du contrat S2 déployé :
-`document` préparé et `options.outputs`. Les options propres à l’interface
-Knowledge ne sont jamais injectées dans ce contrat.
+`document` préparé et `options.outputs`. Quand l'utilisateur choisit une cible
+de longueur, Knowledge transmet aussi cette préférence dans
+`options.summary.length` (`source_percent`, `characters` ou `words`, avec la
+tolérance demandée). Sans cible, le corps envoyé reste strictement identique au
+parcours existant. Les options propres à l’interface Knowledge ne sont jamais
+injectées dans ce contrat.
 
 - `mock` demande à S2 son modèle fictif/local et ne doit contacter aucun
   fournisseur externe ; c’est le mode de développement par défaut.
@@ -36,7 +40,7 @@ Knowledge ne sont jamais injectées dans ce contrat.
   l’interface avertit que le texte préparé pourrait être envoyé à ce
   fournisseur. Le POST Knowledge doit contenir
   `{"authorizePreparedTextTransmission":true}` : cette autorisation vaut pour
-  cette action seulement. Sans elle, l’API refuse avant d’appeler S2.
+cette action seulement. Sans elle, l’API refuse avant d’appeler S2.
 - `off` désactive explicitement l’analyse S2 et n’exige pas de port S2.
 
 Une lecture `GET` ne déclenche jamais de génération. Il n’existe ni génération
@@ -47,6 +51,11 @@ S1 et sont isolés dans des caches privés distincts :
 `semantic-analysis/mock` et `semantic-analysis/llm`. Les caches mock du lot
 précédent restent lisibles et sont réécrits dans le nouveau cache au prochain
 résultat valide ; ils ne peuvent jamais être repris comme résultats LLM.
+La cible normalisée et sa tolérance sont enregistrées avec le résumé auquel
+elles ont réellement servi. Une nouvelle demande échouée conserve donc l'ancien
+résultat avec son ancienne cible, sans le présenter comme une réponse à la
+nouvelle demande. Les limites supplémentaires renvoyées par S2, notamment un
+éventuel écart de longueur, sont affichées comme avertissements S2.
 
 Exemples de démarrage (configuration de processus, sans fichier `.env`) :
 

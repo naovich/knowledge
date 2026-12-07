@@ -120,6 +120,10 @@ test('contract documents guarded imports separately from glue-mounted reads', as
   assert.match(contract, /maxLength: 2000/);
   assert.match(contract, /Limited to 512 KiB after UTF-8 encoding/);
   assert.match(contract, /S2GenerationAuthorization:/);
+  assert.match(contract, /SummaryGenerationOptions:/);
+  assert.match(contract, /SummaryLength:/);
+  assert.match(contract, /summaryLength:/);
+  assert.match(contract, /requestedLength:/);
   assert.match(contract, /authorizePreparedTextTransmission:/);
   assert.match(contract, /mode: \{ type: string, enum: \[mock, llm, off\] \}/);
   assert.match(contract, /executionMode: \{ type: string, enum: \[mock, llm\] \}/);

@@ -121,6 +121,65 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   assert.equal(retried.json().summary.text, summary.json().summary.text);
 });
 
+test('passes an optional summary length to S2 and keeps the stored result tied to its actual request', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-s2-length-'));
+  const sources = await makeSourceStore(dataDir);
+  const source = await sources.create('fixture.txt', '', Buffer.from(text), { kind: 'text' });
+  await sources.save({ ...source, status: 'ready', prepared: {
+    fullText: text,
+    blocks: [{ blockId: 'b0001', text, kind: 'paragraph' }],
+  } });
+  const bodies: Array<Record<string, unknown>> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown> & { document: { documentId: string } };
+    bodies.push(body);
+    if (bodies.length > 1) return new Response('{}', { status: 503 });
+    return new Response(JSON.stringify({
+      documentId: body.document.documentId,
+      processingLimits: [{ code: 'SUMMARY_LENGTH_MISMATCH', message: 'Le résumé reste plus court que la plage demandée.' }],
+      summary: { text: 'Résumé court.', sourceBlockIds: ['b0001'] },
+    }), { headers: { 'content-type': 'application/json' } });
+  };
+  const app = await buildApi({ dataDir, s1Port: 1, s2Port: 4319, webPort: 5173 });
+  await app.ready();
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await app.close();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  const path = '/api/sources/' + source.id + '/summary';
+
+  const generated = await app.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify({ summaryLength: { unit: 'words', value: 12 } }),
+  });
+  assert.equal(generated.statusCode, 200, generated.body);
+  assert.deepEqual((bodies[0]!.options as Record<string, unknown>).summary, {
+    length: { unit: 'words', value: 12, tolerancePercent: 10 },
+  });
+  assert.deepEqual(generated.json().summary.requestedLength, { unit: 'words', value: 12, tolerancePercent: 10 });
+  assert.deepEqual(generated.json().summary.warnings, ['S2 signale : Le résumé reste plus court que la plage demandée.']);
+  assert.equal(generated.json().summary.status, 'partial');
+
+  const failed = await app.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify({ summaryLength: { unit: 'characters', value: 200, tolerancePercent: 5 } }),
+  });
+  assert.equal(failed.statusCode, 502);
+  const preserved = await app.inject({ method: 'GET', url: path, headers });
+  assert.deepEqual(preserved.json().summary.requestedLength, { unit: 'words', value: 12, tolerancePercent: 10 },
+    'a failed request must not relabel the cached summary with the new preference');
+
+  const invalid = await app.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify({ summaryLength: { unit: 'source_percent', value: 101, tolerancePercent: 10 } }),
+  });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.json().error.code, 'INVALID_S2_OPTIONS');
+  assert.equal(bodies.length, 2, 'invalid preferences are rejected before contacting S2');
+});
+
 test('preserves the S2 input size error as HTTP 413', async t => {
   const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-s2-too-large-'));
   const sources = await makeSourceStore(dataDir);
@@ -199,6 +258,14 @@ test('requires per-action transmission authorization in server-only LLM mode and
   assert.equal(silent.json().error.code, 'S2_TRANSMISSION_NOT_AUTHORIZED');
   assert.equal(modes.length, 0, 'missing consent must be rejected before S2');
 
+  const lengthWithoutConsent = await llm.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify({ summaryLength: { unit: 'words', value: 20, tolerancePercent: 10 } }),
+  });
+  assert.equal(lengthWithoutConsent.statusCode, 400);
+  assert.equal(lengthWithoutConsent.json().error.code, 'S2_TRANSMISSION_NOT_AUTHORIZED');
+  assert.equal(modes.length, 0, 'a length preference never substitutes for per-request consent');
+
   const clientMode = await llm.inject({
     method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
     payload: JSON.stringify({ authorizePreparedTextTransmission: true, mode: 'mock' }),
@@ -208,12 +275,13 @@ test('requires per-action transmission authorization in server-only LLM mode and
 
   const generated = await llm.inject({
     method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
-    payload: JSON.stringify({ authorizePreparedTextTransmission: true }),
+    payload: JSON.stringify({ authorizePreparedTextTransmission: true, summaryLength: { unit: 'words', value: 20, tolerancePercent: 10 } }),
   });
   assert.equal(generated.statusCode, 200, generated.body);
   assert.equal(generated.json().summary.executionMode, 'llm');
   assert.deepEqual(modes, ['llm']);
   assert.deepEqual(Object.keys(s2Bodies[0]!).sort(), ['document', 'options']);
+  assert.deepEqual(s2Bodies[0]!.options, { outputs: ['summary'], summary: { length: { unit: 'words', value: 20, tolerancePercent: 10 } } });
   assert.equal('authorizePreparedTextTransmission' in s2Bodies[0]!, false, 'Knowledge-only consent must not alter the real S2 body contract');
   assert.equal((await lstat(join(dataDir, 'semantic-analysis', 'llm', source.id + '.json'))).mode & 0o777, 0o600);
   await assert.rejects(lstat(join(dataDir, 'semantic-analysis', 'mock', source.id + '.json')));

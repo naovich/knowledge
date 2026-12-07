@@ -182,7 +182,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/S2GenerationAuthorization'
+              $ref: '#/components/schemas/SummaryGenerationOptions'
       responses:
         '200':
           description: >-
@@ -268,6 +268,29 @@ components:
         authorizePreparedTextTransmission:
           type: boolean
           enum: [true]
+    SummaryGenerationOptions:
+      type: object
+      additionalProperties: false
+      description: >-
+        Optional summary target passed to S2. With no summaryLength, generation
+        behaves as before. In LLM mode authorization remains mandatory for this request only.
+      properties:
+        authorizePreparedTextTransmission:
+          type: boolean
+          enum: [true]
+        summaryLength:
+          $ref: '#/components/schemas/SummaryLength'
+    SummaryLength:
+      type: object
+      additionalProperties: false
+      required: [unit, value]
+      properties:
+        unit: { type: string, enum: [source_percent, characters, words] }
+        value:
+          type: number
+          minimum: 0
+          description: Strictly greater than 0, and maximum 100 when unit is source_percent; enforced by the API adapter.
+        tolerancePercent: { type: number, minimum: 0, maximum: 100, default: 10 }
     S2Citation:
       type: object
       additionalProperties: false
@@ -302,6 +325,8 @@ components:
           items: { type: string }
         generatedAt: { type: string, format: date-time }
         executionMode: { type: string, enum: [mock, llm] }
+        requestedLength:
+          $ref: '#/components/schemas/SummaryLength'
     SummaryState:
       allOf:
         - $ref: '#/components/schemas/S2StateBase'

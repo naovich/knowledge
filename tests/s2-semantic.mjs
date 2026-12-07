@@ -45,12 +45,20 @@ try{
   await page.waitForTimeout(150);
   const untouched=await (await fetch(api+'/api/sources/'+source.id+'/summary')).json();
   assert.equal(untouched.summary,null,'LLM generation must not start before explicit browser action');
+  await summary.getByLabel('Cible').selectOption('words');
+  await summary.getByLabel('Valeur').fill('18');
+  await summary.getByLabel('Tolérance S2 (%)').fill('15');
   const summaryResponse=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/summary')&&response.request().method()==='POST');
   await summary.getByRole('button',{name:consent('générer le résumé')}).click();
   const generatedSummary=await summaryResponse;
   assert.equal(generatedSummary.status(),200);
-  assert.deepEqual(generatedSummary.request().postDataJSON(),llm?{authorizePreparedTextTransmission:true}:{});
+  assert.deepEqual(generatedSummary.request().postDataJSON(),{
+    ...(llm?{authorizePreparedTextTransmission:true}:{}),
+    summaryLength:{unit:'words',value:18,tolerancePercent:15},
+  });
   await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toBeVisible();
+  await expect(summary.getByText(/cible de 18 mots.*tolérance S2 de ±15%/)).toBeVisible();
+  await expect(summary.getByText('S2 signale : La fixture S2 signale un résumé hors de la tolérance demandée.',{exact:true})).toBeVisible();
   await expect(summary.getByText(llm?'Provenance : S2, mode LLM.':'Provenance : S2, mode mock local.',{exact:true})).toBeVisible();
   await expect(summary.getByRole('button',{name:'Bloc b0001'})).toBeVisible();
 

@@ -24,9 +24,11 @@ export type Source={
 };
 export type S2Citation={blockId:string;page?:number};
 export type S2ExecutionMode='mock'|'llm'|'off';
+export type SummaryLength={unit:'source_percent'|'characters'|'words';value:number;tolerancePercent:number};
 type S2State={enabled:boolean;mode:S2ExecutionMode;simulated:boolean;canGenerate:boolean;reason:'disabled'|'not_prepared'|'too_large'|null};
 export type SummaryState=S2State&{summary:null|{
   status:'ready'|'partial'|'empty';text:string;citations:S2Citation[];warnings:string[];generatedAt:string;executionMode:Exclude<S2ExecutionMode,'off'>;
+  requestedLength?:SummaryLength;
 }};
 export type ConceptState=S2State&{analysis:null|{
   status:'ready'|'partial'|'empty';warnings:string[];generatedAt:string;executionMode:Exclude<S2ExecutionMode,'off'>;
@@ -115,11 +117,11 @@ export function prepareSource(id:string,signal?:AbortSignal){
 export function readSummary(id:string,signal:AbortSignal){
   return request<SummaryState>(semanticPath(id,'summary'),{signal});
 }
-function s2GenerationBody(authorizePreparedTextTransmission:boolean){
-  return JSON.stringify(authorizePreparedTextTransmission?{authorizePreparedTextTransmission:true}:{});
+function s2GenerationBody(authorizePreparedTextTransmission:boolean,summaryLength?:SummaryLength){
+  return JSON.stringify({...(authorizePreparedTextTransmission?{authorizePreparedTextTransmission:true}:{}),...(summaryLength?{summaryLength}:{})});
 }
-export function generateSummary(id:string,authorizePreparedTextTransmission:boolean,signal:AbortSignal){
-  return request<SummaryState>(semanticPath(id,'summary'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:s2GenerationBody(authorizePreparedTextTransmission)});
+export function generateSummary(id:string,authorizePreparedTextTransmission:boolean,summaryLength:SummaryLength|undefined,signal:AbortSignal){
+  return request<SummaryState>(semanticPath(id,'summary'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:s2GenerationBody(authorizePreparedTextTransmission,summaryLength)});
 }
 export function readConceptCandidates(id:string,signal:AbortSignal){
   return request<ConceptState>(semanticPath(id,'concept-candidates'),{signal});
