@@ -7,6 +7,7 @@
 .summary-length label{font-size:.86rem;font-weight:620}
 .summary-length select,.summary-length input{min-width:0;width:100%;box-sizing:border-box;padding:.52rem .6rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-control)}
 .summary-length .assist-note{grid-column:1/-1}
+.summary-length .summary-length-error{color:var(--warn)}
 .summary-length-result{font-size:.88rem;color:var(--muted)}
 .semantic-output{display:grid;gap:.7rem}
 .summary-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;border:1px solid var(--line);border-radius:var(--radius-control);padding:.8rem;background:var(--paper)}

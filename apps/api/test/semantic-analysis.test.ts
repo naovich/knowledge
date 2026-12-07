@@ -177,6 +177,13 @@ test('passes an optional summary length to S2 and keeps the stored result tied t
   });
   assert.equal(invalid.statusCode, 400);
   assert.equal(invalid.json().error.code, 'INVALID_S2_OPTIONS');
+
+  const invalidUnitType = await app.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify({ summaryLength: { unit: ['source_percent'], value: 50, tolerancePercent: 10 } }),
+  });
+  assert.equal(invalidUnitType.statusCode, 400);
+  assert.equal(invalidUnitType.json().error.code, 'INVALID_S2_OPTIONS');
   assert.equal(bodies.length, 2, 'invalid preferences are rejected before contacting S2');
 });
 
@@ -273,16 +280,25 @@ test('requires per-action transmission authorization in server-only LLM mode and
   assert.equal(clientMode.statusCode, 400);
   assert.equal(modes.length, 0, 'the client cannot select or override S2 mode');
 
-  const generated = await llm.inject({
+  const generatedAutomatically = await llm.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify({ authorizePreparedTextTransmission: true }),
+  });
+  assert.equal(generatedAutomatically.statusCode, 200, generatedAutomatically.body);
+  assert.equal(generatedAutomatically.json().summary.executionMode, 'llm');
+  assert.deepEqual(s2Bodies[0]!.options, { outputs: ['summary'] }, 'automatic length must be omitted from the S2 body');
+
+  const generatedWithLength = await llm.inject({
     method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
     payload: JSON.stringify({ authorizePreparedTextTransmission: true, summaryLength: { unit: 'words', value: 20, tolerancePercent: 10 } }),
   });
-  assert.equal(generated.statusCode, 200, generated.body);
-  assert.equal(generated.json().summary.executionMode, 'llm');
-  assert.deepEqual(modes, ['llm']);
+  assert.equal(generatedWithLength.statusCode, 200, generatedWithLength.body);
+  assert.equal(generatedWithLength.json().summary.executionMode, 'llm');
+  assert.deepEqual(modes, ['llm', 'llm']);
   assert.deepEqual(Object.keys(s2Bodies[0]!).sort(), ['document', 'options']);
-  assert.deepEqual(s2Bodies[0]!.options, { outputs: ['summary'], summary: { length: { unit: 'words', value: 20, tolerancePercent: 10 } } });
-  assert.equal('authorizePreparedTextTransmission' in s2Bodies[0]!, false, 'Knowledge-only consent must not alter the real S2 body contract');
+  assert.deepEqual(Object.keys(s2Bodies[1]!).sort(), ['document', 'options']);
+  assert.deepEqual(s2Bodies[1]!.options, { outputs: ['summary'], summary: { length: { unit: 'words', value: 20, tolerancePercent: 10 } } });
+  assert(s2Bodies.every(body => !('authorizePreparedTextTransmission' in body)), 'Knowledge-only consent must not alter the real S2 body contract');
   assert.equal((await lstat(join(dataDir, 'semantic-analysis', 'llm', source.id + '.json'))).mode & 0o777, 0o600);
   await assert.rejects(lstat(join(dataDir, 'semantic-analysis', 'mock', source.id + '.json')));
 });

@@ -45,17 +45,20 @@ function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
   const [busy,setBusy]=useState(false);
   const [actionError,setActionError]=useState('');
   const [lengthUnit,setLengthUnit]=useState<'auto'|SummaryLength['unit']>('auto');
-  const [lengthValue,setLengthValue]=useState(20);
-  const [tolerancePercent,setTolerancePercent]=useState(10);
+  const [lengthValue,setLengthValue]=useState('20');
+  const [tolerancePercent,setTolerancePercent]=useState('10');
   const blocks=useMemo(()=>new Map((prepared.blocks??[]).map(block=>[block.blockId,block])),[prepared]);
   const active=loaded.state==='ready'?loaded.value:null;
-  const lengthValid=lengthUnit==='auto'||(Number.isFinite(lengthValue)&&lengthValue>0&&(lengthUnit!=='source_percent'||lengthValue<=100)&&
-    Number.isFinite(tolerancePercent)&&tolerancePercent>=0&&tolerancePercent<=100);
+  const parsedLengthValue=Number(lengthValue);
+  const parsedTolerancePercent=Number(tolerancePercent);
+  const lengthValid=lengthUnit==='auto'||(lengthValue.trim()!==''&&Number.isFinite(parsedLengthValue)&&parsedLengthValue>0&&
+    (lengthUnit!=='source_percent'||parsedLengthValue<=100)&&tolerancePercent.trim()!==''&&Number.isFinite(parsedTolerancePercent)&&
+    parsedTolerancePercent>=0&&parsedTolerancePercent<=100);
   const running=useRef<AbortController|null>(null);
   useEffect(()=>()=>{running.current?.abort();running.current=null;},[]);
   async function generate(){
     if(busy||!active?.canGenerate||!lengthValid)return;
-    const requestedLength=lengthUnit==='auto'?undefined:{unit:lengthUnit,value:lengthValue,tolerancePercent};
+    const requestedLength=lengthUnit==='auto'?undefined:{unit:lengthUnit,value:parsedLengthValue,tolerancePercent:parsedTolerancePercent};
     const controller=new AbortController();running.current=controller;setActionError('');setBusy(true);
     try{
       const value=await generateSummary(id,active.mode==='llm',requestedLength,controller.signal);
@@ -67,7 +70,7 @@ function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
     <p className="assist-note">Synthèse agnostique : aucun cours ni aucune notion de la bibliothèque n’est créé.</p>
     {loaded.state==='loading'&&<p role="status">Chargement du dernier résumé…</p>}
     {loaded.state==='error'&&<div className="notice notice-error" role="alert"><p>{loaded.message}</p><button className="secondary" type="button" onClick={retry}>Réessayer</button></div>}
-    {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>{active?.mode==='llm'?'Autoriser l’envoi et réessayer':'Réessayer l’analyse'}</button></div>}
+    {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" disabled={busy||!lengthValid} onClick={()=>void generate()}>{active?.mode==='llm'?'Autoriser l’envoi et réessayer':'Réessayer l’analyse'}</button></div>}
     {active&&!active.canGenerate&&<p className="notice">{reason(active.reason)}</p>}
     {active?.mode==='llm'&&active.canGenerate&&<TransmissionNotice/>}
     {active?.canGenerate&&<fieldset className="summary-length"><legend>Longueur souhaitée</legend>
@@ -79,10 +82,11 @@ function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
         <option value="characters">Nombre de caractères</option>
       </select>
       {lengthUnit!=='auto'&&<><label htmlFor={'summary-length-value-'+id}>Valeur</label>
-        <input id={'summary-length-value-'+id} type="number" min="0.01" max={lengthUnit==='source_percent'?100:undefined} step={lengthUnit==='source_percent'?'0.1':'1'} required value={lengthValue} disabled={busy} onChange={event=>setLengthValue(event.currentTarget.valueAsNumber)}/>
+        <input id={'summary-length-value-'+id} type="number" min="0.01" max={lengthUnit==='source_percent'?100:undefined} step={lengthUnit==='source_percent'?'0.1':'1'} required value={lengthValue} disabled={busy} onChange={event=>setLengthValue(event.currentTarget.value)}/>
         <label htmlFor={'summary-length-tolerance-'+id}>Tolérance S2 (%)</label>
-        <input id={'summary-length-tolerance-'+id} type="number" min="0" max="100" step="1" required value={tolerancePercent} disabled={busy} onChange={event=>setTolerancePercent(event.currentTarget.valueAsNumber)}/>
-        <p className="assist-note">S2 accepte un écart de ±{Number.isFinite(tolerancePercent)?tolerancePercent:0}% autour de cette cible.</p></>}
+        <input id={'summary-length-tolerance-'+id} type="number" min="0" max="100" step="1" required value={tolerancePercent} disabled={busy} onChange={event=>setTolerancePercent(event.currentTarget.value)}/>
+        {lengthValid?<p className="assist-note">S2 accepte un écart de ±{parsedTolerancePercent}% autour de cette cible.</p>
+          :<p className="assist-note summary-length-error">Renseigne une cible supérieure à 0 (100 maximum en pourcentage) et une tolérance comprise entre 0 et 100 %.</p>}</>}
     </fieldset>}
     {active?.canGenerate&&<button className="secondary" type="button" disabled={busy||!lengthValid} onClick={()=>void generate()}>
       {busy?'Résumé en cours…':active.mode==='llm'?(active.summary?'Autoriser l’envoi et regénérer':'Autoriser l’envoi et générer le résumé'):(active.summary?'Regénérer le résumé':'Générer le résumé')}

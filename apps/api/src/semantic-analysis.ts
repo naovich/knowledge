@@ -61,7 +61,7 @@ const tooLarge = () => new ApiError(413, 'S2_INPUT_TOO_LARGE', 'Le contenu prép
 
 function summaryLength(value: unknown): SummaryLength {
   if (!record(value) || Object.keys(value).some(key => !['unit', 'value', 'tolerancePercent'].includes(key)) ||
-    !['source_percent', 'characters', 'words'].includes(String(value.unit)) ||
+    typeof value.unit !== 'string' || !['source_percent', 'characters', 'words'].includes(value.unit) ||
     typeof value.value !== 'number' || !Number.isFinite(value.value) || value.value <= 0 ||
     (value.unit === 'source_percent' && value.value > 100) ||
     (value.tolerancePercent !== undefined && (typeof value.tolerancePercent !== 'number' ||

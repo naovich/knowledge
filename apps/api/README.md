@@ -40,7 +40,7 @@ injectées dans ce contrat.
   l’interface avertit que le texte préparé pourrait être envoyé à ce
   fournisseur. Le POST Knowledge doit contenir
   `{"authorizePreparedTextTransmission":true}` : cette autorisation vaut pour
-cette action seulement. Sans elle, l’API refuse avant d’appeler S2.
+  cette action seulement. Sans elle, l’API refuse avant d’appeler S2.
 - `off` désactive explicitement l’analyse S2 et n’exige pas de port S2.
 
 Une lecture `GET` ne déclenche jamais de génération. Il n’existe ni génération

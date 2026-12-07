@@ -35,6 +35,8 @@ try{
     return route.abort();
   });
   const page=await context.newPage();
+  const reactNaNWarnings=[];
+  page.on('console',message=>{if(message.type()==='error'&&/NaN/.test(message.text()))reactNaNWarnings.push(message.text());});
   page.setDefaultTimeout(Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000));
   await page.goto(web+'/sources/'+source.id);
 
@@ -45,33 +47,48 @@ try{
   await page.waitForTimeout(150);
   const untouched=await (await fetch(api+'/api/sources/'+source.id+'/summary')).json();
   assert.equal(untouched.summary,null,'LLM generation must not start before explicit browser action');
-  await summary.getByLabel('Cible').selectOption('words');
-  await summary.getByLabel('Valeur').fill('18');
-  await summary.getByLabel('Tolérance S2 (%)').fill('15');
   const summaryResponse=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/summary')&&response.request().method()==='POST');
   await summary.getByRole('button',{name:consent('générer le résumé')}).click();
   const generatedSummary=await summaryResponse;
   assert.equal(generatedSummary.status(),200);
-  assert.deepEqual(generatedSummary.request().postDataJSON(),{
-    ...(llm?{authorizePreparedTextTransmission:true}:{}),
-    summaryLength:{unit:'words',value:18,tolerancePercent:15},
-  });
+  assert.deepEqual(generatedSummary.request().postDataJSON(),llm?{authorizePreparedTextTransmission:true}:{},
+    'automatic length must omit summaryLength from the Knowledge request');
   await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toBeVisible();
-  await expect(summary.getByText(/cible de 18 mots.*tolérance S2 de ±15%/)).toBeVisible();
-  await expect(summary.getByText('S2 signale : La fixture S2 signale un résumé hors de la tolérance demandée.',{exact:true})).toBeVisible();
+  await expect(summary.getByText('Résumé généré avec la longueur automatique.',{exact:true})).toBeVisible();
   await expect(summary.getByText(llm?'Provenance : S2, mode LLM.':'Provenance : S2, mode mock local.',{exact:true})).toBeVisible();
   await expect(summary.getByRole('button',{name:'Bloc b0001'})).toBeVisible();
 
+  await summary.getByLabel('Cible').selectOption('words');
+  const lengthValue=summary.getByLabel('Valeur');
+  const tolerancePercent=summary.getByLabel('Tolérance S2 (%)');
+  await lengthValue.fill('18');
+  await tolerancePercent.fill('15');
   const failedSummary=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/summary')&&response.request().method()==='POST');
   await summary.getByRole('button',{name:(llm?consent('regénérer'):'Regénérer le résumé')}).click();
   assert.equal((await failedSummary).status(),502);
   await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toBeVisible();
   const actionError=summary.getByRole('alert');
   await expect(actionError.getByText(/sans perdre le dernier résultat/)).toBeVisible();
+  await lengthValue.fill('');
+  await tolerancePercent.fill('');
+  await expect(lengthValue).toHaveValue('');
+  await expect(tolerancePercent).toHaveValue('');
+  await expect(summary.getByText(/Renseigne une cible supérieure à 0/)).toBeVisible();
+  await expect(actionError.getByRole('button',{name:llm?'Autoriser l’envoi et réessayer':'Réessayer l’analyse'})).toBeDisabled();
+  await expect(summary.getByRole('button',{name:(llm?consent('regénérer'):'Regénérer le résumé')})).toBeDisabled();
+  await lengthValue.fill('18');
+  await tolerancePercent.fill('15');
   const retriedSummary=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/summary')&&response.request().method()==='POST');
   await actionError.getByRole('button',{name:llm?'Autoriser l’envoi et réessayer':'Réessayer l’analyse'}).click();
-  assert.equal((await retriedSummary).status(),200);
+  const generatedWithLength=await retriedSummary;
+  assert.equal(generatedWithLength.status(),200);
+  assert.deepEqual(generatedWithLength.request().postDataJSON(),{
+    ...(llm?{authorizePreparedTextTransmission:true}:{}),
+    summaryLength:{unit:'words',value:18,tolerancePercent:15},
+  });
   await expect(actionError).toHaveCount(0);
+  await expect(summary.getByText(/cible de 18 mots.*tolérance S2 de ±15%/)).toBeVisible();
+  await expect(summary.getByText('S2 signale : La fixture S2 signale un résumé hors de la tolérance demandée.',{exact:true})).toBeVisible();
 
   const concepts=page.getByRole('region',{name:'Notions candidates détectées (S2)'});
   await expect(concepts.getByText(/S3 n’a pas encore évalué/)).toBeVisible();
@@ -120,5 +137,6 @@ try{
   await expect(concepts.getByRole('heading',{name:'Étoile',exact:true})).toHaveCount(0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   assert.equal(await (await fetch(api+'/api/sources/'+source.id+'/original')).text(),text);
+  assert.deepEqual(reactNaNWarnings,[],'clearing numeric controls must not pass NaN to React');
   console.log('S2 '+(llm?'LLM fictif':'mock')+' : consentement explicite, provenance, retry, invalidation S1 et réponses tardives isolées entre sources.');
 }finally{await context.close();await browser.close();}
