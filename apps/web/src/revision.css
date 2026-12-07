@@ -1,0 +1,24 @@
+.revision-page{display:grid;gap:1.2rem;max-width:72rem;margin-inline:auto}
+.revision-header{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap}
+.revision-header h1{font-size:clamp(2.2rem,5vw,4rem);letter-spacing:-.06em;line-height:1.05;margin:.2rem 0 .45rem}
+.revision-header p:last-child,.revision-muted{color:var(--muted)}
+.revision-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(17rem,.85fr);gap:1rem;align-items:start}
+.revision-stack,.revision-form,.revision-list,.revision-recap,.flashcard{display:grid;gap:.85rem}
+.revision-form fieldset{border:1px solid var(--line);border-radius:var(--radius-control);padding:.9rem;margin:0;display:grid;gap:.55rem}
+.revision-form legend{font-weight:700;padding-inline:.35rem}
+.revision-form label{display:flex;gap:.55rem;align-items:flex-start}
+.revision-form select{width:100%;padding:.6rem;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--paper);color:var(--ink)}
+.revision-form input[type=checkbox]{margin-top:.18rem}
+.revision-actions{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center}
+.revision-list{list-style:none;padding:0;margin:0}
+.revision-session{border:1px solid var(--line);border-radius:var(--radius-control);padding:.85rem;display:grid;gap:.45rem;background:var(--paper)}
+.revision-session h3{font-size:1rem}
+.revision-session p{font-size:.9rem;color:var(--muted)}
+.revision-recap{border-left:4px solid var(--accent);padding:.25rem 0 .25rem 1rem}
+.revision-recap ul{margin:.1rem 0;padding-left:1.2rem}
+.flashcard{min-height:20rem;align-content:center;text-align:center;background:linear-gradient(150deg,#fff 10%,#f3efff 100%)}
+.flashcard .revision-progress{font-size:.82rem;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);font-weight:700}
+.flashcard h2{font-size:clamp(1.6rem,4vw,2.4rem);letter-spacing:-.04em}
+.flashcard-answer{border-top:1px solid var(--line);padding-top:1rem;white-space:pre-wrap;text-align:left;overflow-wrap:anywhere;line-height:1.55}
+.flashcard .revision-actions{justify-content:center}
+@media(max-width:760px){.revision-grid{grid-template-columns:1fr}}

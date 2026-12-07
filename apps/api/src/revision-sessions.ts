@@ -83,7 +83,7 @@ function isNotion(value: unknown): value is RevisionNotion {
 
 function isExercise(value: unknown): value is FlashcardExercise {
   return record(value) && Object.keys(value).length === 5 && uuid(value.id) && uuid(value.notionId) &&
-    value.kind === 'flashcard' && safeText(value.prompt, 4000) && safeText(value.answer, 4000);
+    value.kind === 'flashcard' && safeText(value.prompt, 4000) && safeText(value.answer, 50000);
 }
 
 function isAttempt(value: unknown): value is RevisionAttempt {
@@ -225,19 +225,37 @@ export async function makeRevisionSessionStore(
 
   return {
     async prepare(input: unknown) {
-      if (!record(input) || Object.keys(input).some(key => !['courseId', 'notionIds'].includes(key)) ||
+      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds'].includes(key)) ||
+        (input.sessionId !== undefined && !uuid(input.sessionId)) ||
         !uuid(input.courseId) || !Array.isArray(input.notionIds) || !input.notionIds.length || input.notionIds.length > maxNotionsPerSession ||
         !input.notionIds.every(uuid) || new Set(input.notionIds).size !== input.notionIds.length)
         throw invalid('Un cours connu et une liste de notions connues et distinctes sont nécessaires.');
       const courseId = input.courseId;
       const notionIds = [...input.notionIds];
+      const sessionId = typeof input.sessionId === 'string' ? input.sessionId : randomUUID();
+      const current = await read();
+      const existing = [...current.openSessions, ...current.completedSessions]
+        .find(session => session.id === sessionId);
+      if (existing) {
+        if (existing.course.id !== courseId || existing.notions.length !== notionIds.length ||
+          existing.notions.some((notion, index) => notion.id !== notionIds[index]))
+          throw new ApiError(409, 'SESSION_ID_MISMATCH', 'Cet identifiant de session a déjà servi pour une autre sélection.');
+        return publicSession(existing);
+      }
       const material = validateMaterial(
         await materialBoundary.validateSelection(courseId, [...notionIds]), courseId, notionIds,
       );
       return await write(snapshot => {
+        const replay = [...snapshot.openSessions, ...snapshot.completedSessions].find(session => session.id === sessionId);
+        if (replay) {
+          if (replay.course.id !== courseId || replay.notions.length !== notionIds.length ||
+            replay.notions.some((notion, index) => notion.id !== notionIds[index]))
+            throw new ApiError(409, 'SESSION_ID_MISMATCH', 'Cet identifiant de session a déjà servi pour une autre sélection.');
+          return { value: publicSession(replay), changed: false };
+        }
         const now = clock().toISOString();
         const session: StoredSession = {
-          id: randomUUID(), course: structuredClone(material.course), notions: structuredClone(material.notions),
+          id: sessionId, course: structuredClone(material.course), notions: structuredClone(material.notions),
           exercises: structuredClone(material.exercises), status: 'preparation', exerciseCount: material.exercises.length,
           nextExerciseIndex: 0, attempts: [], revision: 1, createdAt: now, updatedAt: now,
         };

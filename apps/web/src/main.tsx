@@ -5,6 +5,7 @@ import {errorMessage,importDocument,importText,listSources,prepareSource,readOri
 import {DomainsPage} from './domains';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import {SemanticPanels} from './semantic/SemanticPanels';
+import {RevisionPage} from './RevisionPage';
 import './style.css';
 
 type Load<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
@@ -68,7 +69,7 @@ function RootShell(){
     <header className="appbar">
       <div className="appbar-inner">
         <Link to="/domains" search={{domainId:undefined,courseId:undefined}} className="brand"><span className="brand-icon"><Icon kind="book"/></span><span>Knowledge</span></Link>
-        <nav className="top-label" aria-label="Portfolio"><Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Domaines</Link></nav>
+        <nav className="top-label" aria-label="Navigation principale"><Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Domaines</Link> · <Link to="/revision" search={{courseId:undefined}}>Révision</Link></nav>
       </div>
     </header>
     <main id="contenu" tabIndex={-1} className="shell"><Outlet/></main>
@@ -87,6 +88,8 @@ const sourcesRoute=createRoute({
 const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',component:LibraryIntro});
 const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',component:SourceDetail});
 const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',validateSearch:domainQuery,component:Domains});
+const revisionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/revision',validateSearch:(raw:Record<string,unknown>)=>({courseId:readPortalId(raw.courseId)}),component:Revision});
+function Revision(){return <RevisionPage initialCourseId={revisionRoute.useSearch().courseId}/>;}
 function Domains(){
   const {domainId,courseId}=domainsRoute.useSearch();
   return <DomainsPage focusDomainId={domainId} focusCourseId={courseId}/>;
@@ -96,7 +99,7 @@ function LinkedNotion(){
   const params=linkedNotionRoute.useParams();
   return <LinkedNotionPage key={params.notionId} identity={params}/>;
 }
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,linkedNotionRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,linkedNotionRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

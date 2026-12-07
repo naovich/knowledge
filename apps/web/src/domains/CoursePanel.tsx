@@ -96,6 +96,9 @@ export function CoursePanel({domainId,domainName,focusCourseId}:{domainId:string
           <Link to="/sources" search={{context:domainName+' · '+course.name,domainId,courseId:course.id}} className="text-button">
             Importer une source pour ce cours
           </Link>
+          <Link to="/revision" search={{courseId:course.id}} className="text-button">
+            Réviser ce cours
+          </Link>
           <button type="button" aria-expanded={planning===course.id} aria-controls={id+'plan-'+course.id}
             onClick={()=>{setPlanned(current=>new Set([...current,course.id]));setPlanning(current=>current===course.id?null:course.id);}}>
             {planning===course.id?'Masquer le brouillon de plan':'Préparer un plan depuis des sources'}

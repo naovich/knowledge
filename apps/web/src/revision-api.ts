@@ -1,0 +1,72 @@
+export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string};
+export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[]};
+export type RevisionAttempt={id:string;exerciseId:string;selfAssessment:'remembered'|'missed';submittedAt:string};
+export type RevisionStatus='preparation'|'active'|'paused'|'completed';
+export type RevisionSession={
+  id:string;
+  course:{id:string;name:string};
+  notions:Array<{id:string;name:string}>;
+  status:RevisionStatus;
+  exerciseCount:number;
+  nextExerciseIndex:number;
+  attempts:RevisionAttempt[];
+  revision:number;
+  createdAt:string;
+  updatedAt:string;
+  completedAt?:string;
+};
+export type FlashcardExercise={id:string;notionId:string;kind:'flashcard';prompt:string;answer:string};
+export type ExerciseTurn={session:RevisionSession;exercise:FlashcardExercise};
+export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:FlashcardExercise;replayed:boolean};
+export type RevisionDashboard={openSessions:RevisionSession[];completedSessions:RevisionSession[]};
+
+export class RevisionApiError extends Error{
+  constructor(public readonly status:number,public readonly code:string,message:string){super(message);this.name='RevisionApiError';}
+}
+
+async function request<T>(path:string,signal:AbortSignal|undefined,method='GET',body?:unknown):Promise<T>{
+  let response:Response;
+  try{
+    response=await fetch(path,{method,signal,credentials:'same-origin',headers:{Accept:'application/json',...(body===undefined?{}:{'Content-Type':'application/json'})},
+      ...(body===undefined?{}:{body:JSON.stringify(body)})});
+  }catch(error){
+    if(signal?.aborted)throw error;
+    throw new RevisionApiError(503,'NETWORK_ERROR','Impossible de joindre le stockage local. Réessaie.');
+  }
+  const payload:unknown=await response.json().catch(()=>null);
+  if(!response.ok){
+    const error=payload&&typeof payload==='object'&&!Array.isArray(payload)?(payload as {error?:{code?:unknown;message?:unknown}}).error:undefined;
+    throw new RevisionApiError(response.status,typeof error?.code==='string'?error.code:'REQUEST_FAILED',
+      typeof error?.message==='string'?error.message:'La révision n’a pas pu être enregistrée. Réessaie.');
+  }
+  return payload as T;
+}
+
+const sessionPath=(id:string)=>'/api/revision/sessions/'+encodeURIComponent(id);
+export async function loadRevisionHome(signal:AbortSignal){
+  const [materials,dashboard]=await Promise.all([
+    request<{courses:RevisionCatalogCourse[]}>('/api/revision/materials',signal),
+    request<RevisionDashboard>('/api/revision/dashboard',signal),
+  ]);
+  return {courses:materials.courses,...dashboard};
+}
+export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],signal?:AbortSignal){
+  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds}).then(result=>result.session);
+}
+export function readRevisionSession(sessionId:string,signal?:AbortSignal){
+  return request<{session:RevisionSession}>(sessionPath(sessionId),signal).then(result=>result.session);
+}
+export function startRevision(session:RevisionSession,signal?:AbortSignal){
+  return request<ExerciseTurn>(sessionPath(session.id)+'/start',signal,'POST',{expectedRevision:session.revision});
+}
+export function resumeRevision(session:RevisionSession,signal?:AbortSignal){
+  return request<ExerciseTurn>(sessionPath(session.id)+'/resume',signal,'POST',{expectedRevision:session.revision});
+}
+export function pauseRevision(session:RevisionSession,signal?:AbortSignal){
+  return request<{session:RevisionSession}>(sessionPath(session.id)+'/pause',signal,'POST',{expectedRevision:session.revision}).then(result=>result.session);
+}
+export function submitRevision(session:RevisionSession,exerciseId:string,submissionId:string,selfAssessment:'remembered'|'missed',signal?:AbortSignal){
+  return request<SubmissionResult>(sessionPath(session.id)+'/attempts',signal,'POST',{
+    submissionId,exerciseId,selfAssessment,expectedRevision:session.revision,
+  });
+}

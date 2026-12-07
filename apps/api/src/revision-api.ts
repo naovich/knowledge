@@ -1,0 +1,228 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import type { CourseStructureStore, StructureNode } from './course-structure.ts';
+import type { CourseStore } from './courses.ts';
+import type { DomainStore } from './domains.ts';
+import { ApiError } from './model.ts';
+import type { Notion, NotionBlock, NotionStore } from './notions.ts';
+import {
+  makeRevisionSessionStore,
+  type RevisionMaterial,
+  type RevisionMaterialBoundary,
+  type RevisionSessionStore,
+} from './revision-sessions.ts';
+
+export type RevisionCatalogNotion = {
+  id: string;
+  name: string;
+  sectionId: string;
+  sectionName: string;
+};
+
+export type RevisionCatalogCourse = {
+  id: string;
+  name: string;
+  domainId: string;
+  domainName: string;
+  notions: RevisionCatalogNotion[];
+};
+
+type MaterialStores = {
+  domains: DomainStore;
+  courses: CourseStore;
+  structure: CourseStructureStore;
+  notions: NotionStore;
+};
+
+const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const maxBodyBytes = 64 * 1024;
+const missingMaterial = () => new ApiError(
+  404,
+  'REVISION_MATERIAL_NOT_FOUND',
+  'Ce cours ou cette notion ne fournit plus de carte de révision utilisable.',
+);
+
+function firstBlockText(blocks: readonly NotionBlock[]) {
+  for (const block of blocks) {
+    if (block.kind === 'list') {
+      const value = block.items.filter(item => item.trim()).join('\n').trim();
+      if (value) return value;
+    } else {
+      const value = block.text.trim();
+      if (value) return value;
+    }
+  }
+  return '';
+}
+
+/** Use only text already saved on the notion card; never synthesize a question or answer. */
+export function revisionCard(notion: Notion) {
+  const prompt = notion.title.trim() || notion.name.trim();
+  const answer = [notion.definition, notion.explanation, notion.example, notion.caution]
+    .map(value => value.trim()).find(Boolean) || firstBlockText(notion.blocks);
+  return prompt && prompt.length <= 4000 && answer && answer.length <= 50000 ? { prompt, answer } : null;
+}
+
+async function locateCourse(stores: MaterialStores, courseId: string) {
+  for (const domain of await stores.domains.list()) {
+    const course = (await stores.courses.list(domain.id)).find(candidate => candidate.id === courseId);
+    if (course) return { domain, course };
+  }
+  throw missingMaterial();
+}
+
+async function usableNotions(stores: MaterialStores, domainId: string, courseId: string, nodes?: StructureNode[]) {
+  const sections = (nodes ?? await stores.structure.list(domainId, courseId)).filter(node => node.kind === 'section');
+  const rows: Array<{ notion: Notion; section: StructureNode; card: { prompt: string; answer: string } }> = [];
+  for (const section of sections) {
+    for (const notion of await stores.notions.list(domainId, courseId, section.id)) {
+      const card = revisionCard(notion);
+      if (card) rows.push({ notion, section, card });
+    }
+  }
+  return rows;
+}
+
+export function makeRevisionMaterialService(stores: MaterialStores): RevisionMaterialBoundary & {
+  catalog(): Promise<RevisionCatalogCourse[]>;
+} {
+  return {
+    async catalog() {
+      const result: RevisionCatalogCourse[] = [];
+      for (const domain of await stores.domains.list()) {
+        for (const course of await stores.courses.list(domain.id)) {
+          const rows = await usableNotions(stores, domain.id, course.id);
+          if (!rows.length) continue;
+          result.push({
+            id: course.id,
+            name: course.name,
+            domainId: domain.id,
+            domainName: domain.name,
+            notions: rows.map(({ notion, section }) => ({
+              id: notion.id,
+              name: notion.title || notion.name,
+              sectionId: section.id,
+              sectionName: section.name,
+            })),
+          });
+        }
+      }
+      return result;
+    },
+
+    async validateSelection(courseId, notionIds) {
+      const { domain, course } = await locateCourse(stores, courseId);
+      const rows = await usableNotions(stores, domain.id, course.id);
+      const selected = notionIds.map(id => rows.find(row => row.notion.id === id));
+      if (selected.some(row => !row)) throw missingMaterial();
+      const material: RevisionMaterial = {
+        course: { id: course.id, name: course.name },
+        notions: selected.map(row => ({ id: row!.notion.id, name: row!.notion.title || row!.notion.name })),
+        exercises: selected.map(row => ({
+          id: row!.notion.id,
+          notionId: row!.notion.id,
+          kind: 'flashcard',
+          prompt: row!.card.prompt,
+          answer: row!.card.answer,
+        })),
+      };
+      return material;
+    },
+  };
+}
+
+async function json(req: IncomingMessage): Promise<unknown> {
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
+    throw new ApiError(415, 'JSON_REQUIRED', 'Envoie la commande de révision au format JSON.');
+  const length = req.headers['content-length'];
+  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > maxBodyBytes))
+    throw new ApiError(413, 'REVISION_BODY_TOO_LARGE', 'La commande de révision dépasse la taille maximale.');
+  const body = await new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const clean = () => {
+      req.off('data', add); req.off('end', finish); req.off('error', abort); req.off('aborted', abort);
+    };
+    const add = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > maxBodyBytes) {
+        req.pause(); clean();
+        reject(new ApiError(413, 'REVISION_BODY_TOO_LARGE', 'La commande de révision dépasse la taille maximale.'));
+      } else chunks.push(chunk);
+    };
+    const finish = () => { clean(); resolve(Buffer.concat(chunks, size)); };
+    const abort = () => { clean(); reject(new ApiError(400, 'INVALID_REVISION_COMMAND', 'La commande de révision a été interrompue.')); };
+    req.on('data', add); req.on('end', finish); req.on('error', abort); req.on('aborted', abort);
+  });
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body)) as unknown; }
+  catch { throw new ApiError(400, 'INVALID_REVISION_COMMAND', 'La commande de révision n’est pas un JSON valide.'); }
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function expectedRevision(input: unknown) {
+  if (!record(input) || Object.keys(input).some(key => key !== 'expectedRevision') ||
+    !Number.isSafeInteger(input.expectedRevision) || Number(input.expectedRevision) < 1)
+    throw new ApiError(400, 'INVALID_REVISION_SESSION', 'Une révision connue de la session est nécessaire.');
+  return Number(input.expectedRevision);
+}
+
+function reply(res: ServerResponse, status: number, body: unknown) {
+  const buffer = Buffer.from(JSON.stringify(body));
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': buffer.length,
+    'cache-control': 'no-store',
+  });
+  res.end(buffer);
+}
+
+export async function makeRevisionApi(
+  dataDir: string,
+  stores: MaterialStores,
+) {
+  const material = makeRevisionMaterialService(stores);
+  const sessions = await makeRevisionSessionStore(dataDir, material);
+  return { material, sessions, handle: makeRevisionRequestHandler(material, sessions) };
+}
+
+export function makeRevisionRequestHandler(
+  material: Pick<ReturnType<typeof makeRevisionMaterialService>, 'catalog'>,
+  sessions: RevisionSessionStore,
+) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    let target: string;
+    try { target = new URL(req.url ?? '', 'http://knowledge.local').pathname; }
+    catch { return false; }
+    if (req.method === 'GET' && target === '/api/revision/materials') {
+      reply(res, 200, { courses: await material.catalog() });
+      return true;
+    }
+    if (req.method === 'GET' && target === '/api/revision/dashboard') {
+      const [openSessions, completedSessions] = await Promise.all([sessions.listOpen(), sessions.listCompleted()]);
+      reply(res, 200, { openSessions, completedSessions });
+      return true;
+    }
+    if (req.method === 'POST' && target === '/api/revision/sessions') {
+      reply(res, 201, { session: await sessions.prepare(await json(req)) });
+      return true;
+    }
+    const match = /^\/api\/revision\/sessions\/([a-f0-9-]+)(?:\/(start|resume|pause|attempts))?$/.exec(target);
+    if (!match || !uuidPattern.test(match[1]!)) return false;
+    const [, sessionId, action] = match;
+    if (!action && req.method === 'GET') {
+      reply(res, 200, { session: await sessions.get(sessionId!) });
+      return true;
+    }
+    if (req.method !== 'POST') return false;
+    const input = await json(req);
+    if (action === 'start') reply(res, 200, await sessions.start(sessionId!, expectedRevision(input)));
+    else if (action === 'resume') reply(res, 200, await sessions.resume(sessionId!, expectedRevision(input)));
+    else if (action === 'pause') reply(res, 200, { session: await sessions.pause(sessionId!, expectedRevision(input)) });
+    else if (action === 'attempts') reply(res, 200, await sessions.submit(sessionId!, input));
+    else return false;
+    return true;
+  };
+}

@@ -17,6 +17,7 @@ import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
 import { makeKnowledgePersistence, type PersistenceConfig } from './persistence.ts';
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
+import { makeRevisionApi } from './revision-api.ts';
 import type { S2ExecutionMode } from './s2.ts';
 import { makeS3CoursePlanHandler } from './s3-course-plan.ts';
 
@@ -178,6 +179,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     return section;
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
+  const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const tags = await makeTagStore(config.dataDir, async target => {
     if (target.kind === 'domain') return await domains.get(target.id);
     if (target.kind === 'course') {
@@ -229,6 +231,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         req.headers['sec-fetch-site'] === 'cross-site' || req.headers.forwarded || req.headers['x-forwarded-host'])
         throw new ApiError(403, 'ORIGIN_DENIED', 'Cette API est réservée au pilote local.');
 
+      if (await revision.handle(req, res)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       if (await handleTagRequest(req, res, tags, async request => {
         if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''))
