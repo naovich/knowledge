@@ -18,6 +18,7 @@ import { isDocxContainer } from './docx.ts';
 import { makeKnowledgePersistence, type PersistenceConfig } from './persistence.ts';
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 import type { S2ExecutionMode } from './s2.ts';
+import { makeS3CoursePlanHandler } from './s3-course-plan.ts';
 
 const headerSlack = 64 * 1024;
 const defaultPdfSize = 25 * 1024 * 1024;
@@ -145,6 +146,8 @@ export type ApiConfig = {
   s2Port?: number;
   s2TimeoutMs?: number;
   s2Mode?: S2ExecutionMode;
+  s3Port?: number;
+  s3TimeoutMs?: number;
   persistence?: PersistenceConfig;
 };
 
@@ -156,6 +159,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       port: config.s2Port, timeoutMs: config.s2TimeoutMs, mode: config.s2Mode,
     });
     const { domains, courses } = persistence;
+    const handleS3CoursePlanRequest = makeS3CoursePlanHandler({
+      courses, sources: store, semanticAnalysis, port: config.s3Port, timeoutMs: config.s3TimeoutMs,
+    });
   const courseStructure = await makeCourseStructureStore(config.dataDir, async (domainId, courseId) => {
     const course = (await courses.list(domainId)).find(item => item.id === courseId);
     if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
@@ -234,6 +240,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       })) return;
       if (await handleNotionRequest(req, res, notions)) return;
       if (await handleCourseStructureRequest(req, res, courseStructure)) return;
+      if (await handleS3CoursePlanRequest(req, res)) return;
       if (await handleCourseRequest(req, res, courses)) return;
       if (await handleDomainRequest(req, res, domains)) return;
       const target = req.url ?? '';

@@ -70,7 +70,7 @@ test('saves original, sends only PDF/metadata to S1, and returns persisted extra
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({
         sourceKind: 'file', fileFormat: 'pdf', fullText: text, processingLimits: [],
-        blocks: [{ blockId: 'b0001', kind: 'section_title', fullTextRange: { start: 0, end: text.length }, sourceRef: { page: 1 } }],
+        blocks: [{ blockId: 'b0001', kind: 'section_title', fullTextRange: { start: 0, end: text.length, unit: 'character', format: 'plain' }, sourceRef: { page: 1 } }],
         tableOfContents: [{ kind: 'page', blockId: 'b0001', sourceRef: { page: 1 } }],
       }));
     })().catch(error => {mockError = error; res.statusCode = 500; res.end();});
@@ -88,7 +88,8 @@ test('saves original, sends only PDF/metadata to S1, and returns persisted extra
     assert.equal(source.status, 'ready');
     assert.equal(source.filename, 'Support fictif.pdf');
     assert.equal(source.context, 'Contexte local fictif');
-    assert.deepEqual(source.prepared?.blocks, [{ blockId: 'b0001', text, kind: 'section_title', sourceRef: { page: 1 } }]);
+    assert.deepEqual(source.prepared?.blocks, [{ blockId: 'b0001', text, kind: 'section_title', sourceRef: { page: 1 },
+      fullTextRange: { start: 0, end: text.length, unit: 'character', format: 'plain' } }]);
     assert.deepEqual(source.prepared?.tableOfContents, [{ kind: 'page', blockId: 'b0001', sourceRef: { page: 1 } }]);
     assert.equal((await stat(join(root, source.id, 'original.pdf'))).mode & 0o777, 0o600);
     assert.equal((await stat(join(root, source.id))).mode & 0o777, 0o700);

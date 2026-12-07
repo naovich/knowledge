@@ -2,6 +2,38 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { isPrepared } from '../src/prepared-schema.ts';
+import { projectPrepared } from '../src/s1.ts';
+
+test('preserves verified character offsets from the real S1 PDF block shape', () => {
+  const fullText = 'Titre PDF\n\nPassage vérifiable.';
+  const prepared = projectPrepared({
+    sourceKind: 'file', fileFormat: 'pdf', fullText, processingLimits: [],
+    blocks: [{
+      blockId: 'b0001', kind: 'paragraph', sourceRef: { page: 2 },
+      fullTextRange: { start: 11, end: fullText.length, unit: 'character', format: 'plain' },
+    }],
+    tableOfContents: [],
+  }, 'pdf');
+  assert.deepEqual(prepared.blocks, [{
+    blockId: 'b0001', kind: 'paragraph', sourceRef: { page: 2 }, text: 'Passage vérifiable.',
+    fullTextRange: { start: 11, end: fullText.length, unit: 'character', format: 'plain' },
+  }]);
+  assert.equal(fullText.slice(prepared.blocks![0]!.fullTextRange!.start, prepared.blocks![0]!.fullTextRange!.end), prepared.blocks![0]!.text);
+});
+
+test('keeps legacy trimmed block text without claiming mismatched provenance offsets', () => {
+  const fullText = '  Passage entouré  ';
+  const prepared = projectPrepared({
+    sourceKind: 'file', fileFormat: 'pdf', fullText, processingLimits: [],
+    blocks: [{
+      blockId: 'b0001', kind: 'paragraph',
+      fullTextRange: { start: 0, end: fullText.length, unit: 'character', format: 'plain' },
+    }],
+    tableOfContents: [],
+  }, 'pdf');
+  assert.equal(prepared.blocks![0]!.text, 'Passage entouré');
+  assert.equal(prepared.blocks![0]!.fullTextRange, undefined);
+});
 
 test('validates persisted output used by the PDF and text detail views', () => {
   assert(isPrepared({}));

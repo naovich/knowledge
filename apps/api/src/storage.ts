@@ -145,6 +145,18 @@ export async function makeSourceStore(root: string) {
 
   return {
     metadata,
+    async preparedSnapshot(id: string) {
+      const { preparedVersion, ...meta } = await index(id);
+      if (preparedVersion === null || (meta.status !== 'ready' && meta.status !== 'partial')) throw missing();
+      try {
+        const value = await readJson(join(sourceDir(id), preparedFile(preparedVersion)), preparedLimit);
+        if (!isPrepared(value)) throw corrupt();
+        return { source: meta, prepared: value, preparedVersion };
+      } catch (error) {
+        if (isMissing(error)) throw corrupt();
+        throw error;
+      }
+    },
     async preparedReferences(id: string, blockIds: readonly string[]) {
       const { preparedVersion, ...meta } = await index(id);
       if (preparedVersion === null || (meta.status !== 'ready' && meta.status !== 'partial')) throw missing();

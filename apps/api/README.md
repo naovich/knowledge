@@ -10,6 +10,7 @@ ni à un déploiement multi-utilisateur.
 | `KNOWLEDGE_S1_PORT` | `4331` |
 | `KNOWLEDGE_S2_PORT` | `4332` |
 | `KNOWLEDGE_S2_MODE` | `mock` |
+| `KNOWLEDGE_S3_PORT` | aucune — S3 désactivé |
 | `KNOWLEDGE_WEB_PORT` | `5173` |
 | `KNOWLEDGE_DATA_DIR` | `.knowledge-data` à la racine du dépôt |
 
@@ -18,6 +19,29 @@ serveur n’accepte qu’un port S1 local, sans URL fournie par le client, toujo
 vers `POST /v1/document/prepare`, mode natif, multipart et segmentation
 syntaxique. Le contexte est conservé dans Knowledge, jamais transmis à S1.
 Aucune clé de fournisseur n’est nécessaire à Knowledge pour ce parcours.
+
+## Proposition de plan S3 mock : activation explicite
+
+S3 reste désactivé tant que `KNOWLEDGE_S3_PORT` n’est pas fourni au processus
+API. Lorsqu’il est présent, Knowledge appelle exclusivement
+`http://127.0.0.1:<KNOWLEDGE_S3_PORT>/learning/contextualize`, après un clic
+explicite dans le cours. L’API n’accepte du navigateur que `sourceIds` et
+`targetLevel` : texte, blocs, versions SHA-256 et éventuels artefacts S2 mock
+validés sont relus depuis l’état persisté. Aucun POST S2 ni fournisseur n’est
+déclenché par cette action.
+
+La réponse doit porter `X-Knowledge-S3-Mode: mock`. Son absence, une provenance
+inconnue, un niveau différent ou une source modifiée font refuser toute la
+proposition. Le résultat reste une prévisualisation « S3 mock — pas une IA »,
+modifiable mais séparée du brouillon déterministe et de sa route d’intégration.
+
+```sh
+# API seule : S3 reste désactivé
+pnpm --filter @knowledge/api dev
+
+# Activation volontaire d'un service S3 mock déjà lancé sur loopback
+KNOWLEDGE_S3_PORT=4333 pnpm --filter @knowledge/api dev
+```
 
 ## Exécution S2 : mock local, LLM explicite ou arrêt
 

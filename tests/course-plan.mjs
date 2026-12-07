@@ -46,9 +46,10 @@ try{
     return route.abort();
   });
   const page=await session.newPage();page.setDefaultTimeout(timeout);
-  let semanticPosts=0,acceptedApplyBody;
+  let semanticPosts=0,s3Posts=0,acceptedApplyBody;
   page.on('request',request=>{
     if(request.method()==='POST'&&/\/(summary|concept-candidates)$/.test(new URL(request.url()).pathname))semanticPosts++;
+    if(request.method()==='POST'&&new URL(request.url()).pathname.endsWith('/plan-proposals/s3-mock'))s3Posts++;
   });
   page.on('response',response=>{
     const request=response.request();
@@ -72,7 +73,8 @@ try{
   let {courseCard,panel}=await openPlan();
   await expect(panel.getByText('Prévisualisation déterministe, sans S3.',{exact:false})).toBeVisible();
   await expect(panel.getByText('Brouillon modifiable',{exact:false})).toHaveCount(0);
-  assert.equal(semanticPosts,0,'Opening the course must not trigger S2/S3 generation');
+  assert.equal(semanticPosts,0,'Opening the course must not trigger S2 generation');
+  assert.equal(s3Posts,0,'Opening the course must not trigger S3 generation');
 
   await courseCard.getByRole('link',{name:'Importer une source pour ce cours'}).click();
   await expect(page).toHaveURL(new RegExp('/sources\\?'));
@@ -86,7 +88,7 @@ try{
   await panel.getByLabel(new RegExp('Seconde source synthétique '+suffix)).check();
   await panel.getByLabel('Niveau cible de la proposition').selectOption('advanced');
   await panel.getByRole('button',{name:'Créer la prévisualisation du plan'}).click();
-  await expect(panel.getByText('Brouillon modifiable · Niveau Avancé · S3 non disponible')).toBeVisible();
+  await expect(panel.getByText('Brouillon déterministe modifiable · Niveau Avancé · sans S3')).toBeVisible();
   const modules=panel.locator('.course-plan-module');
   await expect(modules).toHaveCount(2);
   await expect(modules.nth(0).getByLabel('Module 1')).toHaveValue('Module 1 — Source synthétique '+suffix);
@@ -94,6 +96,17 @@ try{
   await expect(panel.getByText(/bloc b\d{4,}/).first()).toBeVisible();
   await expect(panel.getByText('Rien n’a été ajouté à la structure du cours.')).toBeVisible();
   assert.equal(semanticPosts,0,'The deterministic preview only reads existing S2 artifacts');
+  assert.equal(s3Posts,0,'The deterministic preview must not call S3');
+  await panel.getByRole('button',{name:'Créer avec S3 mock'}).click();
+  const s3Preview=panel.getByRole('region',{name:'Résultat S3 mock modifiable'});
+  await expect(s3Preview.getByText('S3 mock — pas une IA',{exact:false}).first()).toBeVisible();
+  await expect(s3Preview.getByText(/ne devient pas un brouillon déterministe/)).toBeVisible();
+  await expect(s3Preview.locator('.course-plan-module')).toHaveCount(1);
+  await expect(s3Preview.getByText(new RegExp('Source synthétique S3|Source synthétique '+suffix)).first()).toBeVisible();
+  await s3Preview.getByLabel('Titre du plan S3 mock').fill('Prévisualisation S3 relue '+suffix);
+  await expect(panel.getByRole('button',{name:'Vérifier l’intégration'})).toHaveCount(1);
+  assert.equal(s3Posts,1,'S3 must run only after its explicit button');
+  assert.equal(semanticPosts,0,'S3 wiring must not auto-generate S2 artifacts');
   await page.route('**/api/sources/'+secondSource.id,route=>route.fulfill({
     status:404,contentType:'application/json',body:JSON.stringify({error:{code:'SOURCE_NOT_FOUND'}}),
   }),{times:1});
@@ -101,7 +114,7 @@ try{
   await expect(panel.getByText(new RegExp('désélectionnées.*Seconde source synthétique '+suffix))).toBeVisible();
   await expect(panel.getByLabel(new RegExp('Seconde source synthétique '+suffix))).not.toBeChecked();
   const edited='Plan relu '+suffix;
-  await panel.getByLabel('Titre du plan').fill(edited);
+  await panel.getByLabel('Titre du plan',{exact:true}).fill(edited);
   await panel.getByRole('button',{name:'Conserver ce brouillon'}).click();
   await expect(panel.getByText('Brouillon conservé dans ce navigateur.',{exact:false})).toBeVisible();
   assert.deepEqual((await json(structure,200)).nodes,[],'A preview must not overwrite the course structure');
@@ -134,14 +147,14 @@ try{
 
   await page.reload();
   ({panel}=await openPlan());
-  await expect(panel.getByLabel('Titre du plan')).toHaveValue(edited);
+  await expect(panel.getByLabel('Titre du plan',{exact:true})).toHaveValue(edited);
   await expect(panel.getByText('Brouillon local récupéré.',{exact:false})).toBeVisible();
-  await panel.getByLabel('Titre du plan').fill('Modification non conservée '+suffix);
+  await panel.getByLabel('Titre du plan',{exact:true}).fill('Modification non conservée '+suffix);
   await panel.getByLabel(new RegExp('Source synthétique '+suffix)).check();
   await panel.getByLabel('Niveau cible de la proposition').selectOption('beginner');
   await panel.getByRole('button',{name:'Créer la prévisualisation du plan'}).click();
   await expect(panel.getByText(/Confirme son remplacement/)).toBeVisible();
-  await expect(panel.getByLabel('Titre du plan')).toHaveValue('Modification non conservée '+suffix);
+  await expect(panel.getByLabel('Titre du plan',{exact:true})).toHaveValue('Modification non conservée '+suffix);
   await panel.getByRole('button',{name:'Garder le brouillon actuel'}).click();
   assert.equal(semanticPosts,0,'Reloading a saved draft must not generate analysis');
   await page.goto(web+'/route-inconnue');

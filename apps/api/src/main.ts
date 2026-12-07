@@ -13,6 +13,15 @@ function port(name: string, fallback: number) {
   return value;
 }
 
+function optionalPort(name: string) {
+  const raw = process.env[name];
+  if (raw === undefined || !raw.trim()) return undefined;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isInteger(value) || value < 1 || value > 65535)
+    throw new Error(name + ' doit être un port TCP valide.');
+  return value;
+}
+
 function s2Mode() {
   const value = process.env.KNOWLEDGE_S2_MODE ?? 'mock';
   if (!['mock', 'llm', 'off'].includes(value))
@@ -30,10 +39,11 @@ const portNumber = port('KNOWLEDGE_API_PORT', 4320);
 const s1Port = port('KNOWLEDGE_S1_PORT', 4331);
 const mode = s2Mode();
 const s2Port = mode === 'off' ? undefined : port('KNOWLEDGE_S2_PORT', 4332);
+const s3Port = optionalPort('KNOWLEDGE_S3_PORT');
 const webPort = port('KNOWLEDGE_WEB_PORT', 5173);
-const configuredPorts = [portNumber, s1Port, webPort, ...(s2Port === undefined ? [] : [s2Port])];
-if (new Set(configuredPorts).size !== configuredPorts.length) throw new Error('Choisis des ports API, S1, S2 et web différents.');
-const server = await makeApi({ dataDir, s1Port, s2Port, s2Mode: mode, webPort, persistence });
+const configuredPorts = [portNumber, s1Port, webPort, ...(s2Port === undefined ? [] : [s2Port]), ...(s3Port === undefined ? [] : [s3Port])];
+if (new Set(configuredPorts).size !== configuredPorts.length) throw new Error('Choisis des ports API, S1, S2, S3 et web différents.');
+const server = await makeApi({ dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });

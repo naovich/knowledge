@@ -2,7 +2,7 @@
 
 ## Portée
 
-`apps/api/src/s3-learning-plan-bridge.ts` prépare et vérifie une proposition de plan S3 v1 derrière le parcours multisource déjà approuvé. Ce module n'ajoute aucune route, ne modifie ni la structure de cours ni un brouillon, et n'appelle aucun fournisseur. Son résultat est toujours étiqueté **« S3 mock — not AI »**.
+`apps/api/src/s3-learning-plan-bridge.ts` prépare et vérifie une proposition de plan S3 v1 derrière le parcours multisource déjà approuvé. `s3-course-plan.ts` le branche à une route liée à un cours existant. Cette route ne modifie ni la structure de cours ni un brouillon et n'appelle aucun fournisseur. Son résultat est toujours présenté comme **« S3 mock — pas une IA »**.
 
 Le contrat de fil est celui de `packages/s3-learning-plan-contract` (`@knowledge/s3-learning-plan-contract`, version de contrat `1`). Les invariants de provenance, niveau cible, comptabilisation des sources et bornes sont décrits dans `packages/s3-learning-plan-contract/README.md`. Le positionnement S3 plus large reste documenté dans `PO/modules/s3-learning-context-api/backlog.md` ; ce pont ne réalise que le sous-ensemble `learning_plan` nécessaire à E3-US02.
 
@@ -10,7 +10,7 @@ Le contrat de fil est celui de `packages/s3-learning-plan-contract` (`@knowledge
 
 L'appelant ne peut fournir que des identifiants de sources explicitement sélectionnés et le niveau cible. Les champs supplémentaires, notamment du texte ou des citations, sont refusés.
 
-Le branchement futur doit injecter :
+Le branchement injecte :
 
 - `loadSource(sourceId)`, qui lit la préparation persistée courante et retourne son identifiant de version sûr, son `fullText`, ses blocs et leurs offsets exacts ; la version doit être dérivée de la génération persistée (dans le stockage fichier actuel, le SHA-256 `preparedVersion`), pas d'une valeur cliente ;
 - `loadMockSemantic(sourceId, preparedVersion)`, qui adapte uniquement les caches S2 déjà validés par le stockage sémantique, en mode `mock`, pour exactement cette version ; il ne doit ni lancer S2 ni réétiqueter un résultat `llm` ;
@@ -28,7 +28,7 @@ redirect: error
 x-execution-mode: mock
 ```
 
-La réponse doit annoncer `X-Knowledge-S3-Mode: mock` ; une réponse sans ce marqueur ou en mode différent est refusée avant lecture. La réponse JSON est lue avec la borne `resultBytes` du contrat. Aucun secret, clé, document réel, fournisseur ou en-tête d'autorisation n'est prévu. Le transport est injecté dans le pont ; les tests emploient exclusivement des faux synthétiques et n'ouvrent aucune connexion.
+La réponse doit annoncer `X-Knowledge-S3-Mode: mock` ; une réponse sans ce marqueur ou en mode différent est refusée avant lecture. La réponse JSON est lue avec la borne `resultBytes` du contrat. Aucun secret, clé, document réel, fournisseur ou en-tête d'autorisation n'est prévu. Les tests emploient exclusivement des données synthétiques ; les tests API et navigateur démarrent le vrai service mock sur un port loopback éphémère.
 
 ## Validation après réponse
 
@@ -36,14 +36,8 @@ La réponse est validée par `parseLearningPlanResultV1` contre une copie privé
 
 Après cette validation, `loadSource` est rappelé pour chaque source. Si sa préparation a disparu, est devenue illisible ou porte une autre version, le pont retourne `SOURCE_CHANGED` et la proposition n'est pas publiée. L'utilisateur peut alors relancer depuis les versions courantes.
 
-## Branchement restant, séparé
+## Branchement livré et séparation conservée
 
-Le propriétaire de l'intégration peut ultérieurement :
+`POST /api/domains/:domainId/courses/:courseId/plan-proposals/s3-mock` vérifie le cours, refuse tout champ client autre que la sélection, relit la génération S1 et son `preparedVersion`, puis ne projette que des caches S2 déjà validés en mode mock. Le cours et les sources sont revérifiés avant publication.
 
-1. adapter le stockage de sources au type `PersistedPreparedSourceSnapshot` sans exposer de contenu client ;
-2. adapter les lectures `readSummary`/`readConcepts` déjà validées en ne conservant que `executionMode === "mock"` et les références de la version courante ;
-3. créer le transport avec un port de loopback configuré explicitement ;
-4. appeler `bridge.generate({ sourceIds, targetLevel })` depuis la route possédée par l'intégrateur ;
-5. mapper le `result` validé vers le seam de prévisualisation existant, tout en affichant `disclosure` et sans intégrer automatiquement la structure.
-
-Cette tranche ne modifie volontairement ni `server.ts`, ni `main.ts`, ni `course-structure.ts`, ni `storage.ts`, ni l'application web. Il n'existe donc aucune route ou requête S3 active par défaut.
+`KNOWLEDGE_S3_PORT` n'a aucune valeur par défaut : sans port explicite, le GET de capacité annonce `off`, le bouton reste désactivé et la prévisualisation déterministe actuelle est inchangée. Le résultat S3 mock possède un modèle navigateur dédié, reste éditable et ne contient pas le `draftId` ni le discriminant acceptés par la route d'ajout déterministe. Il ne peut donc pas être converti silencieusement en ajout de structure.

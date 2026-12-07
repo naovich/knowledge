@@ -190,6 +190,11 @@ test('rejects unknown, cross-source and target-level response claims against the
 });
 
 test('rejects stale mock references and a source version changed while S3 runs', async () => {
+  const unavailableBridge = makeS3LearningPlanBridge(dependencies({
+    async loadSource() { return null; },
+  }));
+  await bridgeFailure(unavailableBridge.generate({ sourceIds: ['source-alpha'], targetLevel: 'beginner' }), 'SOURCE_UNAVAILABLE');
+
   const staleArtifactBridge = makeS3LearningPlanBridge(dependencies({
     async loadMockSemantic(sourceId, preparedVersion) {
       return {

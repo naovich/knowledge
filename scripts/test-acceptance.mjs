@@ -7,6 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeApi } from '../apps/api/src/server.ts';
 import { makeS1Stub } from '../tests/fixtures/s1-stub.mjs';
 import { makeS2Stub } from '../tests/fixtures/s2-stub.mjs';
+import { DeterministicMockLearningPlanGenerator } from '../apps/s3/src/mock-generator.ts';
+import { buildS3Service } from '../apps/s3/src/server.ts';
 
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const require=createRequire(pathToFileURL(join(project,'apps/web/package.json')));
@@ -34,14 +36,17 @@ async function close(server){
  await new Promise(resolve=>server.close(resolve));
 }
 const temp=await mkdtemp(join(tmpdir(),'knowledge-browser-'));
-let stub,s2,api,web,runner;
+let stub,s2,s3,api,web,runner;
 try{
  let s1Port=port(process.env.KNOWLEDGE_TEST_S1_PORT,mode==='native'?4331:0);
  if(mode==='edge'){stub=makeS1Stub();s1Port=await listen(stub,s1Port);}
  else if(!s1Port)throw Error('Native mode needs the port of an existing local S1 server.');
  s2=makeS2Stub({executionMode:s2Mode});
  const s2Port=await listen(s2,0);
- const opts={dataDir:temp,s1Port,s2Port,s2Mode,webPort:0};
+ s3=buildS3Service(new DeterministicMockLearningPlanGenerator());
+ const s3Address=await s3.listen({host,port:0});
+ const s3Port=Number(new URL(s3Address).port);
+ const opts={dataDir:temp,s1Port,s2Port,s2Mode,s3Port,webPort:0};
  api=await makeApi(opts);
  const apiPort=await listen(api,port(process.env.KNOWLEDGE_TEST_API_PORT,0));
  web=await createVite({
@@ -68,5 +73,6 @@ try{
  await close(api);
  await close(stub);
  await close(s2);
+ await s3?.close();
  await rm(temp,{recursive:true,force:true});
 }
