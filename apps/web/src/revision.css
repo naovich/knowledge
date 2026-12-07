@@ -3,12 +3,13 @@
 .revision-header h1{font-size:clamp(2.2rem,5vw,4rem);letter-spacing:-.06em;line-height:1.05;margin:.2rem 0 .45rem}
 .revision-header p:last-child,.revision-muted{color:var(--muted)}
 .revision-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(17rem,.85fr);gap:1rem;align-items:start}
-.revision-stack,.revision-form,.revision-list,.revision-recap,.flashcard{display:grid;gap:.85rem}
+.revision-stack,.revision-form,.revision-list,.revision-recap,.flashcard,.ordered-exercise{display:grid;gap:.85rem}
 .revision-form fieldset{border:1px solid var(--line);border-radius:var(--radius-control);padding:.9rem;margin:0;display:grid;gap:.55rem}
 .revision-form legend{font-weight:700;padding-inline:.35rem}
 .revision-form label{display:flex;gap:.55rem;align-items:flex-start}
 .revision-form select{width:100%;padding:.6rem;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--paper);color:var(--ink)}
 .revision-form input[type=checkbox]{margin-top:.18rem}
+.revision-formats small,.revision-mode{color:var(--muted)}
 .revision-actions{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center}
 .revision-list{list-style:none;padding:0;margin:0}
 .revision-session{border:1px solid var(--line);border-radius:var(--radius-control);padding:.85rem;display:grid;gap:.45rem;background:var(--paper)}
@@ -21,4 +22,13 @@
 .flashcard h2{font-size:clamp(1.6rem,4vw,2.4rem);letter-spacing:-.04em}
 .flashcard-answer{border-top:1px solid var(--line);padding-top:1rem;white-space:pre-wrap;text-align:left;overflow-wrap:anywhere;line-height:1.55}
 .flashcard .revision-actions{justify-content:center}
+.revision-mode{font-size:.85rem}
+.ordered-exercise{max-width:48rem;margin-inline:auto;width:100%}
+.ordered-list{display:grid;gap:.65rem;padding-left:1.75rem;margin:.5rem 0}
+.ordered-list li{padding:.75rem;border:1px solid var(--line);border-radius:var(--radius-control);display:flex;justify-content:space-between;align-items:center;gap:1rem;background:var(--paper)}
+.ordered-controls{display:flex;gap:.35rem;flex:none}
+.ordered-controls button{padding:.35rem .55rem}
+.ordered-feedback{border-top:1px solid var(--line);padding-top:1rem;display:grid;gap:.8rem}
+.notice:empty{display:none}
+.visually-hidden{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
 @media(max-width:760px){.revision-grid{grid-template-columns:1fr}}

@@ -2,7 +2,8 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 
 import {
   loadRevisionHome,pauseRevision,prepareRevision,readRevisionSession,resumeRevision,startRevision,submitRevision,
-  RevisionApiError,type ExerciseTurn,type RevisionCatalogCourse,type RevisionDashboard,type RevisionSession,
+  submitOrderedRevision,RevisionApiError,type ExerciseTurn,type RevisionCatalogCourse,type RevisionDashboard,
+  type RevisionFormatPreference,type RevisionSession,type SubmissionResult,
 } from './revision-api';
 import './revision.css';
 
@@ -15,15 +16,19 @@ const validCourse=(id:string|undefined,courses:RevisionCatalogCourse[])=>courses
 export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const [home,setHome]=useState<Home|null>(null),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [courseId,setCourseId]=useState(''),[selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
+  const [formatPreference,setFormatPreference]=useState<RevisionFormatPreference>('adaptive');
   const [recap,setRecap]=useState(false),[turn,setTurn]=useState<ExerciseTurn|null>(null),[revealed,setRevealed]=useState(false);
+  const [orderedStepIds,setOrderedStepIds]=useState<string[]>([]),[orderedReview,setOrderedReview]=useState<SubmissionResult|null>(null);
+  const [orderAnnouncement,setOrderAnnouncement]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
   const routeCourse=useRef(initialCourseId),selectedCourse=useRef(''),focusTarget=useRef<FocusTarget|null>(null);
   const landingHeading=useRef<HTMLHeadingElement>(null),promptHeading=useRef<HTMLHeadingElement>(null),answerHeading=useRef<HTMLHeadingElement>(null);
+  const moveFocus=useRef<{id:string;direction:-1|1}|null>(null),moveButtons=useRef(new Map<string,HTMLButtonElement>());
 
-  function resetDraft(){setSelected(new Set());setRecap(false);creationId.current='';submissionId.current='';}
+  function resetDraft(){setSelected(new Set());setFormatPreference('adaptive');setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
-    request.current?.abort();request.current=null;setBusy(false);setTurn(null);setRevealed(false);resetDraft();setError('');setNotice('');
+    request.current?.abort();request.current=null;setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
   useEffect(()=>{
     const changed=routeCourse.current!==initialCourseId;
@@ -45,6 +50,8 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     selectedCourse.current=courseId;
   },[courseId]);
   useLayoutEffect(()=>{
+    const pendingMove=moveFocus.current;
+    if(pendingMove){moveFocus.current=null;moveButtons.current.get(`${pendingMove.id}:${pendingMove.direction}`)?.focus();}
     const target=focusTarget.current;
     if(!target)return;
     focusTarget.current=null;
@@ -53,10 +60,13 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
 
   const course=useMemo(()=>home?.courses.find(item=>item.id===courseId),[home,courseId]);
   const selectedNotions=course?.notions.filter(notion=>selected.has(notion.id))??[];
+  const unavailableForOrdering=formatPreference==='ordered_steps'
+    ?selectedNotions.filter(notion=>!notion.formats.includes('ordered_steps')):[];
   const unavailable=Boolean(home&&initialCourseId&&!validCourse(initialCourseId,home.courses)&&!courseId);
 
   function chooseCourse(id:string){setCourseId(id);resetDraft();setError('');}
   function toggle(id:string){setSelected(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;});setRecap(false);creationId.current='';}
+  function chooseFormat(value:RevisionFormatPreference){setFormatPreference(value);setRecap(false);creationId.current='';setError('');}
   function refresh(){setReload(value=>value+1);}
   async function run(operation:(signal:AbortSignal)=>Promise<void>){
     if(request.current)return;
@@ -64,9 +74,14 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     try{await operation(abort.signal);}catch(cause){if(!abort.signal.aborted)setError(message(cause));}
     finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setBusy(false);}}
   }
-  function showTurn(next:ExerciseTurn){focusTarget.current='prompt';setTurn(next);setRevealed(false);submissionId.current=crypto.randomUUID();}
+  function showTurn(next:ExerciseTurn){
+    focusTarget.current='prompt';setTurn(next);setRevealed(false);setOrderedReview(null);
+    setOrderAnnouncement('');
+    setOrderedStepIds(next.exercise.kind==='ordered_steps'?next.exercise.steps.map(step=>step.id):[]);
+    submissionId.current=crypto.randomUUID();
+  }
   function leaveTurn(nextNotice:string){
-    focusTarget.current='landing';setTurn(null);setRevealed(false);resetDraft();setError('');setNotice(nextNotice);refresh();
+    focusTarget.current='landing';setTurn(null);setRevealed(false);setOrderedReview(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice(nextNotice);refresh();
   }
   async function recoverAfterFailure(sessionId:string,cause:unknown,signal:AbortSignal){
     try{
@@ -88,13 +103,13 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     if(!course||!selectedNotions.length)return;
     if(!creationId.current)creationId.current=crypto.randomUUID();
     void run(async signal=>{
-      const session=await prepareRevision(creationId.current,course.id,selectedNotions.map(notion=>notion.id),signal);
+      const session=await prepareRevision(creationId.current,course.id,selectedNotions.map(notion=>notion.id),formatPreference,signal);
       if(session.status==='completed'){resetDraft();setNotice('Cette session est déjà terminée et figure dans l’historique.');refresh();return;}
       await openSession(session,signal);
     });
   }
   function assess(value:'remembered'|'missed'){
-    if(!turn||!revealed)return;
+    if(!turn||turn.exercise.kind!=='flashcard'||!revealed)return;
     if(!submissionId.current)submissionId.current=crypto.randomUUID();
     void run(async signal=>{
       try{
@@ -104,11 +119,36 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       }catch(cause){await recoverAfterFailure(turn.session.id,cause,signal);}
     });
   }
-  function pause(){
-    if(!turn)return;
+  function moveStep(index:number,direction:-1|1){
+    setOrderedStepIds(current=>{
+      const target=index+direction;if(target<0||target>=current.length)return current;
+      const id=current[index]!;
+      const text=turn?.exercise.kind==='ordered_steps'?turn.exercise.steps.find(step=>step.id===id)?.text:'';
+      const next=[...current];[next[index],next[target]]=[next[target]!,next[index]!];
+      const nextDirection: -1|1=target===0?1:target===next.length-1?-1:direction;
+      moveFocus.current={id,direction:nextDirection};
+      setOrderAnnouncement(`${text||'Étape'} déplacée en position ${target+1} sur ${next.length}.`);
+      return next;
+    });
+  }
+  function submitOrder(){
+    if(!turn||turn.exercise.kind!=='ordered_steps'||orderedReview)return;
+    if(!submissionId.current)submissionId.current=crypto.randomUUID();
     void run(async signal=>{
-      try{await pauseRevision(turn.session,signal);leaveTurn('Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.');}
+      try{setOrderedReview(await submitOrderedRevision(turn.session,turn.exercise.id,submissionId.current,orderedStepIds,signal));focusTarget.current='answer';}
       catch(cause){await recoverAfterFailure(turn.session.id,cause,signal);}
+    });
+  }
+  function continueAfterOrder(){
+    if(!orderedReview)return;
+    if(orderedReview.session.status==='completed')leaveTurn('Session terminée. Elle apparaît maintenant dans l’historique.');
+    else if(orderedReview.nextExercise)showTurn({session:orderedReview.session,exercise:orderedReview.nextExercise});
+  }
+  function pause(){
+    const session=orderedReview?.session??turn?.session;if(!session||session.status!=='active')return;
+    void run(async signal=>{
+      try{await pauseRevision(session,signal);leaveTurn('Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.');}
+      catch(cause){await recoverAfterFailure(session.id,cause,signal);}
     });
   }
   function retryCurrentState(){if(turn)void run(signal=>recoverAfterFailure(turn.session.id,new Error('Lecture demandée.'),signal));}
@@ -117,22 +157,40 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
 
   if(turn)return <section className="revision-page" aria-busy={busy}>
     <div className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Révision en cours</p><h1>{turn.session.course.name}</h1></div>
-      <button type="button" className="secondary" disabled={busy} onClick={pause}>Mettre en pause</button></div>
+      {(orderedReview?.session.status??turn.session.status)==='active'&&<button type="button" className="secondary" disabled={busy} onClick={pause}>Mettre en pause</button>}</div>
     {error&&<div className="notice notice-error" role="alert"><p>{error}</p><div className="revision-actions">
       <button type="button" className="secondary" disabled={busy} onClick={retryCurrentState}>Relire l’état de la session</button>
       <button type="button" className="secondary" disabled={busy} onClick={returnToDashboard}>Retour au tableau de bord</button>
     </div></div>}
-    <article className="panel flashcard" aria-labelledby="flashcard-prompt">
-      <p className="revision-progress">Carte {turn.session.nextExerciseIndex+1} sur {turn.session.exerciseCount}</p>
+    {turn.exercise.kind==='flashcard'?<article className="panel flashcard" aria-labelledby="flashcard-prompt">
+      <p className="revision-progress">Flashcard {turn.session.nextExerciseIndex+1} sur {turn.session.exerciseCount}</p>
+      <p className="revision-mode">Format : rappel · Réponse : rappel mental puis auto-évaluation</p>
       <h2 id="flashcard-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
-      {!revealed?<button type="button" className="primary" disabled={busy} onClick={reveal}>Afficher la réponse</button>:<>
-        <div className="flashcard-answer"><h3 ref={answerHeading} tabIndex={-1}>Réponse enregistrée</h3><p>{turn.exercise.answer}</p></div>
+      {!revealed?<button type="button" className="primary" disabled={busy} onClick={reveal}>Retourner la carte</button>:<>
+        <div className="flashcard-answer"><h3 ref={answerHeading} tabIndex={-1}>Verso — contenu enregistré</h3><p>{turn.exercise.answer}</p></div>
         <div className="revision-actions" aria-label="Auto-évaluation">
           <button type="button" className="secondary" disabled={busy} onClick={()=>assess('missed')}>À revoir</button>
           <button type="button" className="primary" disabled={busy} onClick={()=>assess('remembered')}>Je m’en souvenais</button>
         </div>
       </>}
-    </article>
+    </article>:<article className="panel ordered-exercise" aria-labelledby="ordered-prompt">
+      <p className="revision-progress">Mise en ordre {turn.session.nextExerciseIndex+1} sur {turn.session.exerciseCount}</p>
+      <p className="revision-mode">Format : étapes ordonnées · Réponse : réorganisation à l’écran</p>
+      <p className="visually-hidden" role="status" aria-live="polite">{orderAnnouncement}</p>
+      <h2 id="ordered-prompt" ref={promptHeading} tabIndex={-1}>Remets dans l’ordre les étapes de « {turn.exercise.prompt} »</h2>
+      {!orderedReview?<>
+        <ol className="ordered-list">{orderedStepIds.map((id,index)=>{const step=turn.exercise.kind==='ordered_steps'?turn.exercise.steps.find(item=>item.id===id):undefined;return <li key={id}>
+          <span>{step?.text}</span><span className="ordered-controls">
+            <button ref={node=>{const key=`${id}:-1`;if(node)moveButtons.current.set(key,node);else moveButtons.current.delete(key);}} type="button" className="secondary" disabled={busy||index===0} aria-label={`Monter « ${step?.text} », position ${index+1}`} onClick={()=>moveStep(index,-1)}>↑</button>
+            <button ref={node=>{const key=`${id}:1`;if(node)moveButtons.current.set(key,node);else moveButtons.current.delete(key);}} type="button" className="secondary" disabled={busy||index===orderedStepIds.length-1} aria-label={`Descendre « ${step?.text} », position ${index+1}`} onClick={()=>moveStep(index,1)}>↓</button>
+          </span></li>;})}</ol>
+        <button type="button" className="primary" disabled={busy} onClick={submitOrder}>Valider l’ordre</button>
+      </>:<div className="ordered-feedback">
+        <h3 ref={answerHeading} tabIndex={-1}>{orderedReview.feedback?.correct?'Ordre correct':'Ordre à revoir'}</h3>
+        {!orderedReview.feedback?.correct&&<><p>Ordre enregistré dans la notion :</p><ol>{orderedReview.feedback?.correctSteps.map((step,index)=><li key={index}>{step}</li>)}</ol></>}
+        <button type="button" className="primary" disabled={busy} onClick={continueAfterOrder}>{orderedReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
+      </div>}
+    </article>}
   </section>;
 
   return <section className="revision-page" aria-busy={loading||busy}>
@@ -153,12 +211,18 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
             </select>
             {course&&<fieldset><legend>Notions disponibles</legend>{course.notions.map(notion=><label key={notion.id}>
               <input type="checkbox" checked={selected.has(notion.id)} disabled={busy} onChange={()=>toggle(notion.id)}/>
-              <span><strong>{notion.name}</strong><br/><small>{notion.sectionName}</small></span>
+              <span><strong>{notion.name}</strong><br/><small>{notion.sectionName}{notion.formats.includes('ordered_steps')?' · mise en ordre disponible':''}</small></span>
             </label>)}</fieldset>}
-            {!recap?<button type="button" className="primary" disabled={!selected.size||busy} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
-              <h3>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} carte{selectedNotions.length>1?'s':''}</p>
+            <fieldset className="revision-formats"><legend>Format des questions pour cette session</legend>
+              <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre seulement si les étapes sont explicitement numérotées, sinon flashcard.</small></span></label>
+              <label><input type="radio" name="revision-format" value="flashcard" checked={formatPreference==='flashcard'} disabled={busy} onChange={()=>chooseFormat('flashcard')}/><span><strong>Flashcards uniquement</strong><br/><small>Rappel mental, carte retournée, puis auto-évaluation.</small></span></label>
+              <label><input type="radio" name="revision-format" value="ordered_steps" checked={formatPreference==='ordered_steps'} disabled={busy} onChange={()=>chooseFormat('ordered_steps')}/><span><strong>Mise en ordre uniquement</strong><br/><small>Disponible uniquement pour des étapes numérotées de 1 à n dans la notion.</small></span></label>
+            </fieldset>
+            <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:''}</p>
+            {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
+              <h3>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference)}</p>
               <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>
-              <div className="revision-actions"><button type="button" className="primary" disabled={busy} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
+              <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
                 <button type="button" className="secondary" disabled={busy} onClick={()=>setRecap(false)}>Modifier</button></div>
             </div>}
           </>}
@@ -176,13 +240,19 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
   return <section className="panel revision-stack"><h2>{title}</h2>{sessions.length===0?<p className="revision-muted">{empty}</p>:<ul className="revision-list">
     {sessions.map(session=>{const action=session.status==='preparation'?'Démarrer':'Reprendre';const created=dateFormat.format(new Date(session.createdAt));return <li className="revision-session" key={session.id}><h3>{session.course.name}</h3>
       <p>{session.notions.map(notion=>notion.name).join(' · ')}</p>
-      <p>{session.status==='completed'?'Terminée '+dateFormat.format(new Date(session.completedAt!)):`${session.nextExerciseIndex} sur ${session.exerciseCount} carte(s) enregistrée(s)`}</p>
+      <p>{formatLabel(session.formatPreference??'flashcard')} · {session.status==='completed'?'Terminée '+dateFormat.format(new Date(session.completedAt!)):`${session.nextExerciseIndex} sur ${session.exerciseCount} exercice(s) enregistré(s)`}</p>
       {session.status==='completed'&&<details><summary>Voir le bilan</summary>
-        <p>Cartes enregistrées : {session.attempts.length}</p>
-        <p>Retenues : {session.attempts.filter(attempt=>attempt.selfAssessment==='remembered').length}</p>
-        <p>À revoir : {session.attempts.filter(attempt=>attempt.selfAssessment==='missed').length}</p>
+        <p>Exercices enregistrés : {session.attempts.length}</p>
+        {session.attempts.some(attempt=>!('kind' in attempt))&&<><p>Flashcards retenues : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='remembered').length}</p>
+          <p>Flashcards à revoir : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='missed').length}</p></>}
+        {session.attempts.some(attempt=>'kind' in attempt)&&<><p>Mises en ordre correctes : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.correct).length}</p>
+          <p>Mises en ordre à revoir : {session.attempts.filter(attempt=>'kind' in attempt&&!attempt.correct).length}</p></>}
       </details>}
       {onContinue&&<button type="button" className="secondary" aria-label={`${action} la session « ${session.course.name} », créée ${created}, référence ${session.id.slice(0,8)}`} disabled={busy} onClick={()=>onContinue(session)}>{action}</button>}
     </li>;})}
   </ul>}</section>;
+}
+
+function formatLabel(value:RevisionFormatPreference){
+  return value==='adaptive'?'Adaptatif':value==='flashcard'?'Flashcards uniquement':'Mise en ordre uniquement';
 }

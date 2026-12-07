@@ -28,15 +28,26 @@ async function seed(app){
     const section=(await call('POST',structure,{kind:'section',parentId:chapter.id,name:'Lois'})).json().node;
     const endpoint=`/api/domains/${domain.id}/courses/${value.id}/sections/${section.id}/notions`;
     const notions=[];
-    for(const [name,definition] of answers){
+    for(const [name,content] of answers){
       const bare=(await call('POST',endpoint,{name})).json().notion;
-      notions.push((await call('PATCH',`${endpoint}/${bare.id}`,{expectedRevision:bare.revision,title:name,definition})).json().notion);
+      const fields=typeof content==='string'?{definition:content}:content;
+      notions.push((await call('PATCH',`${endpoint}/${bare.id}`,{expectedRevision:bare.revision,title:name,...fields})).json().notion);
     }
     return {course:value,notions};
   }
   const optics=await course('Optique locale',[
     ['Loi de la réflexion','L’angle réfléchi est égal à l’angle incident.'],
     ['Réfraction','La lumière change de direction entre deux milieux.'],
+    ['Réglage du microscope',{definition:'Procédure enregistrée de réglage du microscope.',blocks:[{kind:'list',items:[
+      '1. Placer l’objectif de faible grossissement',
+      '2. Faire la mise au point avec la vis macrométrique',
+      '3. Affiner avec la vis micrométrique',
+    ]}]}],
+    ['Nettoyage du microscope',{definition:'Procédure enregistrée de nettoyage du microscope.',blocks:[{kind:'list',items:[
+      '1. Éteindre l’éclairage',
+      '2. Retirer la lame',
+      '3. Nettoyer les optiques',
+    ]}]}],
   ]);
   const mechanics=await course('Mécanique locale',[['Vitesse','Variation de position par unité de temps.']]);
   const empty=await course('Cours sans carte',[]);
@@ -86,8 +97,21 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   const catalog=await app.inject({method:'GET',url:'/api/revision/materials',headers:localHeaders});
   assert.equal(catalog.statusCode,200);
   const studyCourse=catalog.json().courses.find(course=>course.id===records.optics.course.id);
-  const [first,second]=studyCourse.notions.map(notion=>notion.name);
+  const [first,second]=studyCourse.notions.map(notion=>notion.name)
+    .filter(name=>name==='Loi de la réflexion'||name==='Réfraction');
   assert.deepEqual(new Set([first,second]),new Set(['Loi de la réflexion','Réfraction']));
+  const orderingNotions=studyCourse.notions
+    .filter(notion=>notion.name==='Réglage du microscope'||notion.name==='Nettoyage du microscope');
+  assert.deepEqual(orderingNotions.map(notion=>notion.name),['Nettoyage du microscope','Réglage du microscope'],
+    'the fixture catalog is newest-first and defines the exercise order');
+  const orderedStepsByNotion={
+    'Réglage du microscope':[
+      'Placer l’objectif de faible grossissement',
+      'Faire la mise au point avec la vis macrométrique',
+      'Affiner avec la vis micrométrique',
+    ],
+    'Nettoyage du microscope':['Éteindre l’éclairage','Retirer la lame','Nettoyer les optiques'],
+  };
   const answers={'Loi de la réflexion':'L’angle réfléchi est égal à l’angle incident.',
     'Réfraction':'La lumière change de direction entre deux milieux.'};
   const writes=[];
@@ -104,6 +128,15 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   const available=page.getByRole('group',{name:'Notions disponibles'});
   await available.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
   await available.getByRole('checkbox',{name:/Réfraction/}).check();
+  await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
+  const unavailableFormat=page.getByRole('status').filter({hasText:'Mise en ordre indisponible pour :'});
+  await unavailableFormat.waitFor();
+  const unavailableMessage=await unavailableFormat.textContent();
+  const unavailableMatch=/^Mise en ordre indisponible pour : (.+)\. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions\.$/.exec(unavailableMessage??'');
+  assert(unavailableMatch,'the unavailable-format message must stay complete');
+  assert.deepEqual(unavailableMatch[1].split(', ').sort(),['Loi de la réflexion','Réfraction'].sort());
+  assert.equal(await available.getByRole('checkbox',{checked:true}).count(),2,'an unavailable format must preserve the draft');
+  await page.getByRole('radio',{name:/Flashcards uniquement/}).check();
   await page.getByRole('button',{name:'Voir le récapitulatif'}).click();
   const start=page.getByRole('button',{name:'Démarrer',exact:true});
   await start.evaluate(button=>{button.click();button.click();});
@@ -112,8 +145,8 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal(writes.filter(path=>path==='/api/revision/sessions').length,1,'double click must prepare only once');
   assert.equal(await firstPrompt.evaluate(node=>node===document.activeElement),true,'focus moves to the prompt');
   assert.equal(await page.getByText(answers[first],{exact:true}).count(),0);
-  await page.getByRole('button',{name:'Afficher la réponse'}).click();
-  const answerHeading=page.getByRole('heading',{name:'Réponse enregistrée'});
+  await page.getByRole('button',{name:'Retourner la carte'}).click();
+  const answerHeading=page.getByRole('heading',{name:'Verso — contenu enregistré'});
   assert.equal(await answerHeading.evaluate(node=>node===document.activeElement),true,'focus moves to the revealed answer');
 
   let loseAttemptResponse=true;
@@ -142,6 +175,8 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   const dashboard=await page.evaluate(()=>fetch('/api/revision/dashboard').then(response=>response.json()));
   assert.equal(dashboard.openSessions.length,2,'a fresh post-pause draft must create a distinct session');
   assert.notEqual(dashboard.openSessions[0].id,dashboard.openSessions[1].id);
+  assert.equal(dashboard.openSessions.find(session=>session.status==='paused')?.formatPreference,'flashcard');
+  assert.equal(dashboard.openSessions.find(session=>session.status==='active')?.formatPreference,'adaptive');
 
   await page.getByRole('link',{name:'Révision',exact:true}).click();
   await page.getByRole('heading',{name:'Révision',exact:true}).waitFor();
@@ -152,13 +187,87 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert(interrupted,'the original session is still paused');
   await page.getByRole('button',{name:new RegExp('^Reprendre.*'+interrupted.id.slice(0,8))}).click();
   await page.getByRole('heading',{name:second,exact:true}).waitFor();
-  await page.getByRole('button',{name:'Afficher la réponse'}).click();
+  await page.getByText('Format : rappel · Réponse : rappel mental puis auto-évaluation',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Retourner la carte'}).click();
   await page.getByRole('button',{name:'À revoir',exact:true}).click();
   await page.getByText('Session terminée. Elle apparaît maintenant dans l’historique.').waitFor();
   await page.getByText('Voir le bilan',{exact:true}).click();
-  await page.getByText('Cartes enregistrées : 2',{exact:true}).waitFor();
-  await page.getByText('Retenues : 1',{exact:true}).waitFor();
-  await page.getByText('À revoir : 1',{exact:true}).waitFor();
+  await page.getByText('Exercices enregistrés : 2',{exact:true}).waitFor();
+  await page.getByText('Flashcards retenues : 1',{exact:true}).waitFor();
+  await page.getByText('Flashcards à revoir : 1',{exact:true}).waitFor();
+
+  assert.equal(await page.locator('#revision-course').inputValue(),records.mechanics.course.id,
+    'resuming an Optique session must not be confused with the course still selected in the draft form');
+  await page.locator('#revision-course').selectOption(records.optics.course.id);
+  assert.equal(await page.locator('#revision-course').inputValue(),records.optics.course.id,
+    'the ordering draft explicitly targets the Optique course');
+  for(const notion of orderingNotions)
+    await available.getByRole('checkbox',{name:new RegExp(notion.name)}).check();
+  await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif'}).click();
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const [firstOrdering,secondOrdering]=orderingNotions.map(notion=>notion.name);
+  const firstOrderingPrompt=page.getByRole('heading',{name:new RegExp(`Remets dans l’ordre les étapes de « ${firstOrdering} »`)});
+  await firstOrderingPrompt.waitFor();
+  assert.equal(await firstOrderingPrompt.evaluate(node=>node===document.activeElement),true,
+    'focus moves to the first ordering prompt');
+  const orderingDashboard=await page.evaluate(()=>fetch('/api/revision/dashboard').then(response=>response.json()));
+  const activeOrdering=orderingDashboard.openSessions.find(session=>session.status==='active'&&session.formatPreference==='ordered_steps');
+  assert.deepEqual(activeOrdering?.notions.map(notion=>notion.name),orderingNotions.map(notion=>notion.name),
+    'the stored exercise order follows the selected Optique catalog order');
+  const orderVisibleSteps=async expected=>{
+    for(let target=0;target<expected.length;target++){
+      const item=page.locator('.ordered-list li').filter({hasText:expected[target]});
+      let current=await item.evaluate(node=>Array.from(node.parentElement.children).indexOf(node));
+      while(current>target){await item.getByRole('button',{name:/^Monter/}).click();current--;}
+    }
+  };
+  const movedText=(await page.locator('.ordered-list li').nth(1).locator('span').first().textContent())??'';
+  await page.locator('.ordered-list li').nth(1).getByRole('button',{name:/^Monter/}).click();
+  const movedItem=page.locator('.ordered-list li').filter({hasText:movedText});
+  const focusedFallback=movedItem.getByRole('button',{name:/^Descendre/});
+  assert.equal(await focusedFallback.evaluate(node=>node===document.activeElement),true,
+    'moving to the first position keeps focus on an enabled control for the same step');
+  await page.getByRole('status').filter({hasText:new RegExp(`position 1 sur 3`)}).waitFor();
+  await orderVisibleSteps(orderedStepsByNotion[firstOrdering]);
+  await page.getByRole('button',{name:'Valider l’ordre'}).click();
+  const firstOrderingFeedback=page.getByRole('heading',{name:'Ordre correct'});
+  await firstOrderingFeedback.waitFor();
+  assert.equal(await firstOrderingFeedback.evaluate(node=>node===document.activeElement),true,
+    'focus moves to the ordering feedback');
+  await page.getByRole('button',{name:'Mettre en pause'}).click();
+  await page.getByText('Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.').waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Révision',exact:true}).evaluate(node=>node===document.activeElement),true,
+    'focus returns to the dashboard after pausing an ordering session');
+  const pausedOrdering=page.locator('.revision-session').filter({hasText:'Mise en ordre uniquement'}).filter({hasText:'1 sur 2'});
+  await pausedOrdering.getByRole('button',{name:/^Reprendre/}).click();
+  const secondOrderingPrompt=page.getByRole('heading',{name:new RegExp(`Remets dans l’ordre les étapes de « ${secondOrdering} »`)});
+  await secondOrderingPrompt.waitFor();
+  assert.equal(await secondOrderingPrompt.evaluate(node=>node===document.activeElement),true,
+    'focus moves to the real next exercise after resume');
+  await orderVisibleSteps(orderedStepsByNotion[secondOrdering]);
+  await page.getByRole('button',{name:'Valider l’ordre'}).click();
+  const secondOrderingFeedback=page.getByRole('heading',{name:'Ordre correct'});
+  await secondOrderingFeedback.waitFor();
+  assert.equal(await secondOrderingFeedback.evaluate(node=>node===document.activeElement),true,
+    'focus moves to the final ordering feedback');
+  await page.getByRole('button',{name:'Voir le bilan'}).click();
+  assert.equal(await page.getByRole('heading',{name:'Révision',exact:true}).evaluate(node=>node===document.activeElement),true,
+    'focus returns to the dashboard before opening the completed-session report');
+  await page.locator('.revision-session').filter({hasText:'Mise en ordre uniquement'}).getByText('Voir le bilan',{exact:true}).click();
+  await page.getByText('Mises en ordre correctes : 2',{exact:true}).waitFor();
+  await page.getByText('Mises en ordre à revoir : 0',{exact:true}).waitFor();
+
+  await available.getByRole('checkbox',{name:/Réglage du microscope/}).check();
+  await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif'}).click();
+  await page.getByRole('radio',{name:/Adaptatif/}).check();
+  assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'changing format closes a stale recap');
+  await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
+  await page.locator('#revision-course').selectOption(records.mechanics.course.id);
+  assert.equal(await page.locator('#revision-course').inputValue(),records.mechanics.course.id);
+  assert.equal(await page.getByRole('radio',{name:/Adaptatif/}).isChecked(),true,'a new course must start with the default format');
+  assert.equal(await available.getByRole('checkbox',{checked:true}).count(),0,'a new course must not inherit the prior selection');
 
   await page.getByRole('link',{name:'Domaines',exact:true}).click();
   await page.getByRole('button',{name:'Modifier le domaine'}).click();

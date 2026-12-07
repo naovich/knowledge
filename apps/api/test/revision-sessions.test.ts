@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -67,7 +67,7 @@ test('prepares from validated known IDs without revealing an exercise or seeding
     assert.deepEqual(prepared, {
       id: prepared.id, course: data.material.course, notions: data.material.notions,
       status: 'preparation', exerciseCount: 2, nextExerciseIndex: 0, attempts: [],
-      revision: 1, createdAt: prepared.createdAt, updatedAt: prepared.createdAt,
+      revision: 1, createdAt: prepared.createdAt, updatedAt: prepared.createdAt, formatPreference: 'flashcard',
     });
     assert.equal('exercise' in prepared, false);
     assert.equal('exercises' in prepared, false);
@@ -116,6 +116,35 @@ test('only explicit start or resume returns a flashcard and pause/reload preserv
     const resumed = await restored.resume(prepared.id, safeRead.revision);
     assert.deepEqual(resumed.exercise, data.material.exercises[1]);
     assert.equal(resumed.session.status, 'active');
+  });
+});
+
+test('reads legacy flashcard sessions without a format preference and keeps their history usable', async () => {
+  await tempRoot(async root => {
+    const data = fixture(1);
+    const store = await makeRevisionSessionStore(root, data.boundary);
+    const prepared = await store.prepare({
+      courseId: data.material.course.id, notionIds: data.material.notions.map(notion => notion.id),
+      formatPreference: 'flashcard',
+    });
+    const snapshotPath = join(root, 'revision-sessions', 'sessions.json');
+    const snapshot = JSON.parse(await readFile(snapshotPath, 'utf8')) as {
+      openSessions: Array<{ formatPreference?: string }>;
+    };
+    delete snapshot.openSessions[0]!.formatPreference;
+    await writeFile(snapshotPath, JSON.stringify(snapshot));
+
+    const restored = await makeRevisionSessionStore(root, data.boundary);
+    const legacy = await restored.get(prepared.id);
+    assert.equal(legacy.formatPreference, undefined);
+    const started = await restored.start(legacy.id, legacy.revision);
+    assert.equal(started.exercise.kind, 'flashcard');
+    const completed = await restored.submit(legacy.id, {
+      submissionId: randomUUID(), exerciseId: started.exercise.id,
+      selfAssessment: 'remembered', expectedRevision: started.session.revision,
+    });
+    assert.equal(completed.session.status, 'completed');
+    assert.equal((await restored.listCompleted())[0]?.formatPreference, undefined);
   });
 });
 

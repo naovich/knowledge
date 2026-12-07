@@ -5,7 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { makeRevisionMaterialService, numberedSteps } from '../src/revision-api.ts';
+import { makeRevisionSessionStore } from '../src/revision-sessions.ts';
 import { buildApi } from '../src/server.ts';
+import type { NotionBlock } from '../src/notions.ts';
 
 const localHeaders = { host: '127.0.0.1:undefined' };
 
@@ -40,16 +43,35 @@ async function fixture(t: test.TestContext) {
     expectedRevision: secondBare.revision,
     blocks: [{ kind: 'paragraph', text: 'La lumière change de direction entre deux milieux.' }],
   })).json().notion;
-  return { app, call, dataDir, domain, course, section, empty, first, second };
+  const orderedBare = (await call('POST', notions, { name: 'Réglage du microscope' })).json().notion;
+  const ordered = (await call('PATCH', `${notions}/${orderedBare.id}`, {
+    expectedRevision: orderedBare.revision,
+    definition: 'Procédure enregistrée de réglage du microscope.',
+    blocks: [{ kind: 'list', items: [
+      '1. Placer l’objectif de faible grossissement',
+      '2. Faire la mise au point avec la vis macrométrique',
+      '3. Affiner avec la vis micrométrique',
+    ] }],
+  })).json().notion;
+  const unorderedBare = (await call('POST', notions, { name: 'Couleurs primaires' })).json().notion;
+  const unordered = (await call('PATCH', `${notions}/${unorderedBare.id}`, {
+    expectedRevision: unorderedBare.revision,
+    blocks: [{ kind: 'list', items: ['Rouge', 'Vert', 'Bleu'] }],
+  })).json().notion;
+  return { app, call, dataDir, domain, course, section, empty, first, second, ordered, unordered };
 }
 
 test('serves only usable stored notion cards and keeps the dashboard passive', async t => {
-  const { call, course, empty, first, second } = await fixture(t);
+  const { call, course, empty, first, second, ordered, unordered } = await fixture(t);
   const materials = await call('GET', '/api/revision/materials');
   assert.equal(materials.statusCode, 200);
   assert.deepEqual(materials.json().courses[0].notions.map((notion: { id: string }) => notion.id).sort(),
-    [first.id, second.id].sort());
+    [first.id, second.id, ordered.id, unordered.id].sort());
   assert.equal(materials.json().courses[0].notions.some((notion: { id: string }) => notion.id === empty.id), false);
+  const catalog = materials.json().courses[0].notions;
+  assert.deepEqual(catalog.find((notion: { id: string }) => notion.id === ordered.id).formats,
+    ['flashcard', 'ordered_steps']);
+  assert.deepEqual(catalog.find((notion: { id: string }) => notion.id === unordered.id).formats, ['flashcard']);
 
   const dashboard = await call('GET', '/api/revision/dashboard');
   assert.equal(dashboard.statusCode, 200);
@@ -76,6 +98,152 @@ test('serves only usable stored notion cards and keeps the dashboard passive', a
   });
   assert.equal(mismatch.statusCode, 409);
   assert.equal(mismatch.json().error.code, 'SESSION_ID_MISMATCH');
+});
+
+test('selects ordering only from explicit numbered steps, persists the filter and never falls back silently', async t => {
+  const { call, course, first, ordered, unordered } = await fixture(t);
+  const unavailableId = randomUUID();
+  const unavailable = await call('POST', '/api/revision/sessions', {
+    sessionId: unavailableId,
+    courseId: course.id,
+    notionIds: [ordered.id, unordered.id],
+    formatPreference: 'ordered_steps',
+  });
+  assert.equal(unavailable.statusCode, 422);
+  assert.equal(unavailable.json().error.code, 'REVISION_FORMAT_UNAVAILABLE');
+  assert.match(unavailable.json().error.message, /Couleurs primaires/);
+  assert.equal((await call('GET', '/api/revision/dashboard')).json().openSessions.length, 0);
+
+  const adaptiveId = randomUUID();
+  const adaptive = (await call('POST', '/api/revision/sessions', {
+    sessionId: adaptiveId,
+    courseId: course.id,
+    notionIds: [ordered.id, first.id],
+    formatPreference: 'adaptive',
+  })).json().session;
+  assert.equal(adaptive.formatPreference, 'adaptive');
+  const firstTurn = (await call('POST', `/api/revision/sessions/${adaptiveId}/start`, {
+    expectedRevision: adaptive.revision,
+  })).json();
+  assert.equal(firstTurn.exercise.kind, 'ordered_steps');
+  assert.equal('correctOrder' in firstTurn.exercise, false);
+  const correctTexts = [
+    'Placer l’objectif de faible grossissement',
+    'Faire la mise au point avec la vis macrométrique',
+    'Affiner avec la vis micrométrique',
+  ];
+  const presentedTexts = firstTurn.exercise.steps.map((step: { text: string }) => step.text);
+  assert.deepEqual(new Set(presentedTexts), new Set(correctTexts));
+  assert.notDeepEqual(presentedTexts, correctTexts, 'the presented permutation must never equal the answer');
+  const paused = (await call('POST', `/api/revision/sessions/${adaptiveId}/pause`, {
+    expectedRevision: firstTurn.session.revision,
+  })).json().session;
+  const resumed = (await call('POST', `/api/revision/sessions/${adaptiveId}/resume`, {
+    expectedRevision: paused.revision,
+  })).json();
+  assert.equal(resumed.session.formatPreference, 'adaptive');
+  assert.deepEqual(resumed.exercise, firstTurn.exercise);
+
+  const orderingSubmission = {
+    submissionId: randomUUID(),
+    exerciseId: resumed.exercise.id,
+    orderedStepIds: resumed.exercise.steps.map((step: { id: string }) => step.id),
+    expectedRevision: resumed.session.revision,
+  };
+  const submitted = await call('POST', `/api/revision/sessions/${adaptiveId}/attempts`, orderingSubmission);
+  assert.equal(submitted.statusCode, 200);
+  assert.equal(submitted.json().attempt.correct, false);
+  assert.deepEqual(submitted.json().feedback.correctSteps, correctTexts);
+  assert.equal(submitted.json().nextExercise.kind, 'flashcard');
+  const retry = await call('POST', `/api/revision/sessions/${adaptiveId}/attempts`, orderingSubmission);
+  assert.equal(retry.json().replayed, true);
+  assert.deepEqual(retry.json().feedback, submitted.json().feedback);
+  const changedRetry = await call('POST', `/api/revision/sessions/${adaptiveId}/attempts`, {
+    ...orderingSubmission,
+    orderedStepIds: [...orderingSubmission.orderedStepIds].reverse(),
+  });
+  assert.equal(changedRetry.statusCode, 409);
+  assert.equal(changedRetry.json().error.code, 'SUBMISSION_ID_MISMATCH');
+
+  const flashcardId = randomUUID();
+  const flashcard = (await call('POST', '/api/revision/sessions', {
+    sessionId: flashcardId,
+    courseId: course.id,
+    notionIds: [ordered.id],
+    formatPreference: 'flashcard',
+  })).json().session;
+  const flashcardTurn = (await call('POST', `/api/revision/sessions/${flashcardId}/start`, {
+    expectedRevision: flashcard.revision,
+  })).json();
+  assert.equal(flashcardTurn.exercise.kind, 'flashcard');
+  assert.equal(flashcardTurn.exercise.answer, 'Procédure enregistrée de réglage du microscope.');
+
+  const oldClientId = randomUUID();
+  const oldClientSession = (await call('POST', '/api/revision/sessions', {
+    sessionId: oldClientId, courseId: course.id, notionIds: [ordered.id],
+  })).json().session;
+  assert.equal(oldClientSession.formatPreference, 'flashcard');
+  const oldClientTurn = (await call('POST', `/api/revision/sessions/${oldClientId}/start`, {
+    expectedRevision: oldClientSession.revision,
+  })).json();
+  assert.equal(oldClientTurn.exercise.kind, 'flashcard', 'omitting the new field preserves old API behavior');
+
+  const correctId = randomUUID();
+  const correctSession = (await call('POST', '/api/revision/sessions', {
+    sessionId: correctId, courseId: course.id, notionIds: [ordered.id], formatPreference: 'ordered_steps',
+  })).json().session;
+  const correctTurn = (await call('POST', `/api/revision/sessions/${correctId}/start`, {
+    expectedRevision: correctSession.revision,
+  })).json();
+  const idByText = new Map(correctTurn.exercise.steps.map((step: { id: string; text: string }) => [step.text, step.id]));
+  const correctResult = await call('POST', `/api/revision/sessions/${correctId}/attempts`, {
+    submissionId: randomUUID(), exerciseId: correctTurn.exercise.id,
+    orderedStepIds: correctTexts.map(text => idByText.get(text)), expectedRevision: correctTurn.session.revision,
+  });
+  assert.equal(correctResult.statusCode, 200);
+  assert.equal(correctResult.json().attempt.correct, true);
+});
+
+test('uses the persisted ordered-step limits for eligibility and adaptive preparation never crashes at boundaries', async () => {
+  const notion = (items: string[], extraBlocks: NotionBlock[] = []) => ({
+    id: randomUUID(), sectionId: randomUUID(), revision: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    name: 'Procédure', title: '', definition: 'Carte de secours', explanation: '', example: '', caution: '',
+    blocks: [{ kind: 'list' as const, items }, ...extraBlocks], sources: [],
+  });
+  const steps = (count: number, text = (index: number) => `Étape ${index + 1}`) =>
+    Array.from({ length: count }, (_, index) => `${index + 1}. ${text(index)}`);
+
+  assert.equal(numberedSteps(notion(steps(1))), null);
+  assert.equal(numberedSteps(notion(steps(41))), null);
+  assert.equal(numberedSteps(notion(['1. Première', '3. Troisième'])), null);
+  assert.equal(numberedSteps(notion(['0. Zéro', '2. Deux'])), null);
+  assert.equal(numberedSteps(notion(['1.   ', '2. Deux'])), null);
+  assert.equal(numberedSteps(notion(steps(2), [{ kind: 'list', items: ['1. Autre', '2. Liste'] }])), null);
+  assert.deepEqual(numberedSteps(notion(['1) Première', '2) Deuxième'])), ['Première', 'Deuxième']);
+  assert.equal(numberedSteps(notion([`1. ${'a'.repeat(1000)}`, '2. Deuxième']))?.[0]?.length, 1000);
+  assert.equal(numberedSteps(notion([`1. ${'a'.repeat(1001)}`, '2. Deuxième'])), null);
+  assert.equal(numberedSteps(notion(['1. Première\u0000', '2. Deuxième'])), null);
+  assert.equal(numberedSteps(notion(steps(40)))?.length, 40);
+
+  const invalidForOrdering = notion(steps(41));
+  const domain = { id: randomUUID(), name: 'Domaine' };
+  const course = { id: randomUUID(), name: 'Cours' };
+  const section = { id: invalidForOrdering.sectionId, name: 'Section', kind: 'section' };
+  const material = makeRevisionMaterialService({
+    domains: { list: async () => [domain] },
+    courses: { list: async () => [course] },
+    structure: { list: async () => [section] },
+    notions: { list: async () => [invalidForOrdering] },
+  } as never);
+  const root = await mkdtemp(join(tmpdir(), 'knowledge-revision-boundary-'));
+  try {
+    const store = await makeRevisionSessionStore(root, material);
+    const prepared = await store.prepare({
+      courseId: course.id, notionIds: [invalidForOrdering.id], formatPreference: 'adaptive',
+    });
+    const turn = await store.start(prepared.id, prepared.revision);
+    assert.equal(turn.exercise.kind, 'flashcard');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('starts explicitly, resumes the next card and completes once with idempotent attempts', async t => {

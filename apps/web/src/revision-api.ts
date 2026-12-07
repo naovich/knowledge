@@ -1,6 +1,9 @@
-export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string};
+export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps';
+export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'>};
 export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[]};
-export type RevisionAttempt={id:string;exerciseId:string;selfAssessment:'remembered'|'missed';submittedAt:string};
+export type RevisionAttempt=
+  |{id:string;exerciseId:string;selfAssessment:'remembered'|'missed';submittedAt:string}
+  |{id:string;exerciseId:string;kind:'ordered_steps';orderedStepIds:string[];correct:boolean;submittedAt:string};
 export type RevisionStatus='preparation'|'active'|'paused'|'completed';
 export type RevisionSession={
   id:string;
@@ -14,10 +17,13 @@ export type RevisionSession={
   createdAt:string;
   updatedAt:string;
   completedAt?:string;
+  formatPreference?:RevisionFormatPreference;
 };
 export type FlashcardExercise={id:string;notionId:string;kind:'flashcard';prompt:string;answer:string};
-export type ExerciseTurn={session:RevisionSession;exercise:FlashcardExercise};
-export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:FlashcardExercise;replayed:boolean};
+export type OrderedStepsExercise={id:string;notionId:string;kind:'ordered_steps';prompt:string;steps:Array<{id:string;text:string}>};
+export type RevisionExercise=FlashcardExercise|OrderedStepsExercise;
+export type ExerciseTurn={session:RevisionSession;exercise:RevisionExercise};
+export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};replayed:boolean};
 export type RevisionDashboard={openSessions:RevisionSession[];completedSessions:RevisionSession[]};
 
 export class RevisionApiError extends Error{
@@ -50,8 +56,8 @@ export async function loadRevisionHome(signal:AbortSignal){
   ]);
   return {courses:materials.courses,...dashboard};
 }
-export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],signal?:AbortSignal){
-  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds}).then(result=>result.session);
+export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal){
+  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference}).then(result=>result.session);
 }
 export function readRevisionSession(sessionId:string,signal?:AbortSignal){
   return request<{session:RevisionSession}>(sessionPath(sessionId),signal).then(result=>result.session);
@@ -68,5 +74,10 @@ export function pauseRevision(session:RevisionSession,signal?:AbortSignal){
 export function submitRevision(session:RevisionSession,exerciseId:string,submissionId:string,selfAssessment:'remembered'|'missed',signal?:AbortSignal){
   return request<SubmissionResult>(sessionPath(session.id)+'/attempts',signal,'POST',{
     submissionId,exerciseId,selfAssessment,expectedRevision:session.revision,
+  });
+}
+export function submitOrderedRevision(session:RevisionSession,exerciseId:string,submissionId:string,orderedStepIds:string[],signal?:AbortSignal){
+  return request<SubmissionResult>(sessionPath(session.id)+'/attempts',signal,'POST',{
+    submissionId,exerciseId,orderedStepIds,expectedRevision:session.revision,
   });
 }

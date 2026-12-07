@@ -1,3 +1,4 @@
+import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { CourseStructureStore, StructureNode } from './course-structure.ts';
@@ -7,8 +8,11 @@ import { ApiError } from './model.ts';
 import type { Notion, NotionBlock, NotionStore } from './notions.ts';
 import {
   makeRevisionSessionStore,
+  isOrderedStepText,
+  orderedStepsLimits,
   type RevisionMaterial,
   type RevisionMaterialBoundary,
+  type RevisionFormatPreference,
   type RevisionSessionStore,
 } from './revision-sessions.ts';
 
@@ -17,6 +21,7 @@ export type RevisionCatalogNotion = {
   name: string;
   sectionId: string;
   sectionName: string;
+  formats: Array<'flashcard' | 'ordered_steps'>;
 };
 
 export type RevisionCatalogCourse = {
@@ -63,6 +68,30 @@ export function revisionCard(notion: Notion) {
   return prompt && prompt.length <= 4000 && answer && answer.length <= 50000 ? { prompt, answer } : null;
 }
 
+/** Accept only a dedicated list whose every item has an explicit, consecutive numeric marker. */
+export function numberedSteps(notion: Notion) {
+  const candidates = notion.blocks.flatMap(block => {
+    if (block.kind !== 'list' || block.items.length < orderedStepsLimits.minimum ||
+      block.items.length > orderedStepsLimits.maximum) return [];
+    const parsed = block.items.map(item => /^\s*(\d{1,2})[.)]\s+([\s\S]*\S)\s*$/u.exec(item));
+    if (parsed.some(match => !match) || parsed.some((match, index) => Number(match![1]) !== index + 1) ||
+      parsed.some(match => !isOrderedStepText(match![2]))) return [];
+    return [parsed.map(match => match![2]!)];
+  });
+  return candidates.length === 1 ? candidates[0]! : null;
+}
+
+function shuffledDifferently<T>(source: readonly T[]) {
+  const shuffled = [...source];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const target = randomInt(index + 1);
+    [shuffled[index], shuffled[target]] = [shuffled[target]!, shuffled[index]!];
+  }
+  if (shuffled.every((value, index) => value === source[index]))
+    [shuffled[0], shuffled[1]] = [shuffled[1]!, shuffled[0]!];
+  return shuffled;
+}
+
 async function locateCourse(stores: MaterialStores, courseId: string) {
   for (const domain of await stores.domains.list()) {
     const course = (await stores.courses.list(domain.id)).find(candidate => candidate.id === courseId);
@@ -73,11 +102,16 @@ async function locateCourse(stores: MaterialStores, courseId: string) {
 
 async function usableNotions(stores: MaterialStores, domainId: string, courseId: string, nodes?: StructureNode[]) {
   const sections = (nodes ?? await stores.structure.list(domainId, courseId)).filter(node => node.kind === 'section');
-  const rows: Array<{ notion: Notion; section: StructureNode; card: { prompt: string; answer: string } }> = [];
+  const rows: Array<{
+    notion: Notion;
+    section: StructureNode;
+    card: { prompt: string; answer: string };
+    orderedSteps: string[] | null;
+  }> = [];
   for (const section of sections) {
     for (const notion of await stores.notions.list(domainId, courseId, section.id)) {
       const card = revisionCard(notion);
-      if (card) rows.push({ notion, section, card });
+      if (card) rows.push({ notion, section, card, orderedSteps: numberedSteps(notion) });
     }
   }
   return rows;
@@ -98,11 +132,12 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             name: course.name,
             domainId: domain.id,
             domainName: domain.name,
-            notions: rows.map(({ notion, section }) => ({
+            notions: rows.map(({ notion, section, orderedSteps }) => ({
               id: notion.id,
               name: notion.title || notion.name,
               sectionId: section.id,
               sectionName: section.name,
+              formats: orderedSteps ? ['flashcard', 'ordered_steps'] : ['flashcard'],
             })),
           });
         }
@@ -110,21 +145,42 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       return result;
     },
 
-    async validateSelection(courseId, notionIds) {
+    async validateSelection(courseId, notionIds, formatPreference: RevisionFormatPreference = 'flashcard') {
       const { domain, course } = await locateCourse(stores, courseId);
       const rows = await usableNotions(stores, domain.id, course.id);
       const selected = notionIds.map(id => rows.find(row => row.notion.id === id));
       if (selected.some(row => !row)) throw missingMaterial();
+      if (formatPreference === 'ordered_steps') {
+        const unavailable = selected.filter(row => !row!.orderedSteps)
+          .map(row => row!.notion.title || row!.notion.name);
+        if (unavailable.length) throw new ApiError(
+          422,
+          'REVISION_FORMAT_UNAVAILABLE',
+          `La mise en ordre n’est pas disponible pour : ${unavailable.join(', ')}. Les éléments doivent être numérotés explicitement de 1 à n. La sélection est conservée.`,
+        );
+      }
       const material: RevisionMaterial = {
         course: { id: course.id, name: course.name },
         notions: selected.map(row => ({ id: row!.notion.id, name: row!.notion.title || row!.notion.name })),
-        exercises: selected.map(row => ({
-          id: row!.notion.id,
-          notionId: row!.notion.id,
-          kind: 'flashcard',
-          prompt: row!.card.prompt,
-          answer: row!.card.answer,
-        })),
+        exercises: selected.map(row => {
+          const useOrdering = formatPreference !== 'flashcard' && row!.orderedSteps !== null;
+          if (!useOrdering) return {
+            id: row!.notion.id,
+            notionId: row!.notion.id,
+            kind: 'flashcard' as const,
+            prompt: row!.card.prompt,
+            answer: row!.card.answer,
+          };
+          const sourceSteps = row!.orderedSteps!.map(text => ({ id: randomUUID(), text }));
+          return {
+            id: randomUUID(),
+            notionId: row!.notion.id,
+            kind: 'ordered_steps' as const,
+            prompt: row!.card.prompt,
+            steps: shuffledDifferently(sourceSteps),
+            correctOrder: sourceSteps.map(step => step.id),
+          };
+        }),
       };
       return material;
     },
