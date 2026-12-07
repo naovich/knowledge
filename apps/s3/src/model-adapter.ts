@@ -33,6 +33,7 @@ export type LearningPlanModelPort = {
 };
 
 export type LearningPlanModelAdapterErrorCode =
+  | 'MODEL_REQUEST_FAILED'
   | 'MODEL_RESPONSE_TYPE'
   | 'MODEL_RESPONSE_TOO_LARGE'
   | 'MODEL_RESPONSE_NOT_JSON';
@@ -173,6 +174,7 @@ export class ModelLearningPlanGenerator implements LearningPlanGeneratorV1 {
   readonly #model: LearningPlanModelPort;
 
   constructor(model: LearningPlanModelPort) {
+    if (typeof model?.generateJson !== 'function') throw new TypeError('An S3 model port must expose generateJson.');
     this.#model = model;
   }
 
@@ -194,7 +196,9 @@ export class ModelLearningPlanGenerator implements LearningPlanGeneratorV1 {
       }),
     });
 
-    const response = await this.#model.generateJson(modelRequest);
+    let response: unknown;
+    try { response = await this.#model.generateJson(modelRequest); }
+    catch { throw new LearningPlanModelAdapterError('MODEL_REQUEST_FAILED'); }
     if (typeof response !== 'string') throw new LearningPlanModelAdapterError('MODEL_RESPONSE_TYPE');
     if (Buffer.byteLength(response, 'utf8') > learningPlanLimitsV1.resultBytes)
       throw new LearningPlanModelAdapterError('MODEL_RESPONSE_TOO_LARGE');

@@ -158,6 +158,21 @@ test('strictly validates model JSON and keeps same-named block IDs scoped to the
   });
 });
 
+test('reports model failures without echoing their details', async () => {
+  const marker = 'synthetic-only private model error';
+  const generator = new ModelLearningPlanGenerator({ generateJson: async () => { throw new Error(marker); } });
+  await assert.rejects(() => generator.generate(request()), (error: unknown) =>
+    error instanceof LearningPlanModelAdapterError && error.code === 'MODEL_REQUEST_FAILED' &&
+    !error.message.includes(marker) && !error.cause);
+});
+
+test('enforces response bytes even when Unicode character count fits', async () => {
+  const value = 'é'.repeat(Math.floor(learningPlanLimitsV1.resultBytes / 2) + 1);
+  const generator = new ModelLearningPlanGenerator(new SyntheticModel(value));
+  await assert.rejects(() => generator.generate(request()), (error: unknown) =>
+    error instanceof LearningPlanModelAdapterError && error.code === 'MODEL_RESPONSE_TOO_LARGE');
+});
+
 test('validates direct adapter input before invoking the injected model', async () => {
   const model = new SyntheticModel(validResult());
   const generator = new ModelLearningPlanGenerator(model);
