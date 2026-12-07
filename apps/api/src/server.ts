@@ -300,8 +300,10 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
 
   const app = Fastify({
     exposeHeadRoutes: false,
-    requestTimeout: 30_000,
-    http: { headersTimeout: 10_000, maxHeaderSize: 8 * 1024 },
+    // Preserve the defaults of the previous Node 24 HTTP server.
+    requestTimeout: 300_000,
+    keepAliveTimeout: 5_000,
+    http: { headersTimeout: 60_000, maxHeaderSize: 16 * 1024 },
     routerOptions: {
       defaultRoute(req, res) { void dispatch(req, res); },
       onBadUrl(_path, req, res) { void dispatch(req, res); },

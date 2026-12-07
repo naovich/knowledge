@@ -39,6 +39,14 @@ de ce lot.
 ne pas casser le test runner et les fixtures existantes. `buildApi()` expose
 l’instance Fastify aux tests de contrat sans ouvrir de port.
 
+Les réponses restent émises par le gestionnaire HTTP historique : les schémas
+de réponse OpenAPI documentent ce comportement, sans validation ni sérialisation
+Fastify à l’exécution. Les tests comparent les routes et réponses observées au
+contrat. Le transport conserve les limites du serveur Node 24 précédent
+(en-têtes : 16 Kio / 60 s ; requête : 300 s ; keep-alive : 5 s). Les erreurs
+rejetées par le parseur HTTP avant que le gestionnaire ne soit appelé peuvent
+être produites directement par le serveur, sans enveloppe JSON Knowledge.
+
 - `GET /api/health` vérifie la disponibilité locale de l’API.
 - `POST /api/sources` accepte exactement un fichier PDF de 25 Mio au plus et
   un contexte texte facultatif de 2 000 caractères. Une réponse 201 signifie
