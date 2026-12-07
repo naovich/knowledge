@@ -20,6 +20,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@knowledge/s3-learning-plan-contract':
+        specifier: workspace:*
+        version: link:../../packages/s3-learning-plan-contract
       fastify:
         specifier: 5.11.3
         version: 5.11.3

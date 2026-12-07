@@ -1,0 +1,398 @@
+import { isProxy } from 'node:util/types';
+
+import {
+  learningPlanContractVersion,
+  learningPlanLimitsV1,
+  LearningPlanValidationError,
+  parseLearningPlanRequestV1,
+  parseLearningPlanResultV1,
+  type LearningPlanRequestV1,
+  type LearningPlanResultV1,
+  type LearningPlanSemanticAnalysisV1,
+  type LearningPlanTargetLevel,
+} from '@knowledge/s3-learning-plan-contract';
+
+export type LearningPlanSelection = {
+  sourceIds: string[];
+  targetLevel: LearningPlanTargetLevel;
+};
+
+export type PersistedPreparedSourceSnapshot = {
+  sourceId: string;
+  preparedVersion: string;
+  fullText: string;
+  blocks: Array<{
+    blockId: string;
+    text: string;
+    fullTextRange: { start: number; end: number; unit: 'character'; format: 'plain' };
+  }>;
+};
+
+/**
+ * This is deliberately narrower than the complete S2 cache. The integration
+ * loader may return it only after the existing S2 cache validation has passed.
+ */
+export type ValidatedS2MockArtifacts = {
+  validated: true;
+  executionMode: 'mock';
+  sourceId: string;
+  preparedVersion: string;
+  summary?: { text: string; sourceBlockIds: string[] };
+  conceptCandidates?: Array<{ label: string; definition?: string; sourceBlockIds: string[] }>;
+};
+
+export type S3LearningPlanTransport = {
+  contextualize(request: LearningPlanRequestV1, signal: AbortSignal): Promise<unknown>;
+};
+
+export type S3LearningPlanBridgeDependencies = {
+  loadSource(sourceId: string): Promise<PersistedPreparedSourceSnapshot | null>;
+  loadMockSemantic(sourceId: string, preparedVersion: string): Promise<ValidatedS2MockArtifacts | null>;
+  transport: S3LearningPlanTransport;
+  timeoutMs: number;
+};
+
+export type MockLearningPlanProposal = {
+  executionMode: 'mock';
+  disclosure: 'S3 mock — not AI';
+  sourceVersions: Array<{ sourceId: string; preparedVersion: string }>;
+  result: LearningPlanResultV1;
+};
+
+export type S3LearningPlanBridgeErrorCode =
+  | 'INVALID_SELECTION'
+  | 'INVALID_PERSISTED_SOURCE'
+  | 'INVALID_MOCK_ARTIFACT'
+  | 'SOURCE_UNAVAILABLE'
+  | 'SOURCE_CHANGED'
+  | 'S3_TIMEOUT'
+  | 'S3_UNAVAILABLE'
+  | 'S3_INVALID_RESPONSE';
+
+export class S3LearningPlanBridgeError extends Error {
+  readonly code: S3LearningPlanBridgeErrorCode;
+  readonly cause?: unknown;
+
+  constructor(code: S3LearningPlanBridgeErrorCode, message: string, cause?: unknown) {
+    super(message);
+    this.name = 'S3LearningPlanBridgeError';
+    this.code = code;
+    this.cause = cause;
+  }
+}
+
+export class S3TransportInvalidResponseError extends Error {}
+export class S3TransportUnavailableError extends Error {}
+
+const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+const versionPattern = /^[a-f0-9]{64}$/u;
+const targetLevels = new Set<LearningPlanTargetLevel>(['beginner', 'intermediate', 'advanced', 'expert']);
+const forbiddenCharacters = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+
+function bridgeError(code: S3LearningPlanBridgeErrorCode, message: string, cause?: unknown): never {
+  throw new S3LearningPlanBridgeError(code, message, cause);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || isProxy(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function dataProperty(record: Record<string, unknown>, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  if (!descriptor || !descriptor.enumerable || !('value' in descriptor))
+    bridgeError('INVALID_SELECTION', 'Selection fields must be ordinary JSON data properties.');
+  return descriptor.value;
+}
+
+function parseSelection(value: unknown): LearningPlanSelection {
+  if (!isPlainRecord(value)) bridgeError('INVALID_SELECTION', 'Expected a plain learning-plan selection.');
+  const keys = Reflect.ownKeys(value);
+  if (keys.some(key => typeof key !== 'string') || keys.length !== 2 ||
+    !keys.includes('sourceIds') || !keys.includes('targetLevel'))
+    bridgeError('INVALID_SELECTION', 'Only sourceIds and targetLevel are accepted from the client.');
+
+  const rawIds = dataProperty(value, 'sourceIds');
+  const targetLevel = dataProperty(value, 'targetLevel');
+  if (!Array.isArray(rawIds) || isProxy(rawIds) || rawIds.length < 1 || rawIds.length > learningPlanLimitsV1.sources)
+    bridgeError('INVALID_SELECTION', `Select between 1 and ${learningPlanLimitsV1.sources} sources.`);
+  if (!targetLevels.has(targetLevel as LearningPlanTargetLevel))
+    bridgeError('INVALID_SELECTION', 'Target level must be beginner, intermediate, advanced or expert.');
+
+  const sourceIds: string[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < rawIds.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(rawIds, String(index));
+    const sourceId = descriptor && descriptor.enumerable && 'value' in descriptor ? descriptor.value : undefined;
+    if (typeof sourceId !== 'string' || !idPattern.test(sourceId))
+      bridgeError('INVALID_SELECTION', `sourceIds[${index}] is not a valid opaque source ID.`);
+    if (seen.has(sourceId)) bridgeError('INVALID_SELECTION', 'Selected source IDs must be unique.');
+    sourceIds.push(sourceId);
+    seen.add(sourceId);
+  }
+  return { sourceIds, targetLevel: targetLevel as LearningPlanTargetLevel };
+}
+
+function contractText(value: unknown, maximum: number): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= maximum && value === value.trim() &&
+    value.isWellFormed() && !forbiddenCharacters.test(value);
+}
+
+function validateSourceSnapshot(snapshot: unknown, selectedSourceId: string): PersistedPreparedSourceSnapshot {
+  if (!isPlainRecord(snapshot) || snapshot.sourceId !== selectedSourceId ||
+    typeof snapshot.preparedVersion !== 'string' || !versionPattern.test(snapshot.preparedVersion) ||
+    typeof snapshot.fullText !== 'string' || !Array.isArray(snapshot.blocks) ||
+    snapshot.blocks.length > learningPlanLimitsV1.blocksPerSource)
+    bridgeError('INVALID_PERSISTED_SOURCE', `Persisted preparation for ${selectedSourceId} is invalid or unversioned.`);
+
+  const blocks: PersistedPreparedSourceSnapshot['blocks'] = [];
+  const seen = new Set<string>();
+  for (const [index, raw] of snapshot.blocks.entries()) {
+    if (!isPlainRecord(raw) || typeof raw.blockId !== 'string' || !idPattern.test(raw.blockId) || seen.has(raw.blockId) ||
+      !contractText(raw.text, learningPlanLimitsV1.sourceBlockText) || !isPlainRecord(raw.fullTextRange))
+      bridgeError('INVALID_PERSISTED_SOURCE', `Persisted block ${index} for ${selectedSourceId} is invalid.`);
+    const range = raw.fullTextRange;
+    if (!Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) ||
+      (range.start as number) < 0 || (range.end as number) <= (range.start as number) ||
+      (range.end as number) > snapshot.fullText.length || range.unit !== 'character' || range.format !== 'plain' ||
+      snapshot.fullText.slice(range.start as number, range.end as number) !== raw.text)
+      bridgeError('INVALID_PERSISTED_SOURCE', `Persisted offsets for ${selectedSourceId}/${raw.blockId} do not match its stored text.`);
+    blocks.push({
+      blockId: raw.blockId,
+      text: raw.text,
+      fullTextRange: {
+        start: range.start as number,
+        end: range.end as number,
+        unit: 'character',
+        format: 'plain',
+      },
+    });
+    seen.add(raw.blockId);
+  }
+  return {
+    sourceId: selectedSourceId,
+    preparedVersion: snapshot.preparedVersion,
+    fullText: snapshot.fullText,
+    blocks,
+  };
+}
+
+function checkedReferences(value: unknown, blockIds: Set<string>, sourceId: string): string[] {
+  if (!Array.isArray(value) || value.length > learningPlanLimitsV1.blockIdsPerReference)
+    bridgeError('INVALID_MOCK_ARTIFACT', `Mock S2 references for ${sourceId} are invalid.`);
+  const references: string[] = [];
+  const seen = new Set<string>();
+  for (const blockId of value) {
+    if (typeof blockId !== 'string' || !blockIds.has(blockId))
+      bridgeError('INVALID_MOCK_ARTIFACT', `Mock S2 references escape the current preparation for ${sourceId}.`);
+    if (!seen.has(blockId)) references.push(blockId);
+    seen.add(blockId);
+  }
+  return references;
+}
+
+function projectMockSemantic(
+  raw: unknown,
+  source: PersistedPreparedSourceSnapshot,
+): LearningPlanSemanticAnalysisV1 | undefined {
+  if (raw === null) return undefined;
+  if (!isPlainRecord(raw) || raw.validated !== true || raw.executionMode !== 'mock' ||
+    raw.sourceId !== source.sourceId || raw.preparedVersion !== source.preparedVersion)
+    bridgeError('INVALID_MOCK_ARTIFACT', `Only validated mock S2 artifacts for the current ${source.sourceId} preparation may be reused.`);
+
+  const blockIds = new Set(source.blocks.map(block => block.blockId));
+  const semantic: LearningPlanSemanticAnalysisV1 = {};
+  if (raw.summary !== undefined) {
+    if (!isPlainRecord(raw.summary)) bridgeError('INVALID_MOCK_ARTIFACT', `Mock S2 summary for ${source.sourceId} is invalid.`);
+    const references = checkedReferences(raw.summary.sourceBlockIds, blockIds, source.sourceId);
+    if (references.length && contractText(raw.summary.text, learningPlanLimitsV1.semanticText))
+      semantic.summary = { text: raw.summary.text, sourceBlockIds: references };
+  }
+  if (raw.conceptCandidates !== undefined) {
+    if (!Array.isArray(raw.conceptCandidates) || raw.conceptCandidates.length > learningPlanLimitsV1.semanticItemsPerSource)
+      bridgeError('INVALID_MOCK_ARTIFACT', `Mock S2 concepts for ${source.sourceId} are invalid.`);
+    const candidates: NonNullable<LearningPlanSemanticAnalysisV1['conceptCandidates']> = [];
+    for (const item of raw.conceptCandidates) {
+      if (!isPlainRecord(item) || !contractText(item.label, learningPlanLimitsV1.title) ||
+        (item.definition !== undefined && !contractText(item.definition, learningPlanLimitsV1.semanticText)))
+        bridgeError('INVALID_MOCK_ARTIFACT', `Mock S2 concept for ${source.sourceId} is invalid.`);
+      const references = checkedReferences(item.sourceBlockIds, blockIds, source.sourceId);
+      if (references.length) candidates.push({
+        label: item.label,
+        ...(typeof item.definition === 'string' ? { definition: item.definition } : {}),
+        sourceBlockIds: references,
+      });
+    }
+    if (candidates.length) semantic.conceptCandidates = candidates;
+  }
+  return Object.keys(semantic).length ? semantic : undefined;
+}
+
+async function withTimeout<T>(timeoutMs: number, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error('S3 timeout'));
+  }, timeoutMs);
+  const timeout = new Promise<never>((_resolve, reject) => {
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true });
+  });
+  try {
+    return await Promise.race([action(controller.signal), timeout]);
+  } catch (error) {
+    if (timedOut) bridgeError('S3_TIMEOUT', 'The configured S3 mock did not answer before the timeout.', error);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function makeS3LearningPlanBridge(dependencies: S3LearningPlanBridgeDependencies) {
+  if (!Number.isSafeInteger(dependencies.timeoutMs) || dependencies.timeoutMs < 1 || dependencies.timeoutMs > 120_000)
+    throw new Error('S3 bridge timeout must be between 1 and 120000 milliseconds.');
+
+  return {
+    async generate(selectionValue: unknown): Promise<MockLearningPlanProposal> {
+      const selection = parseSelection(selectionValue);
+      const sources: PersistedPreparedSourceSnapshot[] = [];
+      for (const sourceId of selection.sourceIds) {
+        let loaded: PersistedPreparedSourceSnapshot | null;
+        try { loaded = await dependencies.loadSource(sourceId); }
+        catch (error) { bridgeError('SOURCE_UNAVAILABLE', `Selected source ${sourceId} could not be loaded.`, error); }
+        if (!loaded) bridgeError('SOURCE_UNAVAILABLE', `Selected source ${sourceId} is no longer available.`);
+        sources.push(validateSourceSnapshot(loaded, sourceId));
+      }
+
+      const requestSources: LearningPlanRequestV1['sources'] = [];
+      for (const source of sources) {
+        let artifact: ValidatedS2MockArtifacts | null;
+        try { artifact = await dependencies.loadMockSemantic(source.sourceId, source.preparedVersion); }
+        catch (error) { bridgeError('INVALID_MOCK_ARTIFACT', `Mock S2 artifacts for ${source.sourceId} could not be validated.`, error); }
+        const semanticAnalysis = projectMockSemantic(artifact, source);
+        requestSources.push({
+          sourceId: source.sourceId,
+          blocks: source.blocks.map(({ blockId, text }) => ({ blockId, text })),
+          ...(semanticAnalysis ? { semanticAnalysis } : {}),
+        });
+      }
+
+      let authoritativeRequest: LearningPlanRequestV1;
+      try {
+        authoritativeRequest = parseLearningPlanRequestV1({
+          contractVersion: learningPlanContractVersion,
+          task: 'learning_plan',
+          targetLevel: selection.targetLevel,
+          sources: requestSources,
+        });
+      } catch (error) {
+        bridgeError('INVALID_PERSISTED_SOURCE', 'Persisted selected context exceeds or violates the S3 v1 contract.', error);
+      }
+
+      let payload: unknown;
+      try {
+        const transportRequest = parseLearningPlanRequestV1(authoritativeRequest);
+        payload = await withTimeout(dependencies.timeoutMs, signal => dependencies.transport.contextualize(transportRequest, signal));
+      } catch (error) {
+        if (error instanceof S3LearningPlanBridgeError) throw error;
+        if (error instanceof S3TransportInvalidResponseError)
+          bridgeError('S3_INVALID_RESPONSE', 'The configured S3 mock returned an unreadable response.', error);
+        bridgeError('S3_UNAVAILABLE', 'The configured S3 mock is unavailable.', error);
+      }
+
+      let result: LearningPlanResultV1;
+      try { result = parseLearningPlanResultV1(payload, authoritativeRequest); }
+      catch (error) {
+        if (error instanceof LearningPlanValidationError)
+          bridgeError('S3_INVALID_RESPONSE', 'The S3 mock response failed v1 target-level, provenance or bounds validation.', error);
+        throw error;
+      }
+
+      for (const submitted of sources) {
+        let current: PersistedPreparedSourceSnapshot | null;
+        try { current = await dependencies.loadSource(submitted.sourceId); }
+        catch (error) { bridgeError('SOURCE_CHANGED', `Source ${submitted.sourceId} could not be rechecked after S3 returned.`, error); }
+        if (!current) bridgeError('SOURCE_CHANGED', `Source ${submitted.sourceId} was removed while S3 was running.`);
+        const checked = validateSourceSnapshot(current, submitted.sourceId);
+        if (checked.preparedVersion !== submitted.preparedVersion)
+          bridgeError('SOURCE_CHANGED', `Source ${submitted.sourceId} changed while S3 was running; retry with the current preparation.`);
+      }
+
+      return {
+        executionMode: 'mock',
+        disclosure: 'S3 mock — not AI',
+        sourceVersions: sources.map(({ sourceId, preparedVersion }) => ({ sourceId, preparedVersion })),
+        result,
+      };
+    },
+  };
+}
+
+async function boundedResponseJson(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new S3TransportInvalidResponseError('S3 response has no body.');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > learningPlanLimitsV1.resultBytes) {
+        await reader.cancel();
+        throw new S3TransportInvalidResponseError('S3 response exceeds the v1 result bound.');
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  try {
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
+  } catch (error) {
+    if (error instanceof S3TransportInvalidResponseError) throw error;
+    throw new S3TransportInvalidResponseError('S3 response is not valid UTF-8 JSON.');
+  }
+}
+
+export function makeLoopbackS3LearningPlanTransport(options: {
+  port: number;
+  fetch?: typeof globalThis.fetch;
+}): S3LearningPlanTransport {
+  if (!Number.isSafeInteger(options.port) || options.port < 1 || options.port > 65_535)
+    throw new Error('A configured loopback S3 port is required.');
+  const fetchImplementation = options.fetch ?? globalThis.fetch;
+  return {
+    async contextualize(request, signal) {
+      let response: Response;
+      try {
+        response = await fetchImplementation(`http://127.0.0.1:${options.port}/learning/contextualize`, {
+          method: 'POST',
+          redirect: 'error',
+          signal,
+          headers: {
+            accept: 'application/json',
+            'content-type': 'application/json',
+            'x-execution-mode': 'mock',
+          },
+          body: JSON.stringify(request),
+        });
+      } catch (error) {
+        throw new S3TransportUnavailableError('Loopback S3 request failed.', { cause: error });
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new S3TransportUnavailableError(`Loopback S3 returned HTTP ${response.status}.`);
+      }
+      if (response.headers.get('x-knowledge-s3-mode') !== 'mock') {
+        await response.body?.cancel();
+        throw new S3TransportInvalidResponseError('The loopback service did not identify its result as S3 mock.');
+      }
+      return boundedResponseJson(response);
+    },
+  };
+}
