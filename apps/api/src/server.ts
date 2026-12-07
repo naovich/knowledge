@@ -16,6 +16,7 @@ import { handleTagRequest, makeTagStore } from './tags.ts';
 import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
+import type { S2ExecutionMode } from './s2.ts';
 
 const headerSlack = 64 * 1024;
 const defaultPdfSize = 25 * 1024 * 1024;
@@ -142,12 +143,13 @@ export type ApiConfig = {
   s1TimeoutMs?: number;
   s2Port?: number;
   s2TimeoutMs?: number;
+  s2Mode?: S2ExecutionMode;
 };
 
 export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const store = await makeSourceStore(config.dataDir);
   const semanticAnalysis = await makeSemanticAnalysisStore(config.dataDir, store, {
-    port: config.s2Port, timeoutMs: config.s2TimeoutMs,
+    port: config.s2Port, timeoutMs: config.s2TimeoutMs, mode: config.s2Mode,
   });
   const domains = await makeDomainStore(config.dataDir);
   const courses = await makeCourseStore(config.dataDir, domains.get);

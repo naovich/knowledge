@@ -23,12 +23,13 @@ export type Source={
   error?:string|{message:string};
 };
 export type S2Citation={blockId:string;page?:number};
-type S2State={enabled:boolean;simulated:boolean;canGenerate:boolean;reason:'disabled'|'not_prepared'|'too_large'|null};
+export type S2ExecutionMode='mock'|'llm'|'off';
+type S2State={enabled:boolean;mode:S2ExecutionMode;simulated:boolean;canGenerate:boolean;reason:'disabled'|'not_prepared'|'too_large'|null};
 export type SummaryState=S2State&{summary:null|{
-  status:'ready'|'partial'|'empty';text:string;citations:S2Citation[];warnings:string[];generatedAt:string;
+  status:'ready'|'partial'|'empty';text:string;citations:S2Citation[];warnings:string[];generatedAt:string;executionMode:Exclude<S2ExecutionMode,'off'>;
 }};
 export type ConceptState=S2State&{analysis:null|{
-  status:'ready'|'partial'|'empty';warnings:string[];generatedAt:string;
+  status:'ready'|'partial'|'empty';warnings:string[];generatedAt:string;executionMode:Exclude<S2ExecutionMode,'off'>;
   candidates:Array<{title:string;description?:string;citations:S2Citation[]}>;
 }};
 
@@ -114,14 +115,17 @@ export function prepareSource(id:string,signal?:AbortSignal){
 export function readSummary(id:string,signal:AbortSignal){
   return request<SummaryState>(semanticPath(id,'summary'),{signal});
 }
-export function generateSummary(id:string,signal:AbortSignal){
-  return request<SummaryState>(semanticPath(id,'summary'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:'{}'});
+function s2GenerationBody(authorizePreparedTextTransmission:boolean){
+  return JSON.stringify(authorizePreparedTextTransmission?{authorizePreparedTextTransmission:true}:{});
+}
+export function generateSummary(id:string,authorizePreparedTextTransmission:boolean,signal:AbortSignal){
+  return request<SummaryState>(semanticPath(id,'summary'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:s2GenerationBody(authorizePreparedTextTransmission)});
 }
 export function readConceptCandidates(id:string,signal:AbortSignal){
   return request<ConceptState>(semanticPath(id,'concept-candidates'),{signal});
 }
-export function generateConceptCandidates(id:string,signal:AbortSignal){
-  return request<ConceptState>(semanticPath(id,'concept-candidates'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:'{}'});
+export function generateConceptCandidates(id:string,authorizePreparedTextTransmission:boolean,signal:AbortSignal){
+  return request<ConceptState>(semanticPath(id,'concept-candidates'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:s2GenerationBody(authorizePreparedTextTransmission)});
 }
 export function errorMessage(error:unknown){
   return error instanceof ApiError?error.message:'Une erreur inattendue s’est produite. Réessaie dans un instant.';

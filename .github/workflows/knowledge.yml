@@ -23,3 +23,7 @@ jobs:
       - run: pnpm test
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:acceptance
+      - run: pnpm test:acceptance
+        env:
+          KNOWLEDGE_TEST_S2_MODE: llm
+          KNOWLEDGE_ACCEPTANCE_S2_ONLY: '1'

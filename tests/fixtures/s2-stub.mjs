@@ -1,11 +1,12 @@
 import {createServer} from 'node:http';
 
 /** Synthetic S2 fixture. It never proxies requests or contacts a model provider. */
-export function makeS2Stub(){
+export function makeS2Stub({executionMode='mock'}={}){
+  if(!['mock','llm'].includes(executionMode))throw Error('Invalid synthetic S2 execution mode.');
   let summaryAttempts=0;
   return createServer(async(req,res)=>{
     const send=(status,body)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(body));
-    if(req.method!=='POST'||req.url!=='/v1/semantic/analyze'||req.headers['x-execution-mode']!=='mock')
+    if(req.method!=='POST'||req.url!=='/v1/semantic/analyze'||req.headers['x-execution-mode']!==executionMode)
       return send(422,{error:'unexpected S2 fixture contract'});
     try{
       const chunks=[];let size=0;

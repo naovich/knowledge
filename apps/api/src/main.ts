@@ -12,15 +12,24 @@ function port(name: string, fallback: number) {
   return value;
 }
 
+function s2Mode() {
+  const value = process.env.KNOWLEDGE_S2_MODE ?? 'mock';
+  if (!['mock', 'llm', 'off'].includes(value))
+    throw new Error('KNOWLEDGE_S2_MODE doit valoir mock, llm ou off.');
+  return value as 'mock' | 'llm' | 'off';
+}
+
 const dataDir = process.env.KNOWLEDGE_DATA_DIR
   ? resolve(process.env.KNOWLEDGE_DATA_DIR)
   : fileURLToPath(new URL('../../../.knowledge-data', import.meta.url));
 const portNumber = port('KNOWLEDGE_API_PORT', 4320);
 const s1Port = port('KNOWLEDGE_S1_PORT', 4331);
-const s2Port = port('KNOWLEDGE_S2_PORT', 4332);
+const mode = s2Mode();
+const s2Port = mode === 'off' ? undefined : port('KNOWLEDGE_S2_PORT', 4332);
 const webPort = port('KNOWLEDGE_WEB_PORT', 5173);
-if (new Set([portNumber, s1Port, s2Port, webPort]).size !== 4) throw new Error('Choisis des ports API, S1, S2 et web différents.');
-const server = await makeApi({ dataDir, s1Port, s2Port, webPort });
+const configuredPorts = [portNumber, s1Port, webPort, ...(s2Port === undefined ? [] : [s2Port])];
+if (new Set(configuredPorts).size !== configuredPorts.length) throw new Error('Choisis des ports API, S1, S2 et web différents.');
+const server = await makeApi({ dataDir, s1Port, s2Port, s2Mode: mode, webPort });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });

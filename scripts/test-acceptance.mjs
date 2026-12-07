@@ -13,6 +13,8 @@ const require=createRequire(pathToFileURL(join(project,'apps/web/package.json'))
 const {createServer:createVite}=await import(pathToFileURL(require.resolve('vite')).href);
 const host='127.0.0.1';
 const mode=process.env.KNOWLEDGE_ACCEPTANCE_MODE??'edge';
+const s2Mode=process.env.KNOWLEDGE_TEST_S2_MODE??'mock';
+if(!['mock','llm'].includes(s2Mode))throw Error('Use mock or llm fixture mode.');
 if(!['edge','native'].includes(mode))throw Error('Use edge or native acceptance mode.');
 const port=(raw,fallback)=>{
  const value=raw===undefined?fallback:Number(raw);
@@ -37,9 +39,9 @@ try{
  let s1Port=port(process.env.KNOWLEDGE_TEST_S1_PORT,mode==='native'?4331:0);
  if(mode==='edge'){stub=makeS1Stub();s1Port=await listen(stub,s1Port);}
  else if(!s1Port)throw Error('Native mode needs the port of an existing local S1 server.');
- s2=makeS2Stub();
+ s2=makeS2Stub({executionMode:s2Mode});
  const s2Port=await listen(s2,0);
- const opts={dataDir:temp,s1Port,s2Port,webPort:0};
+ const opts={dataDir:temp,s1Port,s2Port,s2Mode,webPort:0};
  api=await makeApi(opts);
  const apiPort=await listen(api,port(process.env.KNOWLEDGE_TEST_API_PORT,0));
  web=await createVite({
@@ -52,8 +54,9 @@ try{
  const webPort=web.httpServer.address().port;
  opts.webPort=webPort;
  const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode};
- const scenarios=['tests/acceptance.mjs','tests/s2-semantic.mjs'];
- if(process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs');
+ const scenarios=process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY==='1'
+   ? ['tests/s2-semantic.mjs'] : ['tests/acceptance.mjs','tests/s2-semantic.mjs'];
+ if(process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY!=='1'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs');
  for(const scenario of scenarios){
    runner=spawn(process.execPath,[join(project,scenario)],{cwd:project,stdio:'inherit',env});
    const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});

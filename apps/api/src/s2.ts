@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Prepared } from './model.ts';
 
 export type S2Citation = { blockId: string; page?: number };
+export type S2ExecutionMode = 'mock' | 'llm' | 'off';
 export type S2Input = {
   fingerprint: string;
   document: {
@@ -71,13 +72,13 @@ async function responseJson(response: Response): Promise<unknown> {
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size))) as unknown;
 }
 
-export async function analyzeWithS2(port: number, body: string, signal: AbortSignal): Promise<unknown> {
+export async function analyzeWithS2(port: number, mode: Exclude<S2ExecutionMode, 'off'>, body: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch('http://127.0.0.1:' + port + '/v1/semantic/analyze', {
     method: 'POST', redirect: 'error', signal, body,
     headers: {
       accept: 'application/json',
       'content-type': 'application/json',
-      'x-execution-mode': 'mock',
+      'x-execution-mode': mode,
     },
   });
   if (!response.ok) {

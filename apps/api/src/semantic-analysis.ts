@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { ApiError } from './model.ts';
 import {
   analyzeWithS2, maxS2RequestBytes, maxS2ResponseBytes, projectS2Input,
-  type S2Citation, type S2Input,
+  type S2Citation, type S2ExecutionMode, type S2Input,
 } from './s2.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
 
@@ -17,6 +17,7 @@ export type SourceSummary = {
   citations: S2Citation[];
   warnings: string[];
   generatedAt: string;
+  executionMode: Exclude<S2ExecutionMode, 'off'>;
 };
 export type ConceptCandidate = {
   title: string;
@@ -28,10 +29,12 @@ export type ConceptAnalysis = {
   candidates: ConceptCandidate[];
   warnings: string[];
   generatedAt: string;
+  executionMode: Exclude<S2ExecutionMode, 'off'>;
 };
 type Cache = {
-  schemaVersion: 1;
+  schemaVersion: 2;
   fingerprint: string;
+  executionMode: Exclude<S2ExecutionMode, 'off'>;
   summary?: SourceSummary;
   concepts?: ConceptAnalysis;
 };
@@ -69,11 +72,11 @@ function sourceBlockReferences(value: unknown, input: S2Input) {
   return references(value.map(blockId => ({ blockId })), input);
 }
 
-function summaryFrom(payload: unknown, input: S2Input): SourceSummary {
+function summaryFrom(payload: unknown, input: S2Input, executionMode: Exclude<S2ExecutionMode, 'off'>): SourceSummary {
   if (!record(payload) || payload.documentId !== input.document.documentId) throw failed();
   const value = payload.summary;
   if (value === undefined) return {
-    status: 'empty', text: '', citations: [], warnings: input.partial ? [partialInput] : [], generatedAt: new Date().toISOString(),
+    status: 'empty', text: '', citations: [], warnings: input.partial ? [partialInput] : [], generatedAt: new Date().toISOString(), executionMode,
   };
   if (!record(value)) throw failed();
   const text = clean(value.text, 240_000);
@@ -82,11 +85,11 @@ function summaryFrom(payload: unknown, input: S2Input): SourceSummary {
   const warnings = [...(input.partial ? [partialInput] : []), ...(refs.invalid ? [invalidRefs] : [])];
   return {
     status: !text ? 'empty' : warnings.length ? 'partial' : 'ready',
-    text: text ?? '', citations: refs.citations, warnings, generatedAt: new Date().toISOString(),
+    text: text ?? '', citations: refs.citations, warnings, generatedAt: new Date().toISOString(), executionMode,
   };
 }
 
-function conceptsFrom(payload: unknown, input: S2Input): ConceptAnalysis {
+function conceptsFrom(payload: unknown, input: S2Input, executionMode: Exclude<S2ExecutionMode, 'off'>): ConceptAnalysis {
   if (!record(payload) || payload.documentId !== input.document.documentId ||
     (payload.conceptCandidates !== undefined && !Array.isArray(payload.conceptCandidates))) throw failed();
   const candidates: ConceptCandidate[] = [];
@@ -105,24 +108,24 @@ function conceptsFrom(payload: unknown, input: S2Input): ConceptAnalysis {
   }
   return {
     status: !candidates.length ? 'empty' : warnings.size ? 'partial' : 'ready',
-    candidates, warnings: [...warnings], generatedAt: new Date().toISOString(),
+    candidates, warnings: [...warnings], generatedAt: new Date().toISOString(), executionMode,
   };
 }
 
-function validateSummary(value: unknown, input: S2Input): SourceSummary | undefined {
+function validateSummary(value: unknown, input: S2Input, executionMode: Exclude<S2ExecutionMode, 'off'>): SourceSummary | undefined {
   if (!record(value) || !['ready', 'partial', 'empty'].includes(String(value.status)) ||
     typeof value.text !== 'string' || !Array.isArray(value.citations) || !Array.isArray(value.warnings) ||
     value.warnings.some(item => typeof item !== 'string') || typeof value.generatedAt !== 'string' ||
-    !Number.isFinite(Date.parse(value.generatedAt))) return undefined;
+    !Number.isFinite(Date.parse(value.generatedAt)) || value.executionMode !== executionMode) return undefined;
   const refs = references(value.citations, input);
   if (refs.invalid || (value.status === 'empty') !== !value.text) return undefined;
-  return { status: value.status as ResultStatus, text: value.text, citations: refs.citations, warnings: value.warnings, generatedAt: value.generatedAt };
+  return { status: value.status as ResultStatus, text: value.text, citations: refs.citations, warnings: value.warnings, generatedAt: value.generatedAt, executionMode };
 }
 
-function validateConcepts(value: unknown, input: S2Input): ConceptAnalysis | undefined {
+function validateConcepts(value: unknown, input: S2Input, executionMode: Exclude<S2ExecutionMode, 'off'>): ConceptAnalysis | undefined {
   if (!record(value) || !['ready', 'partial', 'empty'].includes(String(value.status)) || !Array.isArray(value.candidates) ||
     value.candidates.length > 100 || !Array.isArray(value.warnings) || value.warnings.some(item => typeof item !== 'string') ||
-    typeof value.generatedAt !== 'string' || !Number.isFinite(Date.parse(value.generatedAt))) return undefined;
+    typeof value.generatedAt !== 'string' || !Number.isFinite(Date.parse(value.generatedAt)) || value.executionMode !== executionMode) return undefined;
   const candidates: ConceptCandidate[] = [];
   for (const raw of value.candidates) {
     if (!record(raw) || typeof raw.title !== 'string' || (raw.description !== undefined && typeof raw.description !== 'string')) return undefined;
@@ -131,21 +134,27 @@ function validateConcepts(value: unknown, input: S2Input): ConceptAnalysis | und
     candidates.push({ title: raw.title, ...(typeof raw.description === 'string' ? { description: raw.description } : {}), citations: refs.citations });
   }
   if ((value.status === 'empty') !== !candidates.length) return undefined;
-  return { status: value.status as ResultStatus, candidates, warnings: value.warnings, generatedAt: value.generatedAt };
+  return { status: value.status as ResultStatus, candidates, warnings: value.warnings, generatedAt: value.generatedAt, executionMode };
 }
 
-export async function makeSemanticAnalysisStore(dataDir: string, sources: SourceStore, options: { port?: number; timeoutMs?: number } = {}) {
+export async function makeSemanticAnalysisStore(dataDir: string, sources: SourceStore, options: { port?: number; timeoutMs?: number; mode?: S2ExecutionMode } = {}) {
   const root = await realpath(dataDir);
-  const dir = join(root, 'semantic-analysis');
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  const info = await lstat(dir);
-  if (!info.isDirectory() || (info.mode & 0o077) !== 0 || (process.getuid && info.uid !== process.getuid()))
-    throw new Error('Choisis un dossier privé pour les résultats S2.');
+  const cacheRoot = join(root, 'semantic-analysis');
+  const mode: S2ExecutionMode = options.mode ?? (options.port === undefined ? 'off' : 'mock');
+  if (!['mock', 'llm', 'off'].includes(mode)) throw new Error('Mode S2 invalide.');
+  for (const dir of [cacheRoot, join(cacheRoot, 'mock'), join(cacheRoot, 'llm')]) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const info = await lstat(dir);
+    if (!info.isDirectory() || (info.mode & 0o077) !== 0 || (process.getuid && info.uid !== process.getuid()))
+      throw new Error('Choisis un dossier privé pour les résultats S2.');
+  }
   if (options.port !== undefined && (!Number.isSafeInteger(options.port) || options.port < 1 || options.port > 65535))
     throw new Error('Port S2 invalide.');
-  const enabled = options.port !== undefined;
+  if (mode !== 'off' && options.port === undefined) throw new Error('Le port S2 est requis en mode ' + mode + '.');
+  const enabled = mode !== 'off';
+  const executionMode = enabled ? mode : null;
   const jobs = new Set<string>();
-  const cachePath = (id: string) => join(dir, id + '.json');
+  const cachePath = (id: string) => join(cacheRoot, mode, id + '.json');
 
   async function sourceInput(id: string) {
     if (!sourceIdPattern.test(id)) throw new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source n’existe pas.');
@@ -153,31 +162,37 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
   }
 
   async function load(id: string, input: S2Input | null): Promise<Cache | null> {
-    if (!input) return null;
-    try {
-      const file = await open(cachePath(id), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    if (!enabled || !input) return null;
+    const paths = [cachePath(id), ...(mode === 'mock' ? [join(cacheRoot, id + '.json')] : [])];
+    for (const path of paths) try {
+      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
         const stat = await file.stat();
         if (!stat.isFile() || stat.size > maxS2ResponseBytes || (stat.mode & 0o077) !== 0 ||
           (process.getuid && stat.uid !== process.getuid())) return null;
         const value: unknown = JSON.parse(await file.readFile('utf8'));
-        if (!record(value) || value.schemaVersion !== 1 || value.fingerprint !== input.fingerprint) return null;
-        const summary = value.summary === undefined ? undefined : validateSummary(value.summary, input);
-        const concepts = value.concepts === undefined ? undefined : validateConcepts(value.concepts, input);
+        if (!record(value) || value.fingerprint !== input.fingerprint) continue;
+        const legacyMock = mode === 'mock' && path !== cachePath(id) && value.schemaVersion === 1;
+        if (!legacyMock && (value.schemaVersion !== 2 || value.executionMode !== executionMode)) continue;
+        const summaryValue = legacyMock && record(value.summary) ? { ...value.summary, executionMode: 'mock' } : value.summary;
+        const conceptsValue = legacyMock && record(value.concepts) ? { ...value.concepts, executionMode: 'mock' } : value.concepts;
+        const summary = summaryValue === undefined ? undefined : validateSummary(summaryValue, input, executionMode!);
+        const concepts = conceptsValue === undefined ? undefined : validateConcepts(conceptsValue, input, executionMode!);
         if ((value.summary !== undefined && !summary) || (value.concepts !== undefined && !concepts)) return null;
-        return { schemaVersion: 1, fingerprint: input.fingerprint, ...(summary ? { summary } : {}), ...(concepts ? { concepts } : {}) };
+        return { schemaVersion: 2, fingerprint: input.fingerprint, executionMode: executionMode!, ...(summary ? { summary } : {}), ...(concepts ? { concepts } : {}) };
       } finally {
         await file.close();
       }
     } catch {
-      return null;
+      continue;
     }
+    return null;
   }
 
   async function save(id: string, cache: Cache) {
     const body = JSON.stringify(cache);
     if (Buffer.byteLength(body) > maxS2ResponseBytes) throw failed();
-    const temp = join(dir, '.analysis-' + randomUUID());
+    const temp = join(cacheRoot, mode, '.analysis-' + randomUUID());
     try {
       const file = await open(temp, 'wx', 0o600);
       try { await file.writeFile(body); await file.sync(); } finally { await file.close(); }
@@ -206,13 +221,20 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
     }
     const cache = await load(id, input);
     return capability === 'summary'
-      ? { enabled, simulated: enabled, canGenerate: reason === null, reason, summary: cache?.summary ?? null }
-      : { enabled, simulated: enabled, canGenerate: reason === null, reason, analysis: cache?.concepts ?? null };
+      ? { enabled, mode, simulated: mode === 'mock', canGenerate: reason === null, reason, summary: cache?.summary ?? null }
+      : { enabled, mode, simulated: mode === 'mock', canGenerate: reason === null, reason, analysis: cache?.concepts ?? null };
   }
 
   async function generate(id: string, capability: Capability, body: unknown) {
-    if (!record(body) || Object.keys(body).length) throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Cette analyse S2 n’accepte aucune option.');
+    if (!record(body)) throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Les options S2 sont invalides.');
     if (!enabled) throw new ApiError(503, 'S2_DISABLED', 'L’analyse S2 est désactivée sur ce pilote.');
+    const keys = Object.keys(body);
+    if (mode === 'llm') {
+      if (keys.length !== 1 || keys[0] !== 'authorizePreparedTextTransmission' || body.authorizePreparedTextTransmission !== true)
+        throw new ApiError(400, 'S2_TRANSMISSION_NOT_AUTHORIZED', 'Autorise explicitement l’envoi du texte préparé au fournisseur configuré dans S2.');
+    } else if (keys.length) {
+      throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Le mode S2 est configuré exclusivement par le serveur.');
+    }
     if (jobs.has(id)) throw new ApiError(409, 'S2_IN_PROGRESS', 'Une analyse S2 de cette source est déjà en cours.');
     if (jobs.size >= 2) throw new ApiError(503, 'S2_BUSY', 'Deux analyses S2 sont déjà en cours. Tu peux réessayer.');
     jobs.add(id);
@@ -222,18 +244,18 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
       const signal = AbortSignal.timeout(options.timeoutMs ?? 60_000);
       const requestBody = request(input, capability);
       let payload: unknown;
-      try { payload = await analyzeWithS2(options.port!, requestBody, signal); }
+      try { payload = await analyzeWithS2(options.port!, executionMode!, requestBody, signal); }
       catch {
         if (signal.aborted) throw new ApiError(504, 'S2_TIMEOUT', 'S2 n’a pas répondu à temps. Les derniers résultats sont conservés.');
         throw failed();
       }
-      const result = capability === 'summary' ? summaryFrom(payload, input) : conceptsFrom(payload, input);
+      const result = capability === 'summary' ? summaryFrom(payload, input, executionMode!) : conceptsFrom(payload, input, executionMode!);
       const latest = await sourceInput(id);
       if (latest?.fingerprint !== input.fingerprint)
         throw new ApiError(409, 'S2_PREPARATION_CHANGED', 'La préparation S1 a changé. Relance l’analyse sur la nouvelle version.');
       const previous = await load(id, input);
       const cache: Cache = {
-        schemaVersion: 1, fingerprint: input.fingerprint,
+        schemaVersion: 2, fingerprint: input.fingerprint, executionMode: executionMode!,
         ...(previous?.summary ? { summary: previous.summary } : {}),
         ...(previous?.concepts ? { concepts: previous.concepts } : {}),
         ...(capability === 'summary' ? { summary: result as SourceSummary } : { concepts: result as ConceptAnalysis }),

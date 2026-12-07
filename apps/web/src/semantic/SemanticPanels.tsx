@@ -9,7 +9,7 @@ import './semantic.css';
 type Load<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
 
 function reason(value:'disabled'|'not_prepared'|'too_large'|null){
-  if(value==='disabled')return 'L’analyse S2 simulée est désactivée sur ce pilote.';
+  if(value==='disabled')return 'L’analyse S2 est désactivée par la configuration serveur.';
   if(value==='too_large')return 'Le texte préparé dépasse la taille que S2 peut analyser en une fois.';
   return 'Prépare d’abord une source avec des blocs de texte citables.';
 }
@@ -52,7 +52,7 @@ function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
     if(busy||!active?.canGenerate)return;
     const controller=new AbortController();running.current=controller;setActionError('');setBusy(true);
     try{
-      const value=await generateSummary(id,controller.signal);
+      const value=await generateSummary(id,active.mode==='llm',controller.signal);
       if(running.current===controller&&!controller.signal.aborted)setLoaded({state:'ready',value});
     }catch(error){if(running.current===controller&&!controller.signal.aborted)setActionError(errorMessage(error));}
     finally{if(running.current===controller){running.current=null;setBusy(false);}}
@@ -61,13 +61,15 @@ function SummaryPanel({id,prepared}:{id:string;prepared:PreparedDocument}){
     <p className="assist-note">Synthèse agnostique : aucun cours ni aucune notion de la bibliothèque n’est créé.</p>
     {loaded.state==='loading'&&<p role="status">Chargement du dernier résumé…</p>}
     {loaded.state==='error'&&<div className="notice notice-error" role="alert"><p>{loaded.message}</p><button className="secondary" type="button" onClick={retry}>Réessayer</button></div>}
-    {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>Réessayer l’analyse</button></div>}
+    {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>{active?.mode==='llm'?'Autoriser l’envoi et réessayer':'Réessayer l’analyse'}</button></div>}
     {active&&!active.canGenerate&&<p className="notice">{reason(active.reason)}</p>}
+    {active?.mode==='llm'&&active.canGenerate&&<TransmissionNotice/>}
     {active?.canGenerate&&<button className="secondary" type="button" disabled={busy} onClick={()=>void generate()}>
-      {busy?'Résumé en cours…':active.summary?'Regénérer le résumé':'Générer le résumé'}
+      {busy?'Résumé en cours…':active.mode==='llm'?(active.summary?'Autoriser l’envoi et regénérer':'Autoriser l’envoi et générer le résumé'):(active.summary?'Regénérer le résumé':'Générer le résumé')}
     </button>}
     {active?.simulated&&<p className="assist-note">S2 simulé explicitement ; aucun service externe n’est appelé.</p>}
     {active?.summary&&<ResultNotice status={active.summary.status} empty="S2 n’a retourné aucun résumé exploitable.">
+      <ResultProvenance mode={active.summary.executionMode}/>
       {active.summary.text&&<p className="summary-text">{active.summary.text}</p>}
       <Citations citations={active.summary.citations} blocks={blocks} sourceId={id}/>
       <Warnings values={active.summary.warnings}/>
@@ -87,7 +89,7 @@ function ConceptPanel({source,prepared}:{source:Source;prepared:PreparedDocument
     if(busy||!active?.canGenerate)return;
     const controller=new AbortController();running.current=controller;setActionError('');setBusy(true);
     try{
-      const value=await generateConceptCandidates(source.id,controller.signal);
+      const value=await generateConceptCandidates(source.id,active.mode==='llm',controller.signal);
       if(running.current===controller&&!controller.signal.aborted)setLoaded({state:'ready',value});
     }
     catch(error){if(running.current===controller&&!controller.signal.aborted)setActionError(errorMessage(error));}
@@ -97,13 +99,15 @@ function ConceptPanel({source,prepared}:{source:Source;prepared:PreparedDocument
     <p className="assist-note">Propositions issues uniquement de S2. S3 n’a pas encore évalué leur importance ni leur proximité avec les connaissances existantes.</p>
     {loaded.state==='loading'&&<p role="status">Chargement des dernières notions candidates…</p>}
     {loaded.state==='error'&&<div className="notice notice-error" role="alert"><p>{loaded.message}</p><button className="secondary" type="button" onClick={retry}>Réessayer</button></div>}
-    {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>Réessayer l’analyse</button></div>}
+    {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>{active?.mode==='llm'?'Autoriser l’envoi et réessayer':'Réessayer l’analyse'}</button></div>}
     {active&&!active.canGenerate&&<p className="notice">{reason(active.reason)}</p>}
+    {active?.mode==='llm'&&active.canGenerate&&<TransmissionNotice/>}
     {active?.canGenerate&&<button className="secondary" type="button" disabled={busy} onClick={()=>void generate()}>
-      {busy?'Détection en cours…':active.analysis?'Relancer la détection':'Détecter les notions candidates'}
+      {busy?'Détection en cours…':active.mode==='llm'?(active.analysis?'Autoriser l’envoi et relancer la détection':'Autoriser l’envoi et détecter les notions candidates'):(active.analysis?'Relancer la détection':'Détecter les notions candidates')}
     </button>}
     {active?.simulated&&<p className="assist-note">S2 simulé explicitement ; aucun service externe n’est appelé.</p>}
     {active?.analysis&&<ResultNotice status={active.analysis.status} empty="S2 n’a retourné aucune notion candidate exploitable.">
+      <ResultProvenance mode={active.analysis.executionMode}/>
       {!!active.analysis.candidates.length&&<ul className="candidate-list" aria-label="Notions candidates">
         {active.analysis.candidates.map((candidate,index)=><li key={candidate.title+'-'+index}>
           <h4>{candidate.title}</h4>
@@ -114,6 +118,14 @@ function ConceptPanel({source,prepared}:{source:Source;prepared:PreparedDocument
       <Warnings values={active.analysis.warnings}/>
     </ResultNotice>}
   </Panel>;
+}
+
+function TransmissionNotice(){
+  return <p className="notice notice-warning">Le texte préparé pourrait être envoyé au fournisseur de modèle configuré dans S2. Rien ne sera envoyé avant ton autorisation explicite via un bouton « Autoriser l’envoi ».</p>;
+}
+
+function ResultProvenance({mode}:{mode:'mock'|'llm'}){
+  return <p className="assist-note">Provenance : S2, mode {mode==='llm'?'LLM':'mock local'}.</p>;
 }
 
 function ResultNotice({status,empty,children}:{status:'ready'|'partial'|'empty';empty:string;children:ReactNode}){

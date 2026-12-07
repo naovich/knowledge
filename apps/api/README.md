@@ -8,6 +8,8 @@ ni à un déploiement multi-utilisateur.
 | --- | --- |
 | `KNOWLEDGE_API_PORT` | `4320` |
 | `KNOWLEDGE_S1_PORT` | `4331` |
+| `KNOWLEDGE_S2_PORT` | `4332` |
+| `KNOWLEDGE_S2_MODE` | `mock` |
 | `KNOWLEDGE_WEB_PORT` | `5173` |
 | `KNOWLEDGE_DATA_DIR` | `.knowledge-data` à la racine du dépôt |
 
@@ -16,6 +18,48 @@ serveur n’accepte qu’un port S1 local, sans URL fournie par le client, toujo
 vers `POST /v1/document/prepare`, mode natif, multipart et segmentation
 syntaxique. Le contexte est conservé dans Knowledge, jamais transmis à S1.
 Aucune clé de fournisseur n’est nécessaire à Knowledge pour ce parcours.
+
+## Exécution S2 : mock local, LLM explicite ou arrêt
+
+`KNOWLEDGE_S2_MODE` est une configuration exclusivement serveur. Les valeurs
+acceptées sont `mock` (défaut), `llm` et `off`. Le navigateur ne peut ni choisir
+ni remplacer ce mode. En `mock` et `llm`, Knowledge appelle uniquement le S2
+local sur `http://127.0.0.1:<KNOWLEDGE_S2_PORT>/v1/semantic/analyze` et transmet
+le mode dans `x-execution-mode`. Le corps reste celui du contrat S2 déployé :
+`document` préparé et `options.outputs`. Les options propres à l’interface
+Knowledge ne sont jamais injectées dans ce contrat.
+
+- `mock` demande à S2 son modèle fictif/local et ne doit contacter aucun
+  fournisseur externe ; c’est le mode de développement par défaut.
+- `llm` autorise S2 à utiliser le fournisseur qu’il configure lui-même.
+  Knowledge ne lit ni clé ni secret fournisseur. Avant chaque génération,
+  l’interface avertit que le texte préparé pourrait être envoyé à ce
+  fournisseur. Le POST Knowledge doit contenir
+  `{"authorizePreparedTextTransmission":true}` : cette autorisation vaut pour
+  cette action seulement. Sans elle, l’API refuse avant d’appeler S2.
+- `off` désactive explicitement l’analyse S2 et n’exige pas de port S2.
+
+Une lecture `GET` ne déclenche jamais de génération. Il n’existe ni génération
+automatique, ni bascule silencieuse de `mock` vers `llm`, ni fallback vers un
+fournisseur externe. Les échecs conservent le dernier résultat valide. Les
+résultats portent leur `executionMode`, gardent leurs citations vers les blocs
+S1 et sont isolés dans des caches privés distincts :
+`semantic-analysis/mock` et `semantic-analysis/llm`. Les caches mock du lot
+précédent restent lisibles et sont réécrits dans le nouveau cache au prochain
+résultat valide ; ils ne peuvent jamais être repris comme résultats LLM.
+
+Exemples de démarrage (configuration de processus, sans fichier `.env`) :
+
+```sh
+# Défaut local fictif
+KNOWLEDGE_S2_MODE=mock pnpm --filter @knowledge/api dev
+
+# S2 décide du fournisseur et de son faux ou vrai modèle ; Knowledge n'en lit aucun secret
+KNOWLEDGE_S2_MODE=llm pnpm --filter @knowledge/api dev
+
+# Analyse sémantique indisponible
+KNOWLEDGE_S2_MODE=off pnpm --filter @knowledge/api dev
+```
 
 ## Socle Fastify et couverture OpenAPI (E15-US14, lot 1)
 

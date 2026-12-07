@@ -182,10 +182,12 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EmptyOptions'
+              $ref: '#/components/schemas/S2GenerationAuthorization'
       responses:
         '200':
-          description: Summary produced by the configured simulated S2 adapter.
+          description: >-
+            Summary produced in the server-configured S2 execution mode. In LLM
+            mode the request must explicitly authorize transmission of prepared text.
           content:
             application/json:
               schema:
@@ -217,10 +219,12 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EmptyOptions'
+              $ref: '#/components/schemas/S2GenerationAuthorization'
       responses:
         '200':
-          description: Candidate notions produced by the configured simulated S2 adapter.
+          description: >-
+            Candidate notions produced in the server-configured S2 execution mode.
+            In LLM mode the request must explicitly authorize transmission of prepared text.
           content:
             application/json:
               schema:
@@ -254,9 +258,16 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
   schemas:
-    EmptyOptions:
+    S2GenerationAuthorization:
       type: object
       additionalProperties: false
+      description: >-
+        Empty in mock mode. The true authorization is mandatory in LLM mode and
+        authorizes this generation only; it never selects the execution mode.
+      properties:
+        authorizePreparedTextTransmission:
+          type: boolean
+          enum: [true]
     S2Citation:
       type: object
       additionalProperties: false
@@ -266,9 +277,10 @@ components:
         page: { type: integer, minimum: 1 }
     S2StateBase:
       type: object
-      required: [enabled, simulated, canGenerate, reason]
+      required: [enabled, mode, simulated, canGenerate, reason]
       properties:
         enabled: { type: boolean }
+        mode: { type: string, enum: [mock, llm, off] }
         simulated: { type: boolean }
         canGenerate: { type: boolean }
         reason:
@@ -278,7 +290,7 @@ components:
     SourceSummary:
       type: object
       additionalProperties: false
-      required: [status, text, citations, warnings, generatedAt]
+      required: [status, text, citations, warnings, generatedAt, executionMode]
       properties:
         status: { type: string, enum: [ready, partial, empty] }
         text: { type: string }
@@ -289,6 +301,7 @@ components:
           type: array
           items: { type: string }
         generatedAt: { type: string, format: date-time }
+        executionMode: { type: string, enum: [mock, llm] }
     SummaryState:
       allOf:
         - $ref: '#/components/schemas/S2StateBase'
@@ -312,7 +325,7 @@ components:
     ConceptAnalysis:
       type: object
       additionalProperties: false
-      required: [status, candidates, warnings, generatedAt]
+      required: [status, candidates, warnings, generatedAt, executionMode]
       properties:
         status: { type: string, enum: [ready, partial, empty] }
         candidates:
@@ -322,6 +335,7 @@ components:
           type: array
           items: { type: string }
         generatedAt: { type: string, format: date-time }
+        executionMode: { type: string, enum: [mock, llm] }
     ConceptState:
       allOf:
         - $ref: '#/components/schemas/S2StateBase'

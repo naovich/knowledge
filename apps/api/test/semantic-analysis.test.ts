@@ -60,7 +60,7 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   const path = '/api/sources/' + source.id;
 
   const initial = await app.inject({ method: 'GET', url: path + '/summary', headers });
-  assert.deepEqual(initial.json(), { enabled: true, simulated: true, canGenerate: true, reason: null, summary: null });
+  assert.deepEqual(initial.json(), { enabled: true, mode: 'mock', simulated: true, canGenerate: true, reason: null, summary: null });
   assert.equal(calls.length, 0, 'GET must never start S2');
 
   const summary = await app.inject({
@@ -68,6 +68,7 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   });
   assert.equal(summary.statusCode, 200, summary.body);
   assert.equal(summary.json().summary.status, 'partial');
+  assert.equal(summary.json().summary.executionMode, 'mock');
   assert.deepEqual(summary.json().summary.citations, [{ blockId: 'b0001', page: 1 }]);
   assert(!summary.body.includes('b9999'));
 
@@ -101,7 +102,7 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   const stored = await app.inject({ method: 'GET', url: path + '/summary', headers });
   assert.equal(stored.json().summary.text, summary.json().summary.text);
   assert.equal(calls.length, 2, 'persisted reads must not contact S2');
-  assert.equal((await lstat(join(dataDir, 'semantic-analysis', source.id + '.json'))).mode & 0o777, 0o600);
+  assert.equal((await lstat(join(dataDir, 'semantic-analysis', 'mock', source.id + '.json'))).mode & 0o777, 0o600);
 
   rejectSummary = true;
   const failed = await app.inject({
@@ -135,7 +136,7 @@ test('preserves the S2 input size error as HTTP 413', async t => {
   const path = '/api/sources/' + source.id + '/summary';
 
   const state = await app.inject({ method: 'GET', url: path, headers });
-  assert.deepEqual(state.json(), { enabled: true, simulated: true, canGenerate: false, reason: 'too_large', summary: null });
+  assert.deepEqual(state.json(), { enabled: true, mode: 'mock', simulated: true, canGenerate: false, reason: 'too_large', summary: null });
   const generated = await app.inject({
     method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
   });
@@ -152,10 +153,68 @@ test('reports disabled and unprepared S2 states without inventing results', asyn
   t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
   const path = '/api/sources/' + source.id + '/concept-candidates';
   const state = await app.inject({ method: 'GET', url: path, headers });
-  assert.deepEqual(state.json(), { enabled: false, simulated: false, canGenerate: false, reason: 'disabled', analysis: null });
+  assert.deepEqual(state.json(), { enabled: false, mode: 'off', simulated: false, canGenerate: false, reason: 'disabled', analysis: null });
   const generate = await app.inject({
     method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
   });
   assert.equal(generate.statusCode, 503);
   assert.equal(generate.json().error.code, 'S2_DISABLED');
+});
+
+test('requires per-action transmission authorization in server-only LLM mode and isolates its cache from mock', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-s2-llm-'));
+  const sources = await makeSourceStore(dataDir);
+  const source = await sources.create('fixture.txt', 'Contexte non transmis', Buffer.from(text), { kind: 'text' });
+  await sources.save({ ...source, status: 'ready', prepared: {
+    fullText: text,
+    blocks: [{ blockId: 'b0001', text, kind: 'paragraph', sourceRef: { page: 1 } }],
+  } });
+  const modes: Array<string | null> = [];
+  const s2Bodies: Array<Record<string, unknown>> = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_input, init) => {
+    modes.push(new Headers(init?.headers).get('x-execution-mode'));
+    const request = JSON.parse(String(init?.body)) as Record<string, unknown> & { document: { documentId: string } };
+    s2Bodies.push(request);
+    return new Response(JSON.stringify({
+      documentId: request.document.documentId,
+      summary: { text: 'Résumé synthétique.', sourceBlockIds: ['b0001'] },
+    }), { headers: { 'content-type': 'application/json' } });
+  };
+  const llm = await buildApi({ dataDir, s1Port: 1, s2Port: 4319, s2Mode: 'llm', webPort: 5173 });
+  await llm.ready();
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await llm.close();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  const path = '/api/sources/' + source.id + '/summary';
+  const initial = await llm.inject({ method: 'GET', url: path, headers });
+  assert.deepEqual(initial.json(), { enabled: true, mode: 'llm', simulated: false, canGenerate: true, reason: null, summary: null });
+
+  const silent = await llm.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(silent.statusCode, 400);
+  assert.equal(silent.json().error.code, 'S2_TRANSMISSION_NOT_AUTHORIZED');
+  assert.equal(modes.length, 0, 'missing consent must be rejected before S2');
+
+  const clientMode = await llm.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify({ authorizePreparedTextTransmission: true, mode: 'mock' }),
+  });
+  assert.equal(clientMode.statusCode, 400);
+  assert.equal(modes.length, 0, 'the client cannot select or override S2 mode');
+
+  const generated = await llm.inject({
+    method: 'POST', url: path, headers: { ...headers, 'content-type': 'application/json' },
+    payload: JSON.stringify({ authorizePreparedTextTransmission: true }),
+  });
+  assert.equal(generated.statusCode, 200, generated.body);
+  assert.equal(generated.json().summary.executionMode, 'llm');
+  assert.deepEqual(modes, ['llm']);
+  assert.deepEqual(Object.keys(s2Bodies[0]!).sort(), ['document', 'options']);
+  assert.equal('authorizePreparedTextTransmission' in s2Bodies[0]!, false, 'Knowledge-only consent must not alter the real S2 body contract');
+  assert.equal((await lstat(join(dataDir, 'semantic-analysis', 'llm', source.id + '.json'))).mode & 0o777, 0o600);
+  await assert.rejects(lstat(join(dataDir, 'semantic-analysis', 'mock', source.id + '.json')));
 });
