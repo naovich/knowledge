@@ -1,12 +1,12 @@
 import { useEffect,useId,useMemo,useRef,useState } from 'react';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { targetLevels,type TargetLevel } from './course-model';
-import { changedElementFields,editableElementKind,editableNameError,elementFields,getEditableElement,rebaseElementFields,saveEditableElement,
+import { changedElementFields,editableElementKind,editableNameError,elementFields,getEditableElement,hasLocalElementDraft,readElementDraft,rebaseElementFields,saveEditableElement,storeElementDraft,
  type EditableElement,type EditScope,type ElementFields,
 } from './element-edit-model';
 
 const labels={course:'cours',module:'module',chapter:'chapitre',section:'section'} as const;
-const phases={pending:'Modifications à enregistrer…',saving:'Enregistrement…',saved:'Enregistré.',conflict:'Conflit : modifications non enregistrées.',error:'Non enregistré.'};
+const phases={pending:'Modifications à enregistrer…',saving:'Enregistrement…',saved:'Enregistré.',conflict:'Conflit : modifications non enregistrées.',error:'Non enregistré.',recovered:'Brouillon récupéré, non enregistré.'};
 const debounceMs=450;
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible d’enregistrer cet élément. Réessaie.';
 
@@ -15,27 +15,45 @@ export function HierarchyEditor({element,domainId,courseId,nodeId,onUpdated}:Edi
 }){
   const id=useId(),kind=editableElementKind(element);
   const scope=useMemo(()=>({domainId,courseId,nodeId}),[domainId,courseId,nodeId]);
-  const [saved,setSaved]=useState(element),[draft,setDraft]=useState(()=>elementFields(element));
-  const [lastName,setLastName]=useState(element.name);
-  const [phase,setPhase]=useState<keyof typeof phases>('saved'),[error,setError]=useState('');
-  const [remote,setRemote]=useState<EditableElement|null>(null),[checking,setChecking]=useState(false);
+  const [restored]=useState(()=>readElementDraft(scope,element));
+  const [saved,setSaved]=useState(restored?.baseline??element),[draft,setDraft]=useState(()=>restored?.draft??elementFields(element));
+  const [lastName,setLastName]=useState(restored?.lastName??element.name);
+  const [phase,setPhase]=useState<keyof typeof phases>(()=>!restored?'saved':saved.revision===element.revision?'recovered':'conflict'),[error,setError]=useState('');
+  const [recoverable,setRecoverable]=useState(true);
+  const [remote,setRemote]=useState<EditableElement|null>(()=>phase==='conflict'?element:null),[checking,setChecking]=useState(false);
+  const live=useRef({draft,lastName}),baseline=useRef(saved);
   const request=useRef<AbortController|null>(null),lookup=useRef<AbortController|null>(null);
   const write={...draft,name:lastName};
   const dirty=Object.keys(changedElementFields(kind,elementFields(saved),write)).length>0;
   const nameError=editableNameError(draft.name);
+  const localDirty=hasLocalElementDraft(kind,saved,draft,lastName);
   useEffect(()=>()=>{request.current?.abort();lookup.current?.abort();},[]);
+  useEffect(()=>{
+    if(recoverable||!localDirty)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[recoverable,localDirty]);
   useEffect(()=>{
     // Serialize writes so a slow response updates only the revision and never
     // overwrites raw text entered after it was sent.
-    if(!dirty||phase==='saving'||phase==='error'||phase==='conflict')return;
+    if(!dirty||(phase!=='pending'&&phase!=='saved'))return;
     const timer=setTimeout(()=>{
       if(request.current)return;
+      const current=baseline.current,latest=live.current;
       const abort=new AbortController();
       request.current=abort;setPhase('saving');setError('');
-      const patch=changedElementFields(kind,elementFields(saved),{...draft,name:lastName});
-      void saveEditableElement(scope,patch,saved.revision,abort.signal)
+      const patch=changedElementFields(kind,elementFields(current),{...latest.draft,name:latest.lastName});
+      void saveEditableElement(scope,patch,current.revision,abort.signal)
         .then(updated=>{
-          if(!abort.signal.aborted){setSaved(updated);onUpdated(updated);setPhase('saved');}
+          if(!abort.signal.aborted){
+            baseline.current=updated;
+            const latest=live.current,stillDirty=Boolean(editableNameError(latest.draft.name))||
+              Object.keys(changedElementFields(kind,elementFields(updated),{...latest.draft,name:latest.lastName})).length>0;
+            if(!stillDirty)live.current={draft:elementFields(updated),lastName:updated.name};
+            setRecoverable(storeElementDraft(scope,{baseline:updated,...live.current}));
+            setSaved(updated);onUpdated(updated);setPhase('saved');
+          }
         })
         .catch(cause=>{
           if(abort.signal.aborted)return;
@@ -48,9 +66,12 @@ export function HierarchyEditor({element,domainId,courseId,nodeId,onUpdated}:Edi
   },[dirty,draft,kind,lastName,onUpdated,phase,saved,scope]);
 
   function change<K extends keyof ElementFields>(key:K,value:ElementFields[K]){
-    setDraft(current=>({...current,[key]:value}));
-    if(key==='name'&&typeof value==='string'&&!editableNameError(value))setLastName(value.trim().normalize('NFC'));
-    if(phase!=='saving'&&phase!=='conflict'){setPhase('pending');setError('');}
+    const previous=live.current,nextDraft={...previous.draft,[key]:value};
+    const nextLastName=key==='name'&&typeof value==='string'&&!editableNameError(value)?value.trim().normalize('NFC'):previous.lastName;
+    live.current={draft:nextDraft,lastName:nextLastName};
+    setRecoverable(storeElementDraft(scope,{baseline:baseline.current,...live.current}));
+    setDraft(nextDraft);setLastName(nextLastName);
+    if(phase!=='saving'&&phase!=='conflict'&&phase!=='recovered'){setPhase('pending');setError('');}
   }
   async function loadRemote(){
     if(lookup.current)return;
@@ -66,6 +87,8 @@ export function HierarchyEditor({element,domainId,courseId,nodeId,onUpdated}:Edi
     if(!remote)return;
     const latest=elementFields(remote);
     const result=useMine?rebaseElementFields(kind,elementFields(saved),write,latest):latest;
+    baseline.current=remote;live.current={draft:result,lastName:result.name};
+    setRecoverable(storeElementDraft(scope,{baseline:remote,...live.current}));
     setSaved(remote);onUpdated(remote);setDraft(result);setLastName(result.name);setPhase('saved');setRemote(null);setError('');
   }
   const nameLabel=kind==='section'?'Nom de la section':'Nom du '+labels[kind];
@@ -93,6 +116,18 @@ export function HierarchyEditor({element,domainId,courseId,nodeId,onUpdated}:Edi
     {phase==='error'&&<div className="domains-conflict">
       <p className="domains-error" role="alert">{error}</p>
       <button type="button" disabled={!dirty} onClick={()=>{setPhase('pending');setError('');}}>Réessayer l’enregistrement</button>
+    </div>}
+    {!recoverable&&localDirty&&<p role="alert">Ce navigateur n’a pas pu conserver le brouillon. Copie tes saisies avant de quitter cette page.</p>}
+    {phase==='recovered'&&<div className="domains-conflict">
+      <p>Les saisies de cet onglet ont été récupérées. Elles ne sont pas envoyées sans ton accord.</p>
+      <div className="domains-actions">
+        <button type="button" disabled={!dirty||Boolean(nameError)} onClick={()=>setPhase('pending')}>Reprendre l’enregistrement</button>
+        <button type="button" onClick={()=>{
+          live.current={draft:elementFields(saved),lastName:saved.name};
+          setRecoverable(storeElementDraft(scope,{baseline:saved,...live.current}));
+          setDraft(live.current.draft);setLastName(saved.name);setPhase('saved');
+        }}>Abandonner le brouillon</button>
+      </div>
     </div>}
     {phase==='conflict'&&<div className="domains-conflict">
       <p role="alert">Cet élément a été modifié ailleurs. Tes saisies sont conservées sans écraser la version enregistrée.</p>

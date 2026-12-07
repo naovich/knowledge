@@ -71,6 +71,7 @@ async function browserChecks(){
   const {chromium,expect}=await import('@playwright/test');
   const domain=await createDomain('Astronomie navigateur '+nameSuffix);
   const course=await createCourse(domain,'Cours synthétique '+nameSuffix);
+  const otherCourse=await createCourse(domain,'Cours de comparaison '+nameSuffix);
   const path=endpoint(domain.id,course.id);
   const browser=await chromium.launch({headless:true,
     ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
@@ -164,6 +165,46 @@ async function browserChecks(){
     await openStructure();
     await expect(panel().getByText('Description persistée section',{exact:true})).toBeVisible();
     console.log('Chrome hierarchy edition: course level, module/chapter/section autosave, reload, unchanged order and parent.');
+
+    const savedSection=(await load(path)).find(node=>node.kind==='section'&&node.description==='Description persistée section');
+    assert(savedSection,'The edited section must exist before testing recovery');
+    const detail=path+'/'+savedSection.id,writes=[];
+    page.on('request',request=>{
+      if(new URL(request.url()).pathname===detail&&request.method()==='PATCH')writes.push(request.postDataJSON());
+    });
+    const pending=page.waitForRequest(request=>new URL(request.url()).pathname===detail&&request.method()==='PATCH',{timeout});
+    void pending.catch(()=>{});
+    let release;
+    const gate=new Promise(resolve=>{release=resolve;});
+    await page.route('**'+detail,route=>route.request().method()==='PATCH'?gate.then(()=>route.abort().catch(()=>{})):route.continue(),{times:1});
+    await row('Section 1 : Observation').getByRole('button',{name:'Modifier la section'}).click();
+    const sectionEditor=row('Section 1 : Observation').getByRole('region',{name:'Édition de la section'});
+    const interrupted='Brouillon de structure interrompu pendant le changement de cours.';
+    await sectionEditor.getByLabel('Description',{exact:true}).fill(interrupted);
+    const otherCard=page.getByRole('heading',{name:otherCourse.name,exact:true}).locator('..');
+    try{
+      await pending;
+      await otherCard.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
+      await expect(page.getByRole('region',{name:'Structure du cours « '+otherCourse.name+' »'})).toBeVisible();
+      await page.goto(web+'/');
+    }finally{release();}
+    await page.goto(web+'/domains');
+    await openStructure();
+    await row('Section 1 : Observation').getByRole('button',{name:'Modifier la section'}).click();
+    const recovered=row('Section 1 : Observation').getByRole('region',{name:'Édition de la section'});
+    await expect(recovered.getByRole('status')).toHaveText('Brouillon récupéré, non enregistré.');
+    await expect(recovered.getByLabel('Description',{exact:true})).toHaveValue(interrupted);
+    assert.equal(writes.length,1,'Recovery does not replay the interrupted PATCH');
+    assert.equal((await load(path)).find(node=>node.id===savedSection.id).description,'Description persistée section');
+    await recovered.getByRole('button',{name:'Abandonner le brouillon',exact:true}).click();
+    await expect(recovered.getByLabel('Description',{exact:true})).toHaveValue('Description persistée section');
+    await expect(recovered.getByRole('status')).toHaveText('Enregistré.');
+    assert.equal(writes.length,1,'Discarding a recovered draft never writes silently');
+    await page.reload();await openStructure();
+    await row('Section 1 : Observation').getByRole('button',{name:'Modifier la section'}).click();
+    await expect(row('Section 1 : Observation').getByRole('status')).toHaveText('Enregistré.');
+    await expect(row('Section 1 : Observation').getByText('Brouillon récupéré, non enregistré.',{exact:true})).toHaveCount(0);
+    console.log('Chrome draft recovery: rapid course/view switch preserves the scoped section draft; recovery is idle and explicit discard performs no PATCH.');
   }finally{await session.close();await browser.close();}
 }
 await apiChecks();
