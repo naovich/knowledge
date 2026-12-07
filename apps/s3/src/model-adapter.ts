@@ -29,8 +29,13 @@ export type LearningPlanModelRequestV1 = Readonly<{
  * Implementations return JSON text; this port does not select or call a provider.
  */
 export type LearningPlanModelPort = {
-  generateJson(request: LearningPlanModelRequestV1): Promise<string>;
+  generateJson(
+    request: LearningPlanModelRequestV1,
+    context: Readonly<{ signal: AbortSignal }>,
+  ): Promise<string>;
 };
+
+export type LearningPlanModelGenerationContext = Readonly<{ signal?: AbortSignal }>;
 
 export type LearningPlanModelAdapterErrorCode =
   | 'MODEL_REQUEST_FAILED'
@@ -178,7 +183,10 @@ export class ModelLearningPlanGenerator implements LearningPlanGeneratorV1 {
     this.#model = model;
   }
 
-  async generate(requestValue: LearningPlanRequestV1): Promise<LearningPlanResultV1> {
+  async generate(
+    requestValue: LearningPlanRequestV1,
+    context: LearningPlanModelGenerationContext = {},
+  ): Promise<LearningPlanResultV1> {
     const request = parseLearningPlanRequestV1(requestValue);
     const modelRequest: LearningPlanModelRequestV1 = Object.freeze({
       instructions,
@@ -197,7 +205,8 @@ export class ModelLearningPlanGenerator implements LearningPlanGeneratorV1 {
     });
 
     let response: unknown;
-    try { response = await this.#model.generateJson(modelRequest); }
+    const signal = context.signal ?? new AbortController().signal;
+    try { response = await this.#model.generateJson(modelRequest, Object.freeze({ signal })); }
     catch { throw new LearningPlanModelAdapterError('MODEL_REQUEST_FAILED'); }
     if (typeof response !== 'string') throw new LearningPlanModelAdapterError('MODEL_RESPONSE_TYPE');
     if (Buffer.byteLength(response, 'utf8') > learningPlanLimitsV1.resultBytes)

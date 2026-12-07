@@ -71,14 +71,16 @@ function validResult(): LearningPlanResultV1 {
 
 class SyntheticModel implements LearningPlanModelPort {
   readonly requests: LearningPlanModelRequestV1[] = [];
+  readonly signals: AbortSignal[] = [];
   response: string;
 
   constructor(response: unknown) {
     this.response = typeof response === 'string' ? response : JSON.stringify(response);
   }
 
-  async generateJson(candidate: LearningPlanModelRequestV1): Promise<string> {
+  async generateJson(candidate: LearningPlanModelRequestV1, context: Readonly<{ signal: AbortSignal }>): Promise<string> {
     this.requests.push(candidate);
+    this.signals.push(context.signal);
     return this.response;
   }
 }
@@ -91,6 +93,8 @@ test('keeps untrusted input in a JSON data channel and requests an adapted, prov
 
   assert.deepEqual(result, validResult());
   assert.equal(model.requests.length, 1);
+  assert.equal(model.signals.length, 1);
+  assert.equal(model.signals[0]?.aborted, false);
   const modelRequest = model.requests[0]!;
   assert.equal(modelRequest.input.kind, 'untrusted_learning_plan_request_v1');
   assert.equal(modelRequest.input.mediaType, 'application/json');
@@ -164,6 +168,14 @@ test('reports model failures without echoing their details', async () => {
   await assert.rejects(() => generator.generate(request()), (error: unknown) =>
     error instanceof LearningPlanModelAdapterError && error.code === 'MODEL_REQUEST_FAILED' &&
     !error.message.includes(marker) && !error.cause);
+});
+
+test('passes an injected cancellation signal to the model port', async () => {
+  const model = new SyntheticModel(validResult());
+  const generator = new ModelLearningPlanGenerator(model);
+  const controller = new AbortController();
+  await generator.generate(request(), { signal: controller.signal });
+  assert.equal(model.signals[0], controller.signal);
 });
 
 test('enforces response bytes even when Unicode character count fits', async () => {

@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
 import test from 'node:test';
 
 import {
   learningPlanContractVersion,
   learningPlanLimitsV1,
-  type LearningPlanGeneratorV1,
   type LearningPlanRequestV1,
 } from '@knowledge/s3-learning-plan-contract';
 
+import {
+  buildS3Service,
+  listenOnLoopback,
+  maximumS3ModelTimeoutMs,
+  type S3ModelGenerator,
+  type S3ServiceOptions,
+} from '../src/server.ts';
 import { DeterministicMockLearningPlanGenerator } from '../src/mock-generator.ts';
-import { buildS3Service, listenOnLoopback } from '../src/server.ts';
 
 const request = (targetLevel: LearningPlanRequestV1['targetLevel'] = 'advanced'): LearningPlanRequestV1 => ({
   contractVersion: learningPlanContractVersion,
@@ -35,12 +41,46 @@ const request = (targetLevel: LearningPlanRequestV1['targetLevel'] = 'advanced')
   ],
 });
 
-async function fixture(t: test.TestContext, generator: LearningPlanGeneratorV1 = new DeterministicMockLearningPlanGenerator()) {
-  const app = buildS3Service(generator);
+function modelResult(candidate: LearningPlanRequestV1) {
+  return {
+    contractVersion: learningPlanContractVersion,
+    kind: 'learning_plan' as const,
+    targetLevel: candidate.targetLevel,
+    title: 'Synthetic fake-model plan',
+    modules: [{ moduleId: 'module-1', title: 'Synthetic module', blocks: [{
+      blockId: 'plan-block-1',
+      title: 'Synthetic multi-source block',
+      learningObjective: 'Inspect the cited synthetic evidence.',
+      provenance: { kind: 'source' as const, references: [
+        { sourceId: 'source-alpha', blockIds: ['alpha-1'] },
+        { sourceId: 'source-beta', blockIds: ['beta-1'] },
+      ] },
+    }] }],
+    warnings: [{ code: 'SOURCE_UNUSABLE' as const, sourceId: 'source-empty', message: 'No prepared blocks.' }],
+    unusableSources: [{ sourceId: 'source-empty', reason: 'NO_BLOCKS' as const, message: 'No prepared blocks.' }],
+  };
+}
+
+const authorizedModelHeaders = {
+  'x-knowledge-s3-mode': 'model',
+  'x-knowledge-s3-authorize-source-text': 'true',
+};
+
+async function fixture(t: test.TestContext, options: S3ServiceOptions = {}) {
+  const app = buildS3Service(options);
   await app.ready();
   t.after(() => app.close());
   return app;
 }
+
+test('preserves the original direct-generator constructor signature and behavior', async t => {
+  const app = buildS3Service(new DeterministicMockLearningPlanGenerator());
+  await app.ready();
+  t.after(() => app.close());
+  const response = await app.inject({ method: 'POST', url: '/learning/contextualize', payload: request() });
+  assert.equal(response.statusCode, 200);
+  assert.match(response.json().title, /advanced/u);
+});
 
 test('exposes only the narrow health and contextualize interface', async t => {
   const app = await fixture(t);
@@ -121,8 +161,8 @@ test('mock truncates a long Unicode topic without splitting a surrogate pair', a
   assert.match(title, /…$/);
 });
 
-test('accepts an injected generator only when unused and unusable sources are honestly accounted for', async t => {
-  const app = await fixture(t, { async generate(candidate) {
+test('accepts an injected mock fixture only when unused and unusable sources are honestly accounted for', async t => {
+  const app = await fixture(t, { mockGenerator: { async generate(candidate) {
     return {
       contractVersion: learningPlanContractVersion,
       kind: 'learning_plan',
@@ -140,7 +180,7 @@ test('accepts an injected generator only when unused and unusable sources are ho
       ],
       unusableSources: [{ sourceId: 'source-empty', reason: 'NO_BLOCKS', message: 'No prepared blocks are available.' }],
     };
-  } });
+  } } });
   const response = await app.inject({ method: 'POST', url: '/learning/contextualize', payload: request() });
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json().warnings.map((warning: { code: string; sourceId: string }) => [warning.code, warning.sourceId]), [
@@ -149,12 +189,292 @@ test('accepts an injected generator only when unused and unusable sources are ho
   ]);
 });
 
+test('keeps model mode behind injection, server opt-in, and per-request source authorization', async t => {
+  let calls = 0;
+  const fakeModel: S3ModelGenerator = {
+    async generate(candidate, context) {
+      calls += 1;
+      assert(context?.signal instanceof AbortSignal);
+      return modelResult(candidate);
+    },
+  };
+
+  await t.test('default runtime has no enabled model route', async t => {
+    const app = await fixture(t);
+    const response = await app.inject({
+      method: 'POST', url: '/learning/contextualize', headers: authorizedModelHeaders, payload: request(),
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.headers['x-knowledge-s3-mode'], 'model');
+    assert.equal(response.json().error.code, 'MODEL_MODE_DISABLED');
+  });
+
+  await t.test('injection alone does not opt the server in', async t => {
+    const app = await fixture(t, { modelGenerator: fakeModel });
+    const response = await app.inject({
+      method: 'POST', url: '/learning/contextualize', headers: authorizedModelHeaders, payload: request(),
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().error.code, 'MODEL_MODE_DISABLED');
+  });
+
+  await t.test('server opt-in still requires exact authorization on every request', async t => {
+    const app = await fixture(t, { modelGenerator: fakeModel, modelModeEnabled: true });
+    for (const authorization of [undefined, 'false', 'TRUE']) {
+      const headers = {
+        'x-knowledge-s3-mode': 'model',
+        ...(authorization === undefined ? {} : { 'x-knowledge-s3-authorize-source-text': authorization }),
+      };
+      const response = await app.inject({ method: 'POST', url: '/learning/contextualize', headers, payload: request() });
+      assert.equal(response.statusCode, 403);
+      assert.equal(response.headers['x-knowledge-s3-mode'], 'model');
+      assert.equal(response.json().error.code, 'SOURCE_TEXT_AUTHORIZATION_REQUIRED');
+    }
+  });
+
+  await t.test('server opt-in and authorization do not substitute for injection', async t => {
+    const app = await fixture(t, { modelModeEnabled: true });
+    const response = await app.inject({
+      method: 'POST', url: '/learning/contextualize', headers: authorizedModelHeaders, payload: request(),
+    });
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.headers['x-knowledge-s3-mode'], 'model');
+    assert.equal(response.json().error.code, 'MODEL_GENERATOR_UNAVAILABLE');
+  });
+
+  await t.test('an opted-in, authorized request uses only the fake model and is tagged model', async t => {
+    const app = await fixture(t, { modelGenerator: fakeModel, modelModeEnabled: true });
+    const response = await app.inject({
+      method: 'POST', url: '/learning/contextualize', headers: authorizedModelHeaders, payload: request(),
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers['x-knowledge-s3-mode'], 'model');
+    assert.equal(response.json().title, 'Synthetic fake-model plan');
+  });
+
+  assert.equal(calls, 1);
+});
+
+test('never falls back between explicit mock and model modes', async t => {
+  let mockCalls = 0;
+  let modelCalls = 0;
+  const app = await fixture(t, {
+    modelModeEnabled: true,
+    modelGenerator: { async generate() { modelCalls += 1; throw new Error('synthetic model failure'); } },
+    mockGenerator: {
+      async generate(candidate) {
+        mockCalls += 1;
+        return modelResult(candidate);
+      },
+    },
+  });
+  const response = await app.inject({
+    method: 'POST', url: '/learning/contextualize', headers: authorizedModelHeaders, payload: request(),
+  });
+  assert.equal(response.statusCode, 500);
+  assert.equal(response.headers['x-knowledge-s3-mode'], 'model');
+  assert.equal(response.json().error.code, 'GENERATION_FAILED');
+  assert.equal(mockCalls, 0);
+
+  const mockResponse = await app.inject({
+    method: 'POST', url: '/learning/contextualize', headers: { 'x-knowledge-s3-mode': 'mock' }, payload: request(),
+  });
+  assert.equal(mockResponse.statusCode, 200);
+  assert.equal(mockResponse.headers['x-knowledge-s3-mode'], 'mock');
+  assert.equal(mockCalls, 1);
+  assert.equal(modelCalls, 1);
+});
+
+test('bounds model execution time and aborts the injected fake model signal', async t => {
+  let signal: AbortSignal | undefined;
+  const app = await fixture(t, {
+    modelModeEnabled: true,
+    modelTimeoutMs: 10,
+    modelGenerator: {
+      async generate(_candidate, context) {
+        signal = context?.signal;
+        return await new Promise(() => {});
+      },
+    },
+  });
+  const response = await app.inject({
+    method: 'POST', url: '/learning/contextualize', headers: authorizedModelHeaders, payload: request(),
+  });
+  assert.equal(response.statusCode, 504);
+  assert.equal(response.headers['x-knowledge-s3-mode'], 'model');
+  assert.equal(response.json().error.code, 'MODEL_GENERATION_TIMEOUT');
+  assert.equal(signal?.aborted, true);
+});
+
+test('cancels model work when the HTTP client closes after its request body was received', async t => {
+  let signal: AbortSignal | undefined;
+  let markStarted!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  let markAborted!: () => void;
+  const aborted = new Promise<void>(resolve => { markAborted = resolve; });
+  const app = buildS3Service({
+    modelModeEnabled: true,
+    modelTimeoutMs: 1_000,
+    modelGenerator: {
+      async generate(_candidate, context) {
+        signal = context?.signal;
+        markStarted();
+        return await new Promise((_resolve, reject) => {
+          context?.signal.addEventListener('abort', () => {
+            markAborted();
+            reject(new Error('synthetic cancellation'));
+          }, { once: true });
+        });
+      },
+    },
+  });
+  let address: string;
+  try {
+    address = await app.listen({ host: '127.0.0.1', port: 0 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EPERM') {
+      t.skip('This sandbox does not permit opening a real loopback HTTP socket.');
+      return;
+    }
+    throw error;
+  }
+  t.after(() => app.close());
+  const url = new URL('/learning/contextualize', address);
+  const body = JSON.stringify(request());
+  const clientError = new Promise<Error>(resolve => {
+    const clientRequest = httpRequest(url, {
+      method: 'POST',
+      headers: {
+        ...authorizedModelHeaders,
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body),
+      },
+    });
+    clientRequest.once('error', resolve);
+    clientRequest.end(body);
+    void started.then(() => clientRequest.destroy(new Error('synthetic client disconnect')));
+  });
+  await started;
+  await aborted;
+  assert.equal(signal?.aborted, true);
+  assert.match((await clientError).message, /synthetic client disconnect/u);
+  const health = await app.inject({ method: 'GET', url: '/health' });
+  assert.equal(health.statusCode, 200);
+});
+
+test('does not start model work or leave an unhandled rejection for a pre-closed response', async t => {
+  let modelCalls = 0;
+  let markHandlerEntered!: () => void;
+  const handlerEntered = new Promise<void>(resolve => { markHandlerEntered = resolve; });
+  let markCancellationHandled!: () => void;
+  const cancellationHandled = new Promise<void>(resolve => { markCancellationHandled = resolve; });
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  t.after(() => process.off('unhandledRejection', onUnhandled));
+
+  const app = buildS3Service({
+    modelModeEnabled: true,
+    modelTimeoutMs: 1_000,
+    modelGenerator: {
+      async generate(candidate) {
+        modelCalls += 1;
+        return modelResult(candidate);
+      },
+    },
+  });
+  app.addHook('preHandler', async (incoming, reply) => {
+    if (incoming.url !== '/learning/contextualize') return;
+    markHandlerEntered();
+    if (reply.raw.destroyed) return;
+    await new Promise<void>(resolve => { reply.raw.once('close', resolve); });
+  });
+  app.addHook('onSend', async (incoming, reply, payload) => {
+    if (incoming.url === '/learning/contextualize') {
+      assert.equal(reply.statusCode, 503);
+      assert.equal(reply.getHeader('x-knowledge-s3-mode'), 'model');
+      assert.equal(JSON.parse(String(payload)).error.code, 'MODEL_GENERATION_CANCELLED');
+      markCancellationHandled();
+    }
+    return payload;
+  });
+
+  let address: string;
+  try {
+    address = await app.listen({ host: '127.0.0.1', port: 0 });
+  } catch (error) {
+    process.off('unhandledRejection', onUnhandled);
+    if ((error as NodeJS.ErrnoException).code === 'EPERM') {
+      t.skip('This sandbox does not permit opening a real loopback HTTP socket.');
+      return;
+    }
+    throw error;
+  }
+  t.after(() => app.close());
+
+  const url = new URL('/learning/contextualize', address);
+  const body = JSON.stringify(request());
+  const clientRequest = httpRequest(url, {
+    method: 'POST',
+    headers: {
+      ...authorizedModelHeaders,
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(body),
+    },
+  });
+  const clientError = new Promise<Error>(resolve => { clientRequest.once('error', resolve); });
+  clientRequest.end(body);
+  await handlerEntered;
+  clientRequest.destroy(new Error('synthetic pre-generation disconnect'));
+
+  assert.match((await clientError).message, /synthetic pre-generation disconnect/u);
+  await cancellationHandled;
+  await new Promise<void>(resolve => { setImmediate(resolve); });
+  assert.equal(modelCalls, 0);
+  assert.deepEqual(unhandled, []);
+  const health = await app.inject({ method: 'GET', url: '/health' });
+  assert.equal(health.statusCode, 200);
+});
+
+test('cleans the deadline after a normal model response without treating response close as cancellation', async t => {
+  let signal: AbortSignal | undefined;
+  const app = await fixture(t, {
+    modelModeEnabled: true,
+    modelTimeoutMs: 20,
+    modelGenerator: { async generate(candidate, context) {
+      signal = context?.signal;
+      return modelResult(candidate);
+    } },
+  });
+  const response = await app.inject({
+    method: 'POST', url: '/learning/contextualize', headers: authorizedModelHeaders, payload: request(),
+  });
+  assert.equal(response.statusCode, 200);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(signal?.aborted, false);
+});
+
+test('rejects invalid modes and unsafe model deadlines at configuration boundaries', async t => {
+  const app = await fixture(t);
+  const response = await app.inject({
+    method: 'POST', url: '/learning/contextualize', headers: { 'x-knowledge-s3-mode': 'automatic' }, payload: request(),
+  });
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.headers['x-knowledge-s3-mode'], 'mock');
+  assert.equal(response.json().error.code, 'INVALID_GENERATION_MODE');
+  assert.throws(() => buildS3Service({ modelTimeoutMs: maximumS3ModelTimeoutMs + 1 }), RangeError);
+});
+
 test('rejects invalid requests before generator invocation with bounded, value-free issues', async t => {
   let calls = 0;
-  const app = await fixture(t, { async generate() { calls += 1; return {}; } });
+  const app = await fixture(t, { mockGenerator: { async generate() { calls += 1; return {}; } } });
   const invalid = { ...request(), targetLevel: 'wizard', secretField: 'do-not-return' };
-  const response = await app.inject({ method: 'POST', url: '/learning/contextualize', payload: invalid });
+  const response = await app.inject({
+    method: 'POST', url: '/learning/contextualize',
+    headers: { 'x-knowledge-s3-mode': 'model' }, payload: invalid,
+  });
   assert.equal(response.statusCode, 400);
+  assert.equal(response.headers['x-knowledge-s3-mode'], 'model');
   assert.equal(calls, 0);
   assert.equal(response.json().error.code, 'INVALID_LEARNING_PLAN_REQUEST');
   assert(response.json().error.issues.some((issue: { code: string }) => issue.code === 'UNKNOWN_FIELD'));
@@ -164,14 +484,14 @@ test('rejects invalid requests before generator invocation with bounded, value-f
 
 test('does not expose generator exceptions or invalid provenance details', async t => {
   await t.test('exception', async t => {
-    const app = await fixture(t, { async generate() { throw new Error('provider-key-sensitive-detail'); } });
+    const app = await fixture(t, { mockGenerator: { async generate() { throw new Error('provider-key-sensitive-detail'); } } });
     const response = await app.inject({ method: 'POST', url: '/learning/contextualize', payload: request() });
     assert.equal(response.statusCode, 500);
     assert.equal(response.json().error.code, 'GENERATION_FAILED');
     assert.doesNotMatch(response.body, /provider-key-sensitive-detail/);
   });
   await t.test('bad reference', async t => {
-    const app = await fixture(t, { async generate(candidate) {
+    const app = await fixture(t, { mockGenerator: { async generate(candidate) {
       return {
         contractVersion: '1', kind: 'learning_plan', targetLevel: candidate.targetLevel, title: 'Invalid fixture',
         modules: [{ moduleId: 'module-1', title: 'Module', blocks: [{
@@ -181,7 +501,7 @@ test('does not expose generator exceptions or invalid provenance details', async
         warnings: candidate.sources.map(source => ({ code: 'SOURCE_UNUSED', sourceId: source.sourceId, message: 'Unused.' })),
         unusableSources: [],
       };
-    } });
+    } } });
     const response = await app.inject({ method: 'POST', url: '/learning/contextualize', payload: request() });
     assert.equal(response.statusCode, 500);
     assert.equal(response.json().error.code, 'INVALID_GENERATOR_RESULT');
@@ -189,25 +509,31 @@ test('does not expose generator exceptions or invalid provenance details', async
   });
 });
 
-test('maps HTTP framing errors to stable JSON responses', async t => {
+test('maps HTTP framing errors to stable JSON responses tagged with the selected mode', async t => {
   const app = await fixture(t);
   const wrongType = await app.inject({
-    method: 'POST', url: '/learning/contextualize', headers: { 'content-type': 'text/plain' }, payload: '{}',
+    method: 'POST', url: '/learning/contextualize',
+    headers: { 'content-type': 'text/plain', 'x-knowledge-s3-mode': 'model' }, payload: '{}',
   });
   assert.equal(wrongType.statusCode, 415);
+  assert.equal(wrongType.headers['x-knowledge-s3-mode'], 'model');
   assert.equal(wrongType.json().error.code, 'JSON_REQUIRED');
 
   const malformed = await app.inject({
-    method: 'POST', url: '/learning/contextualize', headers: { 'content-type': 'application/json' }, payload: '{',
+    method: 'POST', url: '/learning/contextualize',
+    headers: { 'content-type': 'application/json', 'x-knowledge-s3-mode': 'model' }, payload: '{',
   });
   assert.equal(malformed.statusCode, 400);
+  assert.equal(malformed.headers['x-knowledge-s3-mode'], 'model');
   assert.equal(malformed.json().error.code, 'INVALID_JSON');
 
   const oversized = await app.inject({
-    method: 'POST', url: '/learning/contextualize', headers: { 'content-type': 'application/json' },
+    method: 'POST', url: '/learning/contextualize',
+    headers: { 'content-type': 'application/json', 'x-knowledge-s3-mode': 'model' },
     payload: JSON.stringify({ padding: 'x'.repeat(learningPlanLimitsV1.requestBytes) }),
   });
   assert.equal(oversized.statusCode, 413);
+  assert.equal(oversized.headers['x-knowledge-s3-mode'], 'model');
   assert.equal(oversized.json().error.code, 'REQUEST_TOO_LARGE');
 });
 
@@ -223,13 +549,23 @@ test('listener always requests the explicit IPv4 loopback address', async () => 
   assert.deepEqual(options, { host: '127.0.0.1', port: 4333 });
 });
 
-test('accepts only local server-to-server HTTP requests before invoking generation', async t => {
-  let invoked = false;
-  const app = await fixture(t, { generate: async () => { invoked = true; throw Error('Should not run'); } });
+test('rejects non-local HTTP before reading mode and uses the closed mock tag', async t => {
+  let mockInvoked = false;
+  let modelInvoked = false;
+  const app = await fixture(t, {
+    modelModeEnabled: true,
+    mockGenerator: { generate: async () => { mockInvoked = true; throw Error('Should not run'); } },
+    modelGenerator: { generate: async () => { modelInvoked = true; throw Error('Should not run'); } },
+  });
   for (const headers of [{host:'example.test'}, {host:'127.0.0.1:4333',origin:'https://example.test'}]) {
-    const response = await app.inject({method:'POST',url:'/learning/contextualize',headers,payload:request()});
+    const response = await app.inject({
+      method:'POST', url:'/learning/contextualize',
+      headers: { ...headers, ...authorizedModelHeaders }, payload:request(),
+    });
     assert.equal(response.statusCode, 403);
+    assert.equal(response.headers['x-knowledge-s3-mode'], 'mock');
     assert.equal(response.json().error.code, 'LOCAL_SERVER_REQUIRED');
   }
-  assert.equal(invoked, false);
+  assert.equal(mockInvoked, false);
+  assert.equal(modelInvoked, false);
 });

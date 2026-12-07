@@ -5,23 +5,22 @@ This is a narrow standalone Fastify boundary around
 `POST /learning/contextualize` operation documented in [openapi.yaml](./openapi.yaml).
 
 The process always binds to `127.0.0.1` (port `4333`, or
-`KNOWLEDGE_S3_PORT`). Its only bundled generator is
+`KNOWLEDGE_S3_PORT`). Its default and only bundled generator is
 `DeterministicMockLearningPlanGenerator`: a deterministic, explicitly synthetic
 fixture that uses the requested target level and validates all source/block
 references through the shared contract. It is not an AI generator and makes no
 production-quality claim. The HTTP response sets `X-Knowledge-S3-Mode: mock`.
 Only requests with a loopback Host and without a browser Origin are accepted;
-call this service from the Knowledge server, not from the browser.
+call this service from a server, never directly from a browser.
 
 ```sh
 pnpm --filter @knowledge/s3 start
 ```
 
-The service does not fetch upstream data, read provider configuration or keys,
+The standalone entry point calls `buildS3Service()` without a model generator or
+model opt-in. It does not fetch upstream data, read provider configuration or keys,
 accept document uploads, persist results, or register itself in the Knowledge
-API/UI. Callers must supply already-prepared synthetic contract data. A future
-adapter can inject another `LearningPlanGeneratorV1`; its output is rejected
-unless it satisfies the same result and provenance validation.
+API/UI. Callers must supply already-prepared synthetic contract data.
 
 ## Inactive injectable model seam
 
@@ -29,8 +28,31 @@ unless it satisfies the same result and provenance validation.
 `ModelLearningPlanGenerator` behind the existing `LearningPlanGeneratorV1`
 boundary. It accepts a typed, provider-neutral `LearningPlanModelPort`; it does
 not implement that port, select a provider, read configuration, or perform
-network I/O. The current service entry point does not construct this adapter,
-so `DeterministicMockLearningPlanGenerator` remains the only default behavior.
+network I/O. The current service entry point does not construct this adapter, so
+`DeterministicMockLearningPlanGenerator` remains the only default behavior. There
+is no provider choice, credential handling, outbound client, environment switch,
+or automatic activation in this repository.
+
+`buildS3Service` accepts an optional `modelGenerator`, but injection alone is not
+enough. A composition root must also pass `modelModeEnabled: true`, and each local
+server-to-server request must explicitly send both:
+
+```http
+X-Knowledge-S3-Mode: model
+X-Knowledge-S3-Authorize-Source-Text: true
+```
+
+Omitting the mode preserves the mock contract. The exact authorization value is
+required anew on every model request because prepared source text is included in
+the model data envelope. Responses and errors are tagged `mock` or `model` with
+`X-Knowledge-S3-Mode`. Invalid, unavailable, failed, cancelled, or timed-out model
+attempts never fall back to mock, and mock requests never call the injected model.
+The loopback Host and no-browser-Origin checks run before the service reads the
+requested mode. A request rejected by either check is never accepted or routed to
+a generator and is deliberately tagged `mock`, the closed default. After those
+checks pass, mode selection precedes Content-Type and body parsing, so early
+`400`, `413`, and `415` responses retain the effectively selected mode tag. An
+invalid mode is rejected with `400` and the closed `mock` tag.
 
 The adapter sends fixed planning instructions separately from an
 `application/json` data envelope. Its standard JSON Schema repeats v1 limits,
@@ -38,13 +60,28 @@ pins the requested target level, closes every response object, and scopes each
 allowed block ID to its source ID. Returned JSON text is byte-bounded before
 parsing and is then validated by `parseLearningPlanResultV1`, including source
 accounting and the required distinction between source-backed blocks and
-`generated_without_source` blocks. Tests use only a synthetic in-memory model
-port.
+`generated_without_source` blocks.
 
-Before product use, a separate integration still needs an approved provider
-port and composition-root wiring, authorization and privacy/consent decisions,
-provider-side structured-output compatibility, timeouts/retries/cancellation,
-quotas and cost controls, safe observability, and evaluation against authorized
-prepared-source fixtures. The existing proposal review/edit flow and later
-course integration also remain required. None of those concerns is enabled by
-this seam.
+The service also applies a bounded model deadline (10 seconds by default,
+configurable only from 1 to 30 seconds), passes an `AbortSignal` through the
+generator and model port, and aborts it on timeout or when the real HTTP response
+socket closes before completion (including after the JSON body has been read).
+Request and result byte, field, and cardinality bounds remain those of the v1
+contract.
+
+## Evidence and remaining work
+
+The S3 test suite proves default mock behavior, the two independent model gates,
+per-request authorization, mode tags, no cross-mode fallback, deadline abort,
+request/result bounds, strict provenance validation, and local-only/browser
+guards. The model tests use a fake in-memory port only; no real source document,
+network, provider, key, or environment file is used.
+
+Before product use, a separate authorized slice still needs an approved provider
+port and composition-root wiring, privacy/consent and retention decisions,
+provider-side structured-output compatibility, quotas and cost controls, safe
+observability, operational cancellation/retry policy, and quality evaluation on
+approved prepared-source fixtures. Knowledge API/UI ownership, user proposal
+review/edit actions, and later course integration remain outside this service.
+This route gate cannot close E3-US02 and provides no evidence of real model
+quality.

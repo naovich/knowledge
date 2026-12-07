@@ -5,10 +5,11 @@ info:
   description: >-
     Narrow local-only v1 boundary for synthetic validation of learning_plan requests.
     The bundled deterministic mock is not an AI or production generator and this API
-    is not connected to the Knowledge product.
+    is not connected to the Knowledge product. An optional injected model generator is
+    gated independently and is absent from the standalone runtime.
 servers:
   - url: http://127.0.0.1:4333
-    description: Loopback-only local mock process
+    description: Loopback-only standalone process (mock-only by default)
 paths:
   /health:
     get:
@@ -32,7 +33,24 @@ paths:
       description: >-
         Accepts only the learning_plan task from the shipped workspace contract. Source
         content must already be prepared by the caller. The service does not fetch,
-        persist, or integrate sources and does not accept user-document uploads.
+        persist, or integrate sources and does not accept user-document uploads. Omitted
+        mode selects the deterministic mock. Model mode has no fallback and additionally
+        requires an injected generator, server opt-in, and explicit authorization for
+        this request to send prepared source text.
+      parameters:
+        - in: header
+          name: X-Knowledge-S3-Mode
+          required: false
+          description: Explicit generation mode. Omitted means mock.
+          schema:
+            type: string
+            enum: [mock, model]
+            default: mock
+        - in: header
+          name: X-Knowledge-S3-Authorize-Source-Text
+          required: false
+          description: Must be the exact string true for every model-mode request; ignored in mock mode.
+          schema: { const: 'true' }
       requestBody:
         required: true
         content:
@@ -40,20 +58,37 @@ paths:
             schema: { $ref: '#/components/schemas/LearningPlanRequestV1' }
       responses:
         '200':
-          description: A contract-validated mock proposal. This is not a persistence command.
+          description: A contract-validated proposal in the explicitly tagged mode. This is not a persistence command.
           headers:
             X-Knowledge-S3-Mode:
-              description: This local service only exposes the mock profile.
-              schema: { const: mock }
+              $ref: '#/components/headers/SelectedMode'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LearningPlanResultV1' }
         '400': { $ref: '#/components/responses/InvalidRequest' }
-        '403': { $ref: '#/components/responses/LocalServerRequired' }
+        '403':
+          description: >-
+            Local-only guard failed, model mode is disabled, or per-request source-text authorization is absent.
+            Host/Origin failures happen before mode selection and are deliberately tagged mock (the closed default).
+          headers:
+            X-Knowledge-S3-Mode:
+              $ref: '#/components/headers/SelectedMode'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '413': { $ref: '#/components/responses/TooLarge' }
         '415': { $ref: '#/components/responses/JsonRequired' }
         '500': { $ref: '#/components/responses/GeneratorFailure' }
+        '503': { $ref: '#/components/responses/ModelUnavailable' }
+        '504': { $ref: '#/components/responses/ModelTimeout' }
 components:
+  headers:
+    SelectedMode:
+      required: true
+      description: >-
+        The effectively selected generator mode. Once Host/Origin passes, early request errors retain the selected
+        mock or model tag. A rejection before mode selection, or an invalid mode value, uses the closed mock default.
+      schema: { enum: [mock, model] }
   schemas:
     Id:
       type: string
@@ -242,27 +277,60 @@ components:
                   message: { type: string }
   responses:
     InvalidRequest:
-      description: Malformed JSON or an invalid v1 request.
+      description: Malformed JSON, an invalid mode, or an invalid v1 request.
+      headers:
+        X-Knowledge-S3-Mode:
+          $ref: '#/components/headers/SelectedMode'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     LocalServerRequired:
-      description: Only server-to-server requests with a loopback Host and no browser Origin are accepted.
+      description: >-
+        Only server-to-server requests with a loopback Host and no browser Origin are accepted. Rejection occurs
+        before mode selection and is tagged mock (the closed default), irrespective of a supplied mode header.
+      headers:
+        X-Knowledge-S3-Mode:
+          $ref: '#/components/headers/SelectedMode'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     TooLarge:
       description: Request exceeds the one-million-byte HTTP and contract limit.
+      headers:
+        X-Knowledge-S3-Mode:
+          $ref: '#/components/headers/SelectedMode'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     JsonRequired:
       description: Content-Type is not application/json.
+      headers:
+        X-Knowledge-S3-Mode:
+          $ref: '#/components/headers/SelectedMode'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     GeneratorFailure:
       description: Injected generator failure or invalid generator output. Details are not exposed.
+      headers:
+        X-Knowledge-S3-Mode:
+          $ref: '#/components/headers/SelectedMode'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ModelUnavailable:
+      description: Explicit model mode has no injected generator or its attempt was cancelled. No mock fallback occurs.
+      headers:
+        X-Knowledge-S3-Mode:
+          $ref: '#/components/headers/SelectedMode'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ModelTimeout:
+      description: Explicit model mode exceeded its bounded server deadline. No mock fallback occurs.
+      headers:
+        X-Knowledge-S3-Mode:
+          $ref: '#/components/headers/SelectedMode'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

@@ -1,4 +1,3 @@
-import { DeterministicMockLearningPlanGenerator } from './mock-generator.ts';
 import { buildS3Service, listenOnLoopback } from './server.ts';
 
 function localPort(): number {
@@ -9,6 +8,7 @@ function localPort(): number {
   return value;
 }
 
-const app = buildS3Service(new DeterministicMockLearningPlanGenerator());
+// No model generator or opt-in is read from environment: standalone runtime is mock-only.
+const app = buildS3Service();
 const address = await listenOnLoopback(app, localPort());
 console.log(`Knowledge S3 mock: ${address} (loopback only; not a production generator)`);
