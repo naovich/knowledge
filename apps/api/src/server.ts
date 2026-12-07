@@ -160,6 +160,11 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     const course = (await courses.list(domainId)).find(item => item.id === courseId);
     if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
     return course;
+  }, async (sourceId, blockIds) => {
+    const { source, blocks, preparedVersion } = await store.preparedReferences(sourceId, blockIds);
+    const sourceName = source.kind === 'text' ? source.title || 'Texte sans titre' : source.filename;
+    return blocks.map(block => ({ sourceId: source.id, sourceName, blockId: block.blockId, preparedVersion,
+      ...(block.sourceRef?.page === undefined ? {} : { page: block.sourceRef.page }) }));
   });
   const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId) => {
     const section = (await courseStructure.list(domainId, courseId)).find(item => item.id === sectionId && item.kind === 'section');

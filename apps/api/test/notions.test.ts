@@ -26,7 +26,7 @@ async function fixture() {
       const course=(await courses.list(d)).find(course=>course.id===c);
       if(!course)throw new ApiError(404,'COURSE_NOT_FOUND','Cours absent.');
       return course;
-    });
+    }, async () => { throw new Error('unused'); });
     const domain=await domains.create({ name:'Sciences' });
     const course=await courses.create(domain.id,{name:'Physique',level:'beginner'});
     const module=await structure.create(domain.id,course.id,{kind:'module',parentId:course.id,name:'Forces'});

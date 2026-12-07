@@ -14,8 +14,11 @@ import { ApiError } from '../src/model.ts';
 
 const expectError = (status: number, code: string) =>
   (error: unknown) => error instanceof ApiError && error.status === status && error.code === code;
+const preparedVersion = 'a'.repeat(64);
+const resolveReferences = async (sourceId:string,blockIds:readonly string[]) =>
+  blockIds.map(blockId=>({sourceId,blockId,sourceName:'Source canonique',page:7,preparedVersion}));
 
-async function fixture() {
+async function fixture(resolver = resolveReferences) {
   const root = await mkdtemp(join(tmpdir(), 'knowledge-structure-test-'));
   const cleanup = () => rm(root, { force: true, recursive: true });
   try {
@@ -28,7 +31,7 @@ async function fixture() {
     };
     const domain = await domains.create({ name: 'Sciences' });
     const another = await domains.create({ name: 'Lettres' });
-    return { root, domain, another, store: await makeCourseStructureStore(root, requireCourse), requireCourse, cleanup,
+    return { root, domain, another, store: await makeCourseStructureStore(root, requireCourse, resolver), requireCourse, cleanup,
       course: await courses.create(domain.id, { name: 'Physique', level: 'beginner' }),
       siblingCourse: await courses.create(domain.id, { name: 'Chimie', level: 'intermediate' }),
     };
@@ -52,7 +55,7 @@ test('creates an ordered, partial course without auto-creating children', async 
     assert.equal(section.goal,'');
     assert.equal(chapter.position,0);
     assert.equal(section.position,0);
-    const reopened=await makeCourseStructureStore(root,requireCourse);
+    const reopened=await makeCourseStructureStore(root,requireCourse,resolveReferences);
     assert.deepEqual(await reopened.list(domain.id,course.id),[a, chapter, section, b]);
     const dir=join(root,'course-structure');
     const snapshot=domain.id+'-'+course.id+'.json';
@@ -92,7 +95,7 @@ test('enforces compare-and-set on sibling permutations while preserving descenda
     const b=await store.create(domain.id,course.id,{kind:'module',parentId:course.id,name:'B'});
     const c=await store.create(domain.id,course.id,{kind:'module',parentId:course.id,name:'C'});
     const child=await store.create(domain.id,course.id,{kind:'chapter',parentId:b.id,name:'Enfant'});
-    const peer=await makeCourseStructureStore(root,requireCourse);
+    const peer=await makeCourseStructureStore(root,requireCourse,resolveReferences);
     const baseline=[a.id,b.id,c.id];
     await assert.rejects(store.reorder(domain.id,course.id,{parentId:course.id,order:[b.id,child.id,c.id],expectedOrder:baseline}),
       expectError(400,'INVALID_STRUCTURE_FIELDS'));
@@ -161,16 +164,33 @@ test('serves the local structure endpoint and keeps course scopes separate', asy
 });
 
 test('atomically appends a traced draft once and rejects stale or ambiguous applications', async () => {
-  const {root, store, domain, course, requireCourse, cleanup}=await fixture();
   const sourceId='10000000-0000-4000-8000-000000000001';
+  const secondSourceId='10000000-0000-4000-8000-000000000002';
   const applicationId='20000000-0000-4000-8000-000000000001';
+  const resolutions:Array<{sourceId:string;blockIds:string[]}>=[];
+  let resolution:'available'|'unavailable'|'mismatch'|'missing'='available';
+  const resolver=async (requestedSourceId:string,requestedBlockIds:readonly string[])=>{
+    resolutions.push({sourceId:requestedSourceId,blockIds:[...requestedBlockIds]});
+    if(resolution==='unavailable')throw new Error('source unavailable');
+    const refs=requestedBlockIds.map(blockId=>({
+      sourceId:resolution==='mismatch'?'10000000-0000-4000-8000-000000000099':requestedSourceId,
+      blockId,sourceName:'Nom persistant',page:9,preparedVersion,
+    }));
+    return resolution==='missing'?refs.slice(1):refs;
+  };
+  const {root, store, domain, course, requireCourse, cleanup}=await fixture(resolver);
   const input=(id=applicationId,title='Module adopté',expectedStructureRevision=1)=>({
     applicationId:id,expectedStructureRevision,draft:{
-      schemaVersion:1,draftId:id,courseId:course.id,title:'Plan relu',targetLevel:'advanced',sourceIds:[sourceId],
+      schemaVersion:1,draftId:id,courseId:course.id,title:'Plan relu',targetLevel:'advanced',sourceIds:[sourceId,secondSourceId],
       createdAt:'2026-12-01T10:00:00.000Z',updatedAt:'2026-12-01T10:05:00.000Z',proposalKind:'deterministic-preview',
       modules:[{id:'module-local',title,description:'Description relue',basis:'deterministic',refs:[],items:[{
         id:'partie-locale',title:'Chapitre adopté',description:'Contenu relu',basis:'s1-block',
-        refs:[{sourceId,sourceName:'Source locale',blockId:'b0001',page:2}],
+        refs:[
+          {sourceId,sourceName:'Source locale',blockId:'b0001',page:2},
+          {sourceId,sourceName:'Doublon local',blockId:'b0001',page:3},
+          {sourceId,sourceName:'Source locale',blockId:'b0002'},
+          {sourceId:secondSourceId,sourceName:'Autre source locale',blockId:'b0003'},
+        ],
       }]}],
     },
   });
@@ -181,25 +201,62 @@ test('atomically appends a traced draft once and rejects stale or ambiguous appl
       store.applyDraft(domain.id,course.id,input()),store.applyDraft(domain.id,course.id,input()),
     ]);
     assert.deepEqual(new Set([first.replayed,second.replayed]),new Set([false,true]));
+    assert.deepEqual(resolutions,[
+      {sourceId,blockIds:['b0001','b0002']},{sourceId:secondSourceId,blockIds:['b0003']},
+    ],'one prepared snapshot is resolved per distinct source, with unique requested block IDs');
     const snapshot=await store.snapshot(domain.id,course.id);
     assert.equal(snapshot.structureRevision,2);
     assert.equal(snapshot.nodes.length,3);
     assert.equal(snapshot.nodes[0].id,existing.id,'existing structure is not replaced');
-    assert.deepEqual(snapshot.nodes[1].origin?.refs,[{sourceId,sourceName:'Source locale',blockId:'b0001',page:2}],
-      'a module inherits its chapters provenance when it has no summary reference');
-    assert.deepEqual(snapshot.nodes[2].origin?.refs,[{sourceId,sourceName:'Source locale',blockId:'b0001',page:2}]);
+    const canonicalRefs=[
+      {sourceId,sourceName:'Nom persistant',blockId:'b0001',preparedVersion,page:9},
+      {sourceId,sourceName:'Nom persistant',blockId:'b0002',preparedVersion,page:9},
+      {sourceId:secondSourceId,sourceName:'Nom persistant',blockId:'b0003',preparedVersion,page:9},
+    ];
+    assert.deepEqual(snapshot.nodes[1].origin?.refs,canonicalRefs,
+      'a module inherits unique canonical chapter provenance when it has no summary reference');
+    assert.deepEqual(snapshot.nodes[2].origin?.refs,canonicalRefs,
+      'browser-supplied names and pages are replaced and duplicate refs are removed');
+
+    resolution='unavailable';
+    const replay=await store.applyDraft(domain.id,course.id,input());
+    assert.equal(replay.replayed,true,'an exact replay does not depend on later source availability');
+    assert.equal(resolutions.length,2);
+    const unavailableId='20000000-0000-4000-8000-000000000004';
+    await assert.rejects(store.applyDraft(domain.id,course.id,input(unavailableId,'Source absente',2)),expectError(409,'DRAFT_SOURCE_UNAVAILABLE'));
+    assert.deepEqual(await store.snapshot(domain.id,course.id),snapshot,'failed verification cannot partially append nodes');
+    resolution='missing';
+    const missingId='20000000-0000-4000-8000-000000000008';
+    await assert.rejects(store.applyDraft(domain.id,course.id,input(missingId,'Bloc absent',2)),expectError(409,'DRAFT_SOURCE_MISMATCH'));
+    assert.deepEqual(await store.snapshot(domain.id,course.id),snapshot,'a missing reference cannot partially append nodes');
+    resolution='mismatch';
+    const mismatchId='20000000-0000-4000-8000-000000000005';
+    await assert.rejects(store.applyDraft(domain.id,course.id,input(mismatchId,'Bloc déplacé',2)),expectError(409,'DRAFT_SOURCE_MISMATCH'));
+    assert.deepEqual(await store.snapshot(domain.id,course.id),snapshot);
 
     const staleId='20000000-0000-4000-8000-000000000002';
     await assert.rejects(store.applyDraft(domain.id,course.id,input(staleId,'Brouillon périmé',1)),expectError(409,'STALE_STRUCTURE_REVISION'));
     assert.deepEqual(await store.snapshot(domain.id,course.id),snapshot,'a stale application leaves no partial nodes');
     await assert.rejects(store.applyDraft(domain.id,course.id,input(applicationId,'Autre contenu',2)),expectError(409,'DRAFT_APPLICATION_MISMATCH'));
-    const reopened=await makeCourseStructureStore(root,requireCourse);
+    const changedTimestamp=input();
+    changedTimestamp.draft.updatedAt='2026-12-01T10:06:00.000Z';
+    await assert.rejects(store.applyDraft(domain.id,course.id,changedTimestamp),expectError(409,'DRAFT_APPLICATION_MISMATCH'));
+    const changedRevision=input();
+    changedRevision.expectedStructureRevision=2;
+    await assert.rejects(store.applyDraft(domain.id,course.id,changedRevision),expectError(409,'DRAFT_APPLICATION_MISMATCH'));
+    const reopened=await makeCourseStructureStore(root,requireCourse,resolver);
     assert.deepEqual(await reopened.snapshot(domain.id,course.id),snapshot,'revision, idempotency and provenance survive restart');
 
     const unsafeId='20000000-0000-4000-8000-000000000003';
     const unsafe=input(unsafeId,'Sans origine',2);
     unsafe.draft.modules[0].items[0].refs=[];
     await assert.rejects(store.applyDraft(domain.id,course.id,unsafe),expectError(400,'INVALID_STRUCTURE_FIELDS'));
+    const objectEnum=input('20000000-0000-4000-8000-000000000006','Enum objet',2) as unknown as {draft:{targetLevel:unknown}};
+    objectEnum.draft.targetLevel={toString:()=> 'advanced'};
+    await assert.rejects(store.applyDraft(domain.id,course.id,objectEnum),expectError(400,'INVALID_STRUCTURE_FIELDS'));
+    const oversizedId=input('20000000-0000-4000-8000-000000000007','Identifiant trop long',2);
+    oversizedId.draft.modules[0].id='x'.repeat(161);
+    await assert.rejects(store.applyDraft(domain.id,course.id,oversizedId),expectError(400,'INVALID_STRUCTURE_FIELDS'));
     assert.deepEqual(await store.snapshot(domain.id,course.id),snapshot);
   } finally { await cleanup(); }
 });

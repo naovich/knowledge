@@ -46,9 +46,14 @@ try{
     return route.abort();
   });
   const page=await session.newPage();page.setDefaultTimeout(timeout);
-  let semanticPosts=0;
+  let semanticPosts=0,acceptedApplyBody;
   page.on('request',request=>{
     if(request.method()==='POST'&&/\/(summary|concept-candidates)$/.test(new URL(request.url()).pathname))semanticPosts++;
+  });
+  page.on('response',response=>{
+    const request=response.request();
+    if(request.method()==='POST'&&new URL(request.url()).pathname.endsWith('/structure/apply-draft')&&response.status()===201)
+      acceptedApplyBody=request.postDataJSON();
   });
   async function openPlan(){
     const domainCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
@@ -118,12 +123,14 @@ try{
   assert.equal(adopted.nodes.filter(node=>node.kind==='module').length,2);
   assert(adopted.nodes.some(node=>node.kind==='chapter'&&node.origin?.refs?.some(ref=>ref.sourceId===source.id&&ref.blockId)),
     'Adopted chapters retain visible durable source/block provenance');
-  const savedDraft=await page.evaluate(courseId=>JSON.parse(localStorage.getItem('knowledge.course-plan-preview.v1.'+courseId)),course.id);
-  const replay=await json(structure+'/apply-draft',200,'POST',{
-    applicationId:savedDraft.draftId,expectedStructureRevision:adopted.structureRevision,draft:savedDraft,
-  });
+  assert(acceptedApplyBody,'Chrome must expose the exact POST body accepted by the API');
+  const replay=await json(structure+'/apply-draft',200,'POST',acceptedApplyBody);
   assert.equal(replay.replayed,true);
   assert.equal((await json(structure,200)).nodes.length,adopted.nodes.length,'A replay must not duplicate adopted nodes');
+  const changed=structuredClone(acceptedApplyBody);
+  changed.draft.updatedAt=new Date(Date.parse(changed.draft.updatedAt)+1).toISOString();
+  const rejected=await json(structure+'/apply-draft',409,'POST',changed);
+  assert.equal(rejected.error.code,'DRAFT_APPLICATION_MISMATCH','Changed replay input must be rejected');
 
   await page.reload();
   ({panel}=await openPlan());

@@ -111,12 +111,20 @@ test('compatibility adapter keeps domain JSON routes and source streaming', asyn
 });
 
 test('course draft application endpoint is atomic, revision-guarded and idempotent', async t => {
-  const app=await fixture(t);
+  let sourceId='';
+  const app=await fixture(t,async dataDir=>{
+    const sources=await makeSourceStore(dataDir);
+    const source=await sources.create('navigateur.pdf','',Buffer.from('fixture'));
+    sourceId=source.id;
+    await sources.save({...source,status:'ready',error:undefined,prepared:{blocks:[{
+      blockId:'b0001',text:'Bloc persistant',kind:'paragraph',sourceRef:{page:4},
+    }]}});
+  });
   const post=async(url:string,payload:unknown)=>app.inject({method:'POST',url,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
   const domain=(await post('/api/domains',{name:'Adoption API'})).json().domain;
   const course=(await post(`/api/domains/${domain.id}/courses`,{name:'Cours cible',level:'beginner'})).json().course;
   const structure=`/api/domains/${domain.id}/courses/${course.id}/structure`;
-  const sourceId='30000000-0000-4000-8000-000000000001',applicationId='40000000-0000-4000-8000-000000000001';
+  const applicationId='40000000-0000-4000-8000-000000000001';
   const draft={schemaVersion:1,draftId:applicationId,courseId:course.id,title:'Plan API',targetLevel:'beginner',sourceIds:[sourceId],
     createdAt:'2026-12-01T00:00:00.000Z',updatedAt:'2026-12-01T00:00:00.000Z',proposalKind:'deterministic-preview',modules:[{
       id:'m1',title:'Module API',description:'Description',basis:'deterministic',refs:[],items:[{
@@ -128,14 +136,20 @@ test('course draft application endpoint is atomic, revision-guarded and idempote
   assert.equal(applied.statusCode,201);
   assert.equal(applied.json().replayed,false);
   assert.equal(applied.json().nodes.length,2);
-  const replayed=await post(structure+'/apply-draft',{...payload,expectedStructureRevision:1,draft:{...draft,updatedAt:'2026-12-02T00:00:00.000Z'}});
+  const replayed=await post(structure+'/apply-draft',payload);
   assert.equal(replayed.statusCode,200);
   assert.equal(replayed.json().replayed,true);
+  const changed=await post(structure+'/apply-draft',{...payload,expectedStructureRevision:1,draft:{...draft,updatedAt:'2026-12-02T00:00:00.000Z'}});
+  assert.equal(changed.statusCode,409);
+  assert.equal(changed.json().error.code,'DRAFT_APPLICATION_MISMATCH');
   const current=await app.inject({method:'GET',url:structure,headers:localHeaders});
   assert.equal(current.statusCode,200);
   assert.equal(current.json().structureRevision,1);
   assert.equal(current.json().nodes.length,2);
-  assert.deepEqual(current.json().nodes[1].origin.refs,[{sourceId,sourceName:'Source API',blockId:'b0001'}]);
+  assert.deepEqual(current.json().nodes[1].origin.refs,[{
+    sourceId,sourceName:'navigateur.pdf',blockId:'b0001',page:4,preparedVersion:current.json().nodes[1].origin.refs[0].preparedVersion,
+  }]);
+  assert.match(current.json().nodes[1].origin.refs[0].preparedVersion,/^[a-f0-9]{64}$/);
 });
 
 test('contract documents guarded imports separately from glue-mounted reads', async () => {

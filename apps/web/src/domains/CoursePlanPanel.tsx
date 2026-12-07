@@ -98,9 +98,9 @@ export function CoursePlanPanel({domainId,course}:{domainId:string;course:Course
   async function reviewIntegration(){
     if(!draft||request.current)return;
     setError('');setNotice('');setIntegration(null);
-    if(!draft.modules.length||draft.modules.some(module=>!module.title.trim()||!module.items.length||
+    if(!draft.title.trim()||!draft.modules.length||draft.modules.some(module=>!module.title.trim()||!module.items.length||
       module.items.some(item=>!item.title.trim()||!item.refs.length))){
-      setError('Intégration refusée : chaque module doit contenir au moins une partie nommée avec une référence source vérifiée.');return;
+      setError('Intégration refusée : le plan, chaque module et chaque partie doivent être nommés, et chaque partie doit conserver une référence source vérifiée.');return;
     }
     const abort=new AbortController();request.current=abort;setIntegrationBusy(true);
     try{

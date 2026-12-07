@@ -130,7 +130,7 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
       assert.equal(course.domainId, domain.id);
       assert.equal(course.name, 'Optique');
       const structure = await makeCourseStructureStore(fileRoot,
-        (domainId, courseId) => persistence!.courses.get(domainId, courseId));
+        (domainId, courseId) => persistence!.courses.get(domainId, courseId), async () => { throw new Error('unused'); });
       const module = await structure.create(domain.id, course.id, {
         kind: 'module', parentId: course.id, name: 'Lumière',
       });

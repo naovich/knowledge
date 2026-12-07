@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { ApiError } from './model.ts';
 
 export type StructureKind = 'module' | 'chapter' | 'section';
-export type StructureOriginRef = { sourceId: string; sourceName: string; blockId: string; page?: number };
+export type StructureOriginRef = { sourceId: string; sourceName: string; blockId: string; preparedVersion?: string; page?: number };
+export type TrustedStructureOriginRef = Required<Pick<StructureOriginRef, 'sourceId' | 'sourceName' | 'blockId' | 'preparedVersion'>> &
+  Pick<StructureOriginRef, 'page'>;
 export type StructureOrigin = {
   kind: 'course-plan-draft';
   draftId: string;
@@ -44,10 +46,17 @@ const staleRevision = () => new ApiError(409, 'STALE_REVISION', 'Cet élément a
 const stale = () => new ApiError(409, 'STALE_ORDER', 'Cet ordre a changé. Recharge la structure du cours avant de le modifier.');
 const staleStructure = () => new ApiError(409, 'STALE_STRUCTURE_REVISION', 'La structure du cours a changé. Vérifie de nouveau l’intégration avant de l’appliquer.');
 const duplicateApplication = () => new ApiError(409, 'DRAFT_APPLICATION_MISMATCH', 'Cet identifiant de brouillon a déjà servi pour une autre intégration.');
+const unavailableReference = () => new ApiError(409, 'DRAFT_SOURCE_UNAVAILABLE', 'Une source préparée du brouillon n’est plus disponible. Regénère le brouillon avant de l’intégrer.');
+const mismatchedReference = () => new ApiError(409, 'DRAFT_SOURCE_MISMATCH', 'Un bloc du brouillon ne correspond plus à sa source préparée. Regénère le brouillon avant de l’intégrer.');
 const required = () => new ApiError(400, 'STRUCTURE_NAME_REQUIRED', 'Renseigne un nom pour cet élément.');
 const tooLarge = () => new ApiError(413, 'STRUCTURE_BODY_TOO_LARGE', 'Les informations de structure dépassent la taille maximale.');
 const limit = 64 * 1024;
 const writes = new Map<string, Promise<void>>();
+const targetLevels = new Set(['beginner', 'intermediate', 'advanced', 'expert']);
+const moduleBases = new Set(['s2-mock', 'deterministic']);
+const itemBases = new Set(['s2-mock', 's1-outline', 's1-block']);
+const originBases = new Set([...moduleBases, ...itemBases]);
+const enumString = (value: unknown, values: ReadonlySet<string>): value is string => typeof value === 'string' && values.has(value);
 
 function text(value: unknown, key: 'name' | 'description' | 'goal') {
   if (typeof value !== 'string') throw invalid('Le nom, la description et l’objectif doivent être du texte.');
@@ -107,10 +116,10 @@ function readApplication(input: unknown) {
   const draft = input.draft;
   if (Object.keys(draft).some(key => !['schemaVersion', 'courseId', 'title', 'targetLevel', 'sourceIds', 'modules', 'createdAt', 'updatedAt', 'proposalKind', 'draftId'].includes(key)) ||
     draft.schemaVersion !== 1 || draft.draftId !== input.applicationId || !uuid(draft.courseId) ||
-    typeof draft.title !== 'string' || typeof draft.createdAt !== 'string' || !Number.isFinite(Date.parse(draft.createdAt)) ||
-    typeof draft.updatedAt !== 'string' || !Number.isFinite(Date.parse(draft.updatedAt)) || Date.parse(draft.updatedAt) < Date.parse(draft.createdAt) ||
-    draft.proposalKind !== 'deterministic-preview' || !['beginner', 'intermediate', 'advanced', 'expert'].includes(String(draft.targetLevel)) ||
-    !Array.isArray(draft.sourceIds) || !draft.sourceIds.length || !draft.sourceIds.every(uuid) || new Set(draft.sourceIds).size !== draft.sourceIds.length ||
+    typeof draft.title !== 'string' || typeof draft.createdAt !== 'string' || draft.createdAt.length > 40 || !Number.isFinite(Date.parse(draft.createdAt)) ||
+    typeof draft.updatedAt !== 'string' || draft.updatedAt.length > 40 || !Number.isFinite(Date.parse(draft.updatedAt)) || Date.parse(draft.updatedAt) < Date.parse(draft.createdAt) ||
+    draft.proposalKind !== 'deterministic-preview' || !enumString(draft.targetLevel, targetLevels) ||
+    !Array.isArray(draft.sourceIds) || !draft.sourceIds.length || draft.sourceIds.length > 64 || !draft.sourceIds.every(uuid) || new Set(draft.sourceIds).size !== draft.sourceIds.length ||
     !Array.isArray(draft.modules) || !draft.modules.length || draft.modules.length > 32)
     throw invalid('Le brouillon local est incomplet ou incompatible avec cette intégration.');
   const title = text(draft.title, 'name');
@@ -120,7 +129,7 @@ function readApplication(input: unknown) {
     return value.map(value => {
       if (!record(value) || Object.keys(value).some(key => !['sourceId', 'sourceName', 'blockId', 'page'].includes(key)) ||
         !uuid(value.sourceId) || !sourceIds.has(value.sourceId) || typeof value.sourceName !== 'string' || !value.sourceName.trim() || value.sourceName.length > 180 ||
-        typeof value.blockId !== 'string' || !value.blockId.trim() || value.blockId.length > 160 || /[\u0000-\u001f\u007f]/u.test(value.blockId) ||
+        typeof value.blockId !== 'string' || !/^b\d{4,}$/.test(value.blockId) || value.blockId.length > 160 ||
         (value.page !== undefined && (!Number.isSafeInteger(value.page) || Number(value.page) < 1)))
         throw invalid('Une référence de provenance du brouillon est invalide.');
       return { sourceId: value.sourceId, sourceName: value.sourceName.normalize('NFC').trim(), blockId: value.blockId,
@@ -130,12 +139,13 @@ function readApplication(input: unknown) {
   let itemCount = 0;
   const modules = draft.modules.map(module => {
     if (!record(module) || Object.keys(module).some(key => !['id', 'title', 'description', 'items', 'refs', 'basis'].includes(key)) ||
-      typeof module.id !== 'string' || !module.id || !['s2-mock', 'deterministic'].includes(String(module.basis)) || !Array.isArray(module.items) || !module.items.length)
+      typeof module.id !== 'string' || !module.id || module.id.length > 160 || /[\u0000-\u001f\u007f]/u.test(module.id) ||
+      !enumString(module.basis, moduleBases) || !Array.isArray(module.items) || !module.items.length || module.items.length > 256)
       throw invalid('Chaque module à intégrer doit contenir au moins une partie traçable.');
     const items = module.items.map(item => {
       itemCount++;
       if (!record(item) || Object.keys(item).some(key => !['id', 'title', 'description', 'refs', 'basis'].includes(key)) ||
-        typeof item.id !== 'string' || !item.id || !['s2-mock', 's1-outline', 's1-block'].includes(String(item.basis)))
+        typeof item.id !== 'string' || !item.id || item.id.length > 160 || /[\u0000-\u001f\u007f]/u.test(item.id) || !enumString(item.basis, itemBases))
         throw invalid('Une partie du brouillon est invalide.');
       const refs = readRefs(item.refs);
       if (!refs.length) throw invalid('Chaque partie doit conserver au moins une référence source vérifiée.');
@@ -148,8 +158,7 @@ function readApplication(input: unknown) {
   const normalized = { applicationId: input.applicationId, expectedStructureRevision: input.expectedStructureRevision,
     draft: { schemaVersion: 1, courseId: draft.courseId, draftId: draft.draftId, title, targetLevel: draft.targetLevel,
       sourceIds: [...sourceIds], modules, createdAt: draft.createdAt, updatedAt: draft.updatedAt, proposalKind: draft.proposalKind } };
-  const replayIdentity = { applicationId: normalized.applicationId, draft: { ...normalized.draft, updatedAt: undefined } };
-  return { ...normalized, requestHash: createHash('sha256').update(JSON.stringify(replayIdentity)).digest('hex') };
+  return { ...normalized, requestHash: createHash('sha256').update(JSON.stringify(normalized)).digest('hex') };
 }
 
 function typeForParent(courseId: string, parentId: string, nodes: StructureNode[]): StructureKind | undefined {
@@ -169,9 +178,9 @@ function decodeNode(node: unknown): node is Omit<StructureNode, 'revision'> & { 
 
 function decodeOrigin(value: unknown): value is StructureOrigin {
   return record(value) && value.kind === 'course-plan-draft' && uuid(value.draftId) && value.proposalKind === 'deterministic-preview' &&
-    ['beginner', 'intermediate', 'advanced', 'expert'].includes(String(value.targetLevel)) &&
-    ['s2-mock', 'deterministic', 's1-outline', 's1-block'].includes(String(value.basis)) && Array.isArray(value.refs) && value.refs.every(ref =>
+    enumString(value.targetLevel, targetLevels) && enumString(value.basis, originBases) && Array.isArray(value.refs) && value.refs.every(ref =>
       record(ref) && uuid(ref.sourceId) && typeof ref.sourceName === 'string' && typeof ref.blockId === 'string' &&
+      (ref.preparedVersion === undefined || (typeof ref.preparedVersion === 'string' && /^[a-f0-9]{64}$/.test(ref.preparedVersion))) &&
       (ref.page === undefined || (Number.isSafeInteger(ref.page) && Number(ref.page) > 0)));
 }
 
@@ -215,6 +224,7 @@ async function ensurePrivateDir(directory: string) {
 /** requireCourse resolves with the known course or throws the suitable DOMAIN_NOT_FOUND / COURSE_NOT_FOUND. */
 export async function makeCourseStructureStore(
   dataDir: string, requireCourse: (domainId: string, courseId: string) => Promise<unknown>,
+  resolveReferences: (sourceId: string, blockIds: readonly string[]) => Promise<TrustedStructureOriginRef[]>,
 ) {
   await ensurePrivateDir(dataDir);
   const dir = join(await realpath(dataDir), 'course-structure');
@@ -268,13 +278,13 @@ export async function makeCourseStructureStore(
   }
 
   async function write<T>(domainId: string, courseId: string,
-    mutate: (state: StructureSnapshot) => { value: T; changed: boolean },
+    mutate: (state: StructureSnapshot) => Promise<{ value: T; changed: boolean }> | { value: T; changed: boolean },
   ): Promise<T> {
     const snapshot = await scope(domainId, courseId);
     // Share the single pilot process's queue between stores for the same course.
     const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
       const state = await read(snapshot, courseId);
-      const { value, changed } = mutate(state);
+      const { value, changed } = await mutate(state);
       if (changed) { state.structureRevision++; await persist(snapshot, state); }
       return value;
     });
@@ -345,7 +355,7 @@ export async function makeCourseStructureStore(
     async applyDraft(domainId: string, courseId: string, input: unknown) {
       const application = readApplication(input);
       if (application.draft.courseId !== courseId) throw invalid('Ce brouillon appartient à un autre cours.');
-      return await write(domainId, courseId, state => {
+      return await write(domainId, courseId, async state => {
         const previous = state.appliedDrafts[application.applicationId];
         if (previous) {
           if (previous.requestHash !== application.requestHash) throw duplicateApplication();
@@ -354,11 +364,49 @@ export async function makeCourseStructureStore(
           return { value: { nodes: nodes as StructureNode[], structureRevision: previous.structureRevision, replayed: true }, changed: false };
         }
         if (state.structureRevision !== application.expectedStructureRevision) throw staleStructure();
+        const submittedRefs = application.draft.modules.flatMap(module => [...module.refs, ...module.items.flatMap(item => item.refs)]);
+        const requestedBySource = new Map<string, Set<string>>();
+        for (const ref of submittedRefs) {
+          const blockIds = requestedBySource.get(ref.sourceId) ?? new Set<string>();
+          blockIds.add(ref.blockId);
+          requestedBySource.set(ref.sourceId, blockIds);
+        }
+        const trusted = new Map<string, TrustedStructureOriginRef>();
+        for (const [sourceId, blockIds] of requestedBySource) {
+          let resolved: TrustedStructureOriginRef[];
+          try { resolved = await resolveReferences(sourceId, [...blockIds]); }
+          catch { throw unavailableReference(); }
+          if (!Array.isArray(resolved) || resolved.length !== blockIds.size) throw mismatchedReference();
+          let preparedVersion: string | undefined;
+          for (const reference of resolved) {
+            if (reference.sourceId !== sourceId || !blockIds.has(reference.blockId) || trusted.has(sourceId + '\u0000' + reference.blockId) ||
+              typeof reference.sourceName !== 'string' || !reference.sourceName.trim() || reference.sourceName.length > 180 ||
+              !/^[a-f0-9]{64}$/.test(reference.preparedVersion) ||
+              (reference.page !== undefined && (!Number.isSafeInteger(reference.page) || reference.page < 1)) ||
+              (preparedVersion !== undefined && preparedVersion !== reference.preparedVersion)) throw mismatchedReference();
+            preparedVersion = reference.preparedVersion;
+            trusted.set(sourceId + '\u0000' + reference.blockId, {
+              sourceId, sourceName: reference.sourceName.normalize('NFC').trim(), blockId: reference.blockId,
+              preparedVersion: reference.preparedVersion, ...(reference.page === undefined ? {} : { page: reference.page }),
+            });
+          }
+        }
+        const canonical = (refs: StructureOriginRef[]) => {
+          const seen = new Set<string>();
+          return refs.flatMap(ref => {
+            const key = ref.sourceId + '\u0000' + ref.blockId;
+            if (seen.has(key)) return [];
+            seen.add(key);
+            const reference = trusted.get(key);
+            if (!reference) throw mismatchedReference();
+            return [reference];
+          });
+        };
         const created: StructureNode[] = [];
         const targetLevel = application.draft.targetLevel as StructureOrigin['targetLevel'];
         for (const module of application.draft.modules) {
           const moduleId = randomUUID();
-          const inheritedRefs = module.refs.length ? module.refs : module.items.flatMap(item => item.refs);
+          const inheritedRefs = canonical(module.refs.length ? module.refs : module.items.flatMap(item => item.refs));
           const moduleNode: StructureNode = { id: moduleId, parentId: courseId, kind: 'module', name: module.title,
             description: module.description, goal: '', position: state.nodes.filter(node => node.parentId === courseId).length, revision: 1,
             origin: { kind: 'course-plan-draft', draftId: application.applicationId, proposalKind: 'deterministic-preview', targetLevel,
@@ -368,7 +416,7 @@ export async function makeCourseStructureStore(
             const chapterNode: StructureNode = { id: randomUUID(), parentId: moduleId, kind: 'chapter', name: item.title,
               description: item.description, goal: '', position: state.nodes.filter(node => node.parentId === moduleId).length, revision: 1,
               origin: { kind: 'course-plan-draft', draftId: application.applicationId, proposalKind: 'deterministic-preview', targetLevel,
-                basis: item.basis, refs: item.refs } };
+                basis: item.basis, refs: canonical(item.refs) } };
             state.nodes.push(chapterNode); created.push(chapterNode);
           }
         }
