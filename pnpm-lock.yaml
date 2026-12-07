@@ -67,6 +67,8 @@ importers:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)
 
+  packages/s3-learning-plan-contract: {}
+
 packages:
 
   '@babel/code-frame@7.29.17':
