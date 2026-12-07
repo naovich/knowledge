@@ -101,6 +101,30 @@ try{
   await expect(panel.getByText('Brouillon conservé dans ce navigateur.',{exact:false})).toBeVisible();
   assert.deepEqual((await json(structure,200)).nodes,[],'A preview must not overwrite the course structure');
 
+  await panel.getByRole('button',{name:'Vérifier l’intégration'}).click();
+  await expect(panel.getByText('Aperçu avant écriture :',{exact:false})).toBeVisible();
+  const concurrent=(await json(structure,201,'POST',{kind:'module',parentId:course.id,name:'Module concurrent '+suffix})).node;
+  await panel.getByRole('button',{name:'Intégrer ces éléments sans écraser'}).click();
+  await expect(panel.getByText('La structure a changé depuis la vérification.',{exact:false})).toBeVisible();
+  assert.deepEqual((await json(structure,200)).nodes.map(node=>node.id),[concurrent.id],
+    'A stale review must append neither a module nor a partial chapter');
+
+  await panel.getByRole('button',{name:'Vérifier l’intégration'}).click();
+  await expect(panel.getByText(/1 module\(s\).*1 élément\(s\).*seront conservés/)).toBeVisible();
+  await panel.getByRole('button',{name:'Intégrer ces éléments sans écraser'}).click();
+  await expect(panel.getByText(/Brouillon intégré : 1 module\(s\)/)).toBeVisible();
+  const adopted=await json(structure,200);
+  assert.equal(adopted.nodes[0].id,concurrent.id,'The existing module stays first and untouched');
+  assert.equal(adopted.nodes.filter(node=>node.kind==='module').length,2);
+  assert(adopted.nodes.some(node=>node.kind==='chapter'&&node.origin?.refs?.some(ref=>ref.sourceId===source.id&&ref.blockId)),
+    'Adopted chapters retain visible durable source/block provenance');
+  const savedDraft=await page.evaluate(courseId=>JSON.parse(localStorage.getItem('knowledge.course-plan-preview.v1.'+courseId)),course.id);
+  const replay=await json(structure+'/apply-draft',200,'POST',{
+    applicationId:savedDraft.draftId,expectedStructureRevision:adopted.structureRevision,draft:savedDraft,
+  });
+  assert.equal(replay.replayed,true);
+  assert.equal((await json(structure,200)).nodes.length,adopted.nodes.length,'A replay must not duplicate adopted nodes');
+
   await page.reload();
   ({panel}=await openPlan());
   await expect(panel.getByLabel('Titre du plan')).toHaveValue(edited);

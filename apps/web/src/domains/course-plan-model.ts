@@ -5,7 +5,7 @@ export type CoursePlanRef={sourceId:string;sourceName:string;blockId:string;page
 export type CoursePlanItem={id:string;title:string;description:string;refs:CoursePlanRef[];basis:'s2-mock'|'s1-outline'|'s1-block'};
 export type CoursePlanModule={id:string;title:string;description:string;items:CoursePlanItem[];refs:CoursePlanRef[];basis:'s2-mock'|'deterministic'};
 export type CoursePlanDraft={
-  schemaVersion:1;courseId:string;title:string;targetLevel:TargetLevel;sourceIds:string[];
+  schemaVersion:1;draftId:string;courseId:string;title:string;targetLevel:TargetLevel;sourceIds:string[];
   modules:CoursePlanModule[];createdAt:string;updatedAt:string;proposalKind:'deterministic-preview';
 };
 export type CoursePlanArtifact={source:Source;summary:SummaryState|null;concepts:ConceptState|null};
@@ -21,6 +21,8 @@ const isRecord=(value:unknown):value is Record<string,unknown>=>typeof value==='
 const isLevel=(value:unknown):value is TargetLevel=>typeof value==='string'&&Object.hasOwn(coursePlanLevelLabels,value);
 const isSafeSourceId=(value:unknown):value is string=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value);
 const isPositivePage=(value:unknown)=>value===undefined||Number.isSafeInteger(value)&&Number(value)>0;
+const isUuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+const freshDraftId=()=>crypto.randomUUID();
 const isMockResult=(state:unknown,result:unknown)=>isRecord(state)&&state.simulated===true&&isRecord(result)&&
   (!Object.hasOwn(result,'executionMode')||result.executionMode==='mock');
 
@@ -71,8 +73,8 @@ function sourceItems(artifact:CoursePlanArtifact):CoursePlanItem[]{
 export function proposeCoursePlan(input:{courseId:string;courseName:string;targetLevel:TargetLevel;artifacts:CoursePlanArtifact[];now?:string}):CoursePlanDraft{
   const now=input.now??new Date().toISOString();
   return {
-    schemaVersion:1,courseId:input.courseId,
-    title:'Plan proposé — '+input.courseName,
+    schemaVersion:1,draftId:freshDraftId(),courseId:input.courseId,
+    title:('Plan proposé — '+input.courseName).slice(0,160),
     targetLevel:input.targetLevel,sourceIds:input.artifacts.map(({source})=>source.id),
     modules:input.artifacts.map((artifact,index)=>{
       const candidateSummary=artifact.summary?.summary,blocks=new Map((artifact.source.prepared?.blocks??[]).map(block=>[block.blockId,block]));
@@ -93,7 +95,7 @@ export function proposeCoursePlan(input:{courseId:string;courseName:string;targe
 function isDraft(value:unknown,courseId:string):value is CoursePlanDraft{
   const isRef=(ref:unknown)=>isRecord(ref)&&isSafeSourceId(ref.sourceId)&&typeof ref.sourceName==='string'&&
     typeof ref.blockId==='string'&&isPositivePage(ref.page);
-  return isRecord(value)&&value.schemaVersion===1&&value.courseId===courseId&&typeof value.title==='string'&&
+  return isRecord(value)&&value.schemaVersion===1&&isUuid(value.draftId)&&value.courseId===courseId&&typeof value.title==='string'&&
     isLevel(value.targetLevel)&&Array.isArray(value.sourceIds)&&value.sourceIds.every(isSafeSourceId)&&
     Array.isArray(value.modules)&&value.modules.every(module=>isRecord(module)&&typeof module.id==='string'&&
       typeof module.title==='string'&&typeof module.description==='string'&&['s2-mock','deterministic'].includes(String(module.basis))&&
@@ -107,6 +109,7 @@ function isDraft(value:unknown,courseId:string):value is CoursePlanDraft{
 export function readCoursePlanDraft(courseId:string,storage:Pick<Storage,'getItem'>=localStorage){
   try{
     const raw=storage.getItem(storagePrefix+courseId),value=raw?JSON.parse(raw):null;
+    if(isRecord(value)&&value.schemaVersion===1&&value.courseId===courseId&&!Object.hasOwn(value,'draftId'))value.draftId=freshDraftId();
     return isDraft(value,courseId)?value:null;
   }catch{return null;}
 }

@@ -1,6 +1,8 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {errorMessage,listSources,readConceptCandidates,readSource,readSummary,sourceOriginal,type Source} from '../api';
 import type {Course,TargetLevel} from './course-model';
+import {DomainApiError} from './domain-model';
+import {applyCoursePlanDraft,readStructureSnapshot} from './structure-model';
 import {
   coursePlanLevelLabels,proposeCoursePlan,readCoursePlanDraft,removeCoursePlanDraft,storeCoursePlanDraft,
   type CoursePlanArtifact,type CoursePlanDraft,
@@ -17,7 +19,7 @@ function Provenance({refs}:{refs:CoursePlanDraft['modules'][number]['refs']}){
   return <p className="course-plan-provenance"><strong>Provenance :</strong> {refs.length?refs.map((ref,index)=><span key={ref.sourceId+'-'+ref.blockId}>{index?', ':''}{ref.sourceName} · bloc {ref.blockId}{ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}</span>):'aucun bloc vérifié — à contrôler avant toute intégration'}</p>;
 }
 
-export function CoursePlanPanel({course}:{course:Course}){
+export function CoursePlanPanel({domainId,course}:{domainId:string;course:Course}){
   const id=useId();
   const [inventory,setInventory]=useState<{sources:Source[];unavailableCount:number}|null>(null);
   const [loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[revision,setRevision]=useState(0);
@@ -25,6 +27,8 @@ export function CoursePlanPanel({course}:{course:Course}){
   const [level,setLevel]=useState<TargetLevel|''>(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [draft,setDraft]=useState<CoursePlanDraft|null>(()=>readCoursePlanDraft(course.id));
   const [dirty,setDirty]=useState(false),[replaceConfirm,setReplaceConfirm]=useState(false);
+  const [integration,setIntegration]=useState<{structureRevision:number;existingNodes:number;existingModules:number}|null>(null);
+  const [integrationBusy,setIntegrationBusy]=useState(false),[applied,setApplied]=useState(false);
   const [notice,setNotice]=useState(draft?'Brouillon local récupéré. La structure du cours est inchangée.':'');
   const [unavailable,setUnavailable]=useState<string[]>([]);
   const request=useRef<AbortController|null>(null);
@@ -66,7 +70,7 @@ export function CoursePlanPanel({course}:{course:Course}){
       setSelected(current=>new Set([...current].filter(sourceId=>!missing.includes(sourceId))));
       setUnavailable(missing.map(sourceId=>{const source=sources.find(item=>item.id===sourceId);return source?name(source):sourceId;}));
       if(!artifacts.length){setError('Aucune des sources choisies n’est encore exploitable. Recharge la liste ou prépare-les depuis leur fiche.');return;}
-      setDraft(proposeCoursePlan({courseId:course.id,courseName:course.name,targetLevel:level,artifacts}));
+      setDraft(proposeCoursePlan({courseId:course.id,courseName:course.name,targetLevel:level,artifacts}));setIntegration(null);setApplied(false);
       setDirty(false);
       setNotice('Prévisualisation créée localement. Rien n’a été ajouté à la structure du cours.');
     }catch(cause){if(!abort.signal.aborted)setError(errorMessage(cause));}
@@ -74,13 +78,13 @@ export function CoursePlanPanel({course}:{course:Course}){
   }
   function changeModule(moduleId:string,field:'title'|'description',value:string){
     setDraft(current=>current?{...current,modules:current.modules.map(module=>module.id===moduleId?{...module,[field]:value}:module)}:current);
-    setDirty(true);setNotice('Modifications locales non conservées.');
+    setDirty(true);setIntegration(null);setNotice('Modifications locales non conservées.');
   }
   function changeItem(moduleId:string,itemId:string,field:'title'|'description',value:string){
     setDraft(current=>current?{...current,modules:current.modules.map(module=>module.id===moduleId?{
       ...module,items:module.items.map(item=>item.id===itemId?{...item,[field]:value}:item),
     }:module)}:current);
-    setDirty(true);setNotice('Modifications locales non conservées.');
+    setDirty(true);setIntegration(null);setNotice('Modifications locales non conservées.');
   }
   function save(){
     if(!draft)return;
@@ -88,7 +92,41 @@ export function CoursePlanPanel({course}:{course:Course}){
     setNotice(stored?'Brouillon conservé dans ce navigateur. La structure du cours est inchangée.':'Impossible de conserver ce brouillon dans le navigateur.');
   }
   function discard(){
-    removeCoursePlanDraft(course.id);setDraft(null);setDirty(false);setReplaceConfirm(false);setNotice('Brouillon supprimé. La structure du cours est inchangée.');setUnavailable([]);
+    removeCoursePlanDraft(course.id);setDraft(null);setDirty(false);setReplaceConfirm(false);setIntegration(null);setApplied(false);
+    setNotice('Brouillon supprimé. La structure du cours est inchangée.');setUnavailable([]);
+  }
+  async function reviewIntegration(){
+    if(!draft||request.current)return;
+    setError('');setNotice('');setIntegration(null);
+    if(!draft.modules.length||draft.modules.some(module=>!module.title.trim()||!module.items.length||
+      module.items.some(item=>!item.title.trim()||!item.refs.length))){
+      setError('Intégration refusée : chaque module doit contenir au moins une partie nommée avec une référence source vérifiée.');return;
+    }
+    const abort=new AbortController();request.current=abort;setIntegrationBusy(true);
+    try{
+      const snapshot=await readStructureSnapshot(domainId,course.id,abort.signal);
+      if(!abort.signal.aborted)setIntegration({structureRevision:snapshot.structureRevision,existingNodes:snapshot.nodes.length,
+        existingModules:snapshot.nodes.filter(node=>node.kind==='module').length});
+    }catch(cause){if(!abort.signal.aborted)setError(cause instanceof Error?cause.message:'Impossible de vérifier la structure actuelle.');}
+    finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setIntegrationBusy(false);}}
+  }
+  async function applyIntegration(){
+    if(!draft||!integration||request.current)return;
+    const abort=new AbortController();request.current=abort;setIntegrationBusy(true);setError('');setNotice('');
+    try{
+      const result=await applyCoursePlanDraft(domainId,course.id,draft,integration.structureRevision,abort.signal);
+      if(abort.signal.aborted)return;
+      setApplied(true);setIntegration(null);setDirty(false);storeCoursePlanDraft(draft);
+      window.dispatchEvent(new CustomEvent('knowledge:course-structure-changed',{detail:{domainId,courseId:course.id}}));
+      setNotice(result.replayed?'Cette intégration avait déjà abouti : aucun doublon n’a été créé.':
+        'Brouillon intégré : '+result.nodes.filter(node=>node.kind==='module').length+' module(s) et '+
+        result.nodes.filter(node=>node.kind==='chapter').length+' chapitre(s) ajoutés. Les éléments existants sont inchangés.');
+    }catch(cause){
+      if(abort.signal.aborted)return;
+      if(cause instanceof DomainApiError&&cause.code==='STALE_STRUCTURE_REVISION'){
+        setIntegration(null);setError('La structure a changé depuis la vérification. Rien n’a été ajouté : vérifie de nouveau avant d’intégrer.');
+      }else setError(cause instanceof Error?cause.message:'L’intégration n’a pas abouti. Rien n’a été ajouté.');
+    }finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setIntegrationBusy(false);}}
   }
   const sources=inventory?.sources??[],ready=sources.filter(source=>source.status==='ready');
   return <section className="course-plan" aria-labelledby={id+'heading'}>
@@ -125,7 +163,7 @@ export function CoursePlanPanel({course}:{course:Course}){
     {draft&&<div className="course-plan-draft">
       <p className="course-plan-preview-label">Brouillon modifiable · Niveau {coursePlanLevelLabels[draft.targetLevel]} · S3 non disponible</p>
       <label htmlFor={id+'title'}><strong>Titre du plan</strong></label>
-      <input id={id+'title'} value={draft.title} maxLength={160} onChange={event=>{setDraft({...draft,title:event.currentTarget.value});setDirty(true);setNotice('Modifications locales non conservées.');}}/>
+      <input id={id+'title'} value={draft.title} maxLength={160} onChange={event=>{setDraft({...draft,title:event.currentTarget.value});setDirty(true);setIntegration(null);setNotice('Modifications locales non conservées.');}}/>
       {draft.modules.map((module,moduleIndex)=><section key={module.id} className="course-plan-module">
         <label><strong>Module {moduleIndex+1}</strong><input value={module.title} maxLength={160} onChange={event=>changeModule(module.id,'title',event.currentTarget.value)}/></label>
         <label>Description<textarea rows={2} value={module.description} maxLength={4000} onChange={event=>changeModule(module.id,'description',event.currentTarget.value)}/></label>
@@ -140,6 +178,19 @@ export function CoursePlanPanel({course}:{course:Course}){
         </li>)}</ol>
       </section>)}
       <div className="domains-actions"><button type="button" onClick={save}>Conserver ce brouillon</button><button type="button" onClick={discard}>Supprimer le brouillon</button></div>
+      <section className="domains-conflict" aria-label="Intégrer le brouillon dans la structure">
+        <h6>Intégrer explicitement ce brouillon</h6>
+        <p>Cette tranche ajoute les modules et leurs parties comme chapitres, avec leur provenance. Elle ne renomme pas le cours, ne crée aucune section, notion, tag ou lien, et ne remplace aucun élément existant.</p>
+        {!integration&&<button type="button" disabled={integrationBusy||applied} onClick={()=>void reviewIntegration()}>
+          {integrationBusy?'Vérification…':applied?'Brouillon déjà intégré':'Vérifier l’intégration'}
+        </button>}
+        {integration&&<aside>
+          <p><strong>Aperçu avant écriture :</strong> {integration.existingModules} module(s) et {integration.existingNodes} élément(s) existent déjà et seront conservés. Le brouillon ajoutera {draft.modules.length} module(s) et {draft.modules.reduce((count,module)=>count+module.items.length,0)} chapitre(s).</p>
+          <p>Révision vérifiée : {integration.structureRevision}. Toute modification concurrente fera refuser l’écriture complète.</p>
+          <div className="domains-actions"><button type="button" disabled={integrationBusy} onClick={()=>void applyIntegration()}>{integrationBusy?'Intégration…':'Intégrer ces éléments sans écraser'}</button>
+            <button type="button" disabled={integrationBusy} onClick={()=>setIntegration(null)}>Annuler l’intégration</button></div>
+        </aside>}
+      </section>
     </div>}
     {notice&&<p role="status">{notice}</p>}
   </section>;

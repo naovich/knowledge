@@ -1,9 +1,13 @@
 import { domainRequest,maxDomainName } from './domain-model.ts';
+import type {CoursePlanDraft,CoursePlanRef} from './course-plan-model.ts';
 
 export const structureLabels={module:'Module',chapter:'Chapitre',section:'Section'} as const;
 export type StructureKind=keyof typeof structureLabels;
 export type StructureFields={name:string;description:string;goal:string};
-export type StructureNode=StructureFields&{id:string;parentId:string;kind:StructureKind;position:number;revision:number};
+export type StructureOrigin={kind:'course-plan-draft';draftId:string;proposalKind:'deterministic-preview';targetLevel:string;
+  basis:'s2-mock'|'deterministic'|'s1-outline'|'s1-block';refs:CoursePlanRef[]};
+export type StructureNode=StructureFields&{id:string;parentId:string;kind:StructureKind;position:number;revision:number;origin?:StructureOrigin};
+export type StructureSnapshot={nodes:StructureNode[];structureRevision:number};
 export const nextStructureKind:Record<StructureKind,StructureKind|null>={module:'chapter',chapter:'section',section:null};
 
 export function orderedChildren(nodes:StructureNode[],parentId:string){
@@ -28,7 +32,10 @@ export function structureNameError(value:string){
 
 const path=(domainId:string,courseId:string)=>'/api/domains/'+encodeURIComponent(domainId)+'/courses/'+encodeURIComponent(courseId)+'/structure';
 export async function listStructure(domainId:string,courseId:string,signal:AbortSignal){
-  return (await domainRequest<{nodes:StructureNode[]}>(path(domainId,courseId),signal)).nodes;
+  return (await readStructureSnapshot(domainId,courseId,signal)).nodes;
+}
+export function readStructureSnapshot(domainId:string,courseId:string,signal:AbortSignal){
+  return domainRequest<StructureSnapshot>(path(domainId,courseId),signal);
 }
 export async function addStructureNode(domainId:string,courseId:string,kind:StructureKind,parentId:string,fields:StructureFields,signal:AbortSignal){
   const name=fields.name.trim().normalize('NFC'),description=fields.description.trim().normalize('NFC'),goal=fields.goal.trim().normalize('NFC');
@@ -38,4 +45,9 @@ export async function addStructureNode(domainId:string,courseId:string,kind:Stru
 }
 export async function saveStructureOrder(domainId:string,courseId:string,parentId:string,change:{order:string[];expectedOrder:string[]},signal:AbortSignal){
   return (await domainRequest<{nodes:StructureNode[]}>(path(domainId,courseId)+'/order',signal,'PATCH',{parentId,...change})).nodes;
+}
+export function applyCoursePlanDraft(domainId:string,courseId:string,draft:CoursePlanDraft,expectedStructureRevision:number,signal:AbortSignal){
+  return domainRequest<{nodes:StructureNode[];structureRevision:number;replayed:boolean}>(path(domainId,courseId)+'/apply-draft',signal,'POST',{
+    applicationId:draft.draftId,expectedStructureRevision,draft,
+  });
 }

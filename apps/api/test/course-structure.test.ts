@@ -139,7 +139,7 @@ test('serves the local structure endpoint and keeps course scopes separate', asy
     const call=(method:string,path:string,data?:unknown)=>fetch(base+path,{method,
       ...(data===undefined?{}:{headers:{'content-type':'application/json'},body:JSON.stringify(data)}),
     });
-    assert.deepEqual(await (await call('GET',endpoint)).json(),{nodes:[]});
+    assert.deepEqual(await (await call('GET',endpoint)).json(),{nodes:[],structureRevision:0});
     const response=await call('POST',endpoint,{kind:'module',parentId:course.id,name:'Vitesse'});
     assert.equal(response.status,201);
     assert.equal(response.headers.get('cache-control'),'no-store');
@@ -152,10 +152,54 @@ test('serves the local structure endpoint and keeps course scopes separate', asy
     assert.equal((await stale.json() as {error:{code:string}}).error.code,'STALE_ORDER');
     assert.equal((await call('GET',endpoint.replace(domain.id,another.id))).status,404);
     assert.equal((await call('POST',endpoint,{kind:'module',parentId:course.id,name:'x'.repeat(65536)})).status,413);
-    assert.deepEqual(await (await call('GET',endpoint)).json(),{nodes:[node]});
+    assert.deepEqual(await (await call('GET',endpoint)).json(),{nodes:[node],structureRevision:1});
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
     await cleanup();
   }
+});
+
+test('atomically appends a traced draft once and rejects stale or ambiguous applications', async () => {
+  const {root, store, domain, course, requireCourse, cleanup}=await fixture();
+  const sourceId='10000000-0000-4000-8000-000000000001';
+  const applicationId='20000000-0000-4000-8000-000000000001';
+  const input=(id=applicationId,title='Module adopté',expectedStructureRevision=1)=>({
+    applicationId:id,expectedStructureRevision,draft:{
+      schemaVersion:1,draftId:id,courseId:course.id,title:'Plan relu',targetLevel:'advanced',sourceIds:[sourceId],
+      createdAt:'2026-12-01T10:00:00.000Z',updatedAt:'2026-12-01T10:05:00.000Z',proposalKind:'deterministic-preview',
+      modules:[{id:'module-local',title,description:'Description relue',basis:'deterministic',refs:[],items:[{
+        id:'partie-locale',title:'Chapitre adopté',description:'Contenu relu',basis:'s1-block',
+        refs:[{sourceId,sourceName:'Source locale',blockId:'b0001',page:2}],
+      }]}],
+    },
+  });
+  try {
+    const existing=await store.create(domain.id,course.id,{kind:'module',parentId:course.id,name:'Module existant'});
+    assert.equal((await store.snapshot(domain.id,course.id)).structureRevision,1);
+    const [first,second]=await Promise.all([
+      store.applyDraft(domain.id,course.id,input()),store.applyDraft(domain.id,course.id,input()),
+    ]);
+    assert.deepEqual(new Set([first.replayed,second.replayed]),new Set([false,true]));
+    const snapshot=await store.snapshot(domain.id,course.id);
+    assert.equal(snapshot.structureRevision,2);
+    assert.equal(snapshot.nodes.length,3);
+    assert.equal(snapshot.nodes[0].id,existing.id,'existing structure is not replaced');
+    assert.deepEqual(snapshot.nodes[1].origin?.refs,[{sourceId,sourceName:'Source locale',blockId:'b0001',page:2}],
+      'a module inherits its chapters provenance when it has no summary reference');
+    assert.deepEqual(snapshot.nodes[2].origin?.refs,[{sourceId,sourceName:'Source locale',blockId:'b0001',page:2}]);
+
+    const staleId='20000000-0000-4000-8000-000000000002';
+    await assert.rejects(store.applyDraft(domain.id,course.id,input(staleId,'Brouillon périmé',1)),expectError(409,'STALE_STRUCTURE_REVISION'));
+    assert.deepEqual(await store.snapshot(domain.id,course.id),snapshot,'a stale application leaves no partial nodes');
+    await assert.rejects(store.applyDraft(domain.id,course.id,input(applicationId,'Autre contenu',2)),expectError(409,'DRAFT_APPLICATION_MISMATCH'));
+    const reopened=await makeCourseStructureStore(root,requireCourse);
+    assert.deepEqual(await reopened.snapshot(domain.id,course.id),snapshot,'revision, idempotency and provenance survive restart');
+
+    const unsafeId='20000000-0000-4000-8000-000000000003';
+    const unsafe=input(unsafeId,'Sans origine',2);
+    unsafe.draft.modules[0].items[0].refs=[];
+    await assert.rejects(store.applyDraft(domain.id,course.id,unsafe),expectError(400,'INVALID_STRUCTURE_FIELDS'));
+    assert.deepEqual(await store.snapshot(domain.id,course.id),snapshot);
+  } finally { await cleanup(); }
 });

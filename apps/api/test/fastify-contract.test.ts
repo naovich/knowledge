@@ -110,6 +110,34 @@ test('compatibility adapter keeps domain JSON routes and source streaming', asyn
   assert.match(streamed.headers['content-disposition'] ?? '', /^inline;/);
 });
 
+test('course draft application endpoint is atomic, revision-guarded and idempotent', async t => {
+  const app=await fixture(t);
+  const post=async(url:string,payload:unknown)=>app.inject({method:'POST',url,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
+  const domain=(await post('/api/domains',{name:'Adoption API'})).json().domain;
+  const course=(await post(`/api/domains/${domain.id}/courses`,{name:'Cours cible',level:'beginner'})).json().course;
+  const structure=`/api/domains/${domain.id}/courses/${course.id}/structure`;
+  const sourceId='30000000-0000-4000-8000-000000000001',applicationId='40000000-0000-4000-8000-000000000001';
+  const draft={schemaVersion:1,draftId:applicationId,courseId:course.id,title:'Plan API',targetLevel:'beginner',sourceIds:[sourceId],
+    createdAt:'2026-12-01T00:00:00.000Z',updatedAt:'2026-12-01T00:00:00.000Z',proposalKind:'deterministic-preview',modules:[{
+      id:'m1',title:'Module API',description:'Description',basis:'deterministic',refs:[],items:[{
+        id:'i1',title:'Chapitre API',description:'Description',basis:'s1-block',refs:[{sourceId,sourceName:'Source API',blockId:'b0001'}],
+      }],
+    }]};
+  const payload={applicationId,expectedStructureRevision:0,draft};
+  const applied=await post(structure+'/apply-draft',payload);
+  assert.equal(applied.statusCode,201);
+  assert.equal(applied.json().replayed,false);
+  assert.equal(applied.json().nodes.length,2);
+  const replayed=await post(structure+'/apply-draft',{...payload,expectedStructureRevision:1,draft:{...draft,updatedAt:'2026-12-02T00:00:00.000Z'}});
+  assert.equal(replayed.statusCode,200);
+  assert.equal(replayed.json().replayed,true);
+  const current=await app.inject({method:'GET',url:structure,headers:localHeaders});
+  assert.equal(current.statusCode,200);
+  assert.equal(current.json().structureRevision,1);
+  assert.equal(current.json().nodes.length,2);
+  assert.deepEqual(current.json().nodes[1].origin.refs,[{sourceId,sourceName:'Source API',blockId:'b0001'}]);
+});
+
 test('contract documents guarded imports separately from glue-mounted reads', async () => {
   const contract = await readFile(new URL('../src/openapi/api.openapi.yaml', import.meta.url), 'utf8');
   for (const operationId of ['getHealth', 'listSources', 'getSource', 'getSourceOriginal', 'importPdf', 'importText', 'importDocx', 'prepareSource',

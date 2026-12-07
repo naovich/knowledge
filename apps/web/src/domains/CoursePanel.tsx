@@ -101,7 +101,7 @@ export function CoursePanel({domainId,domainName,focusCourseId}:{domainId:string
             {planning===course.id?'Masquer le brouillon de plan':'Préparer un plan depuis des sources'}
           </button>
           <div id={id+'plan-'+course.id} hidden={planning!==course.id}>
-            {planned.has(course.id)&&<CoursePlanPanel key={course.id} course={course}/>}
+            {planned.has(course.id)&&<CoursePlanPanel key={course.id} domainId={domainId} course={course}/>}
           </div>
         </li>)}
       </ul>}

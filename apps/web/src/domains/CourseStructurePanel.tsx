@@ -1,4 +1,5 @@
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
+import {sourceOriginal} from '../api';
 import {ContentTags} from './TagPanels';
 import { NotionPanel } from './NotionPanel';
 import { HierarchyEditor } from './HierarchyEditor';
@@ -29,6 +30,14 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
     return ()=>abort.abort();
   },[domainId,courseId,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
+  useEffect(()=>{
+    const changed=(event:Event)=>{
+      const detail=(event as CustomEvent<{domainId?:string;courseId?:string}>).detail;
+      if(detail?.domainId===domainId&&detail.courseId===courseId){setLoading(true);setLoadError('');setReload(value=>value+1);}
+    };
+    window.addEventListener('knowledge:course-structure-changed',changed);
+    return ()=>window.removeEventListener('knowledge:course-structure-changed',changed);
+  },[domainId,courseId]);
   useEffect(()=>{if(editor)nameInput.current?.focus();},[editor]);
   const updateNode=useCallback((value:EditableElement)=>{if('kind' in value)setNodes(items=>items.map(node=>node.id===value.id&&node.revision<=value.revision
     ?{...node,name:value.name,description:value.description,goal:value.goal,revision:value.revision}:node));},[]);
@@ -123,6 +132,9 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
           {node.description&&<p>{node.description}</p>}
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
+          {node.origin&&<p className="course-plan-provenance"><strong>Origine intégrée :</strong> prévisualisation déterministe, niveau {node.origin.targetLevel}.{' '}
+            {node.origin.refs.map((ref,refIndex)=><span key={ref.sourceId+'-'+ref.blockId}>{refIndex?', ':''}{ref.sourceName} · bloc {ref.blockId}
+              {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}</span>)}</p>}
           <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}
             onClick={()=>{setEdited(current=>new Set([...current,node.id]));setEditing(current=>current===node.id?null:node.id);}}>
             {editing===node.id?'Masquer l’édition':'Modifier '+(node.kind==='section'?'la section':'le '+lower(node.kind))}
