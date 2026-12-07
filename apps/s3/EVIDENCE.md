@@ -35,28 +35,22 @@ ruby -e "require 'yaml'; YAML.safe_load(File.read('apps/s3/openapi.yaml'), alias
 git diff --check
 ```
 
-Observed results:
+Observed on the Node 24 Mac runner with loopback listeners enabled:
 
 - S3 TypeScript check: passed.
-- S3 tests in this restricted runner: 34 passed, 0 failed, 1 skipped. The skipped
-  case is the real TCP client-disconnection test because the sandbox rejects
-  loopback `listen` with `EPERM`; it is not replaced by an emitted-event mock.
+- S3 tests: 36 passed, 0 failed, 0 skipped. The two real HTTP socket tests
+  exercised disconnecting after the body was read and disconnecting before
+  model generation (no model call and no unhandled rejection).
 - Shared contract TypeScript check: passed.
-- Shared contract tests: 13 passed, 0 failed, 0 cancelled.
-- OpenAPI YAML parse: passed.
-- Git whitespace/error check: passed.
-- The available runner used Node 22.23.2 and emitted the workspace's expected
-  engine warning because packages declare Node 24 or newer; no check failed due
-  to that warning.
+- Shared contract tests: 13 passed, 0 failed, 0 skipped.
+- OpenAPI YAML parse, workspace typecheck/build, and diff checks: passed.
 
 The tests use only synthetic request text and an in-memory fake model. They cover
 default mock behavior, injection without opt-in, opt-in without authorization,
 authorization without injection, successful fake-model routing, response mode
 tags (including selected-model `400`/`413`/`415`), no fallback after model
 failure, timeout abort, invalid modes/deadlines, bounded framing and errors,
-strict result/provenance validation, and closed local-only/no-browser guards. The
-suite contains a real HTTP socket-disconnection test for runners that permit
-loopback listeners.
+strict result/provenance validation, and closed local-only/no-browser guards.
 
 ## Explicit non-evidence and next steps
 
