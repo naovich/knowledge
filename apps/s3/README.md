@@ -22,3 +22,29 @@ accept document uploads, persist results, or register itself in the Knowledge
 API/UI. Callers must supply already-prepared synthetic contract data. A future
 adapter can inject another `LearningPlanGeneratorV1`; its output is rejected
 unless it satisfies the same result and provenance validation.
+
+## Inactive injectable model seam
+
+[`src/model-adapter.ts`](./src/model-adapter.ts) provides an optional
+`ModelLearningPlanGenerator` behind the existing `LearningPlanGeneratorV1`
+boundary. It accepts a typed, provider-neutral `LearningPlanModelPort`; it does
+not implement that port, select a provider, read configuration, or perform
+network I/O. The current service entry point does not construct this adapter,
+so `DeterministicMockLearningPlanGenerator` remains the only default behavior.
+
+The adapter sends fixed planning instructions separately from an
+`application/json` data envelope. Its standard JSON Schema repeats v1 limits,
+pins the requested target level, closes every response object, and scopes each
+allowed block ID to its source ID. Returned JSON text is byte-bounded before
+parsing and is then validated by `parseLearningPlanResultV1`, including source
+accounting and the required distinction between source-backed blocks and
+`generated_without_source` blocks. Tests use only a synthetic in-memory model
+port.
+
+Before product use, a separate integration still needs an approved provider
+port and composition-root wiring, authorization and privacy/consent decisions,
+provider-side structured-output compatibility, timeouts/retries/cancellation,
+quotas and cost controls, safe observability, and evaluation against authorized
+prepared-source fixtures. The existing proposal review/edit flow and later
+course integration also remain required. None of those concerns is enabled by
+this seam.
