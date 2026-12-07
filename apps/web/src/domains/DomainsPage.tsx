@@ -89,8 +89,8 @@ function CreateDomain({domains,onCreated,onCancel}:{
 
 type SavePhase='saved'|'pending'|'saving'|'error'|'conflict'|'duplicate'|'recovered';
 
-function DomainCard({domain,onUpdated,initialOpen=false}:{
-  domain:Domain;onUpdated:(domain:Domain)=>void;initialOpen?:boolean;
+function DomainCard({domain,onUpdated,initialOpen=false,focusCourseId}:{
+  domain:Domain;onUpdated:(domain:Domain)=>void;initialOpen?:boolean;focusCourseId?:string;
 }){
   const [recovered]=useState(()=>readDomainDraft(domain));
   const [open,setOpen]=useState(initialOpen||Boolean(recovered)),[visited,setVisited]=useState(initialOpen||Boolean(recovered));
@@ -234,13 +234,13 @@ function DomainCard({domain,onUpdated,initialOpen=false}:{
         </>}
       </div>}
       </div>
-      {visited&&<CoursePanel domainId={domain.id} domainName={lastName}/>}
+      {visited&&<CoursePanel domainId={domain.id} domainName={lastName} focusCourseId={focusCourseId}/>}
     </div>
     <ContentTags target={{kind:'domain',id:domain.id,label:lastName}} names={{domains:{[domain.id]:lastName}}}/>
   </article>;
 }
 
-export function DomainsPage(){
+export function DomainsPage({focusDomainId,focusCourseId}:{focusDomainId?:string;focusCourseId?:string}={}){
   const [domains,setDomains]=useState<Domain[]>([]),[loadKey,retry]=useState(0);
   const [loading,setLoading]=useState(true),[error,setError]=useState('');
   const [creating,setCreating]=useState(false),[created,setCreated]=useState<string|null>(null);
@@ -275,7 +275,8 @@ export function DomainsPage(){
     {notice&&<p role="status">{notice}</p>}
     {!loading&&!error&&domains.length===0&&!creating&&<p>Aucun domaine pour le moment.</p>}
     {domains.length>0&&<ul className="domains-list" aria-label="Liste des domaines">
-      {domains.map(domain=><li key={domain.id}><DomainCard domain={domain} onUpdated={updated} initialOpen={created===domain.id}/></li>)}
+      {domains.map(domain=><li key={domain.id}><DomainCard domain={domain} onUpdated={updated}
+        initialOpen={created===domain.id||focusDomainId===domain.id} focusCourseId={focusDomainId===domain.id?focusCourseId:undefined}/></li>)}
     </ul>}
   </section>;
 }

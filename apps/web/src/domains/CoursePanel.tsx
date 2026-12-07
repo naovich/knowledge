@@ -1,17 +1,20 @@
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent } from 'react';
+import {Link} from '@tanstack/react-router';
 import { HierarchyEditor } from './HierarchyEditor';
 import type { EditableElement } from './element-edit-model';
 import {ContentTags} from './TagPanels';
 import { CourseStructurePanel } from './CourseStructurePanel';
+import { CoursePlanPanel } from './CoursePlanPanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { courseErrors,createCourse,listCourses,targetLevels,type Course,type CourseFields } from './course-model';
 
 const empty:CourseFields={name:'',level:'',description:'',goal:''};
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les cours. Réessaie.';
 
-export function CoursePanel({domainId,domainName}:{domainId:string;domainName:string}){
+export function CoursePanel({domainId,domainName,focusCourseId}:{domainId:string;domainName:string;focusCourseId?:string}){
   const id=useId();
   const [structure,setStructure]=useState<string|null>(null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
+  const [planning,setPlanning]=useState<string|null>(focusCourseId??null),[planned,setPlanned]=useState<ReadonlySet<string>>(()=>new Set(focusCourseId?[focusCourseId]:[]));
   const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<ReadonlySet<string>>(()=>new Set());
   const [courses,setCourses]=useState<Course[]>([]),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
   const [reload,setReload]=useState(0),[forming,setForming]=useState(false),[busy,setBusy]=useState(false);
@@ -89,6 +92,16 @@ export function CoursePanel({domainId,domainName}:{domainId:string;domainName:st
           </button>
           <div id={id+'structure-'+course.id} hidden={structure!==course.id}>
             {visited.has(course.id)&&<CourseStructurePanel key={course.id} domainId={domainId} courseId={course.id} courseName={course.name}/>}
+          </div>
+          <Link to="/sources" search={{context:domainName+' · '+course.name,domainId,courseId:course.id}} className="text-button">
+            Importer une source pour ce cours
+          </Link>
+          <button type="button" aria-expanded={planning===course.id} aria-controls={id+'plan-'+course.id}
+            onClick={()=>{setPlanned(current=>new Set([...current,course.id]));setPlanning(current=>current===course.id?null:course.id);}}>
+            {planning===course.id?'Masquer le brouillon de plan':'Préparer un plan depuis des sources'}
+          </button>
+          <div id={id+'plan-'+course.id} hidden={planning!==course.id}>
+            {planned.has(course.id)&&<CoursePlanPanel key={course.id} course={course}/>}
           </div>
         </li>)}
       </ul>}

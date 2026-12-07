@@ -1,0 +1,121 @@
+/* E3-US02 preview acceptance: disposable loopback services and synthetic text only. */
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {chromium,expect} from '@playwright/test';
+
+function loopback(value){
+  const url=new URL(value);
+  assert(url.protocol==='http:'&&['127.0.0.1','[::1]','localhost'].includes(url.hostname)&&!url.username&&!url.password);
+  return url.origin;
+}
+const web=loopback(process.env.KNOWLEDGE_ORIGIN??'http://127.0.0.1:5173');
+const api=loopback(process.env.KNOWLEDGE_API_ORIGIN??'http://127.0.0.1:4320');
+const timeout=Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000),suffix=randomUUID().slice(0,8);
+
+async function json(path,want,method='GET',body){
+  const response=await fetch(api+path,{method,redirect:'error',signal:AbortSignal.timeout(timeout),
+    ...(body===undefined?{}:{headers:{'content-type':'application/json'},body:JSON.stringify(body)}),
+  });
+  const result=await response.json();
+  assert.equal(response.status,want,method+' '+path+' returned '+response.status+' '+JSON.stringify(result));
+  return result;
+}
+
+const source=(await json('/api/sources/text',201,'POST',{
+  title:'Source synthétique '+suffix,
+  text:'Orbites et saisons\n\nUne orbite décrit le mouvement périodique d’un corps.\n\nLes saisons dépendent de l’inclinaison de l’axe.',
+})).source;
+assert.equal(source.status,'ready');
+const secondSource=(await json('/api/sources/text',201,'POST',{
+  title:'Seconde source synthétique '+suffix,
+  text:'Lumière et climat\n\nLa lumière reçue dépend de la géométrie orbitale.\n\nLe climat répond à plusieurs cycles.',
+})).source;
+assert.equal(secondSource.status,'ready');
+const domain=(await json('/api/domains',201,'POST',{name:'Astronomie E3 '+suffix})).domain;
+const courseRoot='/api/domains/'+domain.id+'/courses';
+const course=(await json(courseRoot,201,'POST',{name:'Cours E3 '+suffix,level:'beginner'})).course;
+const structure=courseRoot+'/'+course.id+'/structure';
+assert.deepEqual((await json(structure,200)).nodes,[]);
+
+const browser=await chromium.launch({headless:true,
+  ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+const session=await browser.newContext();
+try{
+  await session.route('**/*',route=>{
+    try{if([api,web].includes(loopback(route.request().url())))return route.continue();}catch{/* block */}
+    return route.abort();
+  });
+  const page=await session.newPage();page.setDefaultTimeout(timeout);
+  let semanticPosts=0;
+  page.on('request',request=>{
+    if(request.method()==='POST'&&/\/(summary|concept-candidates)$/.test(new URL(request.url()).pathname))semanticPosts++;
+  });
+  async function openPlan(){
+    const domainCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
+    const domainToggle=domainCard.getByRole('button',{name:'Modifier le domaine'});
+    if(await domainToggle.getAttribute('aria-expanded')==='false')await domainToggle.click();
+    const courseCard=domainCard.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
+      .filter({has:page.getByRole('heading',{name:course.name,exact:true})}).first();
+    const planToggle=courseCard.getByRole('button',{name:'Préparer un plan depuis des sources'});
+    if(await planToggle.getAttribute('aria-expanded')==='false')await planToggle.click();
+    return {courseCard,panel:courseCard.getByRole('region',{name:'Préparer un plan depuis des sources'})};
+  }
+
+  await page.goto(web+'/');
+  await expect(page).toHaveURL(/\/domains$/);
+  await expect(page.getByRole('navigation',{name:'Portfolio'}).getByRole('link',{name:'Sources'})).toHaveCount(0);
+  let {courseCard,panel}=await openPlan();
+  await expect(panel.getByText('Prévisualisation déterministe, sans S3.',{exact:false})).toBeVisible();
+  await expect(panel.getByText('Brouillon modifiable',{exact:false})).toHaveCount(0);
+  assert.equal(semanticPosts,0,'Opening the course must not trigger S2/S3 generation');
+
+  await courseCard.getByRole('link',{name:'Importer une source pour ce cours'}).click();
+  await expect(page).toHaveURL(new RegExp('/sources\\?'));
+  await expect(page.getByLabel('Contexte pédagogique')).toHaveValue(domain.name+' · '+course.name);
+  await expect(page.getByText(/n’associe pas durablement la source au cours/)).toBeVisible();
+  await page.getByRole('link',{name:'Retour au cours'}).click();
+  ({courseCard,panel}=await openPlan());
+  await expect(panel).toBeVisible();
+
+  await panel.getByLabel(new RegExp('Source synthétique '+suffix)).check();
+  await panel.getByLabel(new RegExp('Seconde source synthétique '+suffix)).check();
+  await panel.getByLabel('Niveau cible de la proposition').selectOption('advanced');
+  await panel.getByRole('button',{name:'Créer la prévisualisation du plan'}).click();
+  await expect(panel.getByText('Brouillon modifiable · Niveau Avancé · S3 non disponible')).toBeVisible();
+  const modules=panel.locator('.course-plan-module');
+  await expect(modules).toHaveCount(2);
+  await expect(modules.nth(0).getByLabel('Module 1')).toHaveValue('Module 1 — Source synthétique '+suffix);
+  await expect(modules.nth(1).getByLabel('Module 2')).toHaveValue('Module 2 — Seconde source synthétique '+suffix);
+  await expect(panel.getByText(/bloc b\d{4,}/).first()).toBeVisible();
+  await expect(panel.getByText('Rien n’a été ajouté à la structure du cours.')).toBeVisible();
+  assert.equal(semanticPosts,0,'The deterministic preview only reads existing S2 artifacts');
+  await page.route('**/api/sources/'+secondSource.id,route=>route.fulfill({
+    status:404,contentType:'application/json',body:JSON.stringify({error:{code:'SOURCE_NOT_FOUND'}}),
+  }),{times:1});
+  await panel.getByRole('button',{name:'Créer la prévisualisation du plan'}).click();
+  await expect(panel.getByText(new RegExp('désélectionnées.*Seconde source synthétique '+suffix))).toBeVisible();
+  await expect(panel.getByLabel(new RegExp('Seconde source synthétique '+suffix))).not.toBeChecked();
+  const edited='Plan relu '+suffix;
+  await panel.getByLabel('Titre du plan').fill(edited);
+  await panel.getByRole('button',{name:'Conserver ce brouillon'}).click();
+  await expect(panel.getByText('Brouillon conservé dans ce navigateur.',{exact:false})).toBeVisible();
+  assert.deepEqual((await json(structure,200)).nodes,[],'A preview must not overwrite the course structure');
+
+  await page.reload();
+  ({panel}=await openPlan());
+  await expect(panel.getByLabel('Titre du plan')).toHaveValue(edited);
+  await expect(panel.getByText('Brouillon local récupéré.',{exact:false})).toBeVisible();
+  await panel.getByLabel('Titre du plan').fill('Modification non conservée '+suffix);
+  await panel.getByLabel(new RegExp('Source synthétique '+suffix)).check();
+  await panel.getByLabel('Niveau cible de la proposition').selectOption('beginner');
+  await panel.getByRole('button',{name:'Créer la prévisualisation du plan'}).click();
+  await expect(panel.getByText(/Confirme son remplacement/)).toBeVisible();
+  await expect(panel.getByLabel('Titre du plan')).toHaveValue('Modification non conservée '+suffix);
+  await panel.getByRole('button',{name:'Garder le brouillon actuel'}).click();
+  assert.equal(semanticPosts,0,'Reloading a saved draft must not generate analysis');
+  await page.goto(web+'/route-inconnue');
+  await expect(page.getByRole('link',{name:'Retour aux domaines'})).toBeVisible();
+  console.log('Chrome E3 preview: course-scoped import/return, true multi-source plan, provenance, protected unsaved draft, no semantic POST or structure mutation.');
+}finally{
+  await session.close();await browser.close();
+}

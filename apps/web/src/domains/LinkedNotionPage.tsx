@@ -24,7 +24,7 @@ export function LinkedNotionPage({identity}:{identity:NotionIdentity}){
   const loaded=Boolean(notion);
   useEffect(()=>{if(loaded)title.current?.focus();},[loaded]);
   return <section className="domains-page panel linked-notion" aria-labelledby="linked-notion-title">
-    <Link to="/domains">Retour aux domaines</Link>
+    <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Retour aux domaines</Link>
     <h1 id="linked-notion-title" ref={title} tabIndex={-1}>{notion?.name??'Notion liée'}</h1>
     {error?<><p role="alert" className="domains-error">{error}</p><button type="button" onClick={()=>setRevision(value=>value+1)}>Réessayer</button></>
       :notion?<><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>

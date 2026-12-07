@@ -36,6 +36,21 @@
 .domains-page .notion-preview blockquote { border-inline-start: .2rem solid currentColor; padding-inline-start: .7rem; }
 .domains-page .domains-form select { width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid currentColor; border-radius: .4rem; font: inherit; color: CanvasText; background: Canvas; }
 
+.domains-page .course-plan { display:grid; gap:.7rem; margin-block-start:1rem; padding:1rem; border:1px dashed currentColor; border-radius:.65rem; }
+.domains-page .course-plan-controls,.domains-page .course-plan-draft { display:grid; gap:.65rem; }
+.domains-page .course-plan fieldset { min-width:0; margin:0; border:1px solid currentColor; border-radius:.45rem; }
+.domains-page .course-plan-sources { list-style:none; padding:0; margin:.4rem 0 0; display:grid; gap:.5rem; }
+.domains-page .course-plan-sources label { display:flex; gap:.55rem; align-items:flex-start; }
+.domains-page .course-plan :is(select,input,textarea) { box-sizing:border-box; width:100%; padding:.5rem; border:1px solid currentColor; border-radius:.4rem; font:inherit; color:CanvasText; background:Canvas; }
+.domains-page .course-plan-sources input { width:auto; margin-top:.2rem; }
+.domains-page .course-plan-preview-label { font-weight:700; }
+.domains-page .course-plan-module { display:grid; gap:.55rem; padding:.75rem; border:1px solid currentColor; border-radius:.5rem; }
+.domains-page .course-plan-module label { display:grid; gap:.3rem; }
+.domains-page .course-plan-module ol { display:grid; gap:.75rem; margin:0; padding-inline-start:1.6rem; }
+.domains-page .course-plan-module li { padding-inline-start:.25rem; }
+.domains-page .course-plan-provenance { font-size:.9rem; overflow-wrap:anywhere; }
+.domains-page .domains-warning { font-weight:600; }
+
 .domains-page .notion-links { display:grid; gap:.65rem; }
 .domains-page .notion-links h3 { font-size:1.15rem; font-weight:700; }
 .domains-page .notion-links button { justify-self:start; }

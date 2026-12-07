@@ -24,7 +24,15 @@ const kindLabels:Record<string,string>={
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{year:'numeric',month:'short',day:'numeric'});
 const contextLimit=2000;
 const readContext=(value:unknown)=>typeof value==='string'?value.trim().slice(0,contextLimit):'';
-const query=(context:string)=>context?{context}:{context:undefined};
+const readPortalId=(value:unknown)=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value)?value:undefined;
+type SourceSearch={context?:string;domainId?:string;courseId?:string};
+const query=(context:string,portal:Pick<SourceSearch,'domainId'|'courseId'>={}):SourceSearch=>({
+  ...(context?{context}:{}),...(portal.domainId&&portal.courseId?portal:{}),
+});
+const domainQuery=(raw:Record<string,unknown>)=>{
+  const domainId=readPortalId(raw.domainId),courseId=readPortalId(raw.courseId);
+  return domainId&&courseId?{domainId,courseId}:{domainId:undefined,courseId:undefined};
+};
 
 function Icon({kind,className}:{kind:'book'|'file'|'upload'|'arrow'|'external'|'filter';className?:string}){
   const paths={
@@ -59,8 +67,8 @@ function RootShell(){
     <a className="skip" href="#contenu">Aller au contenu</a>
     <header className="appbar">
       <div className="appbar-inner">
-        <Link to="/sources" search={query('')} className="brand"><span className="brand-icon"><Icon kind="book"/></span><span>Knowledge</span></Link>
-        <nav className="top-label" aria-label="Bibliothèque"><Link to="/domains">Domaines</Link> · <Link to="/sources" search={query('')}>Sources</Link></nav>
+        <Link to="/domains" search={{domainId:undefined,courseId:undefined}} className="brand"><span className="brand-icon"><Icon kind="book"/></span><span>Knowledge</span></Link>
+        <nav className="top-label" aria-label="Portfolio"><Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Domaines</Link></nav>
       </div>
     </header>
     <main id="contenu" tabIndex={-1} className="shell"><Outlet/></main>
@@ -68,17 +76,21 @@ function RootShell(){
 }
 
 const rootRoute=createRootRoute({component:RootShell,notFoundComponent:()=>(
-  <section className="panel error-page"><h1>Page introuvable</h1><p>Cette adresse ne correspond à aucune vue de Knowledge.</p><Link to="/sources" search={query('')} className="secondary">Retour aux sources</Link></section>
+  <section className="panel error-page"><h1>Page introuvable</h1><p>Cette adresse ne correspond à aucune vue de Knowledge.</p><Link to="/domains" search={{domainId:undefined,courseId:undefined}} className="secondary">Retour aux domaines</Link></section>
 )});
-const indexRoute=createRoute({getParentRoute:()=>rootRoute,path:'/',beforeLoad:()=>{throw redirect({to:'/sources',search:query(''),replace:true});}});
+const indexRoute=createRoute({getParentRoute:()=>rootRoute,path:'/',beforeLoad:()=>{throw redirect({to:'/domains',search:{domainId:undefined,courseId:undefined},replace:true});}});
 const sourcesRoute=createRoute({
   getParentRoute:()=>rootRoute,path:'/sources',
-  validateSearch:(raw:Record<string,unknown>)=>query(readContext(raw.context)),
+  validateSearch:(raw:Record<string,unknown>)=>query(readContext(raw.context),domainQuery(raw)),
   component:Sources,
 });
 const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',component:LibraryIntro});
 const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',component:SourceDetail});
-const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',component:DomainsPage});
+const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',validateSearch:domainQuery,component:Domains});
+function Domains(){
+  const {domainId,courseId}=domainsRoute.useSearch();
+  return <DomainsPage focusDomainId={domainId} focusCourseId={courseId}/>;
+}
 const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',component:LinkedNotion});
 function LinkedNotion(){
   const params=linkedNotionRoute.useParams();
@@ -89,8 +101,9 @@ declare module '@tanstack/react-router' {interface Register {router:typeof route
 
 const refreshContext=createContext<()=>void>(()=>{});
 function Sources(){
-  const {context}=sourcesRoute.useSearch();
+  const {context,domainId,courseId}=sourcesRoute.useSearch();
   const scope=context??'';
+  const portal={domainId,courseId};
   const [inventory,setInventory]=useState<Load<{sources:Source[];unavailableCount:number}>>({state:'loading'});
   const [revision,setRevision]=useState(0);
   const refresh=()=>setRevision(value=>value+1);
@@ -106,19 +119,21 @@ function Sources(){
     return ()=>controller.abort();
   },[scope,revision]);
   function changeContext(value:string){
-    void navigate({to:'/sources',search:query(value)});
+    void navigate({to:'/sources',search:query(value,portal)});
   }
   async function afterImport(source:Source,initialScope:string){
     refresh();
     if(active.current!==initialScope)return;
     const dest=source.context??'';
-    await navigate({to:'/sources/$sourceId',params:{sourceId:source.id},search:query(dest)});
+    await navigate({to:'/sources/$sourceId',params:{sourceId:source.id},search:query(dest,portal)});
   }
   return <refreshContext.Provider value={refresh}>
     <section className="page-title" aria-labelledby="titre-sources">
       <p className="eyebrow"><span aria-hidden="true"/>Bibliothèque</p>
       <h1 id="titre-sources">Sources</h1>
       <p>Importe tes sources, retrouve le texte préparé et remonte jusqu’à la source d’origine.</p>
+      {domainId&&courseId&&<><p className="assist-note">Le contexte proposé ci-dessous facilite le classement de l’import. Il n’associe pas durablement la source au cours : toutes les sources prêtes restent réutilisables séparément.</p>
+        <Link to="/domains" search={{domainId,courseId}} className="text-button">Retour au cours</Link></>}
     </section>
     <div className="workspace">
       <aside className="library-column" aria-label="Bibliothèque de sources">
@@ -133,7 +148,7 @@ function Sources(){
           {inventory.state==='ready'&&inventory.value.unavailableCount>0&&<p className="notice" role="status">Données locales illisibles pour {inventory.value.unavailableCount} source(s). Les autres sources restent disponibles.</p>}
           {inventory.state==='ready'&&(inventory.value.sources.length
             ?<ul className="documents">{inventory.value.sources.map(source=><li key={source.id}>
-              <Link to="/sources/$sourceId" params={{sourceId:source.id}} search={query(scope)} className="document-link" activeProps={{'aria-current':'page'}}>
+              <Link to="/sources/$sourceId" params={{sourceId:source.id}} search={query(scope,portal)} className="document-link" activeProps={{'aria-current':'page'}}>
                 <span className="file-icon"><Icon kind="file"/></span>
                 <span className="source-list-text"><strong>{documentName(source)}</strong><small><ContextLabel value={source.context}/></small></span>
                 <Badge status={source.status}/>
@@ -231,11 +246,11 @@ function cleanError(error:Source['error']){
 
 function SourceDetail(){
   const {sourceId}=detailRoute.useParams();
-  const {context}=detailRoute.useSearch();
+  const {context,domainId,courseId}=detailRoute.useSearch();
   // Reset local preparation state when moving between sources, even if a request is still in flight.
-  return <DocumentReader key={sourceId+'\u0000'+(context??'')} id={sourceId} scope={context??''}/>;
+  return <DocumentReader key={sourceId+'\u0000'+(context??'')} id={sourceId} scope={context??''} portal={{domainId,courseId}}/>;
 }
-function DocumentReader({id,scope}:{id:string;scope:string}){
+function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<SourceSearch,'domainId'|'courseId'>}){
   const [doc,setDoc]=useState<Load<Source>>({state:'loading'});
   const [reload,setReload]=useState(0),[preparing,setPreparing]=useState(false),[failure,setFailure]=useState('');
   const [outline,setOutline]=useState<'summary'|'consult'|'ignored'>('summary');
@@ -290,7 +305,7 @@ function DocumentReader({id,scope}:{id:string;scope:string}){
   if(doc.state==='loading')return <section className="panel reader"><Loading>Chargement du document…</Loading></section>;
   if(doc.state==='error')return <section className="panel reader">
     <h2>Source indisponible</h2><ErrorNotice retry={()=>setReload(value=>value+1)}>{doc.message}</ErrorNotice>
-    <Link to="/sources" search={query(scope)} className="text-button">Retour aux sources</Link>
+    <Link to="/sources" search={query(scope,portal)} className="text-button">Retour aux sources</Link>
   </section>;
   const source=doc.value;
   const isText=source.kind==='text';
