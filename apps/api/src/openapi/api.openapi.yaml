@@ -1,0 +1,253 @@
+openapi: 3.0.3
+info:
+  title: Knowledge local API
+  version: 0.1.0
+  description: >-
+    First OpenAPI-first slice of the existing local API. Read operations are
+    mounted by fastify-openapi-glue. Import operations remain documented here
+    but use the hardened raw-body adapter while their byte-level guards are
+    migrated without changing client-visible errors.
+servers:
+  - url: /
+security: []
+tags:
+  - name: Platform
+  - name: Sources
+paths:
+  /api/health:
+    get:
+      operationId: getHealth
+      tags: [Platform]
+      responses:
+        '200':
+          description: The local API is available.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+        default:
+          $ref: '#/components/responses/Error'
+  /api/sources:
+    get:
+      operationId: listSources
+      tags: [Sources]
+      responses:
+        '200':
+          description: Source metadata, without prepared payloads.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceList'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: importPdf
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FileImport'
+      responses:
+        '201':
+          $ref: '#/components/responses/ImportedSource'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/sources/text:
+    post:
+      operationId: importText
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextImport'
+      responses:
+        '201':
+          $ref: '#/components/responses/ImportedSource'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/sources/docx:
+    post:
+      operationId: importDocx
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FileImport'
+      responses:
+        '201':
+          $ref: '#/components/responses/ImportedSource'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/sources/{sourceId}:
+    parameters:
+      - $ref: '#/components/parameters/SourceId'
+    get:
+      operationId: getSource
+      tags: [Sources]
+      responses:
+        '200':
+          description: Source metadata and prepared content.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [source]
+                properties:
+                  source:
+                    $ref: '#/components/schemas/Source'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/sources/{sourceId}/original:
+    parameters:
+      - $ref: '#/components/parameters/SourceId'
+    get:
+      operationId: getSourceOriginal
+      tags: [Sources]
+      responses:
+        '200':
+          description: Original source streamed without buffering it in Fastify.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+            text/plain:
+              schema: { type: string }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/sources/{sourceId}/prepare:
+    parameters:
+      - $ref: '#/components/parameters/SourceId'
+    post:
+      operationId: prepareSource
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Sources]
+      description: This operation accepts no request body.
+      responses:
+        '200':
+          description: Source after preparation.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [source]
+                properties:
+                  source:
+                    $ref: '#/components/schemas/Source'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  parameters:
+    SourceId:
+      name: sourceId
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    ImportedSource:
+      description: Source accepted and preparation attempted.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [source]
+            properties:
+              source:
+                $ref: '#/components/schemas/Source'
+    Error:
+      description: Stable client-visible API error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    FileImport:
+      type: object
+      additionalProperties: false
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+        context:
+          type: string
+          maxLength: 2000
+    TextImport:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          description: Limited to 512 KiB after UTF-8 encoding.
+        title:
+          type: string
+          maxLength: 160
+        context:
+          type: string
+          maxLength: 2000
+    SourceList:
+      type: object
+      additionalProperties: false
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        unavailableCount:
+          type: integer
+          minimum: 1
+    Source:
+      type: object
+      additionalProperties: false
+      required: [id, filename, context, createdAt, status, prepared]
+      properties:
+        id: { type: string }
+        filename: { type: string }
+        kind: { type: string, enum: [pdf, text, docx] }
+        title: { type: string }
+        context: { type: string }
+        createdAt: { type: string, format: date-time }
+        status: { type: string, enum: [ready, partial, empty, error] }
+        prepared:
+          nullable: true
+          type: object
+          additionalProperties: true
+        error: { type: string }
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }

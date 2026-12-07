@@ -1,5 +1,9 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+
+import Fastify, { type FastifyInstance } from 'fastify';
+import openapiGlue from 'fastify-openapi-glue';
 
 import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
@@ -128,7 +132,7 @@ export type ApiConfig = {
   s1TimeoutMs?: number;
 };
 
-export async function makeApi(config: ApiConfig) {
+export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const store = await makeSourceStore(config.dataDir);
   const domains = await makeDomainStore(config.dataDir);
   const courses = await makeCourseStore(config.dataDir, domains.get);
@@ -176,7 +180,7 @@ export async function makeApi(config: ApiConfig) {
     return await job;
   }
 
-  return createServer({ headersTimeout: 10_000, requestTimeout: 30_000, maxHeaderSize: 8 * 1024 }, (req, res) => {
+  async function dispatch(req: IncomingMessage, res: ServerResponse) {
     // When rejecting an unread request, still close the connection without unhandled stream errors.
     req.on('error', () => {});
     res.setHeader('cache-control', 'no-store');
@@ -184,7 +188,7 @@ export async function makeApi(config: ApiConfig) {
     res.setHeader('referrer-policy', 'no-referrer');
     res.setHeader('cross-origin-resource-policy', 'same-origin');
 
-    void (async () => {
+    try {
       const expectedPort = req.socket.localPort;
       const host = req.headers.host;
       const origin = req.headers.origin;
@@ -282,7 +286,7 @@ export async function makeApi(config: ApiConfig) {
         }
       }
       throw new ApiError(404, 'NOT_FOUND', 'Cette route n’existe pas.');
-    })().catch((error: unknown) => {
+    } catch (error: unknown) {
       if (res.headersSent || res.destroyed) {
         res.destroy();
         return;
@@ -291,6 +295,33 @@ export async function makeApi(config: ApiConfig) {
       const detail = error instanceof ApiError ? error :
         new ApiError(500, 'INTERNAL_ERROR', 'Une erreur est survenue pendant le traitement local.');
       sendJson(res, detail.status, { error: { code: detail.code, message: detail.message } });
-    });
+    }
+  }
+
+  const app = Fastify({
+    exposeHeadRoutes: false,
+    requestTimeout: 30_000,
+    http: { headersTimeout: 10_000, maxHeaderSize: 8 * 1024 },
+    routerOptions: {
+      defaultRoute(req, res) { void dispatch(req, res); },
+      onBadUrl(_path, req, res) { void dispatch(req, res); },
+    },
   });
+
+  await app.register(openapiGlue, {
+    specification: fileURLToPath(new URL('./openapi/api.openapi.yaml', import.meta.url)),
+    operationResolver: () => async (request, reply) => {
+      reply.hijack();
+      await dispatch(request.raw, reply.raw);
+    },
+  });
+
+  return app;
+}
+
+/** Preserve the node:http Server interface used by the current tests and acceptance runner. */
+export async function makeApi(config: ApiConfig) {
+  const app = await buildApi(config);
+  await app.ready();
+  return app.server;
 }

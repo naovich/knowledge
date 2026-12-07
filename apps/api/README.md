@@ -17,6 +17,28 @@ vers `POST /v1/document/prepare`, mode natif, multipart et segmentation
 syntaxique. Le contexte est conservé dans Knowledge, jamais transmis à S1.
 Aucune clé de fournisseur n’est nécessaire à Knowledge pour ce parcours.
 
+## Socle Fastify et couverture OpenAPI (E15-US14, lot 1)
+
+Fastify porte désormais le serveur HTTP. Le contrat source est
+`src/openapi/api.openapi.yaml` et `fastify-openapi-glue` enregistre directement
+les quatre lectures `GET` de santé, liste, détail et original. Le téléchargement
+de l’original reste un flux Node sans mise en mémoire par Fastify.
+
+Le contrat décrit aussi les imports PDF, DOCX et texte ainsi que la relance de
+préparation. Ces quatre opérations portent temporairement
+`x-no-fastify-config: true` : elles passent par l’adaptateur de route brute de
+Fastify pour conserver les limites calculées en octets, le multipart strict,
+les codes d’erreur historiques, les compteurs de concurrence et la détection
+des transferts interrompus. Les routes domaines, cours, structure, notions,
+liens et tags utilisent le même adaptateur de compatibilité et ne sont pas
+encore couvertes par ce premier contrat OpenAPI. Elles restent toutes exposées
+avec leurs URLs et réponses existantes ; leur migration contractuelle est hors
+de ce lot.
+
+`makeApi()` continue de retourner un `node:http.Server` prêt à écouter, afin de
+ne pas casser le test runner et les fixtures existantes. `buildApi()` expose
+l’instance Fastify aux tests de contrat sans ouvrir de port.
+
 - `GET /api/health` vérifie la disponibilité locale de l’API.
 - `POST /api/sources` accepte exactement un fichier PDF de 25 Mio au plus et
   un contexte texte facultatif de 2 000 caractères. Une réponse 201 signifie

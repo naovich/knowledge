@@ -10,5 +10,9 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "dependencies": {
+    "fastify": "5.11.3",
+    "fastify-openapi-glue": "4.11.2"
   }
 }
