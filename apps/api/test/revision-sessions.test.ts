@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import { ApiError } from '../src/model.ts';
 import {
+  collectPlanningEvidence,
   makeRevisionSessionStore,
   type RevisionMaterial,
   type RevisionMaterialBoundary,
@@ -100,6 +101,12 @@ test('only explicit start or resume returns a flashcard and pause/reload preserv
     };
     const first = await store.submit(prepared.id, firstInput);
     assert.deepEqual(first.nextExercise, data.material.exercises[1]);
+    assert.deepEqual(await store.listPlanningEvidence(), [{
+      courseId: data.material.course.id,
+      notionId: data.material.exercises[0]!.notionId,
+      occurredAt: first.attempt.submittedAt,
+      outcome: 'remembered',
+    }]);
     const paused = await store.pause(prepared.id, first.session.revision);
     assert.equal(paused.status, 'paused');
     assert.equal(paused.nextExerciseIndex, 1);
@@ -116,6 +123,86 @@ test('only explicit start or resume returns a flashcard and pause/reload preserv
     const resumed = await restored.resume(prepared.id, safeRead.revision);
     assert.deepEqual(resumed.exercise, data.material.exercises[1]);
     assert.equal(resumed.session.status, 'active');
+  });
+});
+
+test('lists flashcard attempts from completed and open sessions without losing their timestamps', async () => {
+  await tempRoot(async root => {
+    const data = fixture();
+    let instant = '2026-03-30T07:00:00.000Z';
+    const store = await makeRevisionSessionStore(root, data.boundary, () => new Date(instant));
+    const notionIds = data.material.notions.map(notion => notion.id);
+
+    const completedDraft = await store.prepare({ courseId: data.material.course.id, notionIds });
+    const completedTurn = await store.start(completedDraft.id, completedDraft.revision);
+    instant = '2026-03-30T08:00:00.000Z';
+    const completedFirst = await store.submit(completedDraft.id, {
+      submissionId: randomUUID(), exerciseId: completedTurn.exercise.id,
+      selfAssessment: 'missed', expectedRevision: completedTurn.session.revision,
+    });
+    instant = '2026-03-30T08:05:00.000Z';
+    await store.submit(completedDraft.id, {
+      submissionId: randomUUID(), exerciseId: completedFirst.nextExercise!.id,
+      selfAssessment: 'remembered', expectedRevision: completedFirst.session.revision,
+    });
+
+    instant = '2026-03-30T14:00:00.000Z';
+    const openDraft = await store.prepare({ courseId: data.material.course.id, notionIds });
+    const openTurn = await store.start(openDraft.id, openDraft.revision);
+    instant = '2026-03-30T16:00:00.000Z';
+    await store.submit(openDraft.id, {
+      submissionId: randomUUID(), exerciseId: openTurn.exercise.id,
+      selfAssessment: 'remembered', expectedRevision: openTurn.session.revision,
+    });
+
+    assert.equal((await store.listOpen()).length, 1);
+    assert.equal((await store.listCompleted()).length, 1);
+    assert.deepEqual(await store.listPlanningEvidence(), [
+      { courseId: data.material.course.id, notionId: data.material.exercises[0]!.notionId,
+        occurredAt: '2026-03-30T16:00:00.000Z', outcome: 'remembered' },
+      { courseId: data.material.course.id, notionId: data.material.exercises[0]!.notionId,
+        occurredAt: '2026-03-30T08:00:00.000Z', outcome: 'missed' },
+      { courseId: data.material.course.id, notionId: data.material.exercises[1]!.notionId,
+        occurredAt: '2026-03-30T08:05:00.000Z', outcome: 'remembered' },
+    ]);
+  });
+});
+
+test('excludes ordered-step attempts and ambiguous flashcard matches from planning evidence', async () => {
+  await tempRoot(async root => {
+    const data = fixture(1);
+    const stepIds = [randomUUID(), randomUUID()];
+    const orderedExercise = {
+      id: randomUUID(), notionId: data.material.notions[0]!.id, kind: 'ordered_steps' as const,
+      prompt: 'Remets les étapes dans l’ordre',
+      steps: [{ id: stepIds[1]!, text: 'Deuxième' }, { id: stepIds[0]!, text: 'Première' }],
+      correctOrder: stepIds,
+    };
+    const boundary: RevisionMaterialBoundary = {
+      async validateSelection() { return { ...data.material, exercises: [orderedExercise] }; },
+    };
+    const store = await makeRevisionSessionStore(root, boundary);
+    const prepared = await store.prepare({
+      courseId: data.material.course.id, notionIds: data.material.notions.map(item => item.id),
+      formatPreference: 'ordered_steps',
+    });
+    const started = await store.start(prepared.id, prepared.revision);
+    await store.submit(prepared.id, {
+      submissionId: randomUUID(), exerciseId: started.exercise.id,
+      orderedStepIds: stepIds, expectedRevision: started.session.revision,
+    });
+    assert.deepEqual(await store.listPlanningEvidence(), []);
+
+    const duplicateId = randomUUID();
+    const attemptId = randomUUID();
+    assert.deepEqual(collectPlanningEvidence([{
+      course: data.material.course,
+      exercises: [
+        { ...data.material.exercises[0]!, id: duplicateId },
+        { ...data.material.exercises[0]!, id: duplicateId, notionId: data.material.notions[1]!.id },
+      ],
+      attempts: [{ id: attemptId, exerciseId: duplicateId, selfAssessment: 'remembered', submittedAt: '2026-03-30T16:00:00.000Z' }],
+    }]), []);
   });
 });
 

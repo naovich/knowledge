@@ -5,10 +5,12 @@ import {
   submitOrderedRevision,RevisionApiError,type ExerciseTurn,type RevisionCatalogCourse,type RevisionDashboard,
   type RevisionFormatPreference,type RevisionSession,type SubmissionResult,
 } from './revision-api';
+import {MyRevisions} from './MyRevisions';
 import './revision.css';
 
 type Home=RevisionDashboard&{courses:RevisionCatalogCourse[]};
-type FocusTarget='landing'|'prompt'|'answer';
+type FocusTarget='landing'|'prompt'|'answer'|'recap';
+type RevisionDraft={selected:ReadonlySet<string>;formatPreference:RevisionFormatPreference};
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
 const message=(error:unknown)=>error instanceof Error?error.message:'La révision n’a pas pu continuer. Réessaie.';
 const validCourse=(id:string|undefined,courses:RevisionCatalogCourse[])=>courses.some(course=>course.id===id)?id!:'';
@@ -22,13 +24,13 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const [orderAnnouncement,setOrderAnnouncement]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
-  const routeCourse=useRef(initialCourseId),selectedCourse=useRef(''),focusTarget=useRef<FocusTarget|null>(null);
-  const landingHeading=useRef<HTMLHeadingElement>(null),promptHeading=useRef<HTMLHeadingElement>(null),answerHeading=useRef<HTMLHeadingElement>(null);
+  const routeCourse=useRef(initialCourseId),focusTarget=useRef<FocusTarget|null>(null),drafts=useRef(new Map<string,RevisionDraft>());
+  const landingHeading=useRef<HTMLHeadingElement>(null),promptHeading=useRef<HTMLHeadingElement>(null),answerHeading=useRef<HTMLHeadingElement>(null),recapHeading=useRef<HTMLHeadingElement>(null);
   const moveFocus=useRef<{id:string;direction:-1|1}|null>(null),moveButtons=useRef(new Map<string,HTMLButtonElement>());
 
-  function resetDraft(){setSelected(new Set());setFormatPreference('adaptive');setRecap(false);creationId.current='';submissionId.current='';}
+  function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
-    request.current?.abort();request.current=null;setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
+    request.current?.abort();request.current=null;drafts.current.clear();setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
   useEffect(()=>{
     const changed=routeCourse.current!==initialCourseId;
@@ -45,17 +47,13 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     return()=>abort.abort();
   },[initialCourseId,reload]);
   useEffect(()=>()=>request.current?.abort(),[]);
-  useEffect(()=>{
-    if(selectedCourse.current&&selectedCourse.current!==courseId)resetDraft();
-    selectedCourse.current=courseId;
-  },[courseId]);
   useLayoutEffect(()=>{
     const pendingMove=moveFocus.current;
     if(pendingMove){moveFocus.current=null;moveButtons.current.get(`${pendingMove.id}:${pendingMove.direction}`)?.focus();}
     const target=focusTarget.current;
     if(!target)return;
-    focusTarget.current=null;
-    (target==='landing'?landingHeading:target==='prompt'?promptHeading:answerHeading).current?.focus();
+    const node=(target==='landing'?landingHeading:target==='prompt'?promptHeading:target==='answer'?answerHeading:recapHeading).current;
+    if(node){focusTarget.current=null;node.focus();}
   });
 
   const course=useMemo(()=>home?.courses.find(item=>item.id===courseId),[home,courseId]);
@@ -64,7 +62,24 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     ?selectedNotions.filter(notion=>!notion.formats.includes('ordered_steps')):[];
   const unavailable=Boolean(home&&initialCourseId&&!validCourse(initialCourseId,home.courses)&&!courseId);
 
-  function chooseCourse(id:string){setCourseId(id);resetDraft();setError('');}
+  function chooseCourse(id:string){
+    if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
+    const draft=drafts.current.get(id);
+    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');
+    setRecap(false);creationId.current='';submissionId.current='';setError('');
+  }
+  function usePlanningSelection(selection:{courseId:string;notionIds:string[]}){
+    const target=home?.courses.find(item=>item.id===selection.courseId);
+    if(!target||!selection.notionIds.length||!selection.notionIds.every(id=>target.notions.some(notion=>notion.id===id))){
+      setError('Une notion sélectionnée ne permet plus de préparer une séance. Ta sélection est conservée.');
+      return false;
+    }
+    if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
+    const nextSelected=new Set(selection.notionIds);
+    drafts.current.set(selection.courseId,{selected:nextSelected,formatPreference:'adaptive'});
+    setCourseId(selection.courseId);setSelected(nextSelected);setFormatPreference('adaptive');setRecap(true);
+    creationId.current='';submissionId.current='';setError('');focusTarget.current='recap';return true;
+  }
   function toggle(id:string){setSelected(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;});setRecap(false);creationId.current='';}
   function chooseFormat(value:RevisionFormatPreference){setFormatPreference(value);setRecap(false);creationId.current='';setError('');}
   function refresh(){setReload(value=>value+1);}
@@ -195,6 +210,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
 
   return <section className="revision-page" aria-busy={loading||busy}>
     <header className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Mémoire durable</p><h1 ref={landingHeading} tabIndex={-1}>Révision</h1><p>Choisis des notions existantes, puis démarre quand tu es prêt.</p></div></header>
+    <MyRevisions refreshToken={reload} onUseSelection={usePlanningSelection}/>
     {notice&&<p className="notice" role="status">{notice}</p>}
     {unavailable&&<p className="notice notice-error" role="alert">Le cours demandé n’est pas disponible pour la révision. Il ne contient peut-être plus de notion utilisable. Choisis un autre cours ci-dessous.</p>}
     {error&&<p className="notice notice-error" role="alert">{error} <button type="button" className="secondary" onClick={refresh}>Recharger</button></p>}
@@ -220,7 +236,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
             </fieldset>
             <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:''}</p>
             {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
-              <h3>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference)}</p>
+              <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference)}</p>
               <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>
               <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
                 <button type="button" className="secondary" disabled={busy} onClick={()=>setRecap(false)}>Modifier</button></div>

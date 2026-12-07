@@ -6,6 +6,7 @@ import type { CourseStore } from './courses.ts';
 import type { DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
 import type { Notion, NotionBlock, NotionStore } from './notions.ts';
+import { makeRevisionDashboardPlanningHandler, makeRevisionDashboardPlanningService } from './revision-dashboard-planning.ts';
 import {
   makeRevisionSessionStore,
   isOrderedStepText,
@@ -241,14 +242,17 @@ export async function makeRevisionApi(
 ) {
   const material = makeRevisionMaterialService(stores);
   const sessions = await makeRevisionSessionStore(dataDir, material);
-  return { material, sessions, handle: makeRevisionRequestHandler(material, sessions) };
+  const planning = makeRevisionDashboardPlanningService(stores, sessions);
+  return { material, sessions, planning, handle: makeRevisionRequestHandler(material, sessions, makeRevisionDashboardPlanningHandler(planning)) };
 }
 
 export function makeRevisionRequestHandler(
   material: Pick<ReturnType<typeof makeRevisionMaterialService>, 'catalog'>,
   sessions: RevisionSessionStore,
+  planningHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>,
 ) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
+    if (planningHandler && await planningHandler(req, res)) return true;
     let target: string;
     try { target = new URL(req.url ?? '', 'http://knowledge.local').pathname; }
     catch { return false; }

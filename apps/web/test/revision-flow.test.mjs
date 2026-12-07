@@ -15,6 +15,14 @@ const localHeaders={host:'127.0.0.1:undefined'};
 
 function mime(path){return ({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'}[extname(path)]??'application/octet-stream');}
 
+async function assertFocused(page,locator,message){
+  await locator.waitFor();
+  const node=await locator.elementHandle();
+  assert(node,`${message}: focus target is missing`);
+  await page.waitForFunction(element=>element===document.activeElement,node,{timeout:8000});
+  assert.equal(await locator.evaluate(element=>element===document.activeElement),true,message);
+}
+
 async function seed(app){
   const call=(method,url,payload)=>app.inject({method,url,headers:{...localHeaders,...(payload===undefined?{}:{'content-type':'application/json'})},
     ...(payload===undefined?{}:{payload:JSON.stringify(payload)})});
@@ -125,9 +133,43 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal(await page.locator('#revision-course').inputValue(),records.optics.course.id);
   assert.equal(writes.length,0,'opening the route must remain passive');
 
+  const planning=page.getByRole('region',{name:'Mes révisions'});
+  const revisionForm=page.locator('.revision-form');
+  await planning.getByRole('heading',{name:'Mes révisions'}).waitFor();
+  const recalculation=page.waitForResponse(response=>response.request().method()==='GET'&&new URL(response.url()).pathname==='/api/revision/planning');
+  await planning.getByRole('button',{name:'Recalculer le planning',exact:true}).click();
+  assert.equal((await recalculation).status(),200);
+  assert.equal(writes.length,0,'recalculating the planning must not start a session');
+  const opticsPlanning=planning.getByRole('article').filter({has:page.getByRole('heading',{name:'Optique locale',exact:true})});
+  const planningSuggestion=name=>opticsPlanning.locator('.planning-suggestions li')
+    .filter({has:page.getByRole('heading',{name,exact:true})});
+  await planningSuggestion(first).getByRole('button',{name:'Sélectionner'}).click();
+  await planningSuggestion(second).getByRole('button',{name:'Sélectionner'}).click();
+  const mechanicsPlanning=planning.getByRole('article').filter({has:page.getByRole('heading',{name:'Mécanique locale',exact:true})});
+  assert.equal(await mechanicsPlanning.getByRole('button',{name:'Sélectionner'}).isDisabled(),true,
+    'the planning must not mix notions from different courses');
+  await planning.getByRole('button',{name:'Voir le récapitulatif (2)',exact:true}).click();
+  await planning.getByRole('heading',{name:'Récapitulatif de la sélection'}).waitFor();
+  await planning.getByText(/Cette sélection n’est pas enregistrée et ne démarre aucune question/).waitFor();
+  assert.equal(writes.length,0,'planning selection and recap must remain passive');
+  assert.equal(await planning.getByRole('button',{name:/Démarrer|Commencer|Ouvrir la révision/}).count(),0,
+    'planning CTAs must not start or reveal a question');
+  for(const answer of Object.values(answers))
+    assert.equal(await planning.getByText(answer,{exact:true}).count(),0,'planning must not reveal stored answers');
+  await planning.getByRole('button',{name:'Transférer vers le récapitulatif de session',exact:true}).click();
+
   const available=page.getByRole('group',{name:'Notions disponibles'});
-  await available.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
-  await available.getByRole('checkbox',{name:/Réfraction/}).check();
+  const preparationRecap=revisionForm.getByRole('heading',{name:'Récapitulatif',exact:true});
+  await assertFocused(page,preparationRecap,'focus moves to the existing session recap after planning transfer');
+  assert.equal(await planning.getByRole('heading',{name:'Récapitulatif de la sélection'}).count(),0,
+    'transferring must close the planning recap instead of showing two recaps');
+  assert.equal(await available.getByRole('checkbox',{checked:true}).count(),2,'planning notions are transferred to the preparation');
+  assert.equal(writes.length,0,'transferring to the preparation recap must not write');
+  await page.locator('#revision-course').selectOption(records.mechanics.course.id);
+  assert.equal(await available.getByRole('checkbox',{checked:true}).count(),0,'another course has its own empty draft');
+  await page.locator('#revision-course').selectOption(records.optics.course.id);
+  assert.equal(await available.getByRole('checkbox',{checked:true}).count(),2,'returning to a course restores its draft choices');
+  assert.equal(writes.length,0,'changing course and restoring a draft must remain passive');
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
   const unavailableFormat=page.getByRole('status').filter({hasText:'Mise en ordre indisponible pour :'});
   await unavailableFormat.waitFor();
@@ -137,17 +179,18 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.deepEqual(unavailableMatch[1].split(', ').sort(),['Loi de la réflexion','Réfraction'].sort());
   assert.equal(await available.getByRole('checkbox',{checked:true}).count(),2,'an unavailable format must preserve the draft');
   await page.getByRole('radio',{name:/Flashcards uniquement/}).check();
-  await page.getByRole('button',{name:'Voir le récapitulatif'}).click();
+  await revisionForm.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  assert.equal(writes.length,0,'only an explicit Start click may create or start a session');
   const start=page.getByRole('button',{name:'Démarrer',exact:true});
   await start.evaluate(button=>{button.click();button.click();});
-  const firstPrompt=page.getByRole('heading',{name:first,exact:true});
+  const firstPrompt=page.locator('.flashcard').getByRole('heading',{name:first,exact:true,level:2});
   await firstPrompt.waitFor({timeout:8000});
   assert.equal(writes.filter(path=>path==='/api/revision/sessions').length,1,'double click must prepare only once');
-  assert.equal(await firstPrompt.evaluate(node=>node===document.activeElement),true,'focus moves to the prompt');
+  await assertFocused(page,firstPrompt,'focus moves to the prompt');
   assert.equal(await page.getByText(answers[first],{exact:true}).count(),0);
   await page.getByRole('button',{name:'Retourner la carte'}).click();
   const answerHeading=page.getByRole('heading',{name:'Verso — contenu enregistré'});
-  assert.equal(await answerHeading.evaluate(node=>node===document.activeElement),true,'focus moves to the revealed answer');
+  await assertFocused(page,answerHeading,'focus moves to the revealed answer');
 
   let loseAttemptResponse=true;
   await page.route('**/api/revision/sessions/*/attempts',async route=>{
@@ -159,19 +202,25 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   });
   await page.getByRole('button',{name:'Je m’en souvenais'}).click();
   await page.getByText(/L’état le plus récent a été relu/).waitFor();
-  assert.equal(await page.getByRole('heading',{name:second,exact:true}).count(),0,'recovery must not reveal or advance to the next card');
-  assert.equal(await page.getByRole('heading',{name:'Révision',exact:true}).evaluate(node=>node===document.activeElement),true,'focus returns to the dashboard');
+  assert.equal(await page.locator('.flashcard').getByRole('heading',{name:second,exact:true,level:2}).count(),0,'recovery must not reveal or advance to the next card');
+  await assertFocused(page,page.getByRole('heading',{name:'Révision',exact:true}),'focus returns to the dashboard');
   await page.getByRole('button',{name:/^Reprendre la session « Optique locale », créée/}).click();
-  await page.getByRole('heading',{name:second,exact:true}).waitFor();
+  await page.locator('.flashcard').getByRole('heading',{name:second,exact:true,level:2}).waitFor();
 
   await page.getByRole('button',{name:'Mettre en pause'}).click();
   await page.getByText('Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.').waitFor();
   assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'pause must close the stale recap');
   assert.equal(await available.getByRole('checkbox',{checked:true}).count(),0,'pause must clear the prior selection');
-  await available.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
-  await page.getByRole('button',{name:'Voir le récapitulatif'}).click();
+  const plannedLaw=planningSuggestion('Loi de la réflexion');
+  await plannedLaw.getByRole('button',{name:'Sélectionner',exact:true}).click();
+  const writesBeforePausedTransfer=writes.length;
+  await planning.getByRole('button',{name:'Voir le récapitulatif (1)',exact:true}).click();
+  await planning.getByRole('button',{name:'Transférer vers le récapitulatif de session',exact:true}).click();
+  assert.equal(writes.length,writesBeforePausedTransfer,'planning transfer beside a paused session must not write');
+  assert.equal(await page.getByRole('button',{name:/^Reprendre la session « Optique locale », créée/}).count(),1,
+    'the paused session remains available after planning a new one');
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
-  await page.getByRole('heading',{name:'Loi de la réflexion',exact:true}).waitFor();
+  await page.locator('.flashcard').getByRole('heading',{name:'Loi de la réflexion',exact:true,level:2}).waitFor();
   const dashboard=await page.evaluate(()=>fetch('/api/revision/dashboard').then(response=>response.json()));
   assert.equal(dashboard.openSessions.length,2,'a fresh post-pause draft must create a distinct session');
   assert.notEqual(dashboard.openSessions[0].id,dashboard.openSessions[1].id);
@@ -180,17 +229,22 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
 
   await page.getByRole('link',{name:'Révision',exact:true}).click();
   await page.getByRole('heading',{name:'Révision',exact:true}).waitFor();
-  assert.equal(await page.getByRole('heading',{name:'Loi de la réflexion'}).count(),0,'top navigation must clear the active turn');
+  assert.equal(await page.locator('.flashcard').getByRole('heading',{name:'Loi de la réflexion',exact:true}).count(),0,'top navigation must clear the active turn');
   assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'top navigation must clear the recap');
 
   const interrupted=dashboard.openSessions.find(session=>session.status==='paused');
   assert(interrupted,'the original session is still paused');
   await page.getByRole('button',{name:new RegExp('^Reprendre.*'+interrupted.id.slice(0,8))}).click();
-  await page.getByRole('heading',{name:second,exact:true}).waitFor();
+  await page.locator('.flashcard').getByRole('heading',{name:second,exact:true,level:2}).waitFor();
   await page.getByText('Format : rappel · Réponse : rappel mental puis auto-évaluation',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Retourner la carte'}).click();
   await page.getByRole('button',{name:'À revoir',exact:true}).click();
   await page.getByText('Session terminée. Elle apparaît maintenant dans l’historique.').waitFor();
+  const refreshedSuggestion=opticsPlanning.locator('.planning-suggestions li')
+    .filter({has:page.getByRole('heading',{name:second,exact:true})});
+  await refreshedSuggestion.getByText(/Dernière autoévaluation reliée : à revoir/).waitFor();
+  assert.equal(await page.locator('.flashcard, .ordered-exercise').count(),0,
+    'refreshing planning after the final attempt must not relaunch a question');
   await page.getByText('Voir le bilan',{exact:true}).click();
   await page.getByText('Exercices enregistrés : 2',{exact:true}).waitFor();
   await page.getByText('Flashcards retenues : 1',{exact:true}).waitFor();
@@ -204,13 +258,12 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   for(const notion of orderingNotions)
     await available.getByRole('checkbox',{name:new RegExp(notion.name)}).check();
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
-  await page.getByRole('button',{name:'Voir le récapitulatif'}).click();
+  await revisionForm.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
   const [firstOrdering,secondOrdering]=orderingNotions.map(notion=>notion.name);
   const firstOrderingPrompt=page.getByRole('heading',{name:new RegExp(`Remets dans l’ordre les étapes de « ${firstOrdering} »`)});
   await firstOrderingPrompt.waitFor();
-  assert.equal(await firstOrderingPrompt.evaluate(node=>node===document.activeElement),true,
-    'focus moves to the first ordering prompt');
+  await assertFocused(page,firstOrderingPrompt,'focus moves to the first ordering prompt');
   const orderingDashboard=await page.evaluate(()=>fetch('/api/revision/dashboard').then(response=>response.json()));
   const activeOrdering=orderingDashboard.openSessions.find(session=>session.status==='active'&&session.formatPreference==='ordered_steps');
   assert.deepEqual(activeOrdering?.notions.map(notion=>notion.name),orderingNotions.map(notion=>notion.name),
@@ -226,41 +279,35 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await page.locator('.ordered-list li').nth(1).getByRole('button',{name:/^Monter/}).click();
   const movedItem=page.locator('.ordered-list li').filter({hasText:movedText});
   const focusedFallback=movedItem.getByRole('button',{name:/^Descendre/});
-  assert.equal(await focusedFallback.evaluate(node=>node===document.activeElement),true,
-    'moving to the first position keeps focus on an enabled control for the same step');
+  await assertFocused(page,focusedFallback,'moving to the first position keeps focus on an enabled control for the same step');
   await page.getByRole('status').filter({hasText:new RegExp(`position 1 sur 3`)}).waitFor();
   await orderVisibleSteps(orderedStepsByNotion[firstOrdering]);
   await page.getByRole('button',{name:'Valider l’ordre'}).click();
   const firstOrderingFeedback=page.getByRole('heading',{name:'Ordre correct'});
   await firstOrderingFeedback.waitFor();
-  assert.equal(await firstOrderingFeedback.evaluate(node=>node===document.activeElement),true,
-    'focus moves to the ordering feedback');
+  await assertFocused(page,firstOrderingFeedback,'focus moves to the ordering feedback');
   await page.getByRole('button',{name:'Mettre en pause'}).click();
   await page.getByText('Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.').waitFor();
-  assert.equal(await page.getByRole('heading',{name:'Révision',exact:true}).evaluate(node=>node===document.activeElement),true,
-    'focus returns to the dashboard after pausing an ordering session');
+  await assertFocused(page,page.getByRole('heading',{name:'Révision',exact:true}),'focus returns to the dashboard after pausing an ordering session');
   const pausedOrdering=page.locator('.revision-session').filter({hasText:'Mise en ordre uniquement'}).filter({hasText:'1 sur 2'});
   await pausedOrdering.getByRole('button',{name:/^Reprendre/}).click();
   const secondOrderingPrompt=page.getByRole('heading',{name:new RegExp(`Remets dans l’ordre les étapes de « ${secondOrdering} »`)});
   await secondOrderingPrompt.waitFor();
-  assert.equal(await secondOrderingPrompt.evaluate(node=>node===document.activeElement),true,
-    'focus moves to the real next exercise after resume');
+  await assertFocused(page,secondOrderingPrompt,'focus moves to the real next exercise after resume');
   await orderVisibleSteps(orderedStepsByNotion[secondOrdering]);
   await page.getByRole('button',{name:'Valider l’ordre'}).click();
   const secondOrderingFeedback=page.getByRole('heading',{name:'Ordre correct'});
   await secondOrderingFeedback.waitFor();
-  assert.equal(await secondOrderingFeedback.evaluate(node=>node===document.activeElement),true,
-    'focus moves to the final ordering feedback');
+  await assertFocused(page,secondOrderingFeedback,'focus moves to the final ordering feedback');
   await page.getByRole('button',{name:'Voir le bilan'}).click();
-  assert.equal(await page.getByRole('heading',{name:'Révision',exact:true}).evaluate(node=>node===document.activeElement),true,
-    'focus returns to the dashboard before opening the completed-session report');
+  await assertFocused(page,page.getByRole('heading',{name:'Révision',exact:true}),'focus returns to the dashboard before opening the completed-session report');
   await page.locator('.revision-session').filter({hasText:'Mise en ordre uniquement'}).getByText('Voir le bilan',{exact:true}).click();
   await page.getByText('Mises en ordre correctes : 2',{exact:true}).waitFor();
   await page.getByText('Mises en ordre à revoir : 0',{exact:true}).waitFor();
 
   await available.getByRole('checkbox',{name:/Réglage du microscope/}).check();
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
-  await page.getByRole('button',{name:'Voir le récapitulatif'}).click();
+  await revisionForm.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   await page.getByRole('radio',{name:/Adaptatif/}).check();
   assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'changing format closes a stale recap');
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();

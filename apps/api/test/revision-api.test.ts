@@ -246,6 +246,48 @@ test('uses the persisted ordered-step limits for eligibility and adaptive prepar
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('builds a passive civil-date planning and links only validated flashcard attempts', async t => {
+  const { call, course, empty, first, second, ordered, unordered } = await fixture(t);
+  const before = await call('GET', '/api/revision/planning?timeZone=Europe%2FParis');
+  assert.equal(before.statusCode, 200);
+  assert.equal(before.headers['cache-control'], 'no-store');
+  const initial = before.json();
+  assert.equal(initial.timeZone, 'Europe/Paris');
+  assert.match(initial.referenceDate, /^\d{4}-\d{2}-\d{2}$/);
+  const plannedCourse = initial.courses.find((item: { id: string }) => item.id === course.id);
+  assert(plannedCourse);
+  assert.deepEqual(new Set(plannedCourse.dueSuggestions.map((item: { notion: { id: string } }) => item.notion.id)),
+    new Set([empty.id, first.id, second.id, ordered.id, unordered.id]));
+  assert(plannedCourse.dueSuggestions.every((item: { reason: { kind: string } }) => item.reason.kind === 'new-notion'));
+  assert.equal(initial.coverage.linkedValidatedAttemptCount, 0);
+  assert.equal('mastery' in initial, false);
+  assert.equal('score' in initial, false);
+  assert.deepEqual((await call('GET', '/api/revision/dashboard')).json(), { openSessions: [], completedSessions: [] });
+
+  const sessionId = randomUUID();
+  const prepared = (await call('POST', '/api/revision/sessions', {
+    sessionId, courseId: course.id, notionIds: [first.id],
+  })).json().session;
+  const started = (await call('POST', `/api/revision/sessions/${sessionId}/start`, {
+    expectedRevision: prepared.revision,
+  })).json();
+  await call('POST', `/api/revision/sessions/${sessionId}/attempts`, {
+    submissionId: randomUUID(), exerciseId: first.id, selfAssessment: 'remembered',
+    expectedRevision: started.session.revision,
+  });
+
+  const after = (await call('GET', '/api/revision/planning?timeZone=Europe%2FParis')).json();
+  const suggestions = after.courses.find((item: { id: string }) => item.id === course.id);
+  const linked = [...suggestions.dueSuggestions, ...suggestions.upcomingSuggestions]
+    .find((item: { notion: { id: string } }) => item.notion.id === first.id);
+  assert.equal(linked.reason.kind, 'spaced-after-validated-attempt');
+  assert.equal(linked.result.outcome, 'remembered');
+  assert.equal(after.coverage.linkedValidatedAttemptCount, 1);
+
+  assert.equal((await call('GET', '/api/revision/planning')).statusCode, 400);
+  assert.equal((await call('GET', '/api/revision/planning?timeZone=Inconnue')).statusCode, 400);
+});
+
 test('starts explicitly, resumes the next card and completes once with idempotent attempts', async t => {
   const { call, course, first, second } = await fixture(t);
   const sessionId = randomUUID();

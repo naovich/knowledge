@@ -80,6 +80,24 @@ export type RevisionSubmissionResult = {
 type StoredSession = RevisionSession & { exercises: StoredRevisionExercise[] };
 type Snapshot = { openSessions: StoredSession[]; completedSessions: StoredSession[] };
 
+export function collectPlanningEvidence(
+  sessions: readonly Pick<StoredSession, 'course' | 'exercises' | 'attempts'>[],
+) {
+  return sessions.flatMap(session => session.attempts.flatMap(attempt => {
+    if ('kind' in attempt) return [];
+    const matches = session.exercises.filter(exercise =>
+      exercise.kind === 'flashcard' && exercise.id === attempt.exerciseId,
+    );
+    if (matches.length !== 1) return [];
+    return [{
+      courseId: session.course.id,
+      notionId: matches[0]!.notionId,
+      occurredAt: attempt.submittedAt,
+      outcome: attempt.selfAssessment,
+    }];
+  }));
+}
+
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const writes = new Map<string, Promise<void>>();
 const maxSnapshotBytes = 16 * 1024 * 1024;
@@ -364,6 +382,12 @@ export async function makeRevisionSessionStore(
 
     async listCompleted() {
       return (await read()).completedSessions.map(publicSession);
+    },
+
+    /** Read-only evidence for planning. Only a stored flashcard can link an assessment to a notion. */
+    async listPlanningEvidence() {
+      const snapshot = await read();
+      return collectPlanningEvidence([...snapshot.openSessions, ...snapshot.completedSessions]);
     },
 
     async start(sessionId: string, revision: unknown): Promise<RevisionExerciseTurn> {

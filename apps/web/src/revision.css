@@ -17,6 +17,22 @@
 .revision-session p{font-size:.9rem;color:var(--muted)}
 .revision-recap{border-left:4px solid var(--accent);padding:.25rem 0 .25rem 1rem}
 .revision-recap ul{margin:.1rem 0;padding-left:1.2rem}
+.my-revisions{display:grid;gap:1rem}
+.my-revisions>p{color:var(--muted)}
+.planning-today{font-size:.9rem;color:var(--muted)}
+.planning-course{border-top:1px solid var(--line);padding-top:1rem;display:grid;gap:.8rem}
+.planning-course>header p,.planning-suggestions p{color:var(--muted);font-size:.9rem}
+.planning-columns{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.planning-columns>section{display:grid;gap:.65rem;align-content:start}
+.planning-columns>section>h4{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+.planning-suggestions{list-style:none;padding:0;margin:0;display:grid;gap:.55rem}
+.planning-suggestions li{border:1px solid var(--line);border-radius:var(--radius-control);padding:.75rem;display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem;background:var(--paper)}
+.planning-suggestions h4{font-size:1rem;margin-bottom:.25rem}
+.planning-suggestions .planning-evidence{margin-top:.25rem;font-size:.82rem}
+.planning-footer{display:flex;align-items:flex-start;flex-wrap:wrap;gap:1rem}
+.planning-footer details{flex:1;min-width:min(100%,22rem)}
+.planning-footer details p,.planning-footer details ul{margin:.55rem 0 0 1.1rem;color:var(--muted);font-size:.9rem}
+.planning-recap{display:grid;gap:.65rem}
 .flashcard{min-height:20rem;align-content:center;text-align:center;background:linear-gradient(150deg,#fff 10%,#f3efff 100%)}
 .flashcard .revision-progress{font-size:.82rem;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);font-weight:700}
 .flashcard h2{font-size:clamp(1.6rem,4vw,2.4rem);letter-spacing:-.04em}
@@ -31,4 +47,4 @@
 .ordered-feedback{border-top:1px solid var(--line);padding-top:1rem;display:grid;gap:.8rem}
 .notice:empty{display:none}
 .visually-hidden{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
-@media(max-width:760px){.revision-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.revision-grid,.planning-columns{grid-template-columns:1fr}.planning-suggestions li{flex-direction:column}}
