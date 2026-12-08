@@ -4,6 +4,11 @@ function isCorrectionText(value: unknown, maximum: number): value is string {
     value.isWellFormed() && !forbiddenControls.test(value);
 }
 
+export const visualFeedbackRoute = '/internal/revision/visual-feedback';
+export const visualFeedbackPermissionHeader = 'x-knowledge-s3-authorize-visual-feedback';
+export const visualFeedbackRequestBytes = 80 * 1024;
+export const visualFeedbackResponseBytes = 96 * 1024;
+
 /** Pedagogical text-only handoff. No image, owner identity, score or storage fields. */
 export type VisualCorrectionInput = Readonly<{
   schemaVersion: 1;

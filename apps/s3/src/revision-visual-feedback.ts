@@ -1,8 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { isVisualCorrectionInput, parseVisualCorrectionResult, type VisualCorrectionInput } from '../../../packages/revision-photo/visual-feedback-contract.mts';
+import { isVisualCorrectionInput, parseVisualCorrectionResult, visualFeedbackPermissionHeader, visualFeedbackRequestBytes, visualFeedbackRoute, type VisualCorrectionInput } from '../../../packages/revision-photo/visual-feedback-contract.mts';
 
-export const visualFeedbackRoute = '/internal/revision/visual-feedback';
-export const visualFeedbackPermissionHeader = 'x-knowledge-s3-authorize-visual-feedback';
+export {visualFeedbackRoute,visualFeedbackPermissionHeader};
 export type VisualFeedbackEvaluator = Readonly<{
   evaluate(input:VisualCorrectionInput, signal:AbortSignal):Promise<unknown>;
 }>;
@@ -11,7 +10,7 @@ const fail = (code:string,message:string) => ({error:{code,message}});
 export function registerVisualFeedback(app:FastifyInstance,evaluator:VisualFeedbackEvaluator,isBrowser:(request:FastifyRequest)=>boolean) {
   let inFlight=false;
   app.post(visualFeedbackRoute,{
-    bodyLimit: 80*1024,
+    bodyLimit: visualFeedbackRequestBytes,
     onRequest: async (req,reply)=>{
       if(isBrowser(req)||req.headers[visualFeedbackPermissionHeader]!=='true')
         return reply.status(403).send(fail('VISUAL_FEEDBACK_FORBIDDEN','Explicit local visual feedback authorization is required.'));
