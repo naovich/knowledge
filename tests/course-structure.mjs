@@ -291,6 +291,20 @@ async function browserChecks(){
     await expect(reader.getByRole('navigation',{name:'Plan du cours',exact:true})).toBeVisible();
     assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
     console.log('Chrome E4-US03 : focus conserve la section et le contexte, masque le plan et revient à la lecture complète.');
+    await reader.getByRole('link',{name:'Consulter l’arbre de connaissance',exact:true}).click();
+    assert.equal(new URL(page.url()).searchParams.get('mode'),'tree');
+    const courseTree=reader.getByRole('region',{name:'Arbre centré : '+treeCourse.name});
+    await expect(courseTree.getByText('Domaine : '+treeDomain.name,{exact:true})).toBeVisible();
+    await expect(courseTree.getByText('Domaine : '+domain.name,{exact:true})).toHaveCount(0);
+    await courseTree.getByText('Module : Beta',{exact:true}).click();
+    await courseTree.getByText('Chapitre : Chapitre accessible',{exact:true}).click();
+    await courseTree.getByText('Section : Section accessible',{exact:true}).click();
+    await expect(courseTree.getByRole('link',{name:'Notion : Notion de bibliothèque'})).toHaveAttribute('href',notionPath.slice(4));
+    await reader.getByRole('link',{name:'Revenir à la lecture',exact:true}).click();
+    await expect(reader.getByRole('heading',{name:'Section de lecture vide',exact:true})).toBeVisible();
+    assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
+    console.log('Chrome E4-US07 : arbre du seul cours en lecture, accès à la notion et retour à la section exacte.');
+
     await reader.getByRole('link',{name:'Retour à la bibliothèque'}).click();
     await expect(page.getByRole('heading',{name:'Domaines de la bibliothèque'})).toBeVisible();
     console.log('Chrome E4-US01 : lecture du cours à 390 px, contenu enregistré, section vide, reprise et actions contextuelles.');

@@ -86,22 +86,26 @@ function DomainTree({domain,path,center}:{domain:Domain;path:Step[];center:Cente
     </Branch>;
   })}/>;
 }
-export function LibraryTree({domains}:{domains:Domain[]}){
-  const [open,setOpen]=useState(false),[path,setPath]=useState<Step[]>([]);
+export function LibraryTree({domains,courseRoot}:{domains:Domain[];courseRoot?:{domain:Domain;course:{id:string;name:string}}}){
+  const [open,setOpen]=useState(!!courseRoot),[path,setPath]=useState<Step[]>(()=>courseRoot?[
+    {kind:'domain',id:courseRoot.domain.id,name:courseRoot.domain.name},
+    {kind:'course',id:courseRoot.course.id,name:courseRoot.course.name},
+  ]:[]);
   const title=useId(),heading=useRef<HTMLHeadingElement>(null),focus=useRef(false);
   const scope=path.at(-1),selectedDomain=domains.find(domain=>domain.id===path[0]?.id),selectedCourse=path[1];
-  function center(value:Step[]){focus.current=true;setPath(value);}
+  function center(value:Step[]){if(courseRoot&&value.length<2)return;focus.current=true;setPath(value);}
   useEffect(()=>{if(focus.current){focus.current=false;heading.current?.focus();}},[path]);
-  return <details className="domains-card library-tree" onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>Arbre de la bibliothèque</summary>
+  return <details className="domains-card library-tree" open={courseRoot?open:undefined} onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>{courseRoot?'Arbre du cours':'Arbre de la bibliothèque'}</summary>
     {open&&<section aria-labelledby={title}>
       <h2 id={title} tabIndex={-1} ref={heading}>{scope?'Arbre centré : '+scope.name:'Structure de la bibliothèque'}</h2>
       {scope?<><nav aria-label="Chemin dans la bibliothèque" className="library-tree-crumbs">
-        <button type="button" onClick={()=>center([])}>Bibliothèque</button>
+        {!courseRoot&&<button type="button" onClick={()=>center([])}>Bibliothèque</button>}
         {path.map((step,i)=>i===path.length-1?<span key={step.id} aria-current="location">{kinds[step.kind]} : {step.name}</span>:
+          courseRoot&&i===0?<span key={step.id}>{kinds[step.kind]} : {step.name}</span>:
           <button type="button" key={step.id} onClick={()=>center(path.slice(0,i+1))}>{kinds[step.kind]} : {step.name}</button>)}
       </nav>
-      <button type="button" className="secondary" onClick={()=>center(path.slice(0,-1))}>Revenir au niveau parent</button>
+      {(!courseRoot||path.length>2)&&<button type="button" className="secondary" onClick={()=>center(path.slice(0,-1))}>Revenir au niveau parent</button>}
       {!selectedDomain?<p role="status">Ce domaine n’existe plus.</p>:
         scope.kind==='domain'?<DomainTree key={scope.id} domain={selectedDomain} path={path} center={center}/>:
         selectedCourse?<CourseTree key={scope.id} domainId={selectedDomain.id} courseId={selectedCourse.id} path={path} center={center}/>:null}

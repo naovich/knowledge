@@ -4,6 +4,7 @@ import {listDomains,type Domain} from './domain-model';
 import {listCourses,targetLevels,type Course} from './course-model';
 import {listStructure,orderedChildren,type StructureNode} from './structure-model';
 import {listNotions,safeSourceUrl,sourceLabels,type Notion} from './notion-model';
+import {LibraryTree} from './LibraryTree';
 import {sourceOriginal} from '../api';
 import './course-reader.css';
 
@@ -70,7 +71,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen}:{domainId:string;co
   </article>;
 }
 
-export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:string;courseId:string;sectionId?:string;mode?:'focus'}){
+export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:string;courseId:string;sectionId?:string;mode?:'focus'|'tree'}){
   const [load,setLoad]=useState<Loaded<Plan>>({state:'loading'}),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const c=new AbortController();setLoad({state:'loading'});
@@ -89,27 +90,30 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
   const sections=plan?flatten(plan.nodes,courseId):[];
   const active=sectionId?sections.find(item=>item.section.id===sectionId):sections[0];
   const index=active?sections.indexOf(active):-1;
-  const focused=mode==='focus',focusSection=active?.section.id??sectionId;
-  const previousFocus=useRef(false);
+  const focused=mode==='focus',treeView=mode==='tree',focusSection=active?.section.id??sectionId;
+  const previousMode=useRef<typeof mode>(undefined);
   useEffect(()=>{
     // Both entry and exit replace the main link; move focus to the visible course title.
-    if(plan&&previousFocus.current!==focused){previousFocus.current=focused;heading.current?.focus();}
-  },[focused,plan]);
+    if(plan&&previousMode.current!==mode){previousMode.current=mode;heading.current?.focus();}
+  },[mode,plan]);
   return <section className={'course-reader'+(focused?' course-reader-focus':'')} aria-labelledby="course-reader-title">
     <div className="revision-actions">
-      {focused?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>Quitter le mode focus</Link>:
-        <Link to="/domains" search={{domainId,courseId}}>Retour à la bibliothèque</Link>}
+      {focused||treeView?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>
+        {focused?'Quitter le mode focus':'Revenir à la lecture'}
+      </Link>:<Link to="/domains" search={{domainId,courseId}}>Retour à la bibliothèque</Link>}
       {!focused&&plan&&<Link to="/revision" search={{courseId}}>Réviser ce cours</Link>}
-      {!focused&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'focus'}}>Apprendre en mode focus</Link>}
+      {!focused&&!treeView&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'focus'}}>Apprendre en mode focus</Link>}
+      {!focused&&!treeView&&plan&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'tree'}}>Consulter l’arbre de connaissance</Link>}
     </div>
     <h1 id="course-reader-title" ref={heading} tabIndex={-1}>{plan?.course.name??'Lire un cours'}</h1>
     {load.state==='loading'&&<p role="status">Chargement du cours…</p>}
     {load.state==='error'&&<div role="alert"><p>{load.message}</p><button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer</button></div>}
     {plan&&<>
       <p>{plan.domain.name} · Niveau cible : {targetLevels[plan.course.level]}</p>
-      {!focused&&plan.course.description&&<p>{plan.course.description}</p>}
-      {!focused&&plan.course.goal&&<p><strong>Objectif :</strong> {plan.course.goal}</p>}
-      {!sections.length?<p role="status">Ce cours ne contient encore aucune section à lire.</p>:<div className={focused?'reader-focus-content':'reader-columns'}>
+      {!focused&&!treeView&&plan.course.description&&<p>{plan.course.description}</p>}
+      {!focused&&!treeView&&plan.course.goal&&<p><strong>Objectif :</strong> {plan.course.goal}</p>}
+      {treeView?<LibraryTree domains={[plan.domain]} courseRoot={{domain:plan.domain,course:plan.course}}/>:
+      !sections.length?<p role="status">Ce cours ne contient encore aucune section à lire.</p>:<div className={focused?'reader-focus-content':'reader-columns'}>
         {!focused&&<nav className="panel reader-plan" aria-label="Plan du cours">
           <h2>Plan du cours</h2>
           {orderedChildren(plan.nodes,courseId).filter(node=>node.kind==='module').map(module=><section key={module.id}>

@@ -105,8 +105,8 @@ function LinkedNotion(){
   return <LinkedNotionPage key={params.notionId} identity={params}/>;
 }
 const courseReaderRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId',
-  validateSearch:(raw:Record<string,unknown>):{sectionId?:string;mode?:'focus'}=>({
-    sectionId:readPortalId(raw.sectionId),mode:raw.mode==='focus'?'focus':undefined,
+  validateSearch:(raw:Record<string,unknown>):{sectionId?:string;mode?:'focus'|'tree'}=>({
+    sectionId:readPortalId(raw.sectionId),mode:raw.mode==='focus'||raw.mode==='tree'?raw.mode:undefined,
   }),component:CourseReader});
 function CourseReader(){
   const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId,mode}=courseReaderRoute.useSearch();
