@@ -81,6 +81,43 @@ async function apiChecks(){
   await errorCode(notePath.replace(a.id,b.id),404,'GET',undefined,'SECTION_NOT_FOUND');
   assert.deepEqual(await load(path),reordered,'A personal note does not edit the canonical course structure.');
   console.log('API E4-US08 : notes scoped to content, line breaks preserved, one concurrent save succeeds, no content edits.');
+  const freshModule=await makeNode(path,'module',a.id,'Destination nouvelle');
+  const freshChapter=await makeNode(path,'chapter',freshModule.id,'Chapitre destination');
+  await makeNode(path,'section',freshChapter.id,first.name);
+  const scope=courseRoot(domain.id)+'/'+a.id;
+  const originalScope=scope+'/sections/'+first.id+'/notions';
+  const original=(await json(originalScope,201,'POST',{name:'Notion avec preuve'})).notion;
+  const evidence={kind:'book',label:'Livre fictif',locator:'p. 7'};
+  const withEvidence=(await json(originalScope+'/'+original.id,200,'PATCH',{expectedRevision:original.revision,sources:[evidence]})).notion;
+  const otherNotion=(await json(scope+'/sections/'+second.id+'/notions',201,'POST',{name:'Autre notion'})).notion;
+  const relation=(await json(originalScope+'/'+original.id+'/links',201,'POST',{
+    target:{domainId:domain.id,courseId:a.id,sectionId:second.id,notionId:otherNotion.id},relation:'prerequisite',
+  })).link;
+  const {tag}=await json('/api/tags',201,'POST',{label:'Tag déplacement '+nameSuffix,scope:{kind:'global'}});
+  const tags='/api/tag-associations/section/'+first.id;
+  const query='?domainId='+domain.id+'&courseId='+a.id;
+  await json(tags+'/'+tag.id+query,200,'PUT');
+  const initial=await json(path,200);
+  const command={nodeId:first.id,destinationId:freshChapter.id,expectedStructureRevision:initial.structureRevision,confirm:true};
+  await errorCode(path+'/move',400,'POST',{...command,destinationId:foreign.id},'INVALID_STRUCTURE_PARENT');
+  await errorCode(path+'/move',400,'POST',{...command,confirm:false},'INVALID_STRUCTURE_FIELDS');
+  await errorCode(path+'/move',409,'POST',command,'STRUCTURE_MOVE_DUPLICATE');
+  await errorCode(path+'/move',409,'POST',{...command,expectedStructureRevision:initial.structureRevision-1},'STRUCTURE_MOVE_CHANGED');
+  assert.deepEqual(await json(path,200),initial);
+  const moved=await json(path+'/move',200,'POST',{...command,name:'Étude déplacée'});
+  assert.equal(moved.node.parentId,freshChapter.id);
+  assert.equal(moved.node.id,first.id);
+  assert.equal(moved.node.description,first.description);
+  assert.deepEqual((await json(originalScope+'/'+original.id,200)).notion,withEvidence);
+  assert.equal((await json(originalScope+'/'+original.id+'/links',200)).links[0].id,relation.id);
+  assert.equal((await json(tags+query,200)).tags[0].id,tag.id);
+  assert.deepEqual((await load(path)).filter(n=>n.parentId===chapter.id).map(n=>n.position),[0]);
+  const chapterMove=await json(path+'/move',200,'POST',{nodeId:freshChapter.id,destinationId:module.id,
+    expectedStructureRevision:moved.structureRevision,confirm:true});
+  assert.equal(chapterMove.node.parentId,module.id);
+  assert.equal(chapterMove.nodes.find(n=>n.id===first.id).parentId,freshChapter.id);
+  assert.deepEqual((await json(originalScope+'/'+original.id,200)).notion.sources,[evidence]);
+  console.log('API E1-US07 : déplacements internes, double confirmation refusée quand obsolète, homonyme confirmé avec nom distinct et conservation des preuves.');
   console.log('API structure: strict hierarchy, cross-course/domain isolation, partial tree, distinct duplicates, persisted order, stale refusal.');
 }
 
@@ -387,6 +424,35 @@ async function browserChecks(){
     await reader.getByRole('link',{name:'Retour à la bibliothèque'}).click();
     await expect(page.getByRole('heading',{name:'Domaines de la bibliothèque'})).toBeVisible();
     console.log('Chrome E4-US01 : lecture du cours à 390 px, contenu enregistré, section vide, reprise et actions contextuelles.');
+    const moveDomain=await createDomain('Déplacement '+nameSuffix);
+    const moveCourse=await createCourse(moveDomain,'Cours de test du déplacement');
+    const movePath=endpoint(moveDomain.id,moveCourse.id);
+    const fromModule=await makeNode(movePath,'module',moveCourse.id,'Module de départ');
+    const toModule=await makeNode(movePath,'module',moveCourse.id,'Module de destination');
+    const chapterToMove=await makeNode(movePath,'chapter',fromModule.id,'Chapitre mobile');
+    const child=await makeNode(movePath,'section',chapterToMove.id,'Enfant conservé');
+    await page.goto(web+'/domains?domainId='+moveDomain.id+'&courseId='+moveCourse.id);
+    const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:moveDomain.name,exact:true})});
+    await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+    const moveUI=card.getByRole('region',{name:'Structure du cours « '+moveCourse.name+' »'});
+    const moveButton=moveUI.getByRole('button',{name:'Déplacer chapitre : Chapitre mobile',exact:true});
+    await moveButton.click();
+    const moveForm=moveUI.getByRole('form',{name:'Déplacer Chapitre mobile',exact:true});
+    const target=moveForm.getByLabel('Nouvel emplacement', {exact:true});
+    await target.selectOption(toModule.id);
+    await expect(moveForm.getByText('Nouvel emplacement : '+moveCourse.name+' › '+toModule.name+'.',{exact:true})).toBeVisible();
+    await moveForm.getByRole('button',{name:'Annuler le déplacement',exact:true}).click();
+    assert.equal((await load(movePath)).find(item=>item.id===chapterToMove.id).parentId,fromModule.id);
+    await moveButton.click();
+    await target.selectOption(toModule.id);
+    await moveForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
+    await expect(moveUI.getByText(/Chapitre mobile.*déplacé vers/)).toBeVisible();
+    await expect(moveUI.getByText('Section 1 : Enfant conservé',{exact:true})).toBeVisible();
+    assert.equal((await load(movePath)).find(item=>item.id===chapterToMove.id).parentId,toModule.id);
+    assert.equal((await load(movePath)).find(item=>item.id===child.id).parentId,chapterToMove.id);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Chrome E1-US07 : destination explicite, annulation sans écriture, confirmation, enfants conservés au nouvel emplacement.');
+
 
 
 

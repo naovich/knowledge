@@ -4,6 +4,7 @@ import {ContentTags} from './TagPanels';
 import {TargetSourceAttachments} from '../SourceAttachments';
 import { NotionPanel } from './NotionPanel';
 import { HierarchyEditor } from './HierarchyEditor';
+import {MoveWithinCourse} from './MoveWithinCourse';
 import { preserveNewerNodeEdits,type EditableElement } from './element-edit-model';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { addStructureNode,listStructure,neighboringOrder,nextStructureKind,orderedChildren,saveStructureOrder,structureLabels,structureNameError,type StructureFields,type StructureKind,type StructureNode } from './structure-model';
@@ -131,6 +132,12 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
               <button type="button" disabled={busy||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}>Descendre</button>
             </div>
           </div>
+          <MoveWithinCourse node={node} nodes={nodes} domainId={domainId} courseId={courseId} courseName={courseName}
+            disabled={busy||!!editor||!!editing||!!sectionOpen} onMoved={(next,destination)=>{
+              setNodes(current=>preserveNewerNodeEdits(current,next.nodes));
+              setNotice('« '+next.node.name+' » déplacé vers '+destination+'.');
+              requestAnimationFrame(()=>document.getElementById('course-node-'+next.node.id)?.focus());
+            }}/>
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
           <TargetSourceAttachments target={{kind:node.kind,id:node.id,domainId,courseId}} label={identity}/>
           {node.description&&<p>{node.description}</p>}

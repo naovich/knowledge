@@ -121,6 +121,18 @@ function readPatch(input: unknown) {
   return { fields, expectedRevision: input.expectedRevision };
 }
 
+const moveConflict=()=>new ApiError(409,'STRUCTURE_MOVE_CHANGED','La structure a changé. Vérifie de nouveau le nouvel emplacement avant de confirmer.');
+const moveDuplicate=()=>new ApiError(409,'STRUCTURE_MOVE_DUPLICATE','Un élément porte déjà ce nom dans cette destination. Choisis un nom distinct.');
+const moveNameKey=(name:string)=>name.trim().normalize('NFC').toLocaleLowerCase('fr');
+function readMove(input:unknown){
+  if(!record(input)||Object.keys(input).some(key=>!['nodeId','destinationId','expectedStructureRevision','name','confirm'].includes(key))||
+    !uuid(input.nodeId)||!uuid(input.destinationId)||!Number.isSafeInteger(input.expectedStructureRevision)||
+    Number(input.expectedStructureRevision)<0||input.confirm!==true)
+    throw invalid('Choisis un élément, une destination et confirme le déplacement après prévisualisation.');
+  return {nodeId:input.nodeId,destinationId:input.destinationId,revision:Number(input.expectedStructureRevision),
+    name:input.name===undefined?undefined:text(input.name,'name')};
+}
+
 function readOrder(input: unknown) {
   if (!record(input) || Object.keys(input).some(key => !['parentId', 'order', 'expectedOrder'].includes(key)))
     throw invalid('Les informations de réorganisation ne sont pas valides.');
@@ -548,6 +560,25 @@ export async function makeCourseStructureStore(
         return { value, changed: true };
       });
     },
+    async moveWithinCourse(domainId:string,courseId:string,input:unknown){
+      const command=readMove(input);
+      return await write(domainId,courseId,state=>{
+        if(state.structureRevision!==command.revision)throw moveConflict();
+        const {nodes}=state;
+        const {node,index}=find(nodes,command.nodeId);
+        if(node.kind==='module'||command.destinationId===node.parentId||command.destinationId===node.id||
+          typeForParent(courseId,command.destinationId,nodes)!==node.kind)throw invalidParent();
+        const destination=nodes.filter(other=>other.parentId===command.destinationId);
+        const name=command.name??node.name;
+        if(destination.some(other=>moveNameKey(other.name)===moveNameKey(name)))throw moveDuplicate();
+        const parentId=node.parentId;
+        for(const sibling of nodes)if(sibling.parentId===parentId&&sibling.position>node.position)sibling.position--;
+        const moved={...node,name,parentId:command.destinationId,position:destination.length,revision:node.revision+1};
+        nodes[index]=moved;
+        const flat=flatten(nodes,courseId);
+        return {value:{node:moved,nodes:flat,structureRevision:state.structureRevision+1},changed:true};
+      });
+    },
     async reorder(domainId: string, courseId: string, input: unknown) {
       const { parentId, order, expectedOrder } = readOrder(input);
       return await write(domainId, courseId, ({ nodes }) => {
@@ -773,7 +804,7 @@ export async function handleCourseStructureRequest(
   req: IncomingMessage, res: ServerResponse, store: CourseStructureStore,
 ): Promise<boolean> {
   const [, domainId, courseId, action] =
-    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order|apply-draft|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
+    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order|move|apply-draft|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
   if (!domainId || !courseId) return false;
   if (!action && req.method === 'GET') {
     reply(res, 200, await store.snapshot(domainId, courseId));
@@ -781,6 +812,11 @@ export async function handleCourseStructureRequest(
   }
   if (!action && req.method === 'POST') {
     reply(res, 201, { node: await store.create(domainId, courseId, await json(req)) });
+    return true;
+  }
+  if(action==='move'){
+    if(req.method!=='POST')return false;
+    reply(res,200,await store.moveWithinCourse(domainId,courseId,await json(req)));
     return true;
   }
   if (action === 'apply-draft' && req.method === 'POST') {

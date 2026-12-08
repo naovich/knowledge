@@ -53,3 +53,7 @@ export function applyCoursePlanDraft(domainId:string,courseId:string,draft:Cours
     applicationId:draft.draftId,expectedStructureRevision,draft,
   });
 }
+
+export function moveWithinCourse(domainId:string,courseId:string,command:{nodeId:string;destinationId:string;expectedStructureRevision:number;name?:string},signal:AbortSignal){
+  return domainRequest<StructureSnapshot&{node:StructureNode}>(path(domainId,courseId)+'/move',signal,'POST',{...command,confirm:true});
+}
