@@ -18,6 +18,7 @@ const mode=process.env.KNOWLEDGE_ACCEPTANCE_MODE??'edge';
 const s2Mode=process.env.KNOWLEDGE_TEST_S2_MODE??'mock';
 if(!['mock','llm'].includes(s2Mode))throw Error('Use mock or llm fixture mode.');
 if(!['edge','native'].includes(mode))throw Error('Use edge or native acceptance mode.');
+if(mode==='native'&&process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY==='1')throw Error('S2 fixture scenarios require edge mode (simulated S1).');
 const port=(raw,fallback)=>{
  const value=raw===undefined?fallback:Number(raw);
  if(!Number.isInteger(value)||value<0||value>65535)throw Error('Invalid loopback test port.');
@@ -59,9 +60,11 @@ try{
  const webPort=web.httpServer.address().port;
  opts.webPort=webPort;
  const env={...process.env,KNOWLEDGE_ORIGIN:'http://'+host+':'+webPort,KNOWLEDGE_API_ORIGIN:'http://'+host+':'+apiPort,KNOWLEDGE_ACCEPTANCE_MODE:mode};
- const scenarios=process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY==='1'
+ // The edge S2/extended suite requires deliberate S1 fixture generations that a native
+ // extractor cannot return from a byte-identical source. Real S1 covers PDF and Word.
+ const scenarios=mode==='native' ? ['tests/acceptance.mjs'] : process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY==='1'
    ? ['tests/s2-semantic.mjs'] : ['tests/acceptance.mjs','tests/s2-semantic.mjs'];
- if(process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY!=='1'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/course-plan.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs');
+ if(mode==='edge'&&process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY!=='1'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/course-plan.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs');
  for(const scenario of scenarios){
    runner=spawn(process.execPath,[join(project,scenario)],{cwd:project,stdio:'inherit',env});
    const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});
