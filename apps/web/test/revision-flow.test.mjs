@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,12 +95,12 @@ async function seedQuiz(app,dataDir){
   assert.equal(updated.statusCode,200,updated.body);
   return {course,notion,text};
 }
-async function fixture(t,withQuiz=false){
+async function fixture(t,withQuiz=false,s1Port=1){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const s3=withQuiz?buildS3Service({revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator}):null;
   const s3Port=s3?Number(new URL(await s3.listen({host:'127.0.0.1',port:0})).port):undefined;
   if(s3)t.after(()=>s3.close());
-  const app=await buildApi({dataDir,s1Port:1,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz});
+  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz});
   await app.ready();
   const records=await seed(app);
   const quiz=withQuiz?await seedQuiz(app,dataDir):null;
@@ -120,12 +121,12 @@ async function fixture(t,withQuiz=false){
   await page.route('http://127.0.0.1:41731/**',async route=>{
     const request=route.request(),url=new URL(request.url());
     if(url.pathname.startsWith('/api/')){
-      const payload=request.postData();
+      const payload=request.postDataBuffer();
       const contentType=await request.headerValue('content-type');
       const response=await app.inject({method:request.method(),url:url.pathname+url.search,
         headers:{...localHeaders,...(payload===null?{}:{'content-type':contentType??'application/json'})},
         ...(payload===null?{}:{payload})});
-      await route.fulfill({status:response.statusCode,headers:{'content-type':String(response.headers['content-type']??'application/json')},body:response.body});return;
+      await route.fulfill({status:response.statusCode,headers:{'content-type':String(response.headers['content-type']??'application/json')},body:response.rawPayload});return;
     }
     const relative=url.pathname.startsWith('/assets/')?url.pathname.slice(1):'index.html';
     const asset=normalize(join(dist,relative));
@@ -1314,4 +1315,75 @@ test('Chrome shows recorded imports, reading, saved notes, exercises and revisio
   await view.getByText('Aucune activité à afficher ici.',{exact:false}).waitFor();
   assert.deepEqual(writes,[]);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+});
+
+
+const docxFixture=new URL('../../../tests/fixtures/office.docx',import.meta.url);
+const nativeDocxPort=Number(process.env.KNOWLEDGE_TEST_S1_PORT??0);
+const wordMime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+for(const mode of ['simulated','native'])test('Chrome imports and cites a DOCX with S1 '+mode,{skip:mode==='native'&&!nativeDocxPort},async t=>{
+  let s1Port=nativeDocxPort;
+  if(mode==='simulated'){
+    const title='Synthetic geometry', passage='triangle ALTITUDE EXERCISE';
+    const fullText=title+'\n'+passage;
+    const s1=createServer((req,res)=>{
+      req.resume();
+      req.once('end',()=>{
+        if(req.method!=='POST'||req.url!=='/v1/document/prepare'||!req.headers['content-type']?.startsWith('multipart/form-data;')){
+          res.writeHead(400,{'connection':'close'}).end();return;
+        }
+        res.writeHead(200,{'content-type':'application/json','connection':'close'}).end(JSON.stringify({
+        sourceKind:'file',fileFormat:'docx',fullText,metadata:{wordCount:5},
+        blocks:[
+          {blockId:'b0001',kind:'section_title',fullTextRange:{start:0,end:title.length,unit:'character',format:'plain'}},
+          {blockId:'b0002',kind:'paragraph',fullTextRange:{start:title.length+1,end:fullText.length,unit:'character',format:'plain'}},
+        ],
+        processingLimits:[{code:'UNREADABLE_ZONE',message:'Une zone fictive ne peut pas être lue.'}],
+        }));
+      });
+    });
+    await new Promise((resolve,reject)=>{s1.once('error',reject);s1.listen(0,'127.0.0.1',resolve);});
+    t.after(()=>new Promise(resolve=>s1.close(resolve)));
+    s1Port=s1.address().port;
+  }
+  const setup=await fixture(t,false,s1Port);if(!setup)return;
+  const {page,origin,app}=setup;
+  await page.setViewportSize({width:390,height:844});
+  const fixtureBytes=await readFile(docxFixture);
+  await page.goto(origin+'/sources');
+  await page.getByRole('button',{name:'Word (.docx)',exact:true}).click();
+  const file=page.getByLabel('Fichier Word (.docx)',{exact:true});
+  const submit=page.getByRole('button',{name:'Importer le document Word',exact:true});
+  await file.setInputFiles({name:'ancien.doc',mimeType:'application/msword',buffer:fixtureBytes});
+  await submit.click();
+  await page.getByText('Choisis un document .docx.',{exact:false}).waitFor();
+  assert.deepEqual((await app.inject({method:'GET',url:'/api/sources',headers:localHeaders})).json().sources,[]);
+  await file.setInputFiles({name:'Géométrie fictive.docx',mimeType:wordMime,buffer:fixtureBytes});
+  await submit.click();
+  await page.getByRole('heading',{name:'Géométrie fictive.docx',exact:true}).waitFor();
+  const textBox=page.getByLabel('Contenu du texte extrait',{exact:true});
+  await textBox.waitFor();
+  assert.match(await textBox.textContent(),/triangle ALTITUDE EXERCISE/);
+  const blocks=page.getByRole('region',{name:'Blocs et références',exact:true});
+  const cited=blocks.getByRole('listitem').filter({hasText:'triangle ALTITUDE EXERCISE'}).first();
+  await cited.getByRole('button',{name:'Repérer le passage dans le texte extrait'}).click();
+  assert.match(await page.evaluate(()=>getSelection()?.toString()),/triangle ALTITUDE EXERCISE/);
+  if(mode==='simulated'){
+    await page.getByRole('heading',{name:'Limites de la préparation',exact:true}).waitFor();
+  }else{
+    assert.match(await blocks.textContent(),/Synthetic geometry/);
+    assert.match(await blocks.textContent(),/Side lengths are hypothetical/);
+    assert.match(await blocks.textContent(),/Hypothetical base/);
+  }
+  const original=page.getByRole('link',{name:'Télécharger le document Word original'});
+  const originalPath=await original.getAttribute('href');
+  assert.match(originalPath,/^\/api\/sources\/[^/]+\/original$/);
+  const download=await app.inject({method:'GET',url:originalPath,headers:localHeaders});
+  assert.equal(download.statusCode,200);
+  assert.equal(download.headers['content-type'],wordMime);
+  assert.match(download.headers['content-disposition'],/^attachment;/);
+  assert.deepEqual(download.rawPayload,fixtureBytes);
+  await page.reload();
+  await page.getByRole('heading',{name:'Géométrie fictive.docx',exact:true}).waitFor();
+  assert.match(await textBox.textContent(),/triangle ALTITUDE EXERCISE/);
 });
