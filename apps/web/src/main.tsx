@@ -4,6 +4,7 @@ import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProv
 import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
+import {CourseReaderPage} from './domains/CourseReaderPage';
 import {SemanticPanels} from './semantic/SemanticPanels';
 import {SourceAttachmentsPanel} from './SourceAttachments';
 import {RevisionPage} from './RevisionPage';
@@ -103,7 +104,13 @@ function LinkedNotion(){
   const params=linkedNotionRoute.useParams();
   return <LinkedNotionPage key={params.notionId} identity={params}/>;
 }
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,linkedNotionRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const courseReaderRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId',
+  validateSearch:(raw:Record<string,unknown>)=>({sectionId:readPortalId(raw.sectionId)}),component:CourseReader});
+function CourseReader(){
+  const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId}=courseReaderRoute.useSearch();
+  return <CourseReaderPage key={domainId+':'+courseId} domainId={domainId} courseId={courseId} sectionId={sectionId}/>;
+}
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

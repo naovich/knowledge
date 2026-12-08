@@ -1,0 +1,7 @@
+.course-reader { min-width: 0; overflow-wrap: anywhere; }
+.reader-columns { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
+.reader-plan ul { padding-inline-start: 1.15rem; }
+.reader-plan a[aria-current="location"] { font-weight: 700; text-decoration-thickness: .16em; }
+.reader-prose { white-space: pre-wrap; }
+.reader-notion { border-top: 1px solid currentColor; margin-block-start: 1rem; padding-block-start: .35rem; }
+@media (max-width: 650px) { .reader-columns { grid-template-columns: minmax(0, 1fr); } }

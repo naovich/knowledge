@@ -99,6 +99,9 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
           <Link to="/sources" search={{context:domainName+' · '+course.name,domainId,courseId:course.id}} className="text-button">
             Importer une source pour ce cours
           </Link>
+          <Link to="/domains/$domainId/courses/$courseId" params={{domainId,courseId:course.id}} search={{sectionId:undefined}} className="text-button">
+            Lire ce cours
+          </Link>
           <Link to="/revision" search={{courseId:course.id}} className="text-button">
             Réviser ce cours
           </Link>

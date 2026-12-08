@@ -1,0 +1,129 @@
+import {useEffect,useRef,useState} from 'react';
+import {Link} from '@tanstack/react-router';
+import {listDomains,type Domain} from './domain-model';
+import {listCourses,targetLevels,type Course} from './course-model';
+import {listStructure,orderedChildren,type StructureNode} from './structure-model';
+import {listNotions,safeSourceUrl,sourceLabels,type Notion} from './notion-model';
+import {sourceOriginal} from '../api';
+import './course-reader.css';
+
+const route='/domains/$domainId/courses/$courseId';
+const notionRoute='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId';
+type Plan={domain:Domain;course:Course;nodes:StructureNode[]};
+type Section={module:StructureNode;chapter:StructureNode;section:StructureNode};
+type Loaded<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
+const message=(error:unknown)=>error instanceof Error?error.message:'Impossible de charger ce contenu.';
+
+function flatten(nodes:StructureNode[],courseId:string):Section[]{
+  return orderedChildren(nodes,courseId).filter(n=>n.kind==='module').flatMap(module=>
+    orderedChildren(nodes,module.id).filter(n=>n.kind==='chapter').flatMap(chapter=>
+      orderedChildren(nodes,chapter.id).filter(n=>n.kind==='section').map(section=>({module,chapter,section}))));
+}
+
+function TextBlocks({notion}:{notion:Notion}){
+  return <>
+    {([['Définition',notion.definition],['Explication',notion.explanation],['Exemple',notion.example],['Point d’attention',notion.caution]] as const)
+      .map(([label,value])=>value.trim()&&<div key={label}><h4>{label}</h4><p className="reader-prose">{value}</p></div>)}
+    {notion.blocks.map((block,i)=>{
+      if(block.kind==='list')return <ul key={i}>{block.items.map((item,j)=><li key={j}>{item}</li>)}</ul>;
+      if(block.kind==='heading'||block.kind==='subheading')return <h4 key={i}>{block.text}</h4>;
+      if(block.kind==='quote')return <blockquote key={i}>{block.text}</blockquote>;
+      return <p key={i} className="reader-prose">{block.kind==='caution'&&<strong>Attention : </strong>}{block.text}</p>;
+    })}
+    {!!notion.sources.length&&<div><h4>Sources de la notion</h4><ul>{notion.sources.map((source,i)=>{
+      const url=source.url?safeSourceUrl(source.url):undefined;
+      return <li key={i}>{sourceLabels[source.kind]} : {url?<a href={url} target="_blank" rel="noopener noreferrer">{source.label}</a>:source.label}
+        {source.locator?' · '+source.locator:''}</li>;
+    })}</ul></div>}
+  </>;
+}
+
+function SectionContent({domainId,courseId,item,focusOnOpen}:{domainId:string;courseId:string;item:Section;focusOnOpen:boolean}){
+  const sectionId=item.section.id;
+  const [load,setLoad]=useState<Loaded<Notion[]>>({state:'loading'}),[retry,setRetry]=useState(0);
+  const title=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{
+    const c=new AbortController();setLoad({state:'loading'});
+    listNotions({domainId,courseId,sectionId},c.signal).then(value=>{if(!c.signal.aborted)setLoad({state:'ready',value});})
+      .catch(error=>{if(!c.signal.aborted)setLoad({state:'error',message:message(error)});});
+    return ()=>c.abort();
+  },[domainId,courseId,sectionId,retry]);
+  useEffect(()=>{if(focusOnOpen)title.current?.focus();},[sectionId,focusOnOpen]);
+  const refs=item.section.origin?.refs??[];
+  return <article className="panel lesson-content" aria-labelledby="reader-section">
+    <p>{item.module.name} › {item.chapter.name}</p>
+    <h2 id="reader-section" ref={title} tabIndex={-1}>{item.section.name}</h2>
+    {item.section.description&&<p className="reader-prose">{item.section.description}</p>}
+    {!!refs.length&&<ul aria-label="Passages sources de la section">{refs.map((ref,i)=><li key={i}>
+      <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">
+        {ref.sourceName} · {ref.page?'page '+ref.page+' · ':''}bloc {ref.blockId}
+      </a>
+    </li>)}</ul>}
+    {load.state==='loading'&&<p role="status">Chargement des notions…</p>}
+    {load.state==='error'&&<div role="alert"><p>{load.message}</p><button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer</button></div>}
+    {load.state==='ready'&&(load.value.length===0?<p>Aucune notion n’est enregistrée dans cette section.</p>:load.value.map(notion=><section key={notion.id} className="reader-notion" aria-label={notion.name}>
+      <h3>{notion.title||notion.name}</h3>
+      {![notion.definition,notion.explanation,notion.example,notion.caution].some(text=>text.trim())&&!notion.blocks.length&&<p>Le contenu de cette notion est encore vide.</p>}
+      <TextBlocks notion={notion}/>
+      <Link to={notionRoute} params={{domainId,courseId,sectionId,notionId:notion.id}}>Ouvrir la fiche « {notion.name} »</Link>
+    </section>))}
+  </article>;
+}
+
+export function CourseReaderPage({domainId,courseId,sectionId}:{domainId:string;courseId:string;sectionId?:string}){
+  const [load,setLoad]=useState<Loaded<Plan>>({state:'loading'}),[retry,setRetry]=useState(0);
+  useEffect(()=>{
+    const c=new AbortController();setLoad({state:'loading'});
+    void (async()=>{
+      const [domains,courses]=await Promise.all([listDomains(c.signal),listCourses(domainId,c.signal)]);
+      const domain=domains.find(d=>d.id===domainId),course=courses.find(d=>d.id===courseId);
+      if(!domain||!course)throw Error('Ce cours n’existe pas dans ce domaine.');
+      const nodes=await listStructure(domainId,courseId,c.signal);
+      if(!c.signal.aborted)setLoad({state:'ready',value:{domain,course,nodes}});
+    })().catch(error=>{if(!c.signal.aborted)setLoad({state:'error',message:message(error)});});
+    return ()=>c.abort();
+  },[domainId,courseId,retry]);
+  const plan=load.state==='ready'?load.value:null;
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(plan&&!sectionId)heading.current?.focus();},[plan,sectionId]);
+  const sections=plan?flatten(plan.nodes,courseId):[];
+  const active=sectionId?sections.find(item=>item.section.id===sectionId):sections[0];
+  const index=active?sections.indexOf(active):-1;
+  return <section className="course-reader" aria-labelledby="course-reader-title">
+    <div className="revision-actions">
+      <Link to="/domains" search={{domainId,courseId}}>Retour à la bibliothèque</Link>
+      {plan&&<Link to="/revision" search={{courseId}}>Réviser ce cours</Link>}
+    </div>
+    <h1 id="course-reader-title" ref={heading} tabIndex={-1}>{plan?.course.name??'Lire un cours'}</h1>
+    {load.state==='loading'&&<p role="status">Chargement du cours…</p>}
+    {load.state==='error'&&<div role="alert"><p>{load.message}</p><button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer</button></div>}
+    {plan&&<>
+      <p>{plan.domain.name} · Niveau cible : {targetLevels[plan.course.level]}</p>
+      {plan.course.description&&<p>{plan.course.description}</p>}
+      {plan.course.goal&&<p><strong>Objectif :</strong> {plan.course.goal}</p>}
+      {!sections.length?<p role="status">Ce cours ne contient encore aucune section à lire.</p>:<div className="reader-columns">
+        <nav className="panel reader-plan" aria-label="Plan du cours">
+          <h2>Plan du cours</h2>
+          {orderedChildren(plan.nodes,courseId).filter(node=>node.kind==='module').map(module=><section key={module.id}>
+            <h3>{module.name}</h3>
+            {orderedChildren(plan.nodes,module.id).filter(node=>node.kind==='chapter').map(chapter=><div key={chapter.id}>
+              <h4>{chapter.name}</h4>
+              <ul>{orderedChildren(plan.nodes,chapter.id).filter(node=>node.kind==='section').map(section=><li key={section.id}>
+                <Link to={route} params={{domainId,courseId}} search={{sectionId:section.id}}
+                  aria-current={section.id===active?.section.id?'location':undefined}>{section.name}</Link>
+              </li>)}</ul>
+            </div>)}
+          </section>)}
+        </nav>
+        <div>
+          {active?<SectionContent key={active.section.id} domainId={domainId} courseId={courseId} item={active} focusOnOpen={!!sectionId}/>:
+            <div role="alert"><p>Cette section ne se trouve pas dans ce cours.</p><Link to={route} params={{domainId,courseId}} search={{sectionId:undefined}}>Reprendre au début</Link></div>}
+          {active&&<nav aria-label="Continuer la lecture" className="revision-actions">
+            {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id}}>Section précédente</Link>}
+            {index+1<sections.length&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index+1]!.section.id}}>Section suivante</Link>}
+          </nav>}
+        </div>
+      </div>}
+    </>}
+  </section>;
+}

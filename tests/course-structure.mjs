@@ -254,6 +254,33 @@ async function browserChecks(){
     await expect(scopedTree.getByRole('heading',{name:'Structure de la bibliothèque',exact:true})).toBeFocused();
     await expect(scopedTree.getByText('Domaine : '+domain.name,{exact:true})).toBeVisible();
     console.log('Chrome E1-US19 : centrage des cinq niveaux, retour au parent et à la bibliothèque sans modifier la hiérarchie.');
+    const notionPath=courseRoot(treeDomain.id)+'/'+treeCourse.id+'/sections/'+treeSection.id+'/notions/'+notion.id;
+    await json(notionPath,200,'PATCH',{expectedRevision:notion.revision,definition:'Une définition enregistrée, sans génération.',blocks:[
+      {kind:'list',items:['Lire l’observation','Comparer les faits']},
+    ]});
+    const emptySection=await makeNode(treePath,'section',treeChapter.id,'Section de lecture vide');
+    await page.setViewportSize({width:390,height:844});
+    const readerDomain=page.getByRole('article').filter({has:page.getByRole('heading',{name:treeDomain.name,exact:true})});
+    await readerDomain.getByRole('button',{name:'Modifier le domaine'}).click();
+    await readerDomain.getByRole('link',{name:'Lire ce cours',exact:true}).click();
+    const reader=page.getByRole('region',{name:treeCourse.name});
+    await expect(reader.getByText('Une définition enregistrée, sans génération.',{exact:true})).toBeVisible();
+    await expect(reader.getByText('Lire l’observation',{exact:true})).toBeVisible();
+    await expect(reader.getByRole('link',{name:'Ouvrir la fiche « Notion de bibliothèque »'})).toHaveAttribute('href',notionPath.slice(4));
+    await expect(reader.getByRole('link',{name:'Réviser ce cours'})).toHaveAttribute('href','/revision?courseId='+treeCourse.id);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    await reader.getByRole('link',{name:'Section suivante'}).click();
+    await expect(reader.getByText('Aucune notion n’est enregistrée dans cette section.',{exact:true})).toBeVisible();
+    await expect(reader.getByRole('heading',{name:'Section de lecture vide',exact:true})).toBeFocused();
+    assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
+    await page.reload();
+    await expect(reader.getByRole('heading',{name:'Section de lecture vide',exact:true})).toBeVisible();
+    await reader.getByRole('link',{name:'Section précédente'}).click();
+    await expect(reader.getByText('Une définition enregistrée, sans génération.',{exact:true})).toBeVisible();
+    await reader.getByRole('link',{name:'Retour à la bibliothèque'}).click();
+    await expect(page.getByRole('heading',{name:'Domaines de la bibliothèque'})).toBeVisible();
+    console.log('Chrome E4-US01 : lecture du cours à 390 px, contenu enregistré, section vide, reprise et actions contextuelles.');
+
 
 
   }finally{await session.close();await browser.close();}
