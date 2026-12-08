@@ -25,7 +25,7 @@ export function NotionPrerequisites({from,name,links}:{from:NotionIdentity;name:
         </li>)}
       </ul>}
       <PrerequisiteEvidencePanel key={JSON.stringify(prerequisites.map(link=>[link.id,link.revision,identity(link.target),link.target.name]))}
-        links={prerequisites}/>
+        links={prerequisites} from={from} name={name}/>
       <PrerequisitePath from={from} name={name}/>
     </section>}
   </details>;
