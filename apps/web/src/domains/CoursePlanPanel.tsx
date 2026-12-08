@@ -10,6 +10,7 @@ import {
   coursePlanLevelLabels,proposeCoursePlan,readCoursePlanDraft,removeCoursePlanDraft,storeCoursePlanDraft,
   type CoursePlanArtifact,type CoursePlanDraft,
 } from './course-plan-model';
+import {ModelPlanPreview} from './ModelPlanPreview';
 import {TopicPlanPreview} from './TopicPlanPreview';
 
 const name=(source:Source)=>source.kind==='text'?source.title||'Texte sans titre':source.filename;
@@ -26,7 +27,7 @@ function S3Provenance({refs}:{refs:S3MockCoursePlanProposal['modules'][number]['
   return <p className="course-plan-provenance"><strong>Provenance S3 vérifiée :</strong> {refs.length?refs.map((ref,index)=><span key={ref.sourceId+'-'+ref.blockId}>{index?', ':''}{ref.sourceName} · bloc {ref.blockId}{ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}</span>):'contenu simulé sans source'}</p>;
 }
 
-export function CoursePlanPanel({domainId,course}:{domainId:string;course:Course}){
+export function CoursePlanPanel({domainId,course,active}:{domainId:string;course:Course;active:boolean}){
   const id=useId();
   const [inventory,setInventory]=useState<{sources:Source[];unavailableCount:number}|null>(null);
   const [loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[revision,setRevision]=useState(0);
@@ -224,6 +225,9 @@ export function CoursePlanPanel({domainId,course}:{domainId:string;course:Course
         </button>
       </section>
     </div>}
+    {active&&<ModelPlanPreview key={JSON.stringify([domainId,course.id])} domainId={domainId} courseId={course.id} targetLevel={level}
+      sources={ready.filter(source=>selected.has(source.id)).map(source=>({id:source.id,name:name(source)}))}
+      locked={loading||!!loadError||busy||s3Busy||applyingS3||integrationBusy}/>}
     <TopicPlanPreview domainId={domainId} course={course} capability={s3Capability}/>
     {replaceConfirm&&<aside className="domains-conflict" role="alert">
       <p>Ce brouillon contient des modifications non conservées. Confirme son remplacement par une nouvelle prévisualisation.</p>

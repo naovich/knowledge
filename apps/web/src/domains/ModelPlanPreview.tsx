@@ -1,0 +1,113 @@
+import {useEffect,useId,useRef,useState} from 'react';
+import {Link} from '@tanstack/react-router';
+import {sourceOriginal} from '../api';
+import {coursePlanLevelLabels} from './course-plan-model';
+import type {TargetLevel} from './course-model';
+import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,type S3ModelCoursePlanProposal} from './s3-course-plan-api';
+
+type SourceChoice={id:string;name:string};
+type Selection={key:string;sources:SourceChoice[];targetLevel:TargetLevel};
+const messages:Record<string,string>={
+  S3_MODEL_PREVIEW_DISABLED:'Le pilote en mode modèle est désactivé.',
+  S3_SOURCE_TEXT_AUTHORIZATION_REQUIRED:'L’autorisation explicite est requise pour chaque demande.',
+  INVALID_S3_SELECTION:'Vérifie les sources et le niveau choisis.',
+  S3_SOURCE_CHANGED:'Une source a changé. Vérifie la sélection puis autorise une nouvelle demande.',
+  S3_COURSE_CHANGED:'Le cours a changé. Relance la vérification avant une nouvelle demande.',
+  S3_STRUCTURE_CHANGED:'Le plan du cours a changé. Vérifie le cours avant une nouvelle demande.',
+  S3_INVALID_RESPONSE:'La réponse ne correspond pas à la demande ou à ses sources. Aucun nouvel aperçu n’a été affiché.',
+  S3_TIMEOUT:'Le service n’a pas répondu à temps. Rien n’a été ajouté au cours.',
+};
+
+export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:{
+  domainId:string;courseId:string;sources:SourceChoice[];targetLevel:TargetLevel|'';locked:boolean;
+}){
+  const id=useId(),review=useRef<HTMLHeadingElement>(null),resultHeading=useRef<HTMLHeadingElement>(null);
+  const request=useRef<AbortController|null>(null),prepareButton=useRef<HTMLButtonElement>(null);
+  const [enabled,setEnabled]=useState(false),[confirmed,setConfirmed]=useState<Selection|null>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [result,setResult]=useState<{plan:S3ModelCoursePlanProposal;selection:Selection}|null>(null);
+  const selectionKey=JSON.stringify([targetLevel,sources.map(source=>[source.id,source.name])]);
+  const active=confirmed?.key===selectionKey?confirmed:null;
+  useEffect(()=>{
+    const abort=new AbortController();
+    void readS3ModelPlanEnabled(domainId,courseId,abort.signal)
+      .then(value=>{if(!abort.signal.aborted)setEnabled(value);})
+      .catch(()=>{if(!abort.signal.aborted)setEnabled(false);});
+    return ()=>{abort.abort();request.current?.abort();request.current=null;};
+  },[domainId,courseId]);
+  useEffect(()=>{setConfirmed(null);},[selectionKey]);
+  useEffect(()=>{if(active)review.current?.focus();},[active]);
+  useEffect(()=>{if(result)resultHeading.current?.focus();},[result]);
+
+  function prepare(){
+    if(!enabled||locked||busy||!targetLevel||!sources.length)return;
+    setError('');setNotice('');
+    setConfirmed({key:selectionKey,sources,targetLevel});
+  }
+  async function send(){
+    if(!enabled||locked||!active||request.current)return;
+    const selection=active;
+    setConfirmed(null);setBusy(true);setError('');setNotice('');
+    const abort=new AbortController();request.current=abort;
+    try{
+      const plan=await generateS3ModelCoursePlan(domainId,courseId,{
+        sourceIds:selection.sources.map(source=>source.id),targetLevel:selection.targetLevel,authorizeSourceText:true,
+      },abort.signal);
+      if(!abort.signal.aborted)setResult({plan,selection});
+    }catch(cause){
+      if(!abort.signal.aborted)setError(cause instanceof S3CoursePlanApiError?
+        messages[cause.code]??'Le service en mode modèle est indisponible. Aucun nouvel aperçu n’a été affiché.':
+        'La demande n’a pas abouti. Aucun nouvel aperçu n’a été affiché.');
+    }finally{
+      if(request.current===abort){request.current=null;setBusy(false);}
+    }
+  }
+  function cancel(sent:boolean){
+    request.current?.abort();request.current=null;setBusy(false);setConfirmed(null);
+    setNotice(sent?'Attente interrompue. Si le texte a déjà été envoyé, l’annulation ne le retire pas du service.':'Annulé avant tout envoi.');
+    requestAnimationFrame(()=>prepareButton.current?.focus());
+  }
+  if(!enabled)return null;
+  return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
+    <h6 id={id+'pilot'}>Aperçu S3 en mode modèle</h6>
+    <p>Pilote en lecture seule. La demande peut transmettre au modèle le texte préparé des seules sources sélectionnées. Rien n’est ajouté au cours.</p>
+    <button ref={prepareButton} type="button" disabled={locked||busy||!targetLevel||!sources.length||!!active} onClick={prepare}>Vérifier l’envoi des sources</button>
+    {active&&<aside aria-labelledby={id+'review'}>
+      <h6 id={id+'review'} tabIndex={-1} ref={review}>Vérifier les sources avant envoi</h6>
+      <p>Niveau : {coursePlanLevelLabels[active.targetLevel]}. Le texte préparé de ces sources peut être transmis au modèle :</p>
+      <ul>{active.sources.map(source=><li key={source.id}>{source.name}</li>)}</ul>
+      <div className="domains-actions">
+        <button type="button" className="primary" disabled={locked} onClick={()=>void send()}>Autoriser l’envoi et créer l’aperçu</button>
+        <button type="button" onClick={()=>cancel(false)}>Annuler avant envoi</button>
+      </div>
+    </aside>}
+    {busy&&<div className="domains-actions">
+      <p role="status">Aperçu en cours…</p>
+      <button type="button" onClick={()=>cancel(true)}>Arrêter d’attendre</button>
+    </div>}
+    {notice&&<p role="status">{notice}</p>}
+    {error&&<p role="alert" className="domains-error">{error}</p>}
+    {result&&<section aria-labelledby={id+'result'} className="course-plan-draft">
+      <h6 id={id+'result'} tabIndex={-1} ref={resultHeading}>{result.plan.title}</h6>
+      <p>Résultat en lecture seule · Niveau {coursePlanLevelLabels[result.plan.targetLevel]}.</p>
+      <p>Sources envoyées pour cet aperçu : {result.selection.sources.map(source=>source.name).join(', ')}.</p>
+      {result.plan.modules.map(module=><section key={module.id} className="course-plan-module">
+        <p><strong>{module.title}</strong></p>
+        <ol>{module.items.map(item=><li key={item.id}>
+          <p><strong>{item.title}</strong> : {item.description}</p>
+          {item.provenance==='generated'?<p>Contenu proposé sans référence source.</p>:
+            <ul aria-label="Passages cités">{item.refs.map(ref=><li key={JSON.stringify([ref.sourceId,ref.blockId])}>
+              {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">{ref.sourceName} · page {ref.page}</a>:
+                <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>
+                  {ref.sourceName} · bloc {ref.blockId}
+                </Link>}
+            </li>)}</ul>}
+        </li>)}</ol>
+      </section>)}
+      {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}
+      {!!result.plan.unusableSources.length&&<p>Sources non utilisables : {result.plan.unusableSources.map(item=>
+        result.selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')}.</p>}
+      <button type="button" onClick={()=>setResult(null)}>Fermer l’aperçu en mode modèle</button>
+    </section>}
+  </section>;
+}

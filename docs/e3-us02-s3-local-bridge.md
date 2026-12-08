@@ -85,3 +85,11 @@ explicitement, et les artefacts S2 simulés ne sont pas transmis. La
 sortie conserve les contrôles de version et de provenance, n’enregistre
 aucun plan et ne fournit aucun identifiant d’adoption. Les tests
 injectent un générateur factice et n’appellent aucun fournisseur réel.
+
+Dans le navigateur, les contrôles du pilote restent masqués tant que le serveur
+ne les annonce pas. Le périmètre et le niveau sont affichés avant l’envoi.
+Changer la sélection, annuler ou fermer le panneau annule la confirmation ;
+chaque aperçu exige une nouvelle action explicite. Le résultat en lecture seule
+n’est ni enregistré dans le navigateur, ni intégrable au cours. Le scénario
+Chrome active le pilote uniquement dans une instance isolée et utilise
+un générateur factice.

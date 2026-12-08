@@ -11,6 +11,7 @@ import test from 'node:test';
 import { chromium } from '@playwright/test';
 import { buildApi } from '../../api/src/server.ts';
 import { buildS3Service } from '../../s3/src/server.ts';
+import { DeterministicMockLearningPlanGenerator } from '../../s3/src/mock-generator.ts';
 import { revisionQuizMockGenerator } from '../../s3/src/revision-quiz-mock.ts';
 import { makeSourceStore } from '../../api/src/storage.ts';
 
@@ -95,12 +96,18 @@ async function seedQuiz(app,dataDir){
   assert.equal(updated.statusCode,200,updated.body);
   return {course,notion,text};
 }
-async function fixture(t,withQuiz=false,s1Port=1){
+async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
-  const s3=withQuiz?buildS3Service({revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator}):null;
+  const modelInputs=[];
+  const s3=withQuiz?buildS3Service({revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator,
+    ...(withModelPreview?{modelModeEnabled:true,modelGenerator:{async generate(request){
+      modelInputs.push(structuredClone(request));
+      return {...await new DeterministicMockLearningPlanGenerator().generate(request),title:'Plan fictif de validation navigateur'};
+    }}}:{}),
+  }):null;
   const s3Port=s3?Number(new URL(await s3.listen({host:'127.0.0.1',port:0})).port):undefined;
   if(s3)t.after(()=>s3.close());
-  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz});
+  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz,s3ModelPreviewEnabled:withModelPreview});
   await app.ready();
   const records=await seed(app);
   const quiz=withQuiz?await seedQuiz(app,dataDir):null;
@@ -133,7 +140,7 @@ async function fixture(t,withQuiz=false,s1Port=1){
     if(!asset.startsWith(dist))throw new Error('Invalid asset path.');
     await route.fulfill({status:200,contentType:mime(asset),body:await readFile(asset)});
   });
-  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir};
+  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs};
 }
 
 test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, route resets and accessible focus',async t=>{
@@ -1431,4 +1438,105 @@ test('Chrome opens an exact versioned source passage from an adopted course plan
   await page.getByRole('link',{name:'Télécharger le document Word original'}).waitFor();
   await page.getByRole('link',{name:'Retour au cours',exact:true}).click();
   assert.match(page.url(),new RegExp('courseId='+course.id));
+});
+
+async function openModelPlanPanel(page,origin,course){
+  await page.goto(origin+'/domains?'+new URLSearchParams({domainId:course.domainId,courseId:course.id}));
+  const card=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
+    .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
+  await card.getByRole('button',{name:'Masquer le brouillon de plan'}).waitFor();
+  return card.getByRole('region',{name:'Préparer un plan depuis des sources'});
+}
+
+test('Chrome keeps S3 model preview hidden by default even if the simulator is available',async t=>{
+  const setup=await fixture(t,true);if(!setup)return;
+  const {page,origin,quiz,modelInputs}=setup;
+  const loaded=page.waitForResponse(response=>response.request().method()==='GET'&&response.url().endsWith('/plan-proposals/s3-model'));
+  const panel=await openModelPlanPanel(page,origin,quiz.course);
+  assert.equal((await (await loaded).json()).enabled,false);
+  await panel.getByRole('button',{name:'Créer avec S3 mock'}).waitFor();
+  assert.equal(await panel.getByRole('region',{name:'Aperçu S3 en mode modèle'}).count(),0);
+  assert.equal(modelInputs.length,0);
+});
+
+test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit consent',async t=>{
+  const setup=await fixture(t,true,1,true);if(!setup)return;
+  const {app,page,origin,quiz,dataDir,modelInputs}=setup;
+  await page.setViewportSize({width:390,height:844});
+  const data=await makeSourceStore(dataDir);
+  const title='Source de remplacement fictive',text='Le vent résulte de différences de pression.';
+  const stored=await data.create('source.txt','',Buffer.from(text),{kind:'text',title});
+  await data.save({...stored,status:'ready',prepared:{fullText:text,
+    blocks:[{blockId:'b0001',text,fullTextRange:{start:0,end:text.length,unit:'character',format:'plain'}}]}});
+  const course=quiz.course;
+  const url='/api/domains/'+course.domainId+'/courses/'+course.id+'/structure';
+  const snapshot=async()=> (await app.inject({method:'GET',url,headers:localHeaders})).json();
+  const before=await snapshot();
+  const writes=[];
+  page.on('request',req=>{
+    if(req.method()==='POST')writes.push({path:new URL(req.url()).pathname,payload:req.postDataJSON()});
+  });
+  const panel=await openModelPlanPanel(page,origin,course);
+  const pilot=panel.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  const inspect=pilot.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true});
+  await inspect.waitFor();
+  assert.equal(await inspect.isDisabled(),true);
+  const first=panel.getByRole('checkbox',{name:/Manuel fictif : Optique/});
+  await first.check();
+  await panel.getByLabel('Niveau cible de la proposition').selectOption('beginner');
+  await inspect.click();
+  const review=pilot.getByRole('heading',{name:'Vérifier les sources avant envoi'});
+  const confirm=pilot.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'});
+  await assertFocused(page,review,'confirmation draws focus before any outgoing call');
+  assert.equal(await pilot.getByText('Manuel fictif : Optique',{exact:true}).count(),1);
+  assert.deepEqual(writes,[]);
+  await pilot.getByRole('button',{name:'Annuler avant envoi'}).click();
+  await assertFocused(page,inspect,'cancel returns focus to the review button');
+  assert.equal(modelInputs.length,0);
+  await inspect.click();
+  const card=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
+    .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
+  await card.getByRole('button',{name:'Masquer le brouillon de plan'}).click();
+  await card.getByRole('button',{name:'Préparer un plan depuis des sources'}).click();
+  await inspect.waitFor();
+  assert.equal(await confirm.count(),0,'closing the planner discards confirmation');
+  assert.deepEqual(writes,[]);
+
+  await inspect.click();
+  await first.uncheck();
+  await panel.getByRole('checkbox',{name:new RegExp(title)}).check();
+  assert.equal(await confirm.count(),0,'consent cannot transfer to a changed selection');
+  assert.deepEqual(writes,[]);
+  await inspect.click();
+  await assertFocused(page,review,'replacement selection must be reviewed');
+  await confirm.click();
+  const output=pilot.getByRole('heading',{name:'Plan fictif de validation navigateur'});
+  await assertFocused(page,output,'a valid read-only preview is focused after response');
+  assert.equal(modelInputs.length,1);
+  assert.deepEqual(modelInputs[0].sources.map(item=>item.sourceId),[stored.id]);
+  assert.deepEqual(writes,[{path:url.replace('/structure','/plan-proposals/s3-model'),
+    payload:{sourceIds:[stored.id],targetLevel:'beginner',authorizeSourceText:true}}]);
+  assert.equal(await confirm.count(),0,'a second request needs a new confirmation');
+  assert.equal(await pilot.getByRole('button',{name:/Intégrer/}).count(),0);
+  assert.match(await pilot.getByRole('link',{name:new RegExp(title+' · bloc b0001')}).getAttribute('href'),/block=b0001/);
+  assert.deepEqual(await snapshot(),before);
+
+  await page.route('**/plan-proposals/s3-model',async route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    const response=await app.inject({method:'POST',url:new URL(route.request().url()).pathname,
+      headers:{...localHeaders,'content-type':'application/json'},payload:route.request().postDataBuffer()});
+    const {proposal}=response.json();
+    proposal.executionMode='mock';proposal.title='Sortie mal étiquetée';
+    await route.fulfill({status:response.statusCode,json:{proposal}});
+  },{times:1});
+  await inspect.click();
+  await confirm.click();
+  await pilot.getByRole('alert').filter({hasText:'La réponse ne correspond pas à la demande'}).waitFor();
+  assert.equal(await pilot.getByRole('heading',{name:'Sortie mal étiquetée'}).count(),0);
+  await output.waitFor();
+  assert.deepEqual(await snapshot(),before);
+  await page.reload();
+  await pilot.getByRole('heading',{name:'Aperçu S3 en mode modèle'}).waitFor();
+  assert.equal(await output.count(),0,'a reload does not retain the preview');
+  assert.equal(await confirm.count(),0);
 });
