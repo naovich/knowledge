@@ -158,7 +158,7 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
               {sectionOpen===node.id?'Masquer les notions':'Voir les notions de la section'}
             </button>
             <div id={id+'notions-'+node.id} hidden={sectionOpen!==node.id}>
-              {visitedSections.has(node.id)&&<NotionPanel domainId={domainId} courseId={courseId} sectionId={node.id} sectionName={node.name}/>}
+              {visitedSections.has(node.id)&&<NotionPanel domainId={domainId} courseId={courseId} sectionId={node.id} sectionName={node.name} courseName={courseName}/>}
             </div>
           </>}
           {child&&<>

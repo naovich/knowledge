@@ -13,6 +13,7 @@ security: []
 tags:
   - name: Platform
   - name: Sources
+  - name: Notions
 paths:
   /api/health:
     get:
@@ -231,6 +232,84 @@ paths:
                 $ref: '#/components/schemas/ConceptState'
         default:
           $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}/sections/{sectionId}/notions/{notionId}/move:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: sectionId, in: path, required: true, description: Current (origin) section of the notion., schema: { type: string, format: uuid } }
+      - { name: notionId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: moveNotionWithinCourse
+      summary: E1-US07 — move a notion to another section of the same course.
+      description: >-
+        Journaled move served by the raw local adapter. The notion keeps its ID,
+        content and createdAt; its links, source attachments and personal note
+        are rebound to the destination section. Single-process local scope: the
+        journal and the gate live in the API process and its data directory.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      requestBody:
+        required: true
+        description: JSON, at most 4096 bytes.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotionMoveCommand'
+      responses:
+        '200':
+          description: Move completed and every section-keyed record rebound.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotionMoveResult'
+        '400':
+          description: >-
+            INVALID_NOTION_MOVE (body, confirm missing), NOTION_NAME_REQUIRED, or
+            INVALID_NOTION_DESTINATION (same section, not a section, other course). Nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: >-
+            SECTION_NOT_FOUND, NOTION_NOT_FOUND (the notion is not in this origin
+            section, e.g. already moved) or COURSE_NOT_FOUND. Nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: >-
+            NOTION_MOVE_CHANGED (expectedRevision is stale: reload the notion) or
+            NOTION_MOVE_DUPLICATE (destination already has this name: send a distinct name). Nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: NOTION_MOVE_TOO_LARGE (body over 4096 bytes). Nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: JSON_REQUIRED (content type is not application/json). Nothing changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: >-
+            NOTION_MOVE_UNFINISHED. Outcome uncertain: the notion may be at either
+            section. The journal is kept and replayed before any affected request;
+            clients must reload both sections instead of replaying this command.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        default:
+          $ref: '#/components/responses/Error'
 components:
   parameters:
     SourceId:
@@ -426,6 +505,52 @@ components:
           type: object
           additionalProperties: true
         error: { type: string }
+    NotionMoveCommand:
+      type: object
+      additionalProperties: false
+      required: [destinationId, expectedRevision, confirm]
+      properties:
+        destinationId:
+          type: string
+          format: uuid
+          description: Another section of the same course.
+        expectedRevision:
+          type: integer
+          minimum: 1
+          description: Revision of the notion as just read from the origin section.
+        name:
+          type: string
+          maxLength: 160
+          description: Optional distinct name at the destination (single line).
+        confirm:
+          type: boolean
+          enum: [true]
+    NotionMoveResult:
+      type: object
+      additionalProperties: false
+      required: [notion, fromSectionId, rebound]
+      properties:
+        notion:
+          type: object
+          additionalProperties: true
+          required: [id, sectionId, name, revision, createdAt, updatedAt]
+          description: The moved notion (same ID and content; revision incremented once).
+          properties:
+            id: { type: string, format: uuid }
+            sectionId: { type: string, format: uuid }
+            name: { type: string }
+            revision: { type: integer, minimum: 2 }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+        fromSectionId: { type: string, format: uuid }
+        rebound:
+          type: object
+          additionalProperties: false
+          required: [links, attachments, notes]
+          properties:
+            links: { type: integer, minimum: 0 }
+            attachments: { type: integer, minimum: 0 }
+            notes: { type: integer, minimum: 0 }
     ErrorResponse:
       type: object
       additionalProperties: false

@@ -32,6 +32,8 @@ test('OpenAPI registers the representative read slice through Fastify glue', asy
   assert(app.hasRoute({ method: 'GET', url: '/api/sources/:sourceId/concept-candidates' }));
   assert.equal(app.hasRoute({ method: 'POST', url: '/api/sources' }), false);
   assert.equal(app.hasRoute({ method: 'POST', url: '/api/sources/text' }), false);
+  assert.equal(app.hasRoute({ method: 'POST',
+    url: '/api/domains/:domainId/courses/:courseId/sections/:sectionId/notions/:notionId/move' }), false);
 
   const health = await app.inject({ method: 'GET', url: '/api/health', headers: localHeaders });
   assert.equal(health.statusCode, 200);
@@ -158,7 +160,13 @@ test('contract documents guarded imports separately from glue-mounted reads', as
     'getSourceSummary', 'generateSourceSummary', 'getSourceConceptCandidates', 'generateSourceConceptCandidates']) {
     assert.match(contract, new RegExp('operationId: ' + operationId + '\\b'));
   }
-  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 6);
+  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 7);
+  // E1-US07: the raw notion move is documented, with its body and the refusal/uncertain statuses clients must handle.
+  assert.match(contract, /operationId: moveNotionWithinCourse\b/);
+  const move = contract.slice(contract.indexOf('operationId: moveNotionWithinCourse'), contract.indexOf('\ncomponents:'));
+  for (const status of ['200', '400', '404', '409', '413', '415', '503']) assert.match(move, new RegExp("'" + status + "':"));
+  for (const code of ['NOTION_MOVE_CHANGED', 'NOTION_MOVE_DUPLICATE', 'NOTION_NOT_FOUND', 'NOTION_MOVE_UNFINISHED']) assert.match(move, new RegExp(code));
+  assert.match(contract, /NotionMoveCommand:\n {6}type: object\n {6}additionalProperties: false\n {6}required: \[destinationId, expectedRevision, confirm\]/);
   assert.match(contract, /maxLength: 2000/);
   assert.match(contract, /Limited to 512 KiB after UTF-8 encoding/);
   assert.match(contract, /S2GenerationAuthorization:/);

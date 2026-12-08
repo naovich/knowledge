@@ -3,11 +3,12 @@ import {TargetSourceAttachments} from '../SourceAttachments';
 import { useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent } from 'react';
 import { DomainApiError } from './domain-model';
 import { NotionEditor } from './NotionEditor';
+import { MoveNotion,notionMovedEvent,type NotionMovedDetail } from './MoveNotion';
 import { createNotion,listNotions,notionNameError,type Notion,type NotionScope } from './notion-model';
 
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les notions. Réessaie.';
 
-export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScope&{sectionName:string}){
+export function NotionPanel({domainId,courseId,sectionId,sectionName,courseName}:NotionScope&{sectionName:string;courseName:string}){
   const prefix=useId(),scope=useMemo(()=>({domainId,courseId,sectionId}),[domainId,courseId,sectionId]);
   const [notions,setNotions]=useState<Notion[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [forming,setForming]=useState(false),[name,setName]=useState(''),[attempted,setAttempted]=useState(false);
@@ -17,11 +18,25 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
   useEffect(()=>{
     const abort=new AbortController();
     void listNotions(scope,abort.signal)
-      .then(result=>{if(!abort.signal.aborted){setNotions(result);setLoading(false);}})
+      .then(result=>{if(!abort.signal.aborted){setNotions(result);setLoadError('');setLoading(false);}})
       .catch(cause=>{if(!abort.signal.aborted){setLoadError(failure(cause));setLoading(false);}});
     return ()=>abort.abort();
   },[scope,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
+  useEffect(()=>{
+    // A notion moved into this section from another panel: refresh so it appears at its new place. If the move is
+    // unfinished, the source section is refreshed too, since the notion may be at either place.
+    const refresh=(event:Event)=>{
+      const detail=(event as CustomEvent<NotionMovedDetail>).detail;
+      if(!detail||(detail.to!==sectionId&&!(detail.uncertain&&detail.from===sectionId)))return;
+      // Kept here, not only in the move form: the form disappears once the list no longer holds the notion.
+      if(detail.uncertain)setNotice('Déplacement de « '+detail.name+' » non confirmé : la notion peut être dans cette section ou dans l’autre. '+
+        'Un brouillon de l’éditeur reste proposé aux deux emplacements. Si le chargement échoue, recharge les notions dans un instant.');
+      setReload(n=>n+1);
+    };
+    window.addEventListener(notionMovedEvent,refresh);
+    return ()=>window.removeEventListener(notionMovedEvent,refresh);
+  },[sectionId]);
   useEffect(()=>{if(forming)nameInput.current?.focus();},[forming]);
   const updated=useCallback((notion:Notion)=>setNotions(current=>current.map(item=>item.id===notion.id&&item.revision<=notion.revision?notion:item)),[]);
   const nameError=attempted?notionNameError(name):'';
@@ -61,6 +76,12 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName}:NotionScop
           <p><strong>{notion.name}</strong></p>
           <ContentTags target={{kind:'notion',id:notion.id,domainId,courseId,sectionId,label:notion.name}}/>
           <TargetSourceAttachments target={{kind:'notion',id:notion.id,domainId,courseId,sectionId}} label={notion.name}/>
+          <MoveNotion scope={scope} courseName={courseName} notion={notion} disabled={opened===notion.id} onRefreshed={updated} onMoved={(result,destination)=>{
+            setNotions(current=>current.filter(item=>item.id!==result.notion.id));
+            setVisited(current=>{const next=new Set(current);next.delete(result.notion.id);return next;});
+            setNotice('Notion « '+result.notion.name+' » déplacée vers '+destination+'.');
+          }}/>
+          {opened===notion.id&&<p>Ferme l’éditeur pour déplacer cette notion.</p>}
 
           <button type="button" aria-expanded={opened===notion.id} aria-controls={prefix+notion.id}
             onClick={()=>{setVisited(current=>new Set([...current,notion.id]));setOpened(current=>current===notion.id?null:notion.id);}}>

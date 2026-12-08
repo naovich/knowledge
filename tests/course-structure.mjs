@@ -452,6 +452,151 @@ async function browserChecks(){
     assert.equal((await load(movePath)).find(item=>item.id===child.id).parentId,chapterToMove.id);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
     console.log('Chrome E1-US07 : destination explicite, annulation sans écriture, confirmation, enfants conservés au nouvel emplacement.');
+    {// E1-US07 notions: synthetic course, a notion with content, link, tag and personal note moved to a homonymous section.
+    const notionDomain=await createDomain('Déplacement de notions '+nameSuffix);
+    const notionCourse=await createCourse(notionDomain,'Cours synthétique des notions');
+    const notionPath=endpoint(notionDomain.id,notionCourse.id);
+    const nModule=await makeNode(notionPath,'module',notionCourse.id,'Messagerie');
+    const nChapterA=await makeNode(notionPath,'chapter',nModule.id,'Livraison');
+    const nChapterB=await makeNode(notionPath,'chapter',nModule.id,'Fiabilité');
+    const departure=await makeNode(notionPath,'section',nChapterA.id,'Départ');
+    const arrival=await makeNode(notionPath,'section',nChapterB.id,'Arrivée');
+    const notionsOf=section=>courseRoot(notionDomain.id)+'/'+notionCourse.id+'/sections/'+section.id+'/notions';
+    const movable=(await json(notionsOf(departure),201,'POST',{name:'Rejeu'})).notion;
+    const content=(await json(notionsOf(departure)+'/'+movable.id,200,'PATCH',{expectedRevision:1,
+      definition:'Relire un message sans double effet.',sources:[{kind:'book',label:'Manuel fictif',locator:'p. 4'}]})).notion;
+    const neighbour=(await json(notionsOf(departure),201,'POST',{name:'Accusé de réception'})).notion;
+    await json(notionsOf(arrival),201,'POST',{name:'rejeu'});
+    const refAt=section=>({domainId:notionDomain.id,courseId:notionCourse.id,sectionId:section.id,notionId:movable.id});
+    const link=(await json(notionsOf(departure)+'/'+movable.id+'/links',201,'POST',{
+      target:{...refAt(departure),notionId:neighbour.id},relation:'depends_on'})).link;
+    const notionTag=(await json('/api/tags',201,'POST',{label:'Synthétique '+nameSuffix,scope:{kind:'global'}})).tag;
+    const tagQuery=section=>'?domainId='+notionDomain.id+'&courseId='+notionCourse.id+'&sectionId='+section.id;
+    await json('/api/tag-associations/notion/'+movable.id+'/'+notionTag.id+tagQuery(departure),200,'PUT');
+    await json(notionsOf(departure)+'/'+movable.id+'/learning-note',200,'PATCH',{text:'Note synthétique',expectedRevision:0});
+    await page.goto(web+'/domains?domainId='+notionDomain.id+'&courseId='+notionCourse.id);
+    const notionCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:notionDomain.name,exact:true})});
+    await notionCard.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+    const notionUI=notionCard.getByRole('region',{name:'Structure du cours « '+notionCourse.name+' »'});
+    const sectionRow=section=>notionUI.locator('#course-node-'+section.id);
+    await sectionRow(arrival).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    await expect(sectionRow(arrival).getByText('rejeu',{exact:true})).toBeVisible();
+    await sectionRow(departure).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    const notionMove=sectionRow(departure).getByRole('button',{name:'Déplacer la notion : Rejeu',exact:true});
+    await notionMove.click();
+    const notionForm=sectionRow(departure).getByRole('form',{name:'Déplacer la notion Rejeu',exact:true});
+    const notionTarget=notionForm.getByLabel('Nouvel emplacement',{exact:true});
+    await expect(notionTarget.locator('option')).toHaveCount(2);
+    await notionTarget.selectOption(arrival.id);
+    await expect(notionForm.getByText('Nouvel emplacement : '+notionCourse.name+' › Messagerie › Fiabilité › Arrivée.',{exact:true})).toBeVisible();
+    await notionForm.getByRole('button',{name:'Annuler le déplacement',exact:true}).click();
+    assert.equal((await json(notionsOf(departure)+'/'+movable.id,200)).notion.sectionId,departure.id,'Cancelling writes nothing.');
+    await notionMove.click();
+    await notionTarget.selectOption(arrival.id);
+    await expect(notionForm.getByRole('alert').filter({hasText:'Choisis un nom distinct'})).toBeVisible();
+    await expect(notionForm.getByRole('button',{name:'Confirmer le déplacement',exact:true})).toBeDisabled();
+    await notionForm.getByLabel('Nom à destination',{exact:true}).fill('Rejeu de messages');
+    await notionForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
+    await expect(sectionRow(departure).getByText('Notion « Rejeu de messages » déplacée vers '+notionCourse.name+' › Messagerie › Fiabilité › Arrivée.',{exact:true})).toBeVisible();
+    await expect(sectionRow(departure).getByText('Rejeu',{exact:true})).toHaveCount(0);
+    await sectionRow(arrival).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    const arrived=sectionRow(arrival).getByRole('listitem').filter({has:page.getByText('Rejeu de messages',{exact:true})});
+    await expect(arrived).toBeVisible();
+    await arrived.getByText('Tags : Rejeu de messages',{exact:true}).click();
+    await expect(arrived.getByRole('list',{name:'Tags associés'}).getByText(notionTag.label)).toBeVisible();
+    const after=(await json(notionsOf(arrival)+'/'+movable.id,200)).notion;
+    assert.deepEqual([after.id,after.definition,after.sources,after.createdAt],[content.id,content.definition,content.sources,content.createdAt]);
+    await json(notionsOf(departure)+'/'+movable.id,404);
+    const movedLinks=(await json(notionsOf(arrival)+'/'+movable.id+'/links',200)).links;
+    assert.deepEqual(movedLinks.map(item=>[item.id,item.relation,item.target.notionId]),[[link.id,'depends_on',neighbour.id]]);
+    assert.equal((await json(notionsOf(arrival)+'/'+movable.id+'/learning-note',200)).note.text,'Note synthétique');
+    assert.deepEqual((await json('/api/tag-associations/notion/'+movable.id+tagQuery(arrival),200)).tags.map(item=>item.id),[notionTag.id]);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Chrome E1-US07 notions : section explicite, annulation sans écriture, homonyme renommé, identité, contenu, lien, tag et note conservés.');
+
+    // Regressions: the move uses the notion revision read from the server (never the list prop), an uncertain answer
+    // offers no replay, and a real unsaved editor draft follows the notion with the returned revision and name.
+    const stale=(await json(notionsOf(departure),201,'POST',{name:'Horodatage'})).notion;
+    const drafted=(await json(notionsOf(departure),201,'POST',{name:'Fenêtre'})).notion;
+    await page.goto(web+'/domains?domainId='+notionDomain.id+'&courseId='+notionCourse.id);
+    await notionCard.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+    for(const section of [arrival,departure])await sectionRow(section).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    const item=(section,name)=>sectionRow(section).getByRole('listitem').filter({has:page.getByText(name,{exact:true})});
+    await expect(item(departure,'Horodatage')).toBeVisible();
+    const movesSent=[];
+    page.on('request',request=>{if(request.method()==='POST'&&request.url().endsWith('/move'))movesSent.push(request.postDataJSON());});
+    const arrivalPath=notionCourse.name+' › Messagerie › Fiabilité › Arrivée';
+    // Another tab edits the notion after this list was loaded (the list still says revision 1).
+    await json(notionsOf(departure)+'/'+stale.id,200,'PATCH',{expectedRevision:1,title:'Édité ailleurs'});
+    await item(departure,'Horodatage').getByRole('button',{name:'Déplacer la notion : Horodatage',exact:true}).click();
+    const staleForm=sectionRow(departure).getByRole('form',{name:'Déplacer la notion Horodatage',exact:true});
+    await staleForm.getByLabel('Nouvel emplacement',{exact:true}).selectOption(arrival.id);
+    // …and once more while the form is open: the confirmation is refused and no replay of it is offered.
+    await json(notionsOf(departure)+'/'+stale.id,200,'PATCH',{expectedRevision:2,caution:'Encore édité ailleurs'});
+    const staleConfirm=staleForm.getByRole('button',{name:'Confirmer le déplacement',exact:true});
+    await staleConfirm.click();
+    await expect(staleForm.getByRole('alert').filter({hasText:'Cette notion a changé'})).toBeVisible();
+    await expect(staleConfirm).toHaveCount(0);
+    assert.equal((await json(notionsOf(departure)+'/'+stale.id,200)).notion.revision,3,'A refused move writes nothing.');
+    await staleForm.getByRole('button',{name:'Revérifier la notion et les destinations',exact:true}).click();
+    await staleForm.getByLabel('Nouvel emplacement',{exact:true}).selectOption(arrival.id);
+    await staleConfirm.click();
+    await expect(sectionRow(departure).getByText('Notion « Horodatage » déplacée vers '+arrivalPath+'.',{exact:true})).toBeVisible();
+    assert.deepEqual(movesSent.map(body=>body.expectedRevision),[2,3],'Each confirmation sends the revision just read from the server.');
+    const staleMoved=(await json(notionsOf(arrival)+'/'+stale.id,200)).notion;
+    assert.deepEqual([staleMoved.revision,staleMoved.title,staleMoved.caution],[4,'Édité ailleurs','Encore édité ailleurs']);
+
+    // A real unsaved draft: the browser refuses the autosave once (synthetic 503, the server is not reached).
+    const notionUrl=url=>url.pathname.endsWith('/notions/'+drafted.id);
+    const refuseSave=route=>route.request().method()==='PATCH'?route.fulfill({status:503,contentType:'application/json',
+      body:JSON.stringify({error:{code:'REQUEST_FAILED',message:'Enregistrement indisponible (test).'}})}):route.fallback();
+    await page.route(notionUrl,refuseSave);
+    await item(departure,'Fenêtre').getByRole('button',{name:'Ouvrir l’éditeur de Fenêtre',exact:true}).click();
+    await item(departure,'Fenêtre').getByLabel('Définition courte',{exact:true}).fill('Saisie locale non enregistrée');
+    await expect(item(departure,'Fenêtre').getByText('Non enregistré.',{exact:true})).toBeVisible();
+    await page.unroute(notionUrl,refuseSave);
+    await item(departure,'Fenêtre').getByRole('button',{name:'Masquer l’éditeur',exact:true}).click();
+    const draftKeys=()=>page.evaluate(id=>Object.keys(sessionStorage).filter(key=>key.endsWith('/'+id)).sort(),drafted.id);
+    assert.equal((await draftKeys()).length,1);
+
+    // Uncertain outcome (synthetic 503 NOTION_MOVE_UNFINISHED fulfilled in the browser): no clean retry, draft kept at both places.
+    const moveUrl=url=>url.pathname.endsWith('/notions/'+drafted.id+'/move');
+    const unfinished=route=>route.fulfill({status:503,contentType:'application/json',
+      body:JSON.stringify({error:{code:'NOTION_MOVE_UNFINISHED',message:'Un déplacement précédent n’a pas pu être finalisé.'}})});
+    await page.route(moveUrl,unfinished);
+    await item(departure,'Fenêtre').getByRole('button',{name:'Déplacer la notion : Fenêtre',exact:true}).click();
+    const draftForm=sectionRow(departure).getByRole('form',{name:'Déplacer la notion Fenêtre',exact:true});
+    await draftForm.getByLabel('Nouvel emplacement',{exact:true}).selectOption(arrival.id);
+    await draftForm.getByLabel('Nom à destination',{exact:true}).fill('Fenêtre glissante');
+    await draftForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
+    await expect(draftForm.getByText('n’a pas pu être confirmé',{exact:false})).toBeVisible();
+    await expect(draftForm.getByRole('button',{name:'Confirmer le déplacement',exact:true})).toHaveCount(0);
+    await expect(draftForm.getByRole('button',{name:'Recharger les sections concernées',exact:true})).toBeVisible();
+    await expect(sectionRow(departure).getByText('Déplacement de « Fenêtre » non confirmé',{exact:false})).toBeVisible();
+    assert.equal((await draftKeys()).length,2,'The draft is offered at both possible places.');
+    await page.unroute(moveUrl,unfinished);
+    assert.equal((await json(notionsOf(departure)+'/'+drafted.id,200)).notion.revision,1);
+
+    // Re-check, then confirm for real: the draft follows with the moved revision and name, so it is recovered, not a conflict.
+    await draftForm.getByRole('button',{name:'Revérifier la notion et les destinations',exact:true}).click();
+    await draftForm.getByLabel('Nouvel emplacement',{exact:true}).selectOption(arrival.id);
+    await draftForm.getByLabel('Nom à destination',{exact:true}).fill('Fenêtre glissante');
+    await draftForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
+    await expect(sectionRow(departure).getByText('Notion « Fenêtre glissante » déplacée vers '+arrivalPath+'.',{exact:true})).toBeVisible();
+    assert.equal((await draftKeys()).length,1,'Only the destination keeps the draft.');
+    await sectionRow(arrival).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    const arrivedDraft=item(arrival,'Fenêtre glissante');
+    await arrivedDraft.getByRole('button',{name:'Ouvrir l’éditeur de Fenêtre glissante',exact:true}).click();
+    await expect(arrivedDraft.getByText('Brouillon récupéré, non enregistré.',{exact:true})).toBeVisible();
+    await expect(arrivedDraft.getByLabel('Définition courte',{exact:true})).toHaveValue('Saisie locale non enregistrée');
+    await expect(arrivedDraft.getByLabel('Nom de la notion',{exact:true})).toHaveValue('Fenêtre glissante');
+    await arrivedDraft.getByRole('button',{name:'Reprendre l’enregistrement',exact:true}).click();
+    await expect(arrivedDraft.getByText('Enregistré.',{exact:true})).toBeVisible();
+    const saved=(await json(notionsOf(arrival)+'/'+drafted.id,200)).notion;
+    assert.deepEqual([saved.revision,saved.name,saved.definition],[3,'Fenêtre glissante','Saisie locale non enregistrée']);
+    assert.deepEqual(await draftKeys(),[],'A saved draft is cleared.');
+    console.log('Chrome E1-US07 notions : révision relue (liste et formulaire périmés), 503 incertain sans rejeu, brouillon de session réel repris à destination.');
+    }
 
 
 

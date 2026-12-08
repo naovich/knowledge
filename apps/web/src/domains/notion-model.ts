@@ -164,6 +164,61 @@ export function storeNotionDraft(scope:NotionScope,baseline:Notion,draft:NotionD
   }catch{return false;}
 }
 
+export type NotionMoveResult={notion:Notion;fromSectionId:string;rebound:{links:number;attachments:number;notes:number}};
+/** E1-US07: same-course move; the server keeps the ID, content, tags, links, attachments and personal note. */
+export async function moveNotion(scope:NotionScope,id:string,command:{destinationId:string;expectedRevision:number;name?:string},signal:AbortSignal){
+  return await domainRequest<NotionMoveResult>(endpoint(scope)+'/'+encodeURIComponent(id)+'/move',signal,'POST',{...command,confirm:true});
+}
+
+/** What happened to a stored editor draft when its notion moved (see relocateNotionDraft). */
+export type DraftRelocation='none'|'rebased'|'conflict'|'copied'|'kept';
+
+/**
+ * Carries an unsaved local editor draft to the notion's new section so it is still offered after a move.
+ *
+ * With the confirmed server result, the returned revision and name become the draft baseline only when the draft
+ * was based on exactly the revision the move was checked against (so the move is the only server change since)
+ * and the move did not rename a name the user also edited differently. An unedited name follows the move. In every
+ * other case the old baseline is kept, so the editor still reports the conflict instead of treating another server
+ * edit, or a rename, as already seen.
+ *
+ * Without a result (uncertain outcome) the draft is copied, unchanged apart from its section, and the source copy is
+ * kept too, since the notion may be at either place. A different draft already stored at the destination is never
+ * overwritten: both are then left as they are.
+ */
+export function relocateNotionDraft(from:NotionScope,to:NotionScope,id:string,
+  result?:{notion:Notion;expectedRevision:number}):DraftRelocation{
+  try{
+    const raw=sessionStorage.getItem(draftKey(from,id));
+    if(!raw)return 'none';
+    const value:unknown=JSON.parse(raw);
+    if(!object(value)||!object(value.baseline)||!object(value.draft)||value.baseline.sectionId!==from.sectionId||value.baseline.id!==id){
+      if(result)sessionStorage.removeItem(draftKey(from,id));
+      return 'none';
+    }
+    const base=value.baseline,draft=value.draft,copy={...value,baseline:{...base,sectionId:to.sectionId}};
+    let next:Record<string,unknown>=copy,outcome:DraftRelocation=result?'conflict':'copied';
+    if(result){
+      const moved=result.notion,renamed=moved.name!==base.name,nameEdited=draft.name!==base.name;
+      const onlyTheMove=base.revision===result.expectedRevision&&moved.revision===result.expectedRevision+1&&
+        moved.id===id&&moved.sectionId===to.sectionId&&moved.createdAt===base.createdAt&&
+        markers.every(key=>key==='name'||JSON.stringify(base[key])===JSON.stringify(moved[key]));
+      if(onlyTheMove&&(!renamed||!nameEdited||clean(String(draft.name))===moved.name)){
+        next={draft:nameEdited?draft:{...draft,name:moved.name},
+          baseline:{...base,sectionId:moved.sectionId,name:moved.name,revision:moved.revision,updatedAt:moved.updatedAt}};
+        outcome='rebased';
+      }
+    }
+    const target=draftKey(to,id),existing=sessionStorage.getItem(target),serialized=JSON.stringify(next);
+    // Only a draft identical to the uncertain copy of this one may be replaced at the destination.
+    if(existing!==null&&existing!==serialized&&existing!==JSON.stringify(copy))return 'kept';
+    if(serialized.length>maxStoredDraft)return 'kept';
+    sessionStorage.setItem(target,serialized);
+    if(result)sessionStorage.removeItem(draftKey(from,id));
+    return outcome;
+  }catch{return 'none';/* session storage unavailable: nothing to carry */}
+}
+
 /** Shared changes must be reconciled explicitly, not overwritten by rebasing. */
 export function notionConflictFields(base:NotionFields,mine:NotionFields,remote:NotionFields){
   const localChanges=notionChanges(base,mine),remoteChanges=notionChanges(base,remote),difference=notionChanges(remote,mine);

@@ -18,6 +18,7 @@ import { handleCourseRequest } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
 import { handleNotionRequest, makeNotionStore } from './notions.ts';
 import { handleNotionLinkRequest, makeNotionLinkStore } from './notion-links.ts';
+import { isSectionKeyedRequest, makeNotionMoves } from './notion-moves.ts';
 import { handleTagRequest, makeTagStore } from './tags.ts';
 import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
@@ -239,6 +240,15 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     requireTarget: requireAttachmentTarget,
     preparedReferences: (id, ids) => store.preparedReferences(id, ids),
   });
+  const notionMoves = await makeNotionMoves(config.dataDir, {
+    sections: (domainId, courseId) => courseStructure.list(domainId, courseId),
+    notions, links: notionLinks, attachments, notes: learningNotes,
+  });
+  // Finish a move interrupted by a crash before serving requests. On failure the journal is kept, affected requests
+  // get a retryable 503 and each of them retries the replay; unrelated routes keep working.
+  await notionMoves.recover().catch(() => {
+    console.error('Knowledge : un déplacement de notion interrompu reste à finaliser.');
+  });
   const tags = await makeTagStore(config.dataDir, async target => {
     if (target.kind === 'domain') return await domains.get(target.id);
     if (target.kind === 'course') {
@@ -279,6 +289,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'no-referrer');
     res.setHeader('cross-origin-resource-policy', 'same-origin');
+    let release: (() => void) | undefined;
 
     try {
       const expectedPort = req.socket.localPort;
@@ -289,6 +300,21 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if (!host || !allowedHosts.includes(host) || (origin !== undefined && !origins.has(origin)) ||
         req.headers['sec-fetch-site'] === 'cross-site' || req.headers.forwarded || req.headers['x-forwarded-host'])
         throw new ApiError(403, 'ORIGIN_DENIED', 'Cette API est réservée au pilote local.');
+
+      const notionMove=/^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/([a-f0-9-]{36})\/move$/u.exec(req.url??'');
+      if(notionMove&&req.method==='POST'){
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie le déplacement au format JSON.');
+        const bytes=await bodyBuffer(req,4096,()=>new ApiError(413,'NOTION_MOVE_TOO_LARGE','La commande de déplacement est trop longue.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_NOTION_MOVE','Le JSON du déplacement est invalide.');}
+        sendJson(res,200,await notionMoves.move(notionMove[1]!,notionMove[2]!,notionMove[3]!,notionMove[4]!,input));
+        return;
+      }
+      // Reads and writes keyed by a notion's section wait while a move runs, and get a retryable 503 while an
+      // unfinished move affecting them cannot be replayed (see notion-moves.ts). Other routes are not gated.
+      if(isSectionKeyedRequest(req.url??''))release=await notionMoves.admit(req.url??'');
 
       if(req.url==='/api/learning-preferences'&&(req.method==='GET'||req.method==='PATCH')){
         if(req.method==='GET'){sendJson(res,200,{preferences:await learningPreferences.get()});return;}
@@ -500,6 +526,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       const detail = error instanceof ApiError ? error :
         new ApiError(500, 'INTERNAL_ERROR', 'Une erreur est survenue pendant le traitement local.');
       sendJson(res, detail.status, { error: { code: detail.code, message: detail.message } });
+    } finally {
+      release?.();
     }
   }
 

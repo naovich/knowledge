@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import { syncDirectory } from './durable.ts';
 import { ApiError } from './model.ts';
 
 const paragraphKinds = ['paragraph', 'heading', 'subheading', 'example', 'caution', 'quote'] as const;
@@ -32,6 +33,9 @@ const duplicate = () => new ApiError(409, 'DUPLICATE_NOTION', 'Une notion porte 
 const missing = () => new ApiError(404, 'NOTION_NOT_FOUND', 'Cette notion n’existe pas dans cette section.');
 const missingSection = () => new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
 const stale = () => new ApiError(409, 'STALE_REVISION', 'Cette notion a changé. Recharge-la avant de reprendre la modification.');
+const sameSection = () => new ApiError(400, 'INVALID_NOTION_DESTINATION', 'Choisis une autre section de ce cours comme destination.');
+const moveChanged = () => new ApiError(409, 'NOTION_MOVE_CHANGED', 'Cette notion a changé. Vérifie de nouveau le déplacement avant de confirmer.');
+const moveDuplicate = () => new ApiError(409, 'NOTION_MOVE_DUPLICATE', 'Une notion porte déjà ce nom dans la section de destination. Choisis un nom distinct.');
 const tooLarge = () => new ApiError(413, 'NOTION_BODY_TOO_LARGE', 'Le contenu de la notion dépasse la taille maximale.');
 const limit = 512 * 1024;
 const writes = new Map<string, Promise<void>>();
@@ -195,6 +199,16 @@ export async function makeNotionStore(
     finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
   }
 
+  /** Serialises a mutation behind the queues of several section snapshots (sorted to avoid lock-order inversions). */
+  async function locked<T>(snapshots: string[], run: () => Promise<T>): Promise<T> {
+    const keys = [...new Set(snapshots)].sort();
+    const pending = Promise.all(keys.map(key => writes.get(key) ?? Promise.resolve())).then(run);
+    const tail = pending.then(() => undefined, () => undefined);
+    for (const key of keys) writes.set(key, tail);
+    try { return await pending; }
+    finally { for (const key of keys) if (writes.get(key) === tail) writes.delete(key); }
+  }
+
   const find = (notions: Notion[], id: string) => {
     const index = uuid(id) ? notions.findIndex(notion => notion.id === id) : -1;
     const notion = notions[index];
@@ -239,7 +253,48 @@ export async function makeNotionStore(
         return { value, changed: true };
       });
     },
+    /**
+     * E1-US07: moves one notion to another section of the same course, keeping its ID, content and createdAt.
+     * The destination snapshot is written before the source one, so an interruption can only leave a duplicate
+     * that `recover` finishes; it never loses the notion. Callers journal the move before calling this.
+     */
+    async relocate(domainId: string, courseId: string, fromSectionId: string, id: string, toSectionId: string,
+      options: { expectedRevision?: number; name?: string; recover?: boolean }) {
+      if (fromSectionId === toSectionId) throw sameSection();
+      const source = await scope(domainId, courseId, fromSectionId);
+      const target = await scope(domainId, courseId, toSectionId);
+      return await locked([source, target], async () => {
+        const origin = await read(source, fromSectionId), destination = await read(target, toSectionId);
+        const atOrigin = uuid(id) ? origin.findIndex(notion => notion.id === id) : -1;
+        const already = destination.find(notion => notion.id === id);
+        if (already && options.recover) {
+          if (atOrigin >= 0) { origin.splice(atOrigin, 1); await persist(source, origin); }
+          return already;
+        }
+        const notion = origin[atOrigin];
+        if (!notion || already) throw missing();
+        if (!options.recover && notion.revision !== options.expectedRevision) throw moveChanged();
+        const name = options.name ?? notion.name;
+        if (destination.some(other => nameKey(other.name) === nameKey(name))) throw moveDuplicate();
+        const moved: Notion = { ...notion, sectionId: toSectionId, name, revision: notion.revision + 1,
+          updatedAt: new Date().toISOString() };
+        destination.unshift(moved);
+        await persist(target, destination);
+        // The destination entry must be recorded before the source entry can disappear.
+        await syncDirectory(dir);
+        origin.splice(atOrigin, 1);
+        await persist(source, origin);
+        return moved;
+      });
+    },
   };
+}
+
+/** Validates a destination name with the same rules as a created notion name. */
+export function readNotionName(value: unknown) {
+  const name = text(value, textFields.name, false);
+  if (!name) throw nameRequired();
+  return name;
 }
 
 export type NotionStore = Awaited<ReturnType<typeof makeNotionStore>>;

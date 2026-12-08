@@ -234,6 +234,26 @@ export async function makeSourceAttachmentStore(dataDir: string, deps: Attachmen
       if (!attachment) throw missing();
       return { attachment, revision: data.revision };
     },
+    /**
+     * E1-US07: after a same-course notion move, retargets its attachments to the new section.
+     * Attachment IDs, roles, references and creation dates are kept; idempotent for crash recovery.
+     */
+    async rebindNotionSection(from: AttachmentTarget, toSectionId: string) {
+      const source = parseAttachmentTarget(from);
+      if (source.kind !== 'notion' || !uuid(toSectionId)) throw invalidTarget();
+      const key = targetKey(source);
+      return write(async data => {
+        let count = 0;
+        for (const attachment of data.attachments) if (targetKey(attachment.target) === key) {
+          attachment.target = { ...source, sectionId: toSectionId };
+          count++;
+        }
+        if (new Set(data.attachments.map(a => tupleKey(a.sourceId, a.target, a.role))).size !== data.attachments.length)
+          throw new ApiError(422, 'ATTACHMENTS_UNREADABLE', 'Les données locales des rattachements sont illisibles.');
+        if (count) data.revision += 1;
+        return { value: count, changed: count > 0 };
+      });
+    },
     async remove(id: string) {
       if (!uuid(id)) throw invalid('L’identifiant de rattachement est invalide.');
       return write(async data => {

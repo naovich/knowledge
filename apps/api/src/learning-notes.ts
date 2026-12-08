@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {lstat,mkdir,open,realpath,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
+import {syncDirectory} from './durable.ts';
 import {ApiError} from './model.ts';
 
 export type LearningNoteScope={domainId:string;courseId:string;sectionId?:string;notionId?:string};
@@ -53,8 +54,38 @@ export async function makeLearningNoteStore(dataDir:string){
     }
   }
 
+  async function writeFile(path:string,scope:LearningNoteScope,note:{text:string;revision:number;updatedAt:string}){
+    const data=Buffer.from(JSON.stringify({key:key(scope),text:note.text,revision:note.revision,updatedAt:note.updatedAt}));
+    if(data.length>maxBytes)throw new ApiError(413,'LEARNING_NOTE_TOO_LARGE','La note personnelle dépasse la limite.');
+    const temp=join(directory,'.note-'+randomUUID());
+    try{
+      const handle=await open(temp,'wx',0o600);
+      try{await handle.writeFile(data);await handle.sync();}finally{await handle.close();}
+      await rename(temp,path);
+    }finally{await rm(temp,{force:true});}
+  }
+
   return {
     read,
+    /** E1-US07: carries a notion note to its new section key (new file first, then old removed); idempotent. */
+    async rebindNotionSection(from:LearningNoteScope&{sectionId:string;notionId:string},toSectionId:string){
+      if(!uuid.test(toSectionId))throw bad();
+      const to={...from,sectionId:toSectionId},oldPath=filename(from),newPath=filename(to);
+      const paths=[oldPath,newPath].sort();
+      const pending=Promise.all(paths.map(path=>queues.get(path)??Promise.resolve())).then(async()=>{
+        const previous=await read(from);
+        if(previous.revision===0)return 0;
+        const current=await read(to);
+        if(current.revision===0)await writeFile(newPath,to,{text:previous.text,revision:previous.revision,updatedAt:previous.updatedAt!});
+        else if(current.text!==previous.text||current.revision!==previous.revision)throw readError();
+        await syncDirectory(directory);
+        await rm(oldPath);
+        return 1;
+      });
+      const tail=pending.then(()=>{},()=>{});
+      for(const path of paths)queues.set(path,tail);
+      try{return await pending;}finally{for(const path of paths)if(queues.get(path)===tail)queues.delete(path);}
+    },
     async save(scope:LearningNoteScope,input:unknown){
       if(!isRecord(input)||Object.keys(input).length!==2||!textOkay(input.text)||!revisionOkay(input.expectedRevision))throw bad();
       const {text,expectedRevision}=input;

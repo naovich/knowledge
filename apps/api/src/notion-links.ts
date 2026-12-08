@@ -247,6 +247,28 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
         return {value:view(revised,current,destination),changed:true};
       });
     },
+    /**
+     * E1-US07: after a same-course notion move, rewrites the stored references of that notion from its old section
+     * to its new one. Link IDs, notes, revisions and relation meaning are kept; idempotent for crash recovery.
+     */
+    async rebindSection(from: NotionRef, toSectionId: string) {
+      if (!isRef(from) || !uuid(toSectionId)) throw invalid('Le déplacement de la notion est invalide.');
+      const to = { ...from, sectionId: toSectionId };
+      return await write(async links => {
+        let count = 0;
+        for (const [index, link] of links.entries()) {
+          const a = refKey(link.a) === refKey(from) ? to : link.a;
+          const b = refKey(link.b) === refKey(from) ? to : link.b;
+          if (a === link.a && b === link.b) continue;
+          const ordered = refKey(a) < refKey(b);
+          const relation = link.relation === undefined || ordered ? link.relation : reversedRelation[link.relation];
+          links[index] = { ...link, a: ordered ? a : b, b: ordered ? b : a, ...(relation === undefined ? {} : { relation }) };
+          count++;
+        }
+        if (new Set(links.map(pairKey)).size !== links.length) throw corrupt();
+        return { value: count, changed: count > 0 };
+      });
+    },
     async remove(current: NotionRef, id: string, input: unknown) {
       if (!record(input) || !keys(input, ['expectedRevision']) || !integer(input.expectedRevision))
         throw invalid('Renseigne la révision actuelle du lien.');
