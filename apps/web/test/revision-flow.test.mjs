@@ -98,7 +98,7 @@ async function seedQuiz(app,dataDir,withTrueFalse=false){
   const updated=await app.inject({method:'PATCH',url:notionEndpoint+'/'+notion.id,headers:{...localHeaders,'content-type':'application/json'},
     payload:{definition:'Une notion de physique.',expectedRevision:notion.revision}});
   assert.equal(updated.statusCode,200,updated.body);
-  return {course,notion,text};
+  return {course,notion,text,notionEndpoint};
 }
 async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
@@ -109,6 +109,12 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
       return {...await new DeterministicMockLearningPlanGenerator().generate(request),title:'Plan fictif de validation navigateur'};
     }}}:{}),
   }):null;
+  const trueFalseService={calls:0,unavailable:false};
+  s3?.addHook('onRequest',async(req,reply)=>{
+    if(req.url!=='/internal/revision/true-false')return;
+    trueFalseService.calls++;
+    if(trueFalseService.unavailable)return reply.code(503).send({error:{code:'S3_TEMPORARILY_UNAVAILABLE'}});
+  });
   const s3Port=s3?Number(new URL(await s3.listen({host:'127.0.0.1',port:0})).port):undefined;
   if(s3)t.after(()=>s3.close());
   const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz,s3TrueFalseMockEnabled:withTrueFalse,s3ModelPreviewEnabled:withModelPreview,revisionPhotoOcrEnabled:withPhotoOcr});
@@ -150,7 +156,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
     if(!asset.startsWith(dist))throw new Error('Invalid asset path.');
     await route.fulfill({status:200,contentType:mime(asset),body:await readFile(asset)});
   });
-  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs};
+  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs,trueFalseService};
 }
 
 test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, route resets and accessible focus',async t=>{
@@ -468,6 +474,49 @@ test('Chrome starts true/false explicitly, resumes it, then persists one justifi
   const past=page.locator('.revision-session').filter({hasText:'Cours pilote QCM'}).first();
   await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
   await past.getByRole('listitem').filter({hasText:/Vrai\/faux simulé · Réponse correcte/}).waitFor();
+});
+
+test('adaptive revision mixes formats with a single local true/false and leaves explicit flashcards unchanged',async t=>{
+  const setup=await fixture(t,true,1,false,false,true);if(!setup)return;
+  const {app,page,origin,quiz,trueFalseService}=setup;
+  async function send(method,url,payload,status=200){
+    const res=await app.inject({method,url,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
+    assert.equal(res.statusCode,status,res.body);
+    return res.json();
+  }
+  async function notion(name,fields){
+    const {notion}=await send('POST',quiz.notionEndpoint,{name},201);
+    return (await send('PATCH',quiz.notionEndpoint+'/'+notion.id,{expectedRevision:notion.revision,...fields})).notion;
+  }
+  const ordinary=await notion('Notion de rappel voisine',{definition:'Contenu enregistré pour rappel.'});
+  const procedure=await notion('Procédure de test',{definition:'Procédure enregistrée.',blocks:[{kind:'list',items:['1. Préparer le dispositif','2. Relever le résultat']}]});
+  const sessionParams={courseId:quiz.course.id,notionIds:[quiz.notion.id,ordinary.id,procedure.id]};
+  const explicit=(await send('POST','/api/revision/sessions',{...sessionParams,formatPreference:'flashcard'},201)).session;
+  const explicitStart=await send('POST','/api/revision/sessions/'+explicit.id+'/start',{expectedRevision:explicit.revision});
+  assert.equal(explicitStart.exercise.kind,'flashcard');
+  assert.equal(trueFalseService.calls,0);
+  const prepared=(await send('POST','/api/revision/sessions',{...sessionParams,formatPreference:'adaptive'},201)).session;
+  assert.equal(trueFalseService.calls,1);
+  await page.goto(origin+'/revision?courseId='+quiz.course.id);
+  const target=page.getByRole('button',{name:new RegExp('Démarrer la session.*'+prepared.id.slice(0,8))});
+  const startResponse=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(prepared.id+'/start'));
+  await target.click();
+  const turn=await (await startResponse).json();
+  assert.equal(turn.exercise.kind,'true_false');
+  await page.getByRole('radio',{name:turn.exercise.prompt.includes(quiz.text)?'Vrai':'Faux',exact:true}).check();
+  await page.getByLabel('Pourquoi ?',{exact:true}).fill('Comparaison avec le passage de la source.');
+  await page.getByRole('button',{name:'Valider le vrai/faux'}).click();
+  await page.getByRole('heading',{name:'Choix correct'}).waitFor();
+  await page.getByRole('button',{name:'Continuer',exact:true}).click();
+  await page.getByRole('button',{name:'Retourner la carte'}).click();
+  await page.getByRole('button',{name:'Je m’en souvenais'}).click();
+  await page.getByRole('heading',{name:/Remets dans l’ordre les étapes.*Procédure de test/}).waitFor();
+  assert.equal(trueFalseService.calls,1);
+  trueFalseService.unavailable=true;
+  const fallback=(await send('POST','/api/revision/sessions',{...sessionParams,formatPreference:'adaptive'},201)).session;
+  const fallbackStart=await send('POST','/api/revision/sessions/'+fallback.id+'/start',{expectedRevision:fallback.revision});
+  assert.equal(fallbackStart.exercise.kind,'flashcard');
+  assert.equal(trueFalseService.calls,2);
 });
 
 test('Chrome saves hesitant recall after reveal and offers to revisit the exact notion',async t=>{

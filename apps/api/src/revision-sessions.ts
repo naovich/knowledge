@@ -382,10 +382,11 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     value.completedAt === undefined;
 }
 
-/** Adaptive never yields generated formats; explicit formats yield only their own kind; open questions are single-notion. */
+/** Adaptive accepts local formats and at most one opt-in simulated true/false exercise. */
 function exercisesMatchFormat(exercises: readonly StoredRevisionExercise[], formatPreference: RevisionFormatPreference) {
   if (formatPreference === 'adaptive')
-    return exercises.every(exercise => exercise.kind === 'flashcard' || exercise.kind === 'ordered_steps');
+    return exercises.filter(exercise=>exercise.kind==='true_false').length<=1&&
+      exercises.every(exercise=>exercise.kind==='flashcard'||exercise.kind==='ordered_steps'||exercise.kind==='true_false');
   if ((formatPreference === 'open_question'||formatPreference==='true_false') && exercises.length !== 1) return false;
   return exercises.every(exercise => exercise.kind === formatPreference);
 }

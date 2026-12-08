@@ -212,24 +212,28 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE','Le QCM simulé n’a pas pu être préparé. Vérifie le passage et réessaie.');
         }
       }
-      if(formatPreference==='true_false'){
-        const row=selected[0],pilot=stores.trueFalse;
-        const unavailable=()=>new ApiError(422,'REVISION_TRUE_FALSE_UNAVAILABLE','Le vrai/faux simulé nécessite une notion et au moins deux passages distincts attestés dans sa section ou son chapitre. Ta sélection est conservée.');
-        if(!row||selected.length!==1||!pilot)throw unavailable();
+      async function generateTrueFalse(row:NonNullable<typeof selected[number]>){
+        const pilot=stores.trueFalse;
         const picks=trueFalsePicks(row.section,row.parent);
-        if(picks.length<2)throw unavailable();
-        try{
-          const scope={domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks};
-          const storesForPilot={notions:stores.notions,structure:stores.structure,sources:pilot.sources};
-          const material=await resolveRevisionQuizMaterial(scope,storesForPilot,true);
-          const question=await pilot.transport(material.request,{explicitPermission:true,signal:AbortSignal.timeout(10_000)});
-          if(!question)throw unavailable();
-          const latest=await resolveRevisionQuizMaterial(scope,storesForPilot,true);
-          if(latest.notionRevision!==material.notionRevision||latest.sectionRevision!==material.sectionRevision||latest.chapterRevision!==material.chapterRevision||
-            JSON.stringify(latest.request)!==JSON.stringify(material.request))throw unavailable();
-          return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],
-            exercises:[{id:randomUUID(),notionId:row.notion.id,kind:'true_false',prompt:question.prompt.assertion,question,request:material.request}]};
-        }catch{throw unavailable();}
+        if(!pilot||picks.length<2)return null;
+        const scope={domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks};
+        const storesForPilot={notions:stores.notions,structure:stores.structure,sources:pilot.sources};
+        const material=await resolveRevisionQuizMaterial(scope,storesForPilot,true);
+        const question=await pilot.transport(material.request,{explicitPermission:true,signal:AbortSignal.timeout(10_000)});
+        if(!question)return null;
+        const latest=await resolveRevisionQuizMaterial(scope,storesForPilot,true);
+        if(latest.notionRevision!==material.notionRevision||latest.sectionRevision!==material.sectionRevision||latest.chapterRevision!==material.chapterRevision||
+          JSON.stringify(latest.request)!==JSON.stringify(material.request))return null;
+        return {id:randomUUID(),notionId:row.notion.id,kind:'true_false' as const,prompt:question.prompt.assertion,question,request:material.request};
+      }
+      if(formatPreference==='true_false'){
+        const row=selected[0];
+        const unavailable=()=>new ApiError(422,'REVISION_TRUE_FALSE_UNAVAILABLE','Le vrai/faux simulé nécessite une notion et au moins deux passages distincts attestés dans sa section ou son chapitre. Ta sélection est conservée.');
+        if(!row||selected.length!==1)throw unavailable();
+        let exercise;
+        try{exercise=await generateTrueFalse(row);}catch{throw unavailable();}
+        if(!exercise)throw unavailable();
+        return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
       if (formatPreference === 'open_question') {
         const row = selected[0];
@@ -265,10 +269,18 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           `La mise en ordre n’est pas disponible pour : ${unavailable.join(', ')}. Les éléments doivent être numérotés explicitement de 1 à n. La sélection est conservée.`,
         );
       }
+      // Automatic mode is still local and opt-in. Prefer procedural ordering;
+      // try at most one sourced mock so session latency is bounded independently
+      // of the number of notions. A stale or unavailable source keeps its card.
+      const candidate=formatPreference==='adaptive'&&stores.trueFalse
+        ? selected.find(row=>!!row&&!row.orderedSteps&&trueFalsePicks(row.section,row.parent).length>=2)
+        : undefined;
+      const adaptiveTrueFalse=candidate?await generateTrueFalse(candidate).catch(()=>null):null;
       const material: RevisionMaterial = {
         course: { id: course.id, name: course.name },
         notions: selected.map(row => ({ id: row!.notion.id, name: row!.notion.title || row!.notion.name })),
         exercises: selected.map(row => {
+          if(adaptiveTrueFalse?.notionId===row!.notion.id)return adaptiveTrueFalse;
           const useOrdering = formatPreference !== 'flashcard' && row!.orderedSteps !== null;
           if (!useOrdering) return {
             id: row!.notion.id,

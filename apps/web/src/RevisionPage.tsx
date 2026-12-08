@@ -319,7 +319,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
         <p><a href={sourceOriginal(openReview.trueFalseFeedback.reference.sourceId)} target="_blank" rel="noopener noreferrer">Ouvrir la source originale</a> · Bloc {openReview.trueFalseFeedback.reference.blockId}</p>
         <p>{openReview.trueFalseFeedback.improvementHint}</p>
         <p>La justification est enregistrée, mais pas évaluée. Aucun score de maîtrise.</p>
-        <button type="button" className="primary" disabled={busy} onClick={finishOpen}>Voir le bilan</button>
+        <button type="button" className="primary" disabled={busy} onClick={finishOpen}>{openReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
       </div>}
     </article>:turn.exercise.kind==='open_question'?<article className="panel" aria-labelledby="open-question-prompt">
       <p className="revision-progress">Question ouverte · aperçu local</p>
@@ -389,7 +389,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
               {recommendedFormat&&!compatibleRecommendation&&<p>Ce format n’est pas disponible pour les notions actuellement sélectionnées.</p>}
             </aside>}
             <fieldset className="revision-formats"><legend>Format des questions pour cette session</legend>
-              <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre seulement si les étapes sont explicitement numérotées, sinon flashcard.</small></span></label>
+              <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre pour les procédures numérotées, flashcards pour le rappel{hasTrueFalseOption?', et jusqu’à un vrai/faux sur des passages attestés':''}.</small></span></label>
               <label><input type="radio" name="revision-format" value="flashcard" checked={formatPreference==='flashcard'} disabled={busy} onChange={()=>chooseFormat('flashcard')}/><span><strong>Flashcards uniquement</strong><br/><small>Rappel mental, carte retournée, puis auto-évaluation.</small></span></label>
               <label><input type="radio" name="revision-format" value="ordered_steps" checked={formatPreference==='ordered_steps'} disabled={busy} onChange={()=>chooseFormat('ordered_steps')}/><span><strong>Mise en ordre uniquement</strong><br/><small>Disponible uniquement pour des étapes numérotées de 1 à n dans la notion.</small></span></label>
               {hasTrueFalseOption&&<label><input type="radio" name="revision-format" value="true_false" checked={formatPreference==='true_false'} disabled={busy} onChange={()=>chooseFormat('true_false')}/><span><strong>Vrai/faux simulé</strong><br/><small>Vérifier une citation sur une notion et justifier son choix.</small></span></label>}
