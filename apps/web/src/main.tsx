@@ -1,3 +1,4 @@
+import {BookLinearReader} from './BookLinearReader';
 import {BookStudyPlan} from './BookStudyPlan';
 import {LocalDashboard} from './domains/LocalDashboard';
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
@@ -360,8 +361,10 @@ function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<So
         </div>}
       </>}
     </section>:null}
-    {!isText&&source.prepared&&(source.status==='ready'||source.status==='partial')&&
-      <BookStudyPlan sourceId={source.id} prepared={source.prepared} onBlock={blockId=>document.getElementById(blockTarget(blockId))?.focus()}/>}
+    {!isText&&source.prepared&&(source.status==='ready'||source.status==='partial')&&<>
+      <BookLinearReader key={source.id} sourceId={source.id} prepared={source.prepared} partial={source.status==='partial'}/>
+      <BookStudyPlan sourceId={source.id} prepared={source.prepared} onBlock={blockId=>document.getElementById(blockTarget(blockId))?.focus()}/>
+    </>}
     <SourceAttachmentsPanel source={source}/>
     {!preparing&&<SemanticPanels source={source}/>}
     {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared}/>}

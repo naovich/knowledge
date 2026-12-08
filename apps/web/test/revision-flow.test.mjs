@@ -132,7 +132,7 @@ async function fixture(t,withQuiz=false){
     if(!asset.startsWith(dist))throw new Error('Invalid asset path.');
     await route.fulfill({status:200,contentType:mime(asset),body:await readFile(asset)});
   });
-  return {app,page,origin:'http://127.0.0.1:41731',records,quiz};
+  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir};
 }
 
 test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, route resets and accessible focus',async t=>{
@@ -764,4 +764,48 @@ test('Chrome opens the personal dashboard without writes, then shows real comple
   await page.getByRole('button',{name:'Réessayer le chargement',exact:true}).click();
   await due.getByRole('link',{name:'Optique locale',exact:true}).waitFor();
   assert.equal(writes.length,before+1);
+});
+
+test('Chrome reads a book in source order without marking study progress',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,dataDir}=setup;
+  const store=await makeSourceStore(dataDir);
+  const file=await store.create('livre-fictif.pdf','',Buffer.from('%PDF-1.4\n'),{kind:'pdf',title:'Livre fictif de lecture'});
+  const first='Premier passage. '.repeat(50).padEnd(1200,' ');
+  const second='Deuxième passage. '.repeat(45).padEnd(1200,' ');
+  const last='Dernier passage. Fin.';
+  await store.save({...file,status:'ready',prepared:{fullText:first+second+last,blocks:[
+    {blockId:'b0001',kind:'chapter_title',text:'Chapitre de test',sourceRef:{page:1}},
+  ],tableOfContents:[{blockId:'b0001',kind:'chapter_title',title:'Chapitre de test',sourceRef:{page:1}}]}});
+  const writes=[];
+  page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(req.url());});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/sources/'+file.id);
+  await page.getByText('Lire le livre dans l’ordre',{exact:true}).click();
+  const reader=page.getByRole('region',{name:'Lecture dans l’ordre'});
+  await reader.getByRole('status').getByText('Partie 1 sur 3.',{exact:true}).waitFor();
+  await reader.getByText(/Premier passage/).waitFor();
+  assert(await reader.getByRole('button',{name:'Partie précédente'}).isDisabled());
+  await reader.getByRole('button',{name:'Partie suivante'}).click();
+  await reader.getByRole('status').getByText('Partie 2 sur 3.',{exact:true}).waitFor();
+  await reader.getByText(/Deuxième passage/).waitFor();
+  await reader.getByRole('button',{name:'Partie suivante'}).click();
+  await reader.getByRole('status').getByText('Partie 3 sur 3.',{exact:true}).waitFor();
+  await reader.getByText('Dernier passage. Fin.',{exact:true}).waitFor();
+  assert(await reader.getByRole('button',{name:'Partie suivante'}).isDisabled());
+  assert.equal(await reader.getByRole('link',{name:'Consulter l’original',exact:true}).getAttribute('href'),'/api/sources/'+file.id+'/original');
+  await reader.getByRole('button',{name:'Revenir au début du livre'}).click();
+  await reader.getByText(/Premier passage/).waitFor();
+  await page.getByText('Étudier comme un livre',{exact:true}).click();
+  const study=page.getByRole('region',{name:'Parcours du livre'});
+  await study.getByText('0/1 repères étudiés.',{exact:true}).waitFor();
+  const partial=await store.create('livre-partiel.pdf','',Buffer.from('%PDF-1.4\n'),{kind:'pdf',title:'Livre fictif partiel'});
+  await store.save({...partial,status:'partial',prepared:{blocks:[{blockId:'b0007',text:'Paragraphe conservé.',sourceRef:{page:5}}]}});
+  await page.goto(origin+'/sources/'+partial.id);
+  await page.getByText('Lire le livre dans l’ordre',{exact:true}).click();
+  await reader.getByText('Paragraphe conservé.',{exact:true}).waitFor();
+  await reader.getByText(/L’original reste la référence/).waitFor();
+  assert.equal(await reader.getByRole('link',{name:'Voir la page 5 de l’original'}).getAttribute('href'),'/api/sources/'+partial.id+'/original#page=5');
+  assert.equal(writes.length,0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
 });
