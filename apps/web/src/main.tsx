@@ -105,10 +105,12 @@ function LinkedNotion(){
   return <LinkedNotionPage key={params.notionId} identity={params}/>;
 }
 const courseReaderRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId',
-  validateSearch:(raw:Record<string,unknown>)=>({sectionId:readPortalId(raw.sectionId)}),component:CourseReader});
+  validateSearch:(raw:Record<string,unknown>):{sectionId?:string;mode?:'focus'}=>({
+    sectionId:readPortalId(raw.sectionId),mode:raw.mode==='focus'?'focus':undefined,
+  }),component:CourseReader});
 function CourseReader(){
-  const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId}=courseReaderRoute.useSearch();
-  return <CourseReaderPage key={domainId+':'+courseId} domainId={domainId} courseId={courseId} sectionId={sectionId}/>;
+  const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId,mode}=courseReaderRoute.useSearch();
+  return <CourseReaderPage key={domainId+':'+courseId} domainId={domainId} courseId={courseId} sectionId={sectionId} mode={mode}/>;
 }
 const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}

@@ -5,3 +5,5 @@
 .reader-prose { white-space: pre-wrap; }
 .reader-notion { border-top: 1px solid currentColor; margin-block-start: 1rem; padding-block-start: .35rem; }
 @media (max-width: 650px) { .reader-columns { grid-template-columns: minmax(0, 1fr); } }
+
+.course-reader-focus { max-width: 46rem; margin-inline: auto; }

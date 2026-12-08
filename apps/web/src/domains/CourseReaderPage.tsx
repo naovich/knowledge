@@ -70,7 +70,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen}:{domainId:string;co
   </article>;
 }
 
-export function CourseReaderPage({domainId,courseId,sectionId}:{domainId:string;courseId:string;sectionId?:string}){
+export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:string;courseId:string;sectionId?:string;mode?:'focus'}){
   const [load,setLoad]=useState<Loaded<Plan>>({state:'loading'}),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const c=new AbortController();setLoad({state:'loading'});
@@ -89,20 +89,28 @@ export function CourseReaderPage({domainId,courseId,sectionId}:{domainId:string;
   const sections=plan?flatten(plan.nodes,courseId):[];
   const active=sectionId?sections.find(item=>item.section.id===sectionId):sections[0];
   const index=active?sections.indexOf(active):-1;
-  return <section className="course-reader" aria-labelledby="course-reader-title">
+  const focused=mode==='focus',focusSection=active?.section.id??sectionId;
+  const previousFocus=useRef(false);
+  useEffect(()=>{
+    // Both entry and exit replace the main link; move focus to the visible course title.
+    if(plan&&previousFocus.current!==focused){previousFocus.current=focused;heading.current?.focus();}
+  },[focused,plan]);
+  return <section className={'course-reader'+(focused?' course-reader-focus':'')} aria-labelledby="course-reader-title">
     <div className="revision-actions">
-      <Link to="/domains" search={{domainId,courseId}}>Retour à la bibliothèque</Link>
-      {plan&&<Link to="/revision" search={{courseId}}>Réviser ce cours</Link>}
+      {focused?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>Quitter le mode focus</Link>:
+        <Link to="/domains" search={{domainId,courseId}}>Retour à la bibliothèque</Link>}
+      {!focused&&plan&&<Link to="/revision" search={{courseId}}>Réviser ce cours</Link>}
+      {!focused&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'focus'}}>Apprendre en mode focus</Link>}
     </div>
     <h1 id="course-reader-title" ref={heading} tabIndex={-1}>{plan?.course.name??'Lire un cours'}</h1>
     {load.state==='loading'&&<p role="status">Chargement du cours…</p>}
     {load.state==='error'&&<div role="alert"><p>{load.message}</p><button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer</button></div>}
     {plan&&<>
       <p>{plan.domain.name} · Niveau cible : {targetLevels[plan.course.level]}</p>
-      {plan.course.description&&<p>{plan.course.description}</p>}
-      {plan.course.goal&&<p><strong>Objectif :</strong> {plan.course.goal}</p>}
-      {!sections.length?<p role="status">Ce cours ne contient encore aucune section à lire.</p>:<div className="reader-columns">
-        <nav className="panel reader-plan" aria-label="Plan du cours">
+      {!focused&&plan.course.description&&<p>{plan.course.description}</p>}
+      {!focused&&plan.course.goal&&<p><strong>Objectif :</strong> {plan.course.goal}</p>}
+      {!sections.length?<p role="status">Ce cours ne contient encore aucune section à lire.</p>:<div className={focused?'reader-focus-content':'reader-columns'}>
+        {!focused&&<nav className="panel reader-plan" aria-label="Plan du cours">
           <h2>Plan du cours</h2>
           {orderedChildren(plan.nodes,courseId).filter(node=>node.kind==='module').map(module=><section key={module.id}>
             <h3>{module.name}</h3>
@@ -114,13 +122,13 @@ export function CourseReaderPage({domainId,courseId,sectionId}:{domainId:string;
               </li>)}</ul>
             </div>)}
           </section>)}
-        </nav>
+        </nav>}
         <div>
           {active?<SectionContent key={active.section.id} domainId={domainId} courseId={courseId} item={active} focusOnOpen={!!sectionId}/>:
-            <div role="alert"><p>Cette section ne se trouve pas dans ce cours.</p><Link to={route} params={{domainId,courseId}} search={{sectionId:undefined}}>Reprendre au début</Link></div>}
+            <div role="alert"><p>Cette section ne se trouve pas dans ce cours.</p><Link to={route} params={{domainId,courseId}} search={{sectionId:undefined,mode}}>Reprendre au début</Link></div>}
           {active&&<nav aria-label="Continuer la lecture" className="revision-actions">
-            {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id}}>Section précédente</Link>}
-            {index+1<sections.length&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index+1]!.section.id}}>Section suivante</Link>}
+            {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id,mode}}>Section précédente</Link>}
+            {index+1<sections.length&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index+1]!.section.id,mode}}>Section suivante</Link>}
           </nav>}
         </div>
       </div>}
