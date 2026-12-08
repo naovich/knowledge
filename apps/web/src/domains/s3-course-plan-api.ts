@@ -3,6 +3,9 @@ import type {TargetLevel} from './course-model.ts';
 export type S3MockCoursePlanRef={
   sourceId:string;sourceName:string;blockId:string;preparedVersion:string;page?:number;
 };
+export type S3MockCoursePlanAdoption=
+  |{eligible:true;status:'eligible';proposalId:string;expiresAt:string;disclosure:'S3 mock — pas une IA'}
+  |{eligible:false;status:'unusable';reasonCode:'ADOPTION_PLAN_UNUSABLE';reason:string;disclosure:'S3 mock — pas une IA'};
 export type S3MockCoursePlanProposal={
   schemaVersion:1;proposalKind:'s3-mock-preview';executionMode:'mock';disclosure:'S3 mock — pas une IA';
   courseId:string;courseRevision:number;targetLevel:TargetLevel;title:string;sourceIds:string[];
@@ -12,12 +15,19 @@ export type S3MockCoursePlanProposal={
   }>}>;
   warnings:Array<{code:string;message:string;sourceId?:string}>;
   unusableSources:Array<{sourceId:string;reason:string;message:string}>;
+  adoption?:S3MockCoursePlanAdoption;
+};
+export type S3MockCoursePlanApplied={
+  proposalId:string;courseId:string;courseRevision:number;structureRevision:number;
+  replayed:boolean;createdCount:number;disclosure:'S3 mock — pas une IA';
 };
 export type S3Capability={enabled:boolean;mode:'mock'|'off';disclosure:'S3 mock — pas une IA'};
 
 const levels=new Set<TargetLevel>(['beginner','intermediate','advanced','expert']);
 const id=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const version=/^[a-f0-9]{64}$/;
+const proposalIdPattern=/^[A-Za-z0-9_-]{32}$/;
+const isoTimestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const record=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
 const text=(value:unknown,maximum:number):value is string=>typeof value==='string'&&value.length>0&&value.length<=maximum&&
   !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
@@ -35,6 +45,14 @@ export class S3CoursePlanApiError extends Error{
       S3_TIMEOUT:'S3 mock n’a pas répondu à temps. La prévisualisation actuelle est conservée.',
       S3_UNAVAILABLE:'S3 mock local est indisponible. La prévisualisation déterministe reste disponible.',
       S3_INVALID_RESPONSE:'S3 mock a renvoyé une proposition invalide. Aucun résultat n’a été publié.',
+      ADOPTION_PLAN_UNUSABLE:'Cette proposition S3 mock ne peut pas être intégrée dans la structure.',
+      INVALID_S3_ADOPTION:'La demande d’intégration S3 mock est invalide.',
+      S3_PROPOSAL_EXPIRED:'Cette proposition S3 mock a expiré. Génère une nouvelle prévisualisation S3 mock.',
+      S3_PROPOSAL_STALE:'Cette proposition S3 mock n’est plus à jour. Génère une nouvelle prévisualisation S3 mock.',
+      S3_PROPOSAL_NOT_FOUND:'Cette proposition S3 mock est introuvable ou expirée. Génère une nouvelle prévisualisation S3 mock.',
+      S3_STRUCTURE_CHANGED:'La structure du cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
+      STALE_COURSE_REVISION:'Le cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
+      STALE_STRUCTURE_REVISION:'La structure du cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
     };
     super(labels[code]??(status>=500?'S3 mock local est indisponible. Réessaie sans perdre l’aperçu courant.':serverMessage??'La demande S3 mock n’a pas abouti.'));
   }
@@ -60,6 +78,23 @@ function capability(value:unknown):S3Capability{
   if(!record(value)||typeof value.enabled!=='boolean'||(value.mode!=='mock'&&value.mode!=='off')||
     value.enabled!==(value.mode==='mock')||value.disclosure!=='S3 mock — pas une IA')throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   return value as S3Capability;
+}
+
+function adoption(value:unknown):S3MockCoursePlanAdoption|undefined{
+  if(value===undefined)return undefined;
+  if(!record(value)||value.disclosure!=='S3 mock — pas une IA')throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  if(value.eligible===true){
+    if(value.status!=='eligible'||typeof value.proposalId!=='string'||!proposalIdPattern.test(value.proposalId)||
+      typeof value.expiresAt!=='string'||!isoTimestamp.test(value.expiresAt)||!Number.isFinite(Date.parse(value.expiresAt)))
+      throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+    return value as S3MockCoursePlanAdoption;
+  }
+  if(value.eligible===false){
+    if(value.status!=='unusable'||value.reasonCode!=='ADOPTION_PLAN_UNUSABLE'||!text(value.reason,2000))
+      throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+    return value as S3MockCoursePlanAdoption;
+  }
+  throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
 }
 
 function proposal(value:unknown,courseId:string):S3MockCoursePlanProposal{
@@ -94,6 +129,7 @@ function proposal(value:unknown,courseId:string):S3MockCoursePlanProposal{
       (warning.sourceId!==undefined&&(typeof warning.sourceId!=='string'||!versions.has(warning.sourceId))))||
     value.unusableSources.some(source=>!record(source)||typeof source.sourceId!=='string'||!versions.has(source.sourceId)||!text(source.reason,80)||!text(source.message,2000)))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  if(Object.hasOwn(value,'adoption'))adoption(value.adoption);
   return value as S3MockCoursePlanProposal;
 }
 
@@ -105,4 +141,26 @@ export async function generateS3MockCoursePlan(domainId:string,courseId:string,s
   const body=await request(path(domainId,courseId),signal,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceIds,targetLevel})});
   if(!record(body)||!Object.hasOwn(body,'proposal'))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   return proposal(body.proposal,courseId);
+}
+
+function appliedProposal(value:unknown,proposalId:string,courseId:string):S3MockCoursePlanApplied{
+  if(!record(value)||value.proposalId!==proposalId||value.courseId!==courseId||
+    !Number.isSafeInteger(value.courseRevision)||Number(value.courseRevision)<1||
+    !Number.isSafeInteger(value.structureRevision)||Number(value.structureRevision)<1||
+    typeof value.replayed!=='boolean'||!Number.isSafeInteger(value.createdCount)||Number(value.createdCount)<0||
+    value.disclosure!=='S3 mock — pas une IA')throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  return {
+    proposalId:value.proposalId,courseId:value.courseId,courseRevision:Number(value.courseRevision),
+    structureRevision:Number(value.structureRevision),replayed:value.replayed,createdCount:Number(value.createdCount),
+    disclosure:value.disclosure,
+  };
+}
+
+export async function applyS3MockCoursePlan(domainId:string,courseId:string,proposalId:string,signal:AbortSignal){
+  if(!proposalIdPattern.test(proposalId))throw new S3CoursePlanApiError(400,'INVALID_S3_ADOPTION');
+  const body=await request(path(domainId,courseId)+'/apply',signal,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true}),
+  });
+  if(!record(body)||!Object.hasOwn(body,'applied'))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  return appliedProposal(body.applied,proposalId,courseId);
 }

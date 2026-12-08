@@ -82,6 +82,73 @@ test('course-scoped API calls the real loopback S3 mock from persisted S1 state 
   assert.equal(wrongCourse.json().error.code, 'COURSE_NOT_FOUND');
 });
 
+test('adopts a server proposal only after explicit confirmation and never duplicates or replaces course data', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-s3-course-adopt-'));
+  const sourceId = await syntheticData(dataDir);
+  const s3 = buildS3Service(new DeterministicMockLearningPlanGenerator());
+  const s3Port = Number(new URL(await s3.listen({ host: '127.0.0.1', port: 0 })).port);
+  const app = await buildApi({ dataDir, s1Port: 1, webPort: 5173, s2Mode: 'off', s3Port });
+  await app.ready();
+  t.after(async () => { await app.close(); await s3.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const scoped = await course(app);
+  const root = `/api/domains/${scoped.domain.id}/courses/${scoped.course.id}`;
+  const route = root + '/plan-proposals/s3-mock';
+  const structure = () => app.inject({ method: 'GET', url: root + '/structure', headers: { host: headers.host } });
+  const edit = (name: string) => scoped.post(root + '/structure', { kind: 'module', parentId: scoped.course.id, name });
+  assert.equal((await edit('Module existant')).statusCode, 201);
+  const before = (await structure()).json();
+  const preview = async () => {
+    const response = await scoped.post(route, { sourceIds: [sourceId], targetLevel: 'advanced' });
+    assert.equal(response.statusCode, 200, response.body);
+    const proposal = response.json().proposal;
+    assert.equal(proposal.disclosure, 'S3 mock — pas une IA');
+    assert.match(proposal.adoption.proposalId, /^[A-Za-z0-9_-]{32}$/u);
+    return proposal.adoption.proposalId as string;
+  };
+  const proposalId = await preview();
+  assert.deepEqual((await structure()).json(), before, 'preview does not mutate the course');
+  assert.equal((await scoped.post(route + '/apply', { proposalId })).statusCode, 400);
+  assert.equal((await scoped.post(route + '/apply', { proposalId, confirm: true, modules: [] })).statusCode, 400);
+  const other = (await scoped.post(`/api/domains/${scoped.domain.id}/courses`, { name: 'Autre cours', level: 'advanced' })).json().course;
+  const cross = await scoped.post(`/api/domains/${scoped.domain.id}/courses/${other.id}/plan-proposals/s3-mock/apply`, { proposalId, confirm: true });
+  assert.ok(cross.statusCode >= 400 && cross.statusCode < 500);
+  assert.deepEqual((await structure()).json(), before);
+  const applied = await Promise.all([
+    scoped.post(route + '/apply', { proposalId, confirm: true }),
+    scoped.post(route + '/apply', { proposalId, confirm: true }),
+  ]);
+  assert.ok(applied.some(response => response.statusCode >= 200 && response.statusCode < 300), applied.map(x => x.body).join(' / '));
+  assert.ok(applied.every(response => [200, 201, 404, 409].includes(response.statusCode)), applied.map(x => x.body).join(' / '));
+  const next = (await structure()).json();
+  assert.deepEqual(next.nodes[0], before.nodes[0], 'the original course node is unchanged');
+  const sourced = next.nodes.filter((node: { kind: string; origin?: { kind: string; provenanceKind: string } }) =>
+    node.kind === 'chapter' && node.origin?.kind === 's3-learning-plan' && node.origin.provenanceKind === 'source');
+  assert.equal(sourced.length, 1, 'a retried request never creates a second copy');
+  assert.equal(sourced[0].origin.refs[0].blockId, 'b0001');
+  assert.equal(sourced[0].origin.refs[0].page, 3);
+  assert.equal(sourced[0].origin.refs[0].sourceId, sourceId);
+
+  const staleSourceProposalId = await preview();
+  const sources = await makeSourceStore(dataDir);
+  const old = await sources.preparedSnapshot(sourceId);
+  const changedText = 'Bloc synthétique modifié.';
+  await sources.save({ ...old.source, prepared: {
+    ...old.prepared, fullText: changedText,
+    blocks: [{ ...old.prepared.blocks![0]!, text: changedText,
+      fullTextRange: { start: 0, end: changedText.length, unit: 'character', format: 'plain' } }],
+  } });
+  const staleSource = await scoped.post(route + '/apply', { proposalId: staleSourceProposalId, confirm: true });
+  assert.equal(staleSource.statusCode, 409);
+  assert.equal(staleSource.json().error.code, 'S3_SOURCE_CHANGED');
+  assert.deepEqual((await structure()).json(), next);
+
+  const staleProposalId = await preview();
+  assert.equal((await edit('Autre module')).statusCode, 201);
+  const beforeStaleAttempt = (await structure()).json();
+  assert.equal((await scoped.post(route + '/apply', { proposalId: staleProposalId, confirm: true })).statusCode, 409);
+  assert.deepEqual((await structure()).json(), beforeStaleAttempt);
+});
+
 test('S3 is disabled by default', async t => {
   const disabledDir = await mkdtemp(join(tmpdir(), 'knowledge-s3-disabled-'));
   const disabledSource = await syntheticData(disabledDir);

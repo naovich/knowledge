@@ -132,7 +132,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
           {node.description&&<p>{node.description}</p>}
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
-          {node.origin&&<p className="course-plan-provenance"><strong>Origine intégrée :</strong> prévisualisation déterministe, niveau {node.origin.targetLevel}.{' '}
+          {node.origin&&<p className="course-plan-provenance"><strong>Origine intégrée :</strong> {node.origin.kind==='s3-learning-plan' ? (node.origin.provenanceKind==='generated' ? 'S3 mock, contenu sans source' : 'S3 mock, pas une IA') : 'prévisualisation déterministe'}, niveau {node.origin.targetLevel}.{' '}
             {node.origin.refs.map((ref,refIndex)=><span key={ref.sourceId+'-'+ref.blockId}>{refIndex?', ':''}{ref.sourceName} · bloc {ref.blockId}
               {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}</span>)}</p>}
           <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}

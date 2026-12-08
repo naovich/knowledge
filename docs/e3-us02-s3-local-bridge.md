@@ -41,3 +41,21 @@ Après cette validation, `loadSource` est rappelé pour chaque source. Si sa pr�
 `POST /api/domains/:domainId/courses/:courseId/plan-proposals/s3-mock` vérifie le cours, refuse tout champ client autre que la sélection, relit la génération S1 et son `preparedVersion`, puis ne projette que des caches S2 déjà validés en mode mock. Le cours et les sources sont revérifiés avant publication.
 
 `KNOWLEDGE_S3_PORT` n'a aucune valeur par défaut : sans port explicite, le GET de capacité annonce `off`, le bouton reste désactivé et la prévisualisation déterministe actuelle est inchangée. Le résultat S3 mock possède un modèle navigateur dédié, reste éditable et ne contient pas le `draftId` ni le discriminant acceptés par la route d'ajout déterministe. Il ne peut donc pas être converti silencieusement en ajout de structure.
+
+## Adoption explicite de la structure (E3-US03)
+
+L’aperçu reste en lecture seule. S’il est adoptable, il renvoie
+`proposal.adoption` avec `eligible: true`, un `proposalId` opaque et
+`expiresAt`. Le serveur retient le candidat au plus quinze minutes en
+mémoire, avec une capacité bornée. Redémarrer ou laisser expirer la
+proposition oblige à refaire l’aperçu.
+
+`POST /api/domains/:domainId/courses/:courseId/plan-proposals/s3-mock/apply`
+accepte uniquement `{"proposalId":"…","confirm":true}`, en JSON. Le
+serveur vérifie le cours, les révisions et les préparations des sources
+avant d’ajouter les modules, chapitres et seules sections attestées. Il
+ne remplace ni les éléments existants ni le niveau du cours, et ne crée
+pas de notions, tags ou liens. Les références et le caractère simulé
+restent visibles dans la structure. Les demandes concurrentes n’ajoutent
+pas de doublon. Une proposition périmée ou un cours modifié renvoie un
+conflit : il faut vérifier le cours puis refaire l’aperçu.

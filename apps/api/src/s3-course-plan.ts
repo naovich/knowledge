@@ -1,7 +1,20 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { CourseStore } from './courses.ts';
+import type { makeCourseStructureStore } from './course-structure.ts';
 import { ApiError } from './model.ts';
+import {
+  buildS3CourseAdoptionCandidate,
+  S3CourseAdoptionPlanError,
+  type S3CourseAdoptionPlanErrorCode,
+} from './s3-course-adoption-plan.ts';
+import {
+  makeS3CourseProposalRegistry,
+  S3CourseProposalRegistryError,
+  type RegisteredS3CourseProposal,
+  type S3CourseProposalRegistry,
+  type S3CourseProposalRegistryErrorCode,
+} from './s3-course-proposal-registry.ts';
 import type { SemanticAnalysisStore } from './semantic-analysis.ts';
 import {
   makeLoopbackS3LearningPlanTransport,
@@ -13,12 +26,16 @@ import {
 import type { SourceStore } from './storage.ts';
 
 const route = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock$/u;
+const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/apply$/u;
 const bodyLimit = 8 * 1024;
+type CourseStructureStore = Awaited<ReturnType<typeof makeCourseStructureStore>>;
 
 type Dependencies = {
   courses: CourseStore;
   sources: SourceStore;
   semanticAnalysis: SemanticAnalysisStore;
+  courseStructure: CourseStructureStore;
+  proposals?: S3CourseProposalRegistry;
   port?: number;
   timeoutMs?: number;
 };
@@ -65,7 +82,158 @@ function bridgeApiError(error: S3LearningPlanBridgeError): ApiError {
   return new ApiError(status, code, message);
 }
 
+const mockDisclosure = 'S3 mock — pas une IA' as const;
+
+type S3GeneratedPlan = Awaited<ReturnType<ReturnType<typeof makeS3LearningPlanBridge>['generate']>>;
+type PreparedSnapshot = Awaited<ReturnType<SourceStore['preparedSnapshot']>>;
+type CourseRecord = Awaited<ReturnType<CourseStore['get']>>;
+
+type AdoptionStatus =
+  | Readonly<{
+      eligible: true;
+      status: 'eligible';
+      proposalId: string;
+      expiresAt: string;
+      disclosure: typeof mockDisclosure;
+    }>
+  | Readonly<{
+      eligible: false;
+      status: 'unusable';
+      reasonCode: 'ADOPTION_PLAN_UNUSABLE';
+      reason: string;
+      disclosure: typeof mockDisclosure;
+    }>;
+
+function registryApiError(error: S3CourseProposalRegistryError): ApiError {
+  const errors: Record<S3CourseProposalRegistryErrorCode, [number, string, string]> = {
+    INVALID_PROPOSAL_ID: [400, 'INVALID_S3_PROPOSAL_ID', 'L’identifiant de proposition S3 mock est invalide.'],
+    INVALID_SCOPE: [400, 'INVALID_S3_PROPOSAL_SCOPE', 'Le contexte du cours est invalide pour cette proposition S3 mock.'],
+    INVALID_REVISION: [409, 'S3_PROPOSAL_REVISION_MISMATCH', 'Le cours ou sa structure a changé depuis la prévisualisation. Recharge une nouvelle prévisualisation avant d’appliquer.'],
+    INVALID_CANDIDATE: [409, 'S3_PROPOSAL_UNUSABLE', 'Cette proposition S3 mock ne peut pas être appliquée. Recharge une nouvelle prévisualisation.'],
+    INVALID_REGISTRY_CONFIG: [500, 'S3_PROPOSAL_REGISTRY_ERROR', 'Le registre local de propositions S3 mock est indisponible.'],
+    PROPOSAL_NOT_FOUND: [409, 'S3_PROPOSAL_STALE', 'Cette proposition S3 mock n’est plus disponible. Recharge une nouvelle prévisualisation avant d’appliquer.'],
+    PROPOSAL_EXPIRED: [409, 'S3_PROPOSAL_EXPIRED', 'Cette proposition S3 mock a expiré. Recharge une nouvelle prévisualisation avant d’appliquer.'],
+    PROPOSAL_SCOPE_MISMATCH: [409, 'S3_PROPOSAL_STALE', 'Cette proposition S3 mock n’est plus disponible pour ce cours. Recharge une nouvelle prévisualisation avant d’appliquer.'],
+    PROPOSAL_REVISION_MISMATCH: [409, 'S3_PROPOSAL_REVISION_MISMATCH', 'Le cours ou sa structure a changé depuis la prévisualisation. Recharge une nouvelle prévisualisation avant d’appliquer.'],
+  };
+  const [status, code, message] = errors[error.code];
+  return new ApiError(status, code, message);
+}
+
+function readApplyPayload(body: unknown): { proposalId: string; confirm: true } {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    throw new ApiError(400, 'INVALID_S3_APPLY_REQUEST', 'Envoie uniquement proposalId et confirm: true au format JSON.');
+  const keys = Object.keys(body);
+  const record = body as Record<string, unknown>;
+  if (
+    keys.length !== 2 ||
+    !Object.hasOwn(record, 'proposalId') ||
+    !Object.hasOwn(record, 'confirm') ||
+    typeof record.proposalId !== 'string' ||
+    !record.proposalId ||
+    record.proposalId.trim() !== record.proposalId ||
+    record.proposalId.length > 256 ||
+    record.confirm !== true
+  ) {
+    throw new ApiError(400, 'INVALID_S3_APPLY_REQUEST', 'Envoie uniquement proposalId et confirm: true sans révision ni contenu.');
+  }
+  return { proposalId: record.proposalId, confirm: true };
+}
+
+function unusableAdoptionReason(code: S3CourseAdoptionPlanErrorCode): string {
+  switch (code) {
+    case 'INVALID_COURSE_CONTEXT':
+      return 'Le contexte ou le niveau du cours ne permet pas d’adopter cette prévisualisation S3 mock dans la structure.';
+    case 'STORE_LIMIT_EXCEEDED':
+      return 'Cette prévisualisation S3 mock dépasse les limites adoptables de la structure du cours, mais elle reste consultable.';
+    case 'INVALID_RESOLVED_SOURCE':
+    case 'MISSING_SOURCE_VERSION':
+    case 'SOURCE_VERSION_MISMATCH':
+    case 'MISSING_SOURCE_BLOCK':
+      return 'Les références de sources de cette prévisualisation S3 mock ne permettent pas son adoption directe ; elle reste consultable.';
+  }
+}
+
+function registerAdoptionProposal(input: {
+  proposals: S3CourseProposalRegistry;
+  domainId: string;
+  course: CourseRecord;
+  structureRevision: number;
+  generated: S3GeneratedPlan;
+  snapshots: Map<string, PreparedSnapshot>;
+}): AdoptionStatus {
+  const trustedSources = [...input.snapshots.entries()].map(([sourceId, snapshot]) => ({
+    sourceId,
+    sourceName: snapshot.source.kind === 'text' ? snapshot.source.title || 'Texte sans titre' : snapshot.source.filename,
+    preparedVersion: snapshot.preparedVersion,
+    blocks: (snapshot.prepared.blocks ?? []).map(block => ({
+      blockId: block.blockId,
+      text: block.text,
+      ...(block.kind === undefined ? {} : { kind: block.kind }),
+      ...(block.sourceRef?.page === undefined ? {} : { page: block.sourceRef.page }),
+    })),
+  }));
+
+  try {
+    const candidate = buildS3CourseAdoptionCandidate(input.generated.result, {
+      course: {
+        id: input.course.id,
+        revision: input.course.revision,
+        level: input.course.level as Parameters<typeof buildS3CourseAdoptionCandidate>[1]['course']['level'],
+      },
+      structureRevision: input.structureRevision,
+      corpusSourceIds: input.generated.sourceVersions.map(source => source.sourceId),
+      sourceVersions: input.generated.sourceVersions,
+      trustedSources,
+    });
+    if (!candidate.modules.length) {
+      return {
+        eligible: false,
+        status: 'unusable',
+        reasonCode: 'ADOPTION_PLAN_UNUSABLE',
+        reason: 'Cette prévisualisation S3 mock ne contient aucun module adoptable, mais elle reste consultable.',
+        disclosure: mockDisclosure,
+      };
+    }
+    const registered = input.proposals.register({
+      domainId: input.domainId,
+      courseId: input.course.id,
+      courseRevision: input.course.revision,
+      structureRevision: input.structureRevision,
+      candidate,
+    });
+    return {
+      eligible: true,
+      status: 'eligible',
+      proposalId: registered.proposalId,
+      expiresAt: new Date(registered.expiresAt).toISOString(),
+      disclosure: mockDisclosure,
+    };
+  } catch (error) {
+    if (error instanceof S3CourseAdoptionPlanError) {
+      return {
+        eligible: false,
+        status: 'unusable',
+        reasonCode: 'ADOPTION_PLAN_UNUSABLE',
+        reason: unusableAdoptionReason(error.code),
+        disclosure: mockDisclosure,
+      };
+    }
+    if (error instanceof S3CourseProposalRegistryError) {
+      return {
+        eligible: false,
+        status: 'unusable',
+        reasonCode: 'ADOPTION_PLAN_UNUSABLE',
+        reason: 'Cette prévisualisation S3 mock reste consultable, mais elle n’a pas pu être enregistrée pour adoption.',
+        disclosure: mockDisclosure,
+      };
+    }
+    throw error;
+  }
+}
+
 export function makeS3CoursePlanHandler(dependencies: Dependencies) {
+  const proposals = dependencies.port === undefined ? null : (dependencies.proposals ?? makeS3CourseProposalRegistry());
   const bridge = dependencies.port === undefined ? null : makeS3LearningPlanBridge({
     timeoutMs: dependencies.timeoutMs ?? 30_000,
     transport: makeLoopbackS3LearningPlanTransport({ port: dependencies.port }),
@@ -120,11 +288,79 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
   });
 
   return async function handleS3CoursePlanRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const applyMatch = applyRoute.exec(req.url ?? '');
+    if (applyMatch) {
+      if (req.method !== 'POST') return false;
+      const [, domainId, courseId] = applyMatch;
+      if (!bridge || !proposals)
+        throw new ApiError(503, 'S3_DISABLED', 'S3 est désactivé sur ce serveur. La prévisualisation déterministe reste disponible.');
+
+      const payload = readApplyPayload(await json(req));
+      const currentCourse = await dependencies.courses.get(domainId!, courseId!);
+      const currentStructure = await dependencies.courseStructure.snapshot(domainId!, courseId!);
+
+      let registered: RegisteredS3CourseProposal;
+      try {
+        registered = proposals.get({
+          proposalId: payload.proposalId,
+          domainId: domainId!,
+          courseId: courseId!,
+          courseRevision: currentCourse.revision,
+          structureRevision: currentStructure.structureRevision,
+        });
+      } catch (error) {
+        if (error instanceof S3CourseProposalRegistryError) throw registryApiError(error);
+        throw error;
+      }
+
+      if (
+        registered.candidate.course.id !== currentCourse.id ||
+        registered.candidate.course.expectedRevision !== currentCourse.revision ||
+        registered.candidate.course.expectedStructureRevision !== currentStructure.structureRevision ||
+        registered.candidate.course.currentLevel !== currentCourse.level
+      ) {
+        throw new ApiError(
+          409,
+          'S3_PROPOSAL_REVISION_MISMATCH',
+          'Le cours ou sa structure a changé depuis la prévisualisation. Recharge une nouvelle prévisualisation avant d’appliquer.',
+        );
+      }
+
+      // A revision can change even on an uncited source in the selected corpus.
+      // Recheck the whole prepared corpus before the store rechecks exact citations.
+      for (const { sourceId, preparedVersion } of registered.candidate.sourceVersions) {
+        try {
+          const latest = await dependencies.sources.preparedSnapshot(sourceId);
+          if (latest.source.status === 'ready' && latest.preparedVersion === preparedVersion) continue;
+        } catch (error) {
+          if (!(error instanceof ApiError) || !['SOURCE_NOT_FOUND', 'SOURCE_UNREADABLE'].includes(error.code)) throw error;
+        }
+        throw new ApiError(409, 'S3_SOURCE_CHANGED', 'Une source a changé depuis la prévisualisation. Recharge une nouvelle prévisualisation avant d’appliquer.');
+      }
+      const applied = await dependencies.courseStructure.applyS3Candidate(domainId!, courseId!, registered.candidate);
+      // Scope was validated before the write; expiry or eviction during the write does not change its result.
+      proposals.invalidate(domainId!, courseId!, registered.proposalId);
+
+      send(res, 200, {
+        applied: {
+          proposalId: registered.proposalId,
+          courseId: currentCourse.id,
+          courseRevision: currentCourse.revision,
+          structureRevision: applied.structureRevision,
+          replayed: Boolean(applied.replayed),
+          createdCount: applied.nodes.length,
+          nodes: applied.nodes,
+          disclosure: mockDisclosure,
+        },
+      });
+      return true;
+    }
+
     const match = route.exec(req.url ?? '');
     if (!match) return false;
     const [, domainId, courseId] = match;
-    const course = await dependencies.courses.get(domainId!, courseId!);
     if (req.method === 'GET') {
+      await dependencies.courses.get(domainId!, courseId!);
       send(res, 200, {
         enabled: bridge !== null,
         mode: bridge ? 'mock' : 'off',
@@ -133,20 +369,32 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       return true;
     }
     if (req.method !== 'POST') return false;
-    if (!bridge)
+    if (!bridge || !proposals)
       throw new ApiError(503, 'S3_DISABLED', 'S3 est désactivé sur ce serveur. La prévisualisation déterministe reste disponible.');
 
     const selection = await json(req);
+    const startingCourse = await dependencies.courses.get(domainId!, courseId!);
+    const startingStructure = await dependencies.courseStructure.snapshot(domainId!, courseId!);
     try {
       const generated = await bridge.generate(selection);
       const currentCourse = await dependencies.courses.get(domainId!, courseId!);
-      if (currentCourse.revision !== course.revision)
+      if (currentCourse.revision !== startingCourse.revision || currentCourse.level !== startingCourse.level)
         throw new ApiError(409, 'S3_COURSE_CHANGED', 'Le cours a changé pendant la préparation. La proposition S3 mock n’a pas remplacé l’aperçu courant.');
 
-      const snapshots = new Map<string, Awaited<ReturnType<SourceStore['preparedSnapshot']>>>();
+      const currentStructure = await dependencies.courseStructure.snapshot(domainId!, courseId!);
+      if (currentStructure.structureRevision !== startingStructure.structureRevision)
+        throw new ApiError(409, 'S3_STRUCTURE_CHANGED', 'La structure du cours a changé pendant la préparation. La proposition S3 mock n’a pas remplacé l’aperçu courant.');
+
+      const snapshots = new Map<string, PreparedSnapshot>();
       for (const { sourceId, preparedVersion } of generated.sourceVersions) {
-        const snapshot = await dependencies.sources.preparedSnapshot(sourceId);
-        if (snapshot.preparedVersion !== preparedVersion)
+        let snapshot: PreparedSnapshot;
+        try { snapshot = await dependencies.sources.preparedSnapshot(sourceId); }
+        catch (error) {
+          if (error instanceof ApiError && ['SOURCE_NOT_FOUND', 'SOURCE_UNREADABLE'].includes(error.code))
+            throw new ApiError(409, 'S3_SOURCE_CHANGED', 'Une source sélectionnée a changé pendant la préparation. Rien n’a été remplacé ; relance la proposition.');
+          throw error;
+        }
+        if (snapshot.source.status !== 'ready' || snapshot.preparedVersion !== preparedVersion)
           throw new ApiError(409, 'S3_SOURCE_CHANGED', 'Une source sélectionnée a changé pendant la préparation. Rien n’a été remplacé ; relance la proposition.');
         snapshots.set(sourceId, snapshot);
       }
@@ -164,6 +412,14 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
             ...(block.sourceRef?.page === undefined ? {} : { page: block.sourceRef.page }),
           };
         });
+      });
+      const adoption = registerAdoptionProposal({
+        proposals,
+        domainId: domainId!,
+        course: currentCourse,
+        structureRevision: currentStructure.structureRevision,
+        generated,
+        snapshots,
       });
       send(res, 200, {
         proposal: {
@@ -190,6 +446,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           })),
           warnings: generated.result.warnings,
           unusableSources: generated.result.unusableSources,
+          adoption,
         },
       });
       return true;

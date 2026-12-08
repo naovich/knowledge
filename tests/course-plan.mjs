@@ -104,6 +104,7 @@ try{
   await expect(s3Preview.locator('.course-plan-module')).toHaveCount(1);
   await expect(s3Preview.getByText(new RegExp('Source synthétique S3|Source synthétique '+suffix)).first()).toBeVisible();
   await s3Preview.getByLabel('Titre du plan S3 mock').fill('Prévisualisation S3 relue '+suffix);
+  await expect(s3Preview.getByRole('button',{name:'Intégrer le plan S3',exact:true})).toBeDisabled();
   await expect(panel.getByRole('button',{name:'Vérifier l’intégration'})).toHaveCount(1);
   assert.equal(s3Posts,1,'S3 must run only after its explicit button');
   assert.equal(semanticPosts,0,'S3 wiring must not auto-generate S2 artifacts');
@@ -157,9 +158,42 @@ try{
   await expect(panel.getByLabel('Titre du plan',{exact:true})).toHaveValue('Modification non conservée '+suffix);
   await panel.getByRole('button',{name:'Garder le brouillon actuel'}).click();
   assert.equal(semanticPosts,0,'Reloading a saved draft must not generate analysis');
+  // The already integrated deterministic plan must remain intact when S3 is explicitly applied.
+  await page.reload();
+  ({courseCard,panel}=await openPlan());
+  const beforeS3=(await json(structure,200)).nodes;
+  await panel.getByLabel(new RegExp('Source synthétique '+suffix)).check();
+  await panel.getByLabel(new RegExp('Seconde source synthétique '+suffix)).check();
+  await panel.getByLabel('Niveau cible de la proposition').selectOption('advanced');
+  await panel.getByRole('button',{name:'Créer avec S3 mock'}).click();
+  const integrateS3=panel.getByRole('button',{name:'Intégrer le plan S3',exact:true});
+  await expect(integrateS3).toBeEnabled();
+  assert.deepEqual((await json(structure,200)).nodes,beforeS3,'S3 preview is read only');
+  let s3ApplyCount=0;
+  page.on('request',req=>{
+    if(req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/plan-proposals/s3-mock/apply')) {
+      s3ApplyCount++;
+      assert.deepEqual(Object.keys(req.postDataJSON()).sort(),['confirm','proposalId']);
+      assert.equal(req.postDataJSON().confirm,true);
+    }
+  });
+  await integrateS3.click();
+  assert.equal(s3ApplyCount,0,'opening confirmation cannot apply the plan');
+  await panel.getByRole('button',{name:/Confirmer.*intégration|Confirmer.*S3/i}).click();
+  await expect.poll(()=>s3ApplyCount).toBe(1);
+  await expect.poll(async()=> (await json(structure,200)).nodes.some(node=>node.origin?.kind==='s3-learning-plan')).toBe(true);
+  const fromS3=(await json(structure,200)).nodes;
+  for(const node of beforeS3)assert.deepEqual(fromS3.find(value=>value.id===node.id),node);
+  assert(fromS3.some(node=>node.kind==='chapter'&&node.origin?.kind==='s3-learning-plan'&&node.origin.refs.some(ref=>ref.sourceId===source.id)));
+  await page.reload();
+  ({courseCard}=await openPlan());
+  const structureToggle=courseCard.getByRole('button',{name:/^(Voir la structure du cours|Ouvrir la structure du cours|Masquer la structure|Structure du cours)$/i});
+  if(await structureToggle.count()&&await structureToggle.getAttribute('aria-expanded')==='false')await structureToggle.click();
+  await expect(courseCard.getByText('S3 mock, pas une IA',{exact:false}).first()).toBeVisible();
+
   await page.goto(web+'/route-inconnue');
   await expect(page.getByRole('link',{name:'Retour aux domaines'})).toBeVisible();
-  console.log('Chrome E3 preview: course-scoped import/return, true multi-source plan, provenance, protected unsaved draft, no semantic POST or structure mutation.');
+  console.log('Chrome E3 : aperçu multisource sans écriture ; intégration S3 simulée seulement après confirmation, provenance après rechargement, structure existante préservée.');
 }finally{
   await session.close();await browser.close();
 }

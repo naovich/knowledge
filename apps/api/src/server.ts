@@ -20,6 +20,7 @@ import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 import { makeRevisionApi } from './revision-api.ts';
 import type { S2ExecutionMode } from './s2.ts';
 import { makeS3CoursePlanHandler } from './s3-course-plan.ts';
+import { makeS3CourseProposalRegistry } from './s3-course-proposal-registry.ts';
 
 const headerSlack = 64 * 1024;
 const defaultPdfSize = 25 * 1024 * 1024;
@@ -160,9 +161,6 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       port: config.s2Port, timeoutMs: config.s2TimeoutMs, mode: config.s2Mode,
     });
     const { domains, courses } = persistence;
-    const handleS3CoursePlanRequest = makeS3CoursePlanHandler({
-      courses, sources: store, semanticAnalysis, port: config.s3Port, timeoutMs: config.s3TimeoutMs,
-    });
   const courseStructure = await makeCourseStructureStore(config.dataDir, async (domainId, courseId) => {
     const course = (await courses.list(domainId)).find(item => item.id === courseId);
     if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
@@ -172,6 +170,16 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     const sourceName = source.kind === 'text' ? source.title || 'Texte sans titre' : source.filename;
     return blocks.map(block => ({ sourceId: source.id, sourceName, blockId: block.blockId, preparedVersion,
       ...(block.sourceRef?.page === undefined ? {} : { page: block.sourceRef.page }) }));
+  });
+  const s3Proposals = config.s3Port === undefined ? undefined : makeS3CourseProposalRegistry();
+  const handleS3CoursePlanRequest = makeS3CoursePlanHandler({
+    courses,
+    sources: store,
+    semanticAnalysis,
+    courseStructure,
+    ...(s3Proposals ? { proposals: s3Proposals } : {}),
+    port: config.s3Port,
+    timeoutMs: config.s3TimeoutMs,
   });
   const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId) => {
     const section = (await courseStructure.list(domainId, courseId)).find(item => item.id === sectionId && item.kind === 'section');

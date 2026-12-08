@@ -11,6 +11,7 @@ import { makeCourseStore } from '../src/courses.ts';
 import { makeDomainStore } from '../src/domains.ts';
 import { ApiError, type Source } from '../src/model.ts';
 import { buildS3CourseAdoptionCandidate } from '../src/s3-course-adoption-plan.ts';
+import { makeS3CourseProposalRegistry } from '../src/s3-course-proposal-registry.ts';
 import { makeSourceStore } from '../src/storage.ts';
 
 const expectError = (code: string) => (error: unknown) => error instanceof ApiError && error.status === 409 && error.code === code;
@@ -72,7 +73,13 @@ test('explicitly and atomically appends an attested S3 candidate once on empty t
       });
     };
 
-    const payload = await candidate('Adoption initiale');
+    const built = await candidate('Adoption initiale');
+    const registry = makeS3CourseProposalRegistry();
+    const recorded = registry.register({ domainId: domain.id, courseId: course.id, candidate: built });
+    const retained = registry.get({ domainId: domain.id, courseId: course.id, proposalId: recorded.proposalId,
+      courseRevision: course.revision, structureRevision: built.course.expectedStructureRevision });
+    const payload = retained.candidate;
+    assert.deepEqual(payload, built, 'the real backend-built candidate survives storage in the registry');
     const forged = JSON.parse(JSON.stringify(payload)) as { modules: { chapters: { origin: { provenance: { refs: { blockId: unknown }[] } } }[] }[] };
     forged.modules[0]!.chapters[0]!.origin.provenance.refs[0]!.blockId = ['b0001'];
     await assert.rejects(store.applyS3Candidate(domain.id, course.id, forged), expectInvalid, 'a non-string block ID is never coerced');
