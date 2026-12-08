@@ -111,3 +111,25 @@ export type RevisionSessionHistory={sessionId:string;status:RevisionStatus;entri
 export function readRevisionHistory(sessionId:string,signal:AbortSignal){
   return request<RevisionSessionHistory>(sessionPath(sessionId)+'/history',signal);
 }
+
+export type VisualTranscription={mode:'native_ocr_draft';text:string;requiresConfirmation:true;limited:boolean};
+export async function readVisualTranscriptionEnabled(signal:AbortSignal){
+  return (await request<{enabled:boolean}>('/api/revision/visual-transcription',signal))?.enabled===true;
+}
+export async function readPhotoDraft(scope:{sessionId:string;exerciseId:string;revision:number},photo:Blob,signal:AbortSignal):Promise<VisualTranscription>{
+  const response=await fetch(sessionPath(scope.sessionId)+'/visual-transcription',{
+    method:'POST',signal,credentials:'same-origin',headers:{
+      Accept:'application/json','Content-Type':photo.type,'X-Knowledge-Exercise-Id':scope.exerciseId,
+      'X-Knowledge-Session-Revision':String(scope.revision),'X-Knowledge-Photo-Authorization':'local-s1',
+    },body:photo,
+  });
+  const result=await response.json().catch(()=>null);
+  if(!response.ok){
+    if(response.status===409||response.status===404)throw Error('La question a changé. Aucun texte n’a été ajouté.');
+    if(response.status===422)throw Error('Aucun texte exploitable n’a été reconnu. Tu peux recopier ta réponse.');
+    throw Error('La reconnaissance locale n’est pas disponible. Tu peux recopier ta réponse.');
+  }
+  if(result?.mode!=='native_ocr_draft'||result.requiresConfirmation!==true||typeof result.limited!=='boolean'||
+    typeof result.text!=='string'||!result.text.trim()||result.text.length>3000)throw Error('Le brouillon reçu est illisible.');
+  return result as VisualTranscription;
+}

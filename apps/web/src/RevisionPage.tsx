@@ -286,7 +286,9 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       <p className="revision-progress">Question ouverte · aperçu local</p>
       <h2 id="open-question-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
       <p>{turn.exercise.reviewReason}</p>
-      {!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id} disabled={busy}/>}
+      {!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
+        disabled={busy} scope={{sessionId:turn.session.id,exerciseId:turn.exercise.id,revision:turn.session.revision}}
+        answer={openDraft} onUseVerifiedText={text=>{setOpenDraft(text);document.getElementById('open-question-answer')?.focus();}}/>}
       {!openReview?<form className="revision-open-response" onSubmit={event=>{event.preventDefault();submitOpen();}}>
         <label htmlFor="open-question-answer">Ta réponse</label>
         <textarea id="open-question-answer" value={openDraft} maxLength={3000} rows={6} disabled={busy}

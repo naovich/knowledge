@@ -29,3 +29,11 @@ ne conserve pas la photo ni la transcription et ne soumet aucune réponse.
 Le brouillon est toujours à contrôler. Même sans avertissement OCR, un signe
 ou un caractère peut être mal lu. Aucun service externe et aucune note ne
 sont utilisés par ce relais.
+
+Lorsque la capacité locale est annoncée, un bouton distinct explique et
+déclenche l’envoi à S1. Le texte lu apparaît dans un champ à part et doit
+être relu, modifié si nécessaire, puis confirmé avant d’être copié dans
+la réponse. Une modification du texte invalide la confirmation.
+Le remplacement d’un texte déjà saisi est explicite et ne valide jamais
+l’exercice. Retirer ou remplacer la copie annule l’attente et efface
+le brouillon. Le lanceur normal ne rend toujours pas ce pilote accessible.

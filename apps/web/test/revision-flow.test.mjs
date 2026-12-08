@@ -96,7 +96,7 @@ async function seedQuiz(app,dataDir){
   assert.equal(updated.statusCode,200,updated.body);
   return {course,notion,text};
 }
-async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false){
+async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
   const s3=withQuiz?buildS3Service({revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator,
@@ -107,7 +107,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false){
   }):null;
   const s3Port=s3?Number(new URL(await s3.listen({host:'127.0.0.1',port:0})).port):undefined;
   if(s3)t.after(()=>s3.close());
-  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz,s3ModelPreviewEnabled:withModelPreview});
+  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz,s3ModelPreviewEnabled:withModelPreview,revisionPhotoOcrEnabled:withPhotoOcr});
   await app.ready();
   const records=await seed(app);
   const quiz=withQuiz?await seedQuiz(app,dataDir):null;
@@ -130,8 +130,14 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false){
     if(url.pathname.startsWith('/api/')){
       const payload=request.postDataBuffer();
       const contentType=await request.headerValue('content-type');
+      const ocrHeaders={};
+      if(url.pathname.endsWith('/visual-transcription')){
+        for(const name of ['x-knowledge-exercise-id','x-knowledge-session-revision','x-knowledge-photo-authorization']){
+          const value=await request.headerValue(name);if(value!==null)ocrHeaders[name]=value;
+        }
+      }
       const response=await app.inject({method:request.method(),url:url.pathname+url.search,
-        headers:{...localHeaders,...(payload===null?{}:{'content-type':contentType??'application/json'})},
+        headers:{...localHeaders,...ocrHeaders,...(payload===null?{}:{'content-type':contentType??'application/json'})},
         ...(payload===null?{}:{payload})});
       await route.fulfill({status:response.statusCode,headers:{'content-type':String(response.headers['content-type']??'application/json')},body:response.rawPayload});return;
     }
@@ -1857,6 +1863,7 @@ test('Chrome previews a copy photo locally and sends only the separately typed a
   assert.match(firstUrl,/^blob:/);
   const el=await image.elementHandle();assert(el);
   await page.waitForFunction(node=>node.complete&&node.naturalWidth===80,el);
+  assert.equal(await panel.getByRole('button',{name:'Envoyer à S1 et transcrire localement'}).count(),0);
   assert.deepEqual(HTTP,[]);
   assert.equal(await page.getByRole('button',{name:'Enregistrer ma réponse'}).isDisabled(),true);
   await panel.getByRole('button',{name:'Retirer la photo'}).click();
@@ -1881,4 +1888,75 @@ test('Chrome previews a copy photo locally and sends only the separately typed a
   assert(!JSON.stringify(HTTP).includes('copie-fictive'));
   assert(!JSON.stringify(HTTP).includes(bytes.toString('base64')));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+});
+
+test('Chrome OCR pilot requires separate upload and verification before replacing answer text',async t=>{
+  const received=[];
+  const s1=createServer((req,res)=>{
+    received.push(req.headers['x-execution-mode']);req.resume();
+    req.once('end',()=>res.writeHead(200,{'content-type':'application/json','connection':'close'}).end(JSON.stringify({
+      sourceKind:'image',fullText:'2x + 3\n\n[asset:image:a001]',processingLimits:[],
+    })));
+  });
+  await new Promise((resolve,reject)=>{s1.once('error',reject);s1.listen(0,'127.0.0.1',resolve);});
+  t.after(()=>new Promise(resolve=>s1.close(resolve)));
+  const setup=await fixture(t,true,s1.address().port,false,true);if(!setup)return;
+  const {page,origin,quiz}=setup;
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/revision?courseId='+quiz.course.id);
+  await page.getByRole('checkbox',{name:/Réfraction pilote/}).check();
+  await page.getByRole('radio',{name:/Question ouverte/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Photo de ta copie'});
+  const choose=panel.getByLabel('Choisir une photo (JPEG ou PNG)',{exact:true});
+  await choose.waitFor();
+  const bytes=Buffer.from((await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=80;canvas.height=40;
+    const context=canvas.getContext('2d');context.fillText('2x - 3',8,20);
+    return canvas.toDataURL('image/png').split(',')[1];
+  })),'base64');
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST')writes.push(new URL(req.url()).pathname);});
+  const answer=page.getByLabel('Ta réponse',{exact:true});
+  await answer.fill('Mon calcul initial');
+  await choose.setInputFiles({name:'copie-fictive.png',mimeType:'image/png',buffer:bytes});
+  const upload=panel.getByRole('button',{name:'Envoyer à S1 et transcrire localement'});
+  await upload.waitFor();
+  assert.deepEqual(received,[]);assert.deepEqual(writes,[]);
+  await upload.click();
+  const draft=panel.getByLabel('Brouillon de transcription, à vérifier',{exact:true});
+  await assertFocused(page,draft,'the proposed text can be verified');
+  assert.equal(await draft.inputValue(),'2x + 3');
+  assert.equal(await answer.inputValue(),'Mon calcul initial');
+  const replace=panel.getByRole('button',{name:'Remplacer ma réponse par le texte vérifié'});
+  assert.equal(await replace.isDisabled(),true);
+  const check=panel.getByRole('checkbox',{name:'J’ai vérifié le texte et les signes'});
+  await check.check();
+  await draft.fill('2x - 3');
+  assert.equal(await check.isChecked(),false);
+  assert.equal(await replace.isDisabled(),true);
+  await check.check();
+  await replace.click();
+  assert.equal(await answer.inputValue(),'2x - 3');
+  await assertFocused(page,answer,'using a checked transcription focuses the answer without submitting');
+  assert.deepEqual(received,['native']);
+  assert.equal(writes.length,1);assert.match(writes[0],/\/visual-transcription$/);
+  let signalRequest,allowLate;
+  const started=new Promise(resolve=>{signalRequest=resolve;});
+  const held=new Promise(resolve=>{allowLate=resolve;});
+  await page.route('**/sessions/*/visual-transcription',async route=>{
+    signalRequest();await held;
+    await route.fulfill({status:200,json:{mode:'native_ocr_draft',requiresConfirmation:true,limited:false,text:'Résultat arrivé trop tard'}}).catch(()=>{});
+  },{times:1});
+  await upload.click();await started;
+  await panel.getByRole('button',{name:'Retirer la photo'}).click();
+  allowLate();
+  assert.equal(await draft.count(),0);
+  assert.equal(await answer.inputValue(),'2x - 3');
+  const final=page.waitForRequest(req=>req.method()==='POST'&&req.url().endsWith('/attempts'));
+  await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  const body=(await final).postDataJSON();
+  assert.equal(body.responseText,'2x - 3');
+  assert.deepEqual(Object.keys(body).sort(),['exerciseId','expectedRevision','responseText','submissionId']);
 });
