@@ -1711,6 +1711,8 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   await first.check();
   const outdated=pilot.getByText('Cet aperçu correspond à une sélection précédente.',{exact:false});
   await outdated.waitFor();
+  const exportButton=pilot.getByRole('button',{name:'Télécharger l’aperçu en texte'});
+  assert.equal(await exportButton.isDisabled(),true);
   assert.equal(await confirm.count(),0);
   assert.equal(modelInputs.length,2,'changing the selection does not send its texts');
   await inspect.click();
@@ -1723,6 +1725,16 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.equal(modelInputs.length,3);
   assert.equal(modelInputs[2].sources.length,2);
   assert.deepEqual(new Set(modelInputs[2].sources.map(item=>item.sourceId)),new Set([stored.id,quiz.sourceId]));
+  const download=page.waitForEvent('download');
+  await exportButton.click();
+  const file=await download;
+  assert.equal(file.suggestedFilename(),'knowledge-apercu-plan.txt');
+  const exported=await readFile(await file.path(),'utf8');
+  assert.match(exported,/Plan fictif de validation navigateur/);
+  assert.match(exported,/Source : Manuel fictif : Optique · bloc b0001/);
+  assert.match(exported,/Source : Source de remplacement fictive · bloc b0001/);
+  assert.match(exported,/aucun ajout au cours/);
+  assert.equal(modelInputs.length,3,'export sends nothing to the model');
   assert.deepEqual(await snapshot(),before);
   await page.reload();
   await pilot.getByRole('heading',{name:'Aperçu S3 en mode modèle'}).waitFor();

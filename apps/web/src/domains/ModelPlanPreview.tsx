@@ -67,6 +67,32 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
     setNotice(sent?'Attente interrompue. Si le texte a déjà été envoyé, l’annulation ne le retire pas du service.':'Annulé avant tout envoi.');
     requestAnimationFrame(()=>prepareButton.current?.focus());
   }
+  function downloadPreview(){
+    if(!result||result.selection.key!==selectionKey)return;
+    const {plan,selection}=result;
+    // Keep references as text, not executable markup or remote links.
+    const lines=[plan.title,'',`Aperçu de plan · Niveau ${coursePlanLevelLabels[plan.targetLevel]}`,
+      'Sources sélectionnées : '+selection.sources.map(source=>source.name).join(', '),'',
+      'Aperçu uniquement : aucun ajout au cours.',''];
+    for(const [index,module] of plan.modules.entries()){
+      lines.push(`${index+1}. ${module.title}`);
+      for(const [itemIndex,item] of module.items.entries()){
+        lines.push(`  ${index+1}.${itemIndex+1} ${item.title}`,`  ${item.description}`);
+        if(item.provenance==='generated')lines.push('  Contenu proposé sans référence source.');
+        else for(const ref of item.refs)
+          lines.push(`  Source : ${ref.sourceName} · bloc ${ref.blockId}${ref.page?` · page ${ref.page}`:''}`);
+      }
+      lines.push('');
+    }
+    if(plan.warnings.length)lines.push(`${plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.`);
+    if(plan.unusableSources.length)lines.push('Sources non utilisables : '+plan.unusableSources.map(item=>
+      selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')+'.');
+    const url=URL.createObjectURL(new Blob([lines.join('\n')+'\n'],{type:'text/plain;charset=utf-8'}));
+    const link=document.createElement('a');
+    link.href=url;link.download='knowledge-apercu-plan.txt';link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),30_000);
+  }
+
   if(!enabled)return null;
   return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
     <h6 id={id+'pilot'}>Aperçu S3 en mode modèle</h6>
@@ -108,7 +134,10 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}
       {!!result.plan.unusableSources.length&&<p>Sources non utilisables : {result.plan.unusableSources.map(item=>
         result.selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')}.</p>}
-      <button type="button" onClick={()=>setResult(null)}>Fermer l’aperçu en mode modèle</button>
+      <div className="domains-actions">
+        <button type="button" disabled={result.selection.key!==selectionKey} onClick={downloadPreview}>Télécharger l’aperçu en texte</button>
+        <button type="button" onClick={()=>setResult(null)}>Fermer l’aperçu en mode modèle</button>
+      </div>
     </section>}
   </section>;
 }
