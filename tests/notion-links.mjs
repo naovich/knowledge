@@ -119,8 +119,8 @@ async function browserChecks(){
   assert.equal((await req(A.url,undefined,'GET',200)).notion.name,'Température');
   assert.equal((await req(B.url,undefined,'GET',200)).notion.name,homonym);
   await expect(map.getByText('Aucun lien à représenter pour cette notion.',{exact:true})).toBeVisible();
-  await req(A.url+'/links',{target:ids(B)});
-  await req(A.url+'/links',{target:ids(C)});
+  await req(A.url+'/links',{target:ids(B),relation:'prerequisite'});
+  await req(A.url+'/links',{target:ids(C),relation:'based_on',note:'Justification du lien dans le graphe.'});
   await page.goto(web+A.url);
   map=page.getByRole('region',{name:'Cartographie relationnelle'});
   await map.getByRole('button',{name:'Ouvrir la cartographie',exact:true}).click();
@@ -130,6 +130,13 @@ async function browserChecks(){
   await page.keyboard.press('Enter');
   await expect(choice).toHaveAttribute('aria-pressed','true');
   await expect(map.locator('line.is-active')).toHaveCount(1);
+  await expect(map.locator('line.is-active[data-relation="source"]')).toHaveCount(1);
+  await expect(map.getByRole('status').getByText(/Source : Cette notion s’appuie sur la notion liée/)).toBeVisible();
+  await expect(map.getByText('Pourquoi ce lien : Justification du lien dans le graphe.',{exact:true})).toBeVisible();
+  await relation.getByLabel('Filtrer les relations par type').selectOption('Source');
+  await expect(map.locator('line')).toHaveCount(1);
+  await expect(map.locator('line[data-relation="source"]')).toHaveCount(1);
+
   await expect(map.getByRole('link',{name:'Ouvrir la notion sélectionnée'})).toHaveAttribute('href',C.url);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   await map.getByRole('link',{name:'Ouvrir la notion sélectionnée'}).click();

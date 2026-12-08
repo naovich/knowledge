@@ -14,3 +14,8 @@
 
 .notion-map-legend button:focus-visible { outline: 3px dashed currentColor; outline-offset: 2px; }
 .notion-map [aria-disabled="true"] { opacity: .55; }
+.notion-map-graph line[data-relation="prerequisite"] { stroke: var(--relation-prerequisite, #276b92); }
+.notion-map-graph line[data-relation="dependency"] { stroke: var(--relation-dependency, #5e4ce4); stroke-dasharray: 6 2; }
+.notion-map-graph line[data-relation="contradiction"] { stroke: var(--relation-contradiction, #a23c39); stroke-dasharray: 3 3; }
+.notion-map-graph line[data-relation="detail"] { stroke: var(--relation-detail, #5a4883); stroke-dasharray: 9 2 2 2; }
+.notion-map-graph line[data-relation="source"] { stroke: var(--relation-source, #276954); stroke-dasharray: 2 2; }

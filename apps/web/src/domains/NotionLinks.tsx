@@ -67,7 +67,7 @@ export function NotionLinks({scope,notionId,notionName,active=true}:{scope:Notio
           {groups.map(name=><option key={name}>{name}</option>)}
         </select>
       </div>}
-      <NotionRelationMap key={notionId+':'+group} from={from} name={notionName} links={filtered}/>
+      <NotionRelationMap key={notionId} from={from} name={notionName} links={filtered}/>
       {links.length===0&&<p>Aucune relation directe pour cette notion.</p>}
       {links.length>0&&<ul className="domains-list" aria-label="Notions directement liées">
         {links.map(link=><NotionLinkRow key={link.id} from={from} link={link} hidden={!!group&&relationGroup[link.relation]!==group}
