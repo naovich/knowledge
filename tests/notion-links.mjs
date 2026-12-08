@@ -30,7 +30,7 @@ async function browserChecks(){
  const A=await seed('Atmosphère','Climat','Mesures','Température');
  const homonym='Boucle '+suffix;
  const B=await seed('Écologie','Biodiversité','Relations',homonym);
- await seed('Mathématiques','Algèbre','Graphes',homonym);
+ const C=await seed('Mathématiques','Algèbre','Graphes',homonym);
  const {chromium,expect}=await import('@playwright/test');
  const browser=await chromium.launch({headless:true,
    ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
@@ -72,6 +72,9 @@ async function browserChecks(){
   await row.getByRole('link',{name:'Ouvrir '+homonym}).click();
   await expect(page.getByRole('heading',{name:homonym,exact:true})).toBeVisible();
   await expect(relation.getByRole('link',{name:'Ouvrir Température'})).toBeVisible();
+  let map=relation.getByRole('region',{name:'Cartographie relationnelle'});
+  await map.getByRole('button',{name:'Ouvrir la cartographie',exact:true}).click();
+  await expect(map.locator('line')).toHaveCount(1);
   await relation.getByRole('button',{name:'Supprimer le lien avec Température'}).click();
   await relation.getByRole('button',{name:'Annuler la suppression'}).click();
   await expect(relation.getByRole('link',{name:'Ouvrir Température'})).toBeVisible();
@@ -81,7 +84,24 @@ async function browserChecks(){
   assert.equal((await req(A.url+'/links',undefined,'GET',200)).links.length,0);
   assert.equal((await req(A.url,undefined,'GET',200)).notion.name,'Température');
   assert.equal((await req(B.url,undefined,'GET',200)).notion.name,homonym);
+  await expect(map.getByText('Aucun lien à représenter pour cette notion.',{exact:true})).toBeVisible();
+  await req(A.url+'/links',{target:ids(B)});
+  await req(A.url+'/links',{target:ids(C)});
+  await page.goto(web+A.url);
+  map=page.getByRole('region',{name:'Cartographie relationnelle'});
+  await map.getByRole('button',{name:'Ouvrir la cartographie',exact:true}).click();
+  await expect(map.locator('line')).toHaveCount(2);
+  const choice=map.getByRole('button',{name:/Boucle .*Mathématiques/});
+  await choice.focus();
+  await page.keyboard.press('Enter');
+  await expect(choice).toHaveAttribute('aria-pressed','true');
+  await expect(map.locator('line.is-active')).toHaveCount(1);
+  await expect(map.getByRole('link',{name:'Ouvrir la notion sélectionnée'})).toHaveAttribute('href',C.url);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  await map.getByRole('link',{name:'Ouvrir la notion sélectionnée'}).click();
+  await expect(page).toHaveURL(web+C.url);
+  console.log('Chrome E1-US17 : carte de liens directs, homonymes, clavier, ouverture exacte et suppression répercutée.');
+
   console.log('Chrome 390px et API réelle : choix homonymes inter-domaines, lien aller-retour, autosave, conflit/réapplication, navigation, annulation et suppression sans perdre les notions.');
  }finally{await session.close();await browser.close();}
 }

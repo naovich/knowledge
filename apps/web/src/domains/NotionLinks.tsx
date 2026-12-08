@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Link} from '@tanstack/react-router';
 import {DomainApiError} from './domain-model';
+import {NotionRelationMap} from './NotionRelationMap';
 import {safeSourceUrl,sourceLabels,type NotionScope} from './notion-model';
 import {
   createNotionLink,deleteNotionLink,hierarchy,identity,listLinkCandidates,listNotionLinks,matchesTarget,updateNotionLink,
@@ -53,6 +54,7 @@ export function NotionLinks({scope,notionId,notionName,active=true}:{scope:Notio
     {failureMessage&&<><p role="alert" className="domains-error">{failureMessage}</p>
       <button type="button" onClick={()=>setReload(value=>value+1)}>Recharger les relations</button></>}
     {(!loading||links.length>0)&&!failureMessage&&<>
+      <NotionRelationMap key={notionId} from={from} name={notionName} links={links}/>
       {links.length===0&&<p>Aucune relation directe pour cette notion.</p>}
       {links.length>0&&<ul className="domains-list" aria-label="Notions directement liées">
         {links.map(link=><NotionLinkRow key={link.id} from={from} link={link} onUpdated={update} onRemoved={remove}/>)}
