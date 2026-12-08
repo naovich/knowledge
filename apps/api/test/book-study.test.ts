@@ -101,3 +101,32 @@ test('legacy progress is retained, invalid bookmark IDs are refused, and moving 
     assert.deepEqual(await study.read(id),moved);
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('manual study selection is revisioned and never overwrites a bookmark or checked progress',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'knowledge-book-selection-'));
+  const id='00000000-0000-0000-0000-000000000001',preparedVersion='e'.repeat(64);
+  const prepared={...outline,tableOfContents:[...outline.tableOfContents!,{kind:'chapter_title',title:'À laisser de côté',sourceRef:{page:15}}]};
+  const sources={preparedSnapshot:async()=>({source:{id,filename:'selection.pdf',kind:'pdf' as const,context:'Livre',
+    createdAt:'2026-03-01T10:00:00.000Z',status:'ready' as const},prepared,preparedVersion})};
+  try{
+    const study=await makeBookStudy(root,sources);
+    const initial=await study.read(id);
+    const [first,second]=initial.parts;
+    assert.equal(initial.selection,null);
+    await study.update(id,{preparedVersion,expectedRevision:0,partId:first!.id,completed:true});
+    await study.update(id,{preparedVersion,expectedRevision:1,partId:first!.id,bookmark:true});
+    await assert.rejects(study.update(id,{preparedVersion,expectedRevision:2,selection:['introuvable']}),{code:'INVALID_BOOK_STUDY'});
+    await assert.rejects(study.update(id,{preparedVersion,expectedRevision:2,selection:[second!.id,second!.id]}),{code:'INVALID_BOOK_STUDY'});
+    const selected=await study.update(id,{preparedVersion,expectedRevision:2,selection:[second!.id]});
+    assert.deepEqual(selected.selection,[second!.id]);
+    assert.deepEqual(selected.completedIds,[first!.id]);
+    assert.equal(selected.resumePartId,first!.id);
+    await assert.rejects(study.update(id,{preparedVersion,expectedRevision:2,selection:[]}),{code:'BOOK_STUDY_CHANGED'});
+    const reopened=await makeBookStudy(root,sources);
+    assert.deepEqual(await reopened.read(id),selected);
+    const reset=await reopened.update(id,{preparedVersion,expectedRevision:3,selection:null});
+    assert.equal(reset.selection,null);
+    assert.deepEqual(reset.completedIds,[first!.id]);
+    assert.equal(reset.resumePartId,first!.id);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

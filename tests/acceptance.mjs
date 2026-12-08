@@ -239,6 +239,23 @@ async function edgeChecks(browser){
     await page.reload();
     await page.getByText('Étudier comme un livre',{exact:true}).click();
     await expect(study.getByRole('checkbox').first()).toBeChecked({timeout});
+    await study.getByRole('button',{name:'Choisir les passages à étudier',exact:true}).click();
+    const selection=study.getByRole('group',{name:'Ma sélection pour l’étude ciblée'});
+    for(const checkbox of await selection.getByRole('checkbox').all())await checkbox.uncheck();
+    await selection.getByRole('button',{name:'Annuler la sélection',exact:true}).click();
+    await expect(study.getByRole('checkbox').first()).toBeChecked({timeout});
+    await study.getByRole('button',{name:'Choisir les passages à étudier',exact:true}).click();
+    for(const checkbox of await selection.getByRole('checkbox').all())await checkbox.uncheck();
+    await selection.getByRole('button',{name:'Enregistrer ma sélection',exact:true}).click();
+    await expect(study.getByText('Aucun repère dans ta sélection.',{exact:true})).toBeVisible({timeout});
+    await page.reload();
+    await page.getByText('Étudier comme un livre',{exact:true}).click();
+    await expect(study.getByText('Aucun repère dans ta sélection.',{exact:true})).toBeVisible({timeout});
+    await study.getByRole('button',{name:'Afficher de nouveau tous les passages',exact:true}).click();
+    await expect(study.getByRole('checkbox').first()).toBeChecked({timeout});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Chrome E11-US11 aperçu manuel : choix persistant des repères, annulation et retour à tout le livre sans perdre la progression.');
+    await expect(study.getByRole('checkbox').first()).toBeChecked({timeout});
     console.log('Chrome E11-US02 à 390 px : progression persistée avec un résultat S1 simulé.');
     console.log('Edge cases: originals survive empty, partial and transient S1 success/failure; partial content shown and same source can be retried.');
   }finally{await session.close();}

@@ -63,7 +63,7 @@ export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'pre
   }
   type Plan=Awaited<ReturnType<typeof current>>;
   const path=(plan:Plan)=>join(dir,hash(plan.sourceId,plan.preparedVersion)+'.json');
-  async function saved(plan:Plan):Promise<{revision:number;completedIds:string[];resumePartId:string|null}>{
+  async function saved(plan:Plan):Promise<{revision:number;completedIds:string[];resumePartId:string|null;selection:string[]|null}>{
     try{
       const handle=await open(path(plan),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
       try{
@@ -76,10 +76,13 @@ export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'pre
           new Set(value.completedIds).size!==value.completedIds.length||
           !value.completedIds.every(id=>typeof id==='string'&&valid.has(id))||
           (value.resumePartId!==undefined&&value.resumePartId!==null&&
-            (typeof value.resumePartId!=='string'||!valid.has(value.resumePartId))))throw storageError();
-        return {revision:value.revision,completedIds:value.completedIds as string[],resumePartId:value.resumePartId??null};
+            (typeof value.resumePartId!=='string'||!valid.has(value.resumePartId)))||
+          (value.selection!==undefined&&value.selection!==null&&(!Array.isArray(value.selection)||
+            new Set(value.selection).size!==value.selection.length||
+            !value.selection.every(id=>typeof id==='string'&&valid.has(id)))))throw storageError();
+        return {revision:value.revision,completedIds:value.completedIds as string[],resumePartId:value.resumePartId??null,selection:(value.selection??null) as string[]|null};
       }finally{await handle.close();}
-    }catch(error){if(record(error)&&error.code==='ENOENT')return {revision:0,completedIds:[],resumePartId:null};throw storageError();}
+    }catch(error){if(record(error)&&error.code==='ENOENT')return {revision:0,completedIds:[],resumePartId:null,selection:null};throw storageError();}
   }
   return {
     async read(id:string){
@@ -87,23 +90,35 @@ export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'pre
       return {...plan,...await saved(plan)};
     },
     async update(id:string,input:unknown){
-      if(!record(input)||Object.keys(input).length!==4||typeof input.preparedVersion!=='string'||
-        !/^[a-f0-9]{64}$/u.test(input.preparedVersion)||!rev(input.expectedRevision)||typeof input.partId!=='string'||
-        !((typeof input.completed==='boolean'&&input.bookmark===undefined)||
-          (typeof input.bookmark==='boolean'&&input.completed===undefined)))throw bad();
-      const {preparedVersion,expectedRevision,partId,completed,bookmark}=input;
+      if(!record(input)||typeof input.preparedVersion!=='string'||
+        !/^[a-f0-9]{64}$/u.test(input.preparedVersion)||!rev(input.expectedRevision))throw bad();
+      const selecting=Object.hasOwn(input,'selection');
+      if(selecting?(Object.keys(input).length!==3||
+          (input.selection!==null&&(!Array.isArray(input.selection)||input.selection.length>maxParts||
+            new Set(input.selection).size!==input.selection.length||!input.selection.every(id=>typeof id==='string')))):
+        (Object.keys(input).length!==4||typeof input.partId!=='string'||
+          !((typeof input.completed==='boolean'&&input.bookmark===undefined)||
+            (typeof input.bookmark==='boolean'&&input.completed===undefined))))throw bad();
+      const {preparedVersion,expectedRevision,completed,bookmark}=input;
+      const partId=input.partId as string;
+      const selection=input.selection as string[]|null|undefined;
       const initial=await current(id);
       if(initial.preparedVersion!==preparedVersion)throw changed();
       const filename=path(initial);
       const pending=(writes.get(filename)??Promise.resolve()).then(async()=>{
         const plan=await current(id);
         if(plan.preparedVersion!==preparedVersion)throw changed();
-        if(!plan.parts.some(part=>part.id===partId))throw bad();
+        const known=new Set(plan.parts.map(part=>part.id));
+        if(selecting?(selection?.some(key=>!known.has(key))??false):!known.has(partId))throw bad();
         const before=await saved(plan);
         if(before.revision!==expectedRevision)throw changed();
         const completedIds=new Set(before.completedIds);
-        let resumePartId=before.resumePartId;
-        if(typeof completed==='boolean'){
+        let resumePartId=before.resumePartId,nextSelection=before.selection;
+        if(selecting){
+          const selected=selection?new Set(selection):null;
+          nextSelection=selected?plan.parts.filter(part=>selected.has(part.id)).map(part=>part.id):null;
+          if(JSON.stringify(nextSelection)===JSON.stringify(before.selection))return {...plan,...before};
+        }else if(typeof completed==='boolean'){
           if(completedIds.has(partId)===completed)return {...plan,...before};
           if(completed)completedIds.add(partId);else completedIds.delete(partId);
         }else{
@@ -112,7 +127,7 @@ export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'pre
           if(resumePartId===before.resumePartId)return {...plan,...before};
         }
         if(!rev(before.revision+1))throw storageError();
-        const value={sourceId:id,preparedVersion,revision:before.revision+1,resumePartId,
+        const value={sourceId:id,preparedVersion,revision:before.revision+1,resumePartId,selection:nextSelection,
           completedIds:plan.parts.filter(part=>completedIds.has(part.id)).map(part=>part.id)};
         const temp=join(dir,'.book-'+randomUUID());
         try{

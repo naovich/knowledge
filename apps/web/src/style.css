@@ -161,3 +161,4 @@ button.reference{background:none;border:0;padding:0;cursor:pointer}
 .book-resume { overflow-wrap:anywhere; border-inline-start: .2rem solid var(--accent); padding-inline-start: .65rem; margin-block: .65rem 1rem; }
 .book-linear > summary { cursor:pointer; font-weight:700; }
 .book-linear .reader-actions { margin-block:.75rem; }
+.book-targeted { display:grid; gap:.35rem; min-width:0; margin-block:.6rem; overflow-wrap:anywhere; }
