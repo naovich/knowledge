@@ -38,6 +38,13 @@ function checkPrepared(value:unknown, sent:Input):Prepared|null {
   throw new TrueFalseTransportError('INVALID_RESPONSE');
 }
 
+export function verifyStoredTrueFalse(question:unknown, request:unknown):Prepared|null {
+  try {
+    const input=parseRevisionQuizRequestV1(request);
+    return checkPrepared({status:'prepared',prepared:question},input);
+  } catch {return null;}
+}
+
 /** Fixed loopback destination and mock only; construction does not enable any browser route. */
 export function makeLoopbackTrueFalseTransport(port:number, deadlineMs:number){
   if(!Number.isInteger(port)||port<1||port>65_535)throw new RangeError('Invalid S3 loopback port.');

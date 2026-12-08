@@ -13,6 +13,7 @@ function localPort(): number {
 const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
 const app = buildS3Service({
   modelModeEnabled:false,
+  revisionTrueFalseMockEnabled:process.env.KNOWLEDGE_S3_TRUE_FALSE_MOCK==='1',
   ...(quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {}),
 });
 const address = await listenOnLoopback(app, localPort());

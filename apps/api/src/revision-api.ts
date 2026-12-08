@@ -6,6 +6,8 @@ import type { CourseStructureStore, StructureNode } from './course-structure.ts'
 import type { CourseStore } from './courses.ts';
 import type { DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
+import { resolveRevisionQuizMaterial, trueFalseContext } from './revision-quiz-material.ts';
+import { type makeLoopbackTrueFalseTransport } from './s3-revision-true-false-transport.ts';
 import { prepareRevisionQuiz } from './revision-quiz-generation.ts';
 import { type S3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { isS3OpenQuestionRequest, type S3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
@@ -28,7 +30,7 @@ export type RevisionCatalogNotion = {
   name: string;
   sectionId: string;
   sectionName: string;
-  formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question'>;
+  formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'true_false'>;
   quizPicks?: Array<{sourceId:string;blockId:string;sourceName:string}>;
 };
 
@@ -45,6 +47,7 @@ type MaterialStores = {
   courses: CourseStore;
   structure: CourseStructureStore;
   notions: NotionStore;
+  trueFalse?: {sources:SourceStore; transport:ReturnType<typeof makeLoopbackTrueFalseTransport>};
   quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport };
   /** Present only when an explicit local S3 port is configured; there is no provider fallback. */
   openQuestion?: { transport: S3OpenQuestionTransport };
@@ -70,6 +73,10 @@ function availableQuizPicks(section: StructureNode) {
   return origin.refs.map(({sourceId,blockId,sourceName})=>({sourceId,blockId,sourceName}));
 }
 
+function trueFalsePicks(section:StructureNode,parent:StructureNode|undefined){
+  const unique=new Map(trueFalseContext(section,parent).map(ref=>[ref.sourceId+':'+ref.blockId,ref]));
+  return [...unique.values()].slice(0,8).map(({sourceId,blockId})=>({sourceId,blockId}));
+}
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const maxBodyBytes = 64 * 1024;
 const missingMaterial = () => new ApiError(
@@ -132,17 +139,20 @@ async function locateCourse(stores: MaterialStores, courseId: string) {
 }
 
 async function usableNotions(stores: MaterialStores, domainId: string, courseId: string, nodes?: StructureNode[]) {
-  const sections = (nodes ?? await stores.structure.list(domainId, courseId)).filter(node => node.kind === 'section');
+  const structure=nodes??await stores.structure.list(domainId,courseId);
+  const sections=structure.filter(node=>node.kind==='section');
+  const byId=new Map(structure.map(node=>[node.id,node]));
   const rows: Array<{
     notion: Notion;
     section: StructureNode;
+    parent: StructureNode | undefined;
     card: { prompt: string; answer: string };
     orderedSteps: string[] | null;
   }> = [];
   for (const section of sections) {
     for (const notion of await stores.notions.list(domainId, courseId, section.id)) {
       const card = revisionCard(notion);
-      if (card) rows.push({ notion, section, card, orderedSteps: numberedSteps(notion) });
+      if (card) rows.push({ notion, section, parent:byId.get(section.parentId), card, orderedSteps: numberedSteps(notion) });
     }
   }
   return rows;
@@ -163,10 +173,11 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             name: course.name,
             domainId: domain.id,
             domainName: domain.name,
-            notions: rows.map(({ notion, section, orderedSteps }) => {
+            notions: rows.map(({ notion, section, parent, orderedSteps }) => {
               const quizPicks=stores.quiz ? availableQuizPicks(section) : [];
               const formats: RevisionCatalogNotion['formats']=['flashcard', ...(orderedSteps ? ['ordered_steps'] as const : [])];
               if (quizPicks.length) formats.push('quiz_single_choice');
+              if (stores.trueFalse && trueFalsePicks(section,parent).length>=2) formats.push('true_false');
               if (stores.openQuestion && openQuestionSupport(notion)) formats.push('open_question');
               return { id:notion.id, name:notion.title||notion.name, sectionId:section.id, sectionName:section.name, formats,
                 ...(quizPicks.length ? {quizPicks} : {}) };
@@ -200,6 +211,25 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         } catch {
           throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE','Le QCM simulé n’a pas pu être préparé. Vérifie le passage et réessaie.');
         }
+      }
+      if(formatPreference==='true_false'){
+        const row=selected[0],pilot=stores.trueFalse;
+        const unavailable=()=>new ApiError(422,'REVISION_TRUE_FALSE_UNAVAILABLE','Le vrai/faux simulé nécessite une notion et au moins deux passages distincts attestés dans sa section ou son chapitre. Ta sélection est conservée.');
+        if(!row||selected.length!==1||!pilot)throw unavailable();
+        const picks=trueFalsePicks(row.section,row.parent);
+        if(picks.length<2)throw unavailable();
+        try{
+          const scope={domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks};
+          const storesForPilot={notions:stores.notions,structure:stores.structure,sources:pilot.sources};
+          const material=await resolveRevisionQuizMaterial(scope,storesForPilot,true);
+          const question=await pilot.transport(material.request,{explicitPermission:true,signal:AbortSignal.timeout(10_000)});
+          if(!question)throw unavailable();
+          const latest=await resolveRevisionQuizMaterial(scope,storesForPilot,true);
+          if(latest.notionRevision!==material.notionRevision||latest.sectionRevision!==material.sectionRevision||latest.chapterRevision!==material.chapterRevision||
+            JSON.stringify(latest.request)!==JSON.stringify(material.request))throw unavailable();
+          return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],
+            exercises:[{id:randomUUID(),notionId:row.notion.id,kind:'true_false',prompt:question.prompt.assertion,question,request:material.request}]};
+        }catch{throw unavailable();}
       }
       if (formatPreference === 'open_question') {
         const row = selected[0];

@@ -27,6 +27,7 @@ import { prepareSource } from './s1.ts';
 import { isDocxContainer } from './docx.ts';
 import { makeKnowledgePersistence, type PersistenceConfig } from './persistence.ts';
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
+import { makeLoopbackTrueFalseTransport } from './s3-revision-true-false-transport.ts';
 import { makeRevisionApi } from './revision-api.ts';
 import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
@@ -164,6 +165,7 @@ export type ApiConfig = {
   s3Port?: number;
   s3TimeoutMs?: number;
   s3QuizMockEnabled?: boolean;
+  s3TrueFalseMockEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
   persistence?: PersistenceConfig;
@@ -227,10 +229,12 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
+  const trueFalse=config.s3TrueFalseMockEnabled===true&&config.s3Port!==undefined ?
+    {sources:store,transport:makeLoopbackTrueFalseTransport(config.s3Port,8_000)}:undefined;
   const openQuestion = config.s3Port===undefined ? undefined :
     {transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000})};
   const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions,
-    ...(quiz?{quiz}:{}),...(openQuestion?{openQuestion}:{}) });
+    ...(quiz?{quiz}:{}),...(trueFalse?{trueFalse}:{}),...(openQuestion?{openQuestion}:{}) });
   const revisionVisualOcr=makeRevisionVisualOcr({
     enabled:config.revisionPhotoOcrEnabled===true,port:config.s1Port,
     assertOpenQuestion:(sessionId,exerciseId,revisionNumber)=>revision.sessions.assertOpenQuestionForOcr(sessionId,exerciseId,revisionNumber),

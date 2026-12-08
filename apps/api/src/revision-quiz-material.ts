@@ -89,10 +89,28 @@ function indexAttestedRefs(section: StructureNode | null | undefined, sectionId:
 }
 
 /**
+ * A section adopted from S3 normally has one anchor. Reuse an adjacent reference
+ * only when its saved parent chapter attests that exact anchor and belongs to
+ * the same plan block and prepared source version. No other course is consulted.
+ */
+export function trueFalseContext(section:StructureNode, parent:StructureNode|undefined|null){
+  const origin=section.origin;
+  const chapter=parent?.origin;
+  if(origin?.kind!=='s3-learning-plan'||origin.provenanceKind!=='source')return [];
+  const primary=origin.refs;
+  if(parent?.id!==section.parentId||parent.kind!=='chapter'||chapter?.kind!=='s3-learning-plan'||
+    chapter.provenanceKind!=='source'||!origin.planBlockId||chapter.planBlockId!==origin.planBlockId||
+    chapter.planModuleId!==origin.planModuleId)return primary;
+  const same=(ref:TrustedStructureOriginRef,anchor:TrustedStructureOriginRef)=>ref.sourceId===anchor.sourceId&&ref.preparedVersion===anchor.preparedVersion;
+  if(!primary.every(anchor=>chapter.refs.some(ref=>same(ref,anchor)&&ref.blockId===anchor.blockId)))return primary;
+  return [...primary,...chapter.refs.filter(ref=>primary.some(anchor=>same(ref,anchor)))];
+}
+
+/**
  * Resolves persisted notion and section origin attestations for explicit caller
  * block picks and delegates structured support assembly to the S3 quiz builder.
  */
-export async function resolveRevisionQuizMaterial(input: unknown, stores: RevisionQuizMaterialStores) {
+export async function resolveRevisionQuizMaterial(input: unknown, stores: RevisionQuizMaterialStores, includeTrueFalseContext=false) {
   const scope = readScope(input);
   const picks = readPicks(scope.picks);
   const [notion, section] = await Promise.all([
@@ -102,13 +120,23 @@ export async function resolveRevisionQuizMaterial(input: unknown, stores: Revisi
   if (!notion || notion.id !== scope.notionId || notion.sectionId !== scope.sectionId)
     fail('NOTION_NOT_FOUND', 'Persisted notion was not found in the target section.');
   const attested = indexAttestedRefs(section, scope.sectionId);
+  const parent=includeTrueFalseContext?await stores.structure.get(scope.domainId,scope.courseId,section!.parentId):undefined;
+  if(includeTrueFalseContext){
+    for(const ref of trueFalseContext(section!,parent)){
+      const key=`${ref.sourceId}\0${ref.blockId}`;
+      const previous=attested.get(key);
+      if(previous&&previous.preparedVersion!==ref.preparedVersion)
+        fail('UNATTESTED_SECTION','The true/false context contains conflicting source ref versions.');
+      attested.set(key,ref);
+    }
+  }
   const citations: QuizCitation[] = picks.map(pick => {
     const ref = attested.get(`${pick.sourceId}\0${pick.blockId}`);
     if (!ref) fail('UNATTESTED_REF', 'Picked ref is not attested by this section origin.');
     return { sourceId: ref.sourceId, blockId: ref.blockId, preparedVersion: ref.preparedVersion };
   });
   const request = await buildRevisionQuizRequestV1(notion, citations, stores.sources);
-  return { request, notionRevision: notion.revision, sectionRevision: section.revision, citations };
+  return { request, notionRevision: notion.revision, sectionRevision: section.revision, chapterRevision:parent?.revision, citations };
 }
 
 export async function buildRevisionQuizMaterial(input: unknown, stores: RevisionQuizMaterialStores): Promise<RevisionQuizMaterial> {

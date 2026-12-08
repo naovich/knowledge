@@ -44,9 +44,11 @@ const webPort = port('KNOWLEDGE_WEB_PORT', 5173);
 const configuredPorts = [portNumber, s1Port, webPort, ...(s2Port === undefined ? [] : [s2Port]), ...(s3Port === undefined ? [] : [s3Port])];
 if (new Set(configuredPorts).size !== configuredPorts.length) throw new Error('Choisis des ports API, S1, S2, S3 et web différents.');
 const s3QuizMockEnabled = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
+const s3TrueFalseMockEnabled = process.env.KNOWLEDGE_S3_TRUE_FALSE_MOCK === '1';
+if(s3TrueFalseMockEnabled&&s3Port===undefined)throw new Error('Le vrai/faux simulé exige un port S3 explicite.');
 if(s3QuizMockEnabled&&s3Port===undefined)throw new Error('Le QCM simulé exige un port S3 explicite.');
 // The model preview is only available to explicitly constructed pilot/test APIs.
-const server = await makeApi({ s3QuizMockEnabled, s3ModelPreviewEnabled:false, revisionPhotoOcrEnabled:false, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
+const server = await makeApi({ s3QuizMockEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled:false, revisionPhotoOcrEnabled:false, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });
