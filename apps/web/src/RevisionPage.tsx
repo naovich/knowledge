@@ -8,6 +8,7 @@ import {
 } from './revision-api';
 import {MyRevisions} from './MyRevisions';
 import {RevisionQuizTurn} from './RevisionQuizTurn';
+import {RevisionAnswerPhoto} from './RevisionAnswerPhoto';
 import {readLearningPreferences,studyLabels,type StudyPreferences} from './domains/learning-preferences-model';
 import './revision.css';
 
@@ -285,6 +286,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       <p className="revision-progress">Question ouverte · aperçu local</p>
       <h2 id="open-question-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
       <p>{turn.exercise.reviewReason}</p>
+      {!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id} disabled={busy}/>}
       {!openReview?<form className="revision-open-response" onSubmit={event=>{event.preventDefault();submitOpen();}}>
         <label htmlFor="open-question-answer">Ta réponse</label>
         <textarea id="open-question-answer" value={openDraft} maxLength={3000} rows={6} disabled={busy}

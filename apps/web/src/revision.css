@@ -52,3 +52,10 @@
 .revision-open-response { display: grid; gap: .55rem; }
 .revision-open-response textarea { box-sizing: border-box; width: 100%; min-height: 8rem; resize: vertical; font: inherit; }
 .revision-open-response button { justify-self: start; }
+
+.revision-answer-photo { display: grid; gap: .55rem; margin-block: 1rem; }
+.revision-answer-photo p,.revision-answer-photo h3,.revision-answer-photo figure { margin: 0; }
+.revision-answer-photo figcaption { overflow-wrap: anywhere; }
+.revision-answer-photo img { display: block; max-width: 100%; max-height: 28rem; object-fit: contain; }
+.revision-answer-photo input { max-width: 100%; min-width: 0; }
+.revision-answer-photo > button { justify-self: start; }
