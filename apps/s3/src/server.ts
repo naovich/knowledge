@@ -28,7 +28,11 @@ import {
   type RevisionQuizRequestV1,
 } from './revision-quiz.ts';
 
+import { prepareMockTrueFalse } from './revision-true-false-mock.ts';
+
 export const s3LoopbackHost = '127.0.0.1' as const;
+export const s3RevisionTrueFalseRoute = '/internal/revision/true-false' as const;
+export const s3TrueFalseAuthorizationHeader = 'x-knowledge-s3-authorize-true-false' as const;
 export const s3RevisionQuizRoute = '/internal/revision/quiz' as const;
 export const s3ModeHeader = 'x-knowledge-s3-mode' as const;
 export const s3SourceAuthorizationHeader = 'x-knowledge-s3-authorize-source-text' as const;
@@ -62,6 +66,8 @@ export type S3ServiceOptions = Readonly<{
   revisionQuizGenerator?: S3RevisionQuizGenerator;
   /** Hard upper bound for one revision-quiz generation attempt. */
   revisionQuizTimeoutMs?: number;
+  /** Registers a loopback-only simulated true/false pilot; off by default. */
+  revisionTrueFalseMockEnabled?: boolean;
   /** A test seam only. Normal S3 startup never supplies an evaluator. */
   visualFeedbackEvaluator?: VisualFeedbackEvaluator;
 }>;
@@ -546,6 +552,39 @@ export function buildS3Service(
     }
   });
 
+  if (options.revisionTrueFalseMockEnabled === true) app.post(s3RevisionTrueFalseRoute, {
+    bodyLimit: revisionQuizLimitsV1.requestBytes,
+    onRequest: async (request, reply) => {
+      if (hasBrowserFetchMetadata(request))
+        return reply.status(403).send(errorBody('LOCAL_SERVER_REQUIRED', 'Use a local server-to-server request.'));
+      if (request.headers[s3TrueFalseAuthorizationHeader] !== 'true')
+        return reply.status(403).send(errorBody('TRUE_FALSE_AUTHORIZATION_REQUIRED', 'Explicit authorization is required.'));
+      if (request.headers[s3ModeHeader] !== 'mock')
+        return reply.status(400).send(errorBody('INVALID_GENERATION_MODE', 'This pilot only accepts explicit mock mode.'));
+      if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+        return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    },
+  }, async (request, reply) => {
+    const input = request.body;
+    const invalid = () => reply.status(400).send(errorBody('INVALID_TRUE_FALSE_REQUEST', 'Invalid true/false request.'));
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        !Object.hasOwn(input, 'task') || (input as { task?: unknown }).task !== 'revision_true_false')
+      return invalid();
+    // The pilot intentionally shares the existing validated target/support envelope
+    // while keeping its own wire discriminator and server-side capability.
+    let candidate: RevisionQuizRequestV1;
+    try {
+      candidate = parseRevisionQuizRequestV1({ ...input, task: 'revision_quiz_single_choice' });
+    } catch (error) {
+      if (error instanceof RevisionQuizValidationError) return invalid();
+      throw error;
+    }
+    const prepared = prepareMockTrueFalse(candidate.target, candidate.support);
+    // This is a server-only response. A Knowledge API must project only the
+    // prompt to clients and keep the answer key server-side.
+    return prepared ? { status: 'prepared', prepared } : { status: 'insufficient_support' };
+  });
+
   app.setNotFoundHandler(async (_request, reply) =>
     reply.status(404).send(errorBody('NOT_FOUND', 'No S3 route matches this request.')));
 
@@ -555,7 +594,7 @@ export function buildS3Service(
     if (isFastifyError(error) && error.code === 'FST_ERR_CTP_BODY_TOO_LARGE')
       return reply.status(413).send(errorBody(
         'REQUEST_TOO_LARGE',
-        `The JSON request exceeds ${isRevisionQuizRequest(request)
+        `The JSON request exceeds ${(isRevisionQuizRequest(request) || request.url.split('?', 1)[0] === s3RevisionTrueFalseRoute)
           ? revisionQuizLimitsV1.requestBytes
           : learningPlanLimitsV1.requestBytes} bytes.`,
       ));
