@@ -31,7 +31,7 @@ export type RevisionCatalogNotion = {
   sectionId: string;
   sectionName: string;
   formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'true_false'>;
-  adaptiveSourcedFormat?: 'true_false' | 'quiz_single_choice';
+  adaptiveSourcedFormat?: 'true_false' | 'quiz_single_choice' | 'open_question';
   quizPicks?: Array<{sourceId:string;blockId:string;sourceName:string}>;
 };
 
@@ -167,6 +167,7 @@ function adaptiveSourcedFormat(stores:MaterialStores,row:UsableNotion){
   if(!stores.trueFalse||row.orderedSteps)return null;
   if(trueFalsePicks(row.section,row.parent).length>=2)return 'true_false' as const;
   if(stores.quiz&&availableQuizPicks(row.section).length===1)return 'quiz_single_choice' as const;
+  if(stores.openQuestion&&openQuestionSupport(row.notion))return 'open_question' as const;
   return null;
 }
 
@@ -253,30 +254,24 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         if(!exercise)throw unavailable();
         return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
+      async function generateOpenQuestion(row:UsableNotion,adaptive:boolean){
+        const request=openQuestionSupport(row.notion);
+        const pilot=stores.openQuestion;
+        if(!request||!pilot)return null;
+        const {prompt}=await pilot.transport.generate(request,AbortSignal.timeout(10_000));
+        return {id:randomUUID(),notionId:row.notion.id,kind:'open_question' as const,prompt,
+          reviewReason:adaptive?'Rappel actif proposé à partir de la définition ou de l’explication de cette notion.':openQuestionReviewReason,
+          support:request.support};
+      }
       if (formatPreference === 'open_question') {
-        const row = selected[0];
-        const openQuestion = stores.openQuestion;
-        if (!openQuestion || !row || selected.length !== 1)
-          throw new ApiError(422, 'REVISION_FORMAT_UNAVAILABLE', 'La question ouverte simulée exige S3 en local et une seule notion.');
-        const request = openQuestionSupport(row.notion);
-        if (!request) throw new ApiError(
-          422, 'REVISION_FORMAT_UNAVAILABLE',
-          'La question ouverte exige une définition ou une explication enregistrée sur cette notion. La sélection est conservée.',
-        );
-        let prompt: string;
-        try {
-          // The transport re-checks mode, notionId, exact support echo, bounds and that the prompt withholds the support.
-          ({ prompt } = await openQuestion.transport.generate(request, AbortSignal.timeout(10_000)));
-        } catch {
-          throw new ApiError(422, 'REVISION_OPEN_QUESTION_UNAVAILABLE',
-            'La question ouverte simulée n’a pas pu être préparée par S3 local. Réessaie.');
-        }
-        return {
-          course: { id: course.id, name: course.name },
-          notions: [{ id: row.notion.id, name: row.notion.title || row.notion.name }],
-          exercises: [{ id: randomUUID(), notionId: row.notion.id, kind: 'open_question', prompt,
-            reviewReason: openQuestionReviewReason, support: request.support }],
-        };
+        const row=selected[0];
+        if(!stores.openQuestion||!row||selected.length!==1)
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','La question ouverte simulée exige S3 en local et une seule notion.');
+        if(!openQuestionSupport(row.notion))
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','La question ouverte exige une définition ou une explication enregistrée sur cette notion. La sélection est conservée.');
+        const exercise=await generateOpenQuestion(row,false).catch(()=>null);
+        if(!exercise)throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE','La question ouverte simulée n’a pas pu être préparée par S3 local. Réessaie.');
+        return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
       if (formatPreference === 'ordered_steps') {
         const unavailable = selected.filter(row => !row!.orderedSteps)
@@ -290,13 +285,16 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       // Automatic mode is still local and opt-in. Prefer procedural ordering;
       // try at most one sourced mock so session latency is bounded independently
       // of the number of notions. A stale or unavailable source keeps its card.
-      const candidate=formatPreference==='adaptive'
-        ? selected.find(row=>!!row&&adaptiveSourcedFormat(stores,row)!==null)
-        : undefined;
+      const eligible=formatPreference==='adaptive'?selected.flatMap(row=>{
+        const format=row&&adaptiveSourcedFormat(stores,row);
+        return row&&format?[{row,format}]:[];
+      }):[];
+      // Prefer a question backed by a cited passage over a notion-only prompt.
+      const candidate=eligible.find(item=>item.format!=='open_question')??eligible[0];
       const adaptiveExercise=candidate?await (
-        adaptiveSourcedFormat(stores,candidate)==='true_false'
-          ?generateTrueFalse(candidate)
-          :generateQuiz(candidate,availableQuizPicks(candidate.section)[0]!)
+        candidate.format==='true_false'?generateTrueFalse(candidate.row)
+          :candidate.format==='quiz_single_choice'?generateQuiz(candidate.row,availableQuizPicks(candidate.row.section)[0]!)
+          :generateOpenQuestion(candidate.row,true)
       ).catch(()=>null):null;
       const material: RevisionMaterial = {
         course: { id: course.id, name: course.name },

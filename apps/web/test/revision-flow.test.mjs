@@ -697,6 +697,38 @@ test('Chrome saves one written answer to a local open question and reveals only 
   await past.getByRole('listitem').filter({hasText:/Question ouverte · Réponse enregistrée/}).waitFor();
 });
 
+test('adaptive revision mixes an open question and a flashcard without exposing the answer early',async t=>{
+  const setup=await fixture(t,true,1,false,false,true);if(!setup)return;
+  const {page,origin,records}=setup;
+  page.setDefaultTimeout(5000);
+  await page.goto(origin+'/revision?courseId='+records.optics.course.id);
+  await page.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
+  await page.getByRole('checkbox',{name:/Réfraction/}).check();
+  await page.getByRole('radio',{name:/^Adaptatif/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  assert.equal(await page.getByRole('article',{name:/Explique/}).count(),0);
+  const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const reply=await started;
+  assert.equal(reply.status(),200);
+  const turn=await reply.json();
+  assert.equal(turn.exercise.kind,'open_question');
+  assert.equal(turn.session.exerciseCount,2);
+  const choices=records.optics.notions.slice(0,2);
+  const tested=choices.find(notion=>notion.id===turn.exercise.notionId);
+  assert(tested);
+  const remaining=choices.find(notion=>notion.id!==tested.id);
+  assert(remaining);
+  assert(!JSON.stringify(turn).includes(tested.definition));
+  const panel=page.getByRole('article',{name:turn.exercise.prompt,exact:true});
+  await panel.getByLabel('Ta réponse').fill('Ma réponse à la question sur cette notion.');
+  await panel.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  await panel.getByText(tested.definition,{exact:true}).waitFor();
+  await panel.getByText(/Aucun score de maîtrise/).waitFor();
+  await panel.getByRole('button',{name:'Continuer',exact:true}).click();
+  await page.locator('.flashcard').getByRole('heading',{name:remaining.title,exact:true}).waitFor();
+});
+
 test('Chrome proposes a distinct later date and only persists it after confirmation',async t=>{
   const setup=await fixture(t);if(!setup)return;
   const {page,origin,records}=setup;
