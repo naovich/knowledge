@@ -5,6 +5,7 @@ import {errorMessage,importDocument,importText,listSources,prepareSource,readOri
 import {DomainsPage} from './domains';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import {SemanticPanels} from './semantic/SemanticPanels';
+import {SourceAttachmentsPanel} from './SourceAttachments';
 import {RevisionPage} from './RevisionPage';
 import './style.css';
 
@@ -344,6 +345,7 @@ function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<So
         </div>}
       </>}
     </section>:null}
+    <SourceAttachmentsPanel source={source}/>
     {!preparing&&<SemanticPanels source={source}/>}
     {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared}/>}
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}

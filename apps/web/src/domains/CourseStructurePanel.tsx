@@ -1,6 +1,7 @@
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import {sourceOriginal} from '../api';
 import {ContentTags} from './TagPanels';
+import {TargetSourceAttachments} from '../SourceAttachments';
 import { NotionPanel } from './NotionPanel';
 import { HierarchyEditor } from './HierarchyEditor';
 import { preserveNewerNodeEdits,type EditableElement } from './element-edit-model';
@@ -130,6 +131,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
             </div>
           </div>
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
+          <TargetSourceAttachments target={{kind:node.kind,id:node.id,domainId,courseId}} label={identity}/>
           {node.description&&<p>{node.description}</p>}
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
           {node.origin&&<p className="course-plan-provenance"><strong>Origine intégrée :</strong> {node.origin.kind==='s3-learning-plan' ? (node.origin.provenanceKind==='generated' ? 'S3 mock, contenu sans source' : 'S3 mock, pas une IA') : 'prévisualisation déterministe'}, niveau {node.origin.targetLevel}.{' '}

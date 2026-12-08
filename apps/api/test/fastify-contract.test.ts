@@ -170,3 +170,61 @@ test('contract documents guarded imports separately from glue-mounted reads', as
   assert.match(contract, /mode: \{ type: string, enum: \[mock, llm, off\] \}/);
   assert.match(contract, /executionMode: \{ type: string, enum: \[mock, llm\] \}/);
 });
+
+test('source attachment links are persisted and visible by source and target', async t => {
+  let sourceId = '';
+  const app = await fixture(t, async dataDir => {
+    const sources = await makeSourceStore(dataDir);
+    const source = await sources.create('fixture.pdf', '', Buffer.from('original fixture'));
+    sourceId = source.id;
+    await sources.save({ ...source, status: 'ready', prepared: { blocks: [
+      { blockId: 'b0001', text: 'Passage de la page 7', kind: 'paragraph', sourceRef: { page: 7 } },
+    ] } });
+  });
+  const post = (url: string, value: unknown) => app.inject({ method: 'POST', url,
+    headers: { ...localHeaders, 'content-type': 'application/json' }, payload: JSON.stringify(value) });
+  const get = (url: string) => app.inject({ method: 'GET', url, headers: localHeaders });
+  const domain = (await post('/api/domains', { name: 'Domaine de test' })).json().domain;
+  const courses = '/api/domains/' + domain.id + '/courses';
+  const first = (await post(courses, { name: 'Premier cours', level: 'beginner' })).json().course;
+  const second = (await post(courses, { name: 'Deuxième cours', level: 'beginner' })).json().course;
+  const endpoint = '/api/source-attachments';
+  const target = { kind: 'course', id: first.id, domainId: domain.id };
+  const input = { sourceId, target, role: 'reference', blockIds: ['b0001'] };
+  const created = await post(endpoint, input);
+  assert.equal(created.statusCode, 201, created.body);
+  const a = created.json().attachment;
+  assert.equal(a.references[0].page, 7);
+  assert.match(a.references[0].preparedVersion, /^[a-f0-9]{64}$/);
+  assert.equal((await post(endpoint, input)).statusCode, 409);
+  assert.equal((await post(endpoint, { ...input, target: { ...target, id: second.id }, role: 'example' })).statusCode, 201);
+  assert.equal((await post(endpoint, { ...input, target: { ...target, id: a.id } })).statusCode, 404);
+  assert.equal((await post(endpoint, { ...input, role: 'support', blockIds: ['b9999'] })).statusCode, 400);
+  const bySource = await get(endpoint + '?sourceId=' + sourceId);
+  assert.equal(bySource.statusCode, 200);
+  assert.equal(bySource.json().items.length, 2);
+  assert.deepEqual(bySource.json().items[0], a);
+  const byTarget = await get(endpoint + '?' + new URLSearchParams(target));
+  assert.deepEqual(byTarget.json().items, [a]);
+  assert.equal((await get(endpoint + '?sourceId=' + sourceId + '&sourceId=' + sourceId)).statusCode, 400);
+  assert.equal((await get('/api/sources/' + sourceId + '/original')).body, 'original fixture');
+  const coursePath = courses + '/' + first.id;
+  const makeNode = async (kind: string, parentId: string) => {
+    const result = await post(coursePath + '/structure', { kind, parentId, name: 'Cible ' + kind });
+    assert.equal(result.statusCode, 201, result.body);
+    return result.json().node;
+  };
+  const module = await makeNode('module', first.id);
+  const chapter = await makeNode('chapter', module.id);
+  const section = await makeNode('section', chapter.id);
+  const notion = (await post(coursePath + '/sections/' + section.id + '/notions', { name: 'Cible notion' })).json().notion;
+  for (const [kind, id] of [['module', module.id], ['chapter', chapter.id], ['section', section.id], ['notion', notion.id]]) {
+    const element = { kind, id, domainId: domain.id, courseId: first.id,
+      ...(kind === 'notion' ? { sectionId: section.id } : {}) };
+    const result = await post(endpoint, { sourceId, target: element, role: 'support' });
+    assert.equal(result.statusCode, 201, result.body);
+    const list = await get(endpoint + '?' + new URLSearchParams(element));
+    assert.deepEqual(list.json().items, [result.json().attachment]);
+    assert.equal((await get(endpoint + '?' + new URLSearchParams({ ...element, courseId: second.id }))).statusCode, 404);
+  }
+});

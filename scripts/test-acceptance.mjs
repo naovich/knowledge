@@ -64,7 +64,11 @@ try{
  // extractor cannot return from a byte-identical source. Real S1 covers PDF and Word.
  const scenarios=mode==='native' ? ['tests/acceptance.mjs'] : process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY==='1'
    ? ['tests/s2-semantic.mjs'] : ['tests/acceptance.mjs','tests/s2-semantic.mjs'];
- if(mode==='edge'&&process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY!=='1'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/course-plan.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs');
+ if(mode==='edge'&&process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY!=='1'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/course-plan.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs','tests/source-attachments.mjs');
+ if(process.env.KNOWLEDGE_ACCEPTANCE_SOURCE_ATTACHMENTS_ONLY==='1'){
+   if(process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY==='1')throw Error('Choose a single targeted acceptance scenario.');
+   scenarios.splice(0,scenarios.length,'tests/source-attachments.mjs');
+ }
  for(const scenario of scenarios){
    runner=spawn(process.execPath,[join(project,scenario)],{cwd:project,stdio:'inherit',env});
    const status=await new Promise((ok,fail)=>{runner.once('error',fail);runner.once('exit',code=>ok(code));});

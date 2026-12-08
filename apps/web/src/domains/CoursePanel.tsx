@@ -3,6 +3,7 @@ import {Link} from '@tanstack/react-router';
 import { HierarchyEditor } from './HierarchyEditor';
 import type { EditableElement } from './element-edit-model';
 import {ContentTags} from './TagPanels';
+import {TargetSourceAttachments} from '../SourceAttachments';
 import { CourseStructurePanel } from './CourseStructurePanel';
 import { CoursePlanPanel } from './CoursePlanPanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
@@ -76,6 +77,7 @@ export function CoursePanel({domainId,domainName,focusCourseId}:{domainId:string
         {courses.map(course=><li key={course.id} className="domains-card">
           <h4>{course.name}</h4>
           <ContentTags target={{kind:'course',id:course.id,domainId,label:course.name}} names={{courses:{[course.id]:course.name},domains:{[domainId]:domainName}}}/>
+          <TargetSourceAttachments target={{kind:'course',id:course.id,domainId}} label={course.name} defaultOpen={focusCourseId===course.id}/>
           <p><strong>Niveau cible :</strong> {targetLevels[course.level]}</p>
           {course.description&&<p>{course.description}</p>}
           {course.goal&&<p><strong>Objectif d’apprentissage :</strong> {course.goal}</p>}

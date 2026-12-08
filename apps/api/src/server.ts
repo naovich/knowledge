@@ -7,6 +7,7 @@ import openapiGlue from 'fastify-openapi-glue';
 
 import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
+import { makeSourceAttachmentStore, parseAttachmentTarget, type AttachmentTarget } from './source-attachments.ts';
 import { handleDomainRequest } from './domains.ts';
 import { handleCourseRequest } from './courses.ts';
 import { handleCourseStructureRequest, makeCourseStructureStore } from './course-structure.ts';
@@ -192,6 +193,24 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
   const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions, ...(quiz?{quiz}:{}) });
+  async function requireAttachmentTarget(target: AttachmentTarget) {
+    if (target.kind === 'course') {
+      const course = (await courses.list(target.domainId)).find(item => item.id === target.id);
+      if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe pas dans ce domaine.');
+      return course;
+    }
+    if (target.kind === 'notion') return notions.get(target.domainId, target.courseId, target.sectionId, target.id);
+    const node = (await courseStructure.list(target.domainId, target.courseId)).find(
+      item => item.id === target.id && item.kind === target.kind,
+    );
+    if (!node) throw new ApiError(404, 'ATTACHMENT_TARGET_NOT_FOUND', 'Cet élément n’existe plus dans ce cours.');
+    return node;
+  }
+  const attachments = await makeSourceAttachmentStore(config.dataDir, {
+    requireSource: id => store.get(id),
+    requireTarget: requireAttachmentTarget,
+    preparedReferences: (id, ids) => store.preparedReferences(id, ids),
+  });
   const tags = await makeTagStore(config.dataDir, async target => {
     if (target.kind === 'domain') return await domains.get(target.id);
     if (target.kind === 'course') {
@@ -262,6 +281,35 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if (req.method === 'GET' && target === '/api/health') {
         sendJson(res, 200, { status: 'ok' });
         return;
+      }
+      if (target === '/api/source-attachments' || target.startsWith('/api/source-attachments?')) {
+        const query = new URLSearchParams(target.split('?', 2)[1] ?? '');
+        if (req.method === 'GET') {
+          if (query.size === 1 && query.has('sourceId')) {
+            const sourceId = query.get('sourceId')!;
+            const result = await attachments.listBySource(sourceId);
+            await store.get(sourceId);
+            sendJson(res, 200, result);
+            return;
+          }
+          if (new Set(query.keys()).size !== query.size)
+            throw new ApiError(400, 'INVALID_ATTACHMENT_TARGET', 'Les paramètres de la cible sont invalides.');
+          const element = parseAttachmentTarget(Object.fromEntries(query));
+          await requireAttachmentTarget(element);
+          sendJson(res, 200, await attachments.listByTarget(element));
+          return;
+        }
+        if (req.method === 'POST' && target === '/api/source-attachments') {
+          if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
+            throw new ApiError(415, 'JSON_REQUIRED', 'Envoie le rattachement au format JSON.');
+          const bytes = await bodyBuffer(req, 8 * 1024, () =>
+            new ApiError(413, 'ATTACHMENT_BODY_TOO_LARGE', 'Le rattachement dépasse la taille maximale.'));
+          let input: unknown;
+          try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+          catch { throw new ApiError(400, 'INVALID_ATTACHMENT_FIELDS', 'Le rattachement ne contient pas un JSON valide.'); }
+          sendJson(res, 201, await attachments.attach(input));
+          return;
+        }
       }
       if (req.method === 'GET' && target === '/api/sources') {
         sendJson(res, 200, await store.list());
