@@ -1,6 +1,7 @@
 import {useId,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {LearningEvidence} from './LearningEvidence';
+import {PrerequisiteEvidencePanel} from './PrerequisiteEvidencePanel';
 import {PrerequisitePath} from './PrerequisitePath';
 import {hierarchy,identity,type NotionIdentity,type NotionLink} from './notion-links-model';
 
@@ -23,6 +24,8 @@ export function NotionPrerequisites({from,name,links}:{from:NotionIdentity;name:
           <LearningEvidence identity={identity(link.target)}/>
         </li>)}
       </ul>}
+      <PrerequisiteEvidencePanel key={JSON.stringify(prerequisites.map(link=>[link.id,link.revision,identity(link.target),link.target.name]))}
+        links={prerequisites}/>
       <PrerequisitePath from={from} name={name}/>
     </section>}
   </details>;

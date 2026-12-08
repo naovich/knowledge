@@ -1775,3 +1775,53 @@ test('Chrome proposes a read-only prerequisite path and refuses a circular graph
   assert.equal(await order.count(),0);
   assert.deepEqual(writes,[]);
 });
+
+test('Chrome checks declared prerequisite recalls without inventing a knowledge gap or starting practice',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup,{course,notions}=records.optics;
+  await page.setViewportSize({width:390,height:844});
+  const [main,missed,unpractised,unrelated]=['Loi de la réflexion','Réfraction','Réglage du microscope','Nettoyage du microscope']
+    .map(name=>notions.find(item=>item.name===name));
+  const scope={domainId:records.domain.id,courseId:course.id,sectionId:main.sectionId};
+  const base='/domains/'+scope.domainId+'/courses/'+scope.courseId+'/sections/'+scope.sectionId+'/notions/';
+  const post=async(path,payload)=>{
+    const r=await app.inject({method:'POST',url:path,headers:{...localHeaders,'content-type':'application/json'},payload});
+    assert([200,201].includes(r.statusCode),r.body);return r.json();
+  };
+  for(const [target,relation] of [[missed,'prerequisite'],[unpractised,'prerequisite'],[unrelated,'related']])
+    await post('/api'+base+main.id+'/links',{target:{...scope,notionId:target.id},relation,note:'Vérifier cette base.'});
+  const entry='/api/revision/sessions';
+  const {session}=await post(entry,{sessionId:randomUUID(),courseId:course.id,notionIds:[missed.id],formatPreference:'flashcard'});
+  const root=entry+'/'+session.id;
+  const turn=await post(root+'/start',{expectedRevision:session.revision});
+  await post(root+'/attempts',{expectedRevision:turn.session.revision,exerciseId:turn.exercise.id,submissionId:randomUUID(),selfAssessment:'missed'});
+
+  const evidenceCalls=[],writes=[];
+  page.on('request',req=>{
+    const route=new URL(req.url()).pathname;
+    if(route.endsWith('/learning-evidence'))evidenceCalls.push(route);
+    if(['POST','PATCH','DELETE'].includes(req.method()))writes.push(route);
+  });
+  await page.goto(origin+base+main.id);
+  await page.getByText(/^Prérequis de la notion/).click();
+  const panel=page.getByRole('region',{name:'Bases à vérifier',exact:true});
+  await panel.getByRole('heading',{name:'Bases à vérifier'}).waitFor();
+  assert.deepEqual(evidenceCalls,[]);
+  await panel.getByRole('button',{name:'Vérifier les rappels des prérequis'}).click();
+  await assertFocused(page,panel.getByRole('heading',{name:'Résultat des rappels sur les prérequis'}),'results receive focus');
+  const list=panel.getByRole('list',{name:'Rappels des prérequis'});
+  const row=name=>list.getByRole('listitem').filter({has:page.getByRole('link',{name,exact:true})});
+  await row(missed.name).getByText('Rappel déclaré non retenu',{exact:true}).waitFor();
+  assert.equal(await row(missed.name).getByRole('link',{name:missed.name}).getAttribute('href'),base+missed.id);
+  assert.equal(await row(missed.name).getByRole('link',{name:'Préparer une révision du cours'}).getAttribute('href'),'/revision?courseId='+course.id);
+  await row(unpractised.name).getByText('Aucun rappel déclaré',{exact:true}).waitFor();
+  assert.equal(await row(unpractised.name).getByRole('link',{name:'Préparer une révision du cours'}).count(),0);
+  assert.equal(await row(unrelated.name).count(),0);
+  assert.deepEqual(new Set(evidenceCalls),new Set(['/api'+base+missed.id+'/learning-evidence','/api'+base+unpractised.id+'/learning-evidence']));
+  await page.route('**'+base+unpractised.id+'/learning-evidence',route=>route.fulfill({status:503,json:{error:{message:'Offline'}}}),{times:1});
+  await panel.getByRole('button',{name:'Relire les rappels des prérequis'}).click();
+  await row(unpractised.name).getByText('Activité non vérifiable',{exact:true}).waitFor();
+  assert.equal(await row(unpractised.name).getByText('Aucun rappel déclaré',{exact:true}).count(),0);
+  assert.deepEqual(writes,[]);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+});
