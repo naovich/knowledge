@@ -75,3 +75,8 @@
 .learning-note-editor textarea { width: 100%; max-width: 100%; box-sizing: border-box; resize: vertical; }
 .learning-note-editor label { display: block; margin-block-end: 0.25rem; }
 .learning-note-comparison { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
+.notion-link-row[hidden] { display: none; }
+.domains-page .notion-links,
+.domains-page .notion-links .notion-input { grid-template-columns: minmax(0, 1fr); }
+.domains-page .notion-links select { width: 100%; min-width: 0; max-width: 100%; }
+.domains-page .notion-links label { overflow-wrap: anywhere; }

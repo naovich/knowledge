@@ -5,9 +5,11 @@ import {NotionRelationMap} from './NotionRelationMap';
 import {safeSourceUrl,sourceLabels,type NotionScope} from './notion-model';
 import {
   createNotionLink,deleteNotionLink,hierarchy,identity,listLinkCandidates,listNotionLinks,matchesTarget,updateNotionLink,
-  type NotionIdentity,type NotionLink,type NotionTarget,
+  relationGroup,relations,type LinkRelation,type NotionIdentity,type NotionLink,type NotionTarget,
 } from './notion-links-model';
 
+const relationTypes=Object.keys(relations) as LinkRelation[];
+const groups=[...new Set(Object.values(relationGroup))];
 const noteLimit=4000;
 const saveDelay=450;
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les relations. Réessaie.';
@@ -17,6 +19,7 @@ export function NotionLinks({scope,notionId,notionName,active=true}:{scope:Notio
   const {domainId,courseId,sectionId}=scope;
   const from=useMemo(()=>({domainId,courseId,sectionId,notionId}),[domainId,courseId,sectionId,notionId]);
   const [links,setLinks]=useState<NotionLink[]>([]),[loading,setLoading]=useState(true),[failureMessage,setFailureMessage]=useState('');
+  const [group,setGroup]=useState('');
   const [reload,setReload]=useState(0),[forming,setForming]=useState(false),[notice,setNotice]=useState('');
   const createButton=useRef<HTMLButtonElement>(null),focusCreate=useRef(false);
   const title=useId();
@@ -47,18 +50,28 @@ export function NotionLinks({scope,notionId,notionName,active=true}:{scope:Notio
     setNotice('Lien avec « '+link.target.name+' » créé.');
     cancel();
   }
+  const filtered=links.filter(link=>!group||relationGroup[link.relation]===group);
   return <section className="notion-group notion-links" aria-labelledby={title}>
     <h3 id={title}>Relations directes</h3>
-    <p>Les notions directement liées à <strong>{notionName}</strong>. Les liens sont réciproques et ne définissent ni type ni ordre d’apprentissage.</p>
+    <p>Les notions directement liées à <strong>{notionName}</strong>. Un lien est visible des deux côtés. Les types et leur sens sont choisis manuellement ; ils ne changent pas le plan du cours.</p>
     {loading&&<p role="status">Chargement des relations directes…</p>}
     {failureMessage&&<><p role="alert" className="domains-error">{failureMessage}</p>
       <button type="button" onClick={()=>setReload(value=>value+1)}>Recharger les relations</button></>}
     {(!loading||links.length>0)&&!failureMessage&&<>
-      <NotionRelationMap key={notionId} from={from} name={notionName} links={links}/>
+      {links.length>0&&<div className="notion-input">
+        <label htmlFor={title+'-type'}>Filtrer les relations par type</label>
+        <select id={title+'-type'} value={group} onChange={event=>setGroup(event.currentTarget.value)}>
+          <option value="">Tous les types</option>
+          {groups.map(name=><option key={name}>{name}</option>)}
+        </select>
+      </div>}
+      <NotionRelationMap key={notionId+':'+group} from={from} name={notionName} links={filtered}/>
       {links.length===0&&<p>Aucune relation directe pour cette notion.</p>}
       {links.length>0&&<ul className="domains-list" aria-label="Notions directement liées">
-        {links.map(link=><NotionLinkRow key={link.id} from={from} link={link} onUpdated={update} onRemoved={remove}/>)}
+        {links.map(link=><NotionLinkRow key={link.id} from={from} link={link} hidden={!!group&&relationGroup[link.relation]!==group}
+          onUpdated={update} onRemoved={remove}/>)}
       </ul>}
+      {links.length>0&&filtered.length===0&&<p>Aucune relation de ce type.</p>}
       {!forming?<button type="button" ref={createButton} onClick={()=>{setNotice('');setForming(true);}}>Ajouter un lien</button>
         :<AddNotionLink from={from} existing={links.map(link=>link.target.notionId)} onAdd={add} onCancel={cancel}/>}
       {notice&&<p role="status">{notice}</p>}
@@ -72,6 +85,7 @@ function AddNotionLink({from,existing,onAdd,onCancel}:{
   const prefix=useId(), searchInput=useRef<HTMLInputElement>(null);
   const [all,setAll]=useState<NotionTarget[]>([]),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
   const [query,setQuery]=useState(''),[selected,setSelected]=useState(''),[note,setNote]=useState('');
+  const [relation,setRelation]=useState<LinkRelation>('related');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[reload,setReload]=useState(0);
   const request=useRef<AbortController|null>(null);
   const options=all.filter(target=>target.notionId!==from.notionId&&!existing.includes(target.notionId)&&matchesTarget(target,query));
@@ -93,7 +107,7 @@ function AddNotionLink({from,existing,onAdd,onCancel}:{
     setError('');setBusy(true);
     const controller=new AbortController();request.current=controller;
     try{
-      const link=await createNotionLink(from,destination,note,controller.signal);
+      const link=await createNotionLink(from,destination,note,controller.signal,relation);
       if(!controller.signal.aborted)onAdd(link);
     }catch(cause){if(!controller.signal.aborted)setError(isCode(cause,'DUPLICATE_NOTION_LINK')?'Cette notion est déjà liée. Aucun doublon n’a été créé.':failure(cause));}
     finally{if(request.current===controller){request.current=null;if(!controller.signal.aborted)setBusy(false);}}
@@ -115,6 +129,10 @@ function AddNotionLink({from,existing,onAdd,onCancel}:{
         </select>
         {destination&&<p className="notion-link-path">{hierarchy(destination)}</p>}
       </>}
+      <label htmlFor={prefix+'relation'}>Type et sens de la relation</label>
+      <select id={prefix+'relation'} value={relation} disabled={busy} onChange={event=>setRelation(event.currentTarget.value as LinkRelation)}>
+        {relationTypes.map(kind=><option value={kind} key={kind}>{relations[kind]}</option>)}
+      </select>
       <label htmlFor={prefix+'note'}>Note du lien (facultative)</label>
       <textarea id={prefix+'note'} value={note} rows={2} maxLength={noteLimit} disabled={busy} onChange={event=>setNote(event.currentTarget.value)}/>
     </>}
@@ -128,31 +146,35 @@ function AddNotionLink({from,existing,onAdd,onCancel}:{
 
 type Phase='idle'|'pending'|'saving'|'saved'|'error'|'conflict';
 const noteStatus:Record<Phase,string>={idle:'',pending:'Note à enregistrer…',saving:'Enregistrement de la note…',saved:'Note enregistrée.',error:'Note non enregistrée.',conflict:'Conflit : note non enregistrée.'};
-function NotionLinkRow({from,link,onUpdated,onRemoved}:{
-  from:NotionIdentity;link:NotionLink;onUpdated:(link:NotionLink)=>void;onRemoved:(id:string)=>void;
+const typeStatus:Record<Phase,string>={idle:'',pending:'Relation à enregistrer…',saving:'Enregistrement de la relation…',saved:'Type de relation enregistré.',error:'Relation non enregistrée.',conflict:'Conflit : relation non enregistrée.'};
+function NotionLinkRow({from,link,hidden,onUpdated,onRemoved}:{
+  from:NotionIdentity;link:NotionLink;hidden:boolean;onUpdated:(link:NotionLink)=>void;onRemoved:(id:string)=>void;
 }){
   const prefix=useId();
   const [saved,setSaved]=useState(link),[note,setNote]=useState(link.note),[phase,setPhase]=useState<Phase>('idle');
+  const [relation,setRelation]=useState(link.relation),[typedSave,setTypedSave]=useState(false);
   const [remote,setRemote]=useState<NotionLink|null>(null),[checking,setChecking]=useState(false);
   const [confirming,setConfirming]=useState(false),[deleting,setDeleting]=useState(false),[error,setError]=useState('');
   const request=useRef<AbortController|null>(null),deleteButton=useRef<HTMLButtonElement>(null),confirmButton=useRef<HTMLButtonElement>(null);
-  const dirty=note!==saved.note;
+  const typeDirty=relation!==saved.relation,noteDirty=note!==saved.note,dirty=noteDirty||typeDirty;
   const visiblePhase=phase==='saved'&&dirty?'pending':phase;
+  const relationMessage=visiblePhase==='saved'||visiblePhase==='saving'?typedSave:typeDirty;
+  const visibleStatus=(relationMessage?typeStatus:noteStatus)[visiblePhase];
   useEffect(()=>()=>{request.current?.abort();},[]);
   useEffect(()=>{if(confirming)confirmButton.current?.focus();},[confirming]);
 
   const save=useCallback(()=>{
     if(!dirty||request.current||phase==='conflict'||deleting||confirming)return;
     const controller=new AbortController();request.current=controller;
-    setPhase('saving');setError('');
-    void updateNotionLink(from,saved,note,controller.signal).then(next=>{
+    setTypedSave(typeDirty);setPhase('saving');setError('');
+    void updateNotionLink(from,saved,{...(noteDirty?{note}:{}),...(typeDirty?{relation}:{})},controller.signal).then(next=>{
       if(!controller.signal.aborted){setSaved(next);onUpdated(next);setPhase('saved');}
     }).catch(cause=>{
       if(!controller.signal.aborted){
         setPhase(isCode(cause,'STALE_REVISION')?'conflict':'error');setError(failure(cause));
       }
     }).finally(()=>{if(request.current===controller)request.current=null;});
-  },[dirty,phase,deleting,confirming,from,saved,note,onUpdated]);
+  },[dirty,typeDirty,noteDirty,phase,deleting,confirming,from,saved,note,relation,onUpdated]);
   useEffect(()=>{
     if(!dirty||!['idle','pending','saved'].includes(phase)||request.current)return;
     const timer=setTimeout(save,saveDelay);
@@ -174,8 +196,10 @@ function NotionLinkRow({from,link,onUpdated,onRemoved}:{
   }
   function reconcile(useMine:boolean){
     if(!remote)return;
-    setSaved(remote);onUpdated(remote);if(!useMine)setNote(remote.note);
-    setRemote(null);setError('');setPhase(useMine?'pending':'idle');
+    const nextNote=useMine&&noteDirty?note:remote.note;
+    const nextRelation=useMine&&typeDirty?relation:remote.relation;
+    setNote(nextNote);setRelation(nextRelation);setSaved(remote);onUpdated(remote);
+    setRemote(null);setError('');setPhase(nextNote!==remote.note||nextRelation!==remote.relation?'pending':'idle');
   }
   async function remove(){
     if(request.current||deleting)return;
@@ -194,31 +218,40 @@ function NotionLinkRow({from,link,onUpdated,onRemoved}:{
     }finally{if(request.current===controller){request.current=null;if(!controller.signal.aborted)setDeleting(false);}}
   }
 
-  return <li className="domains-card notion-input notion-link-row">
+  return <li hidden={hidden} className="domains-card notion-input notion-link-row">
     <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId" params={identity(link.target)}>Ouvrir {link.target.name}</Link>
     <p className="notion-link-path">{hierarchy(link.target)}</p>
     {link.target.sources?.length>0&&<details><summary>Sources associées</summary><ul>{link.target.sources.map((source,index)=>{
       const url=source.url?safeSourceUrl(source.url):null;
       return <li key={index}>{sourceLabels[source.kind]} : {url?<a href={url} target="_blank" rel="noopener noreferrer">{source.label}</a>:source.label}{source.locator?' · '+source.locator:''}</li>;
     })}</ul></details>}
+    <p>{relationGroup[saved.relation]} · {relations[saved.relation]}.</p>
+    <label htmlFor={prefix+'relation'}>Type et sens du lien avec {link.target.name}</label>
+    <select id={prefix+'relation'} value={relation} disabled={confirming||deleting} onChange={event=>{
+      setRelation(event.currentTarget.value as LinkRelation);
+      if(phase!=='saving'&&phase!=='conflict'){setPhase('pending');setError('');}
+    }}>
+      {relationTypes.map(kind=><option value={kind} key={kind}>{relations[kind]}</option>)}
+    </select>
     <label htmlFor={prefix+'note'}>Note du lien avec {link.target.name}</label>
     <textarea id={prefix+'note'} value={note} rows={2} maxLength={noteLimit} disabled={confirming||deleting} onChange={event=>{
       setNote(event.currentTarget.value);
       if(phase!=='saving'&&phase!=='conflict'){setPhase('pending');setError('');}
-    }} onBlur={()=>{if(phase==='pending')save();}}/>
-    {!!noteStatus[visiblePhase]&&<p role="status">{noteStatus[visiblePhase]}</p>}
+    }} onBlur={()=>{if(phase==='pending'&&noteDirty)save();}}/>
+    {visibleStatus&&<p role="status">{visibleStatus}</p>}
     {phase==='conflict'&&<div className="domains-conflict">
-      <p role="alert">Ce lien a été modifié ailleurs. Ta note est conservée.</p>
-      {!remote?<button type="button" disabled={checking} onClick={()=>void loadRemote()}>{checking?'Chargement…':'Voir la note enregistrée'}</button>:<>
+      <p role="alert">Ce lien a été modifié ailleurs. Tes modifications sont conservées.</p>
+      {!remote?<button type="button" disabled={checking} onClick={()=>void loadRemote()}>{checking?'Chargement…':typeDirty?'Voir la relation enregistrée':'Voir la note enregistrée'}</button>:<>
+        <p>Type enregistré : {relations[remote.relation]}.</p>
         <p>Note enregistrée : {remote.note||'Aucune note.'}</p>
         <div className="domains-actions">
-          <button type="button" onClick={()=>reconcile(false)}>Garder la note enregistrée</button>
-          <button type="button" onClick={()=>reconcile(true)}>Réappliquer ma note</button>
+          <button type="button" onClick={()=>reconcile(false)}>{typeDirty?'Garder la relation enregistrée':'Garder la note enregistrée'}</button>
+          <button type="button" onClick={()=>reconcile(true)}>{typeDirty?'Réappliquer mes changements':'Réappliquer ma note'}</button>
         </div>
       </>}
     </div>}
     {error&&<p role="alert" className="domains-error">{error}</p>}
-    {phase==='error'&&dirty&&<button type="button" onClick={save}>Réessayer l’enregistrement de la note</button>}
+    {phase==='error'&&dirty&&<button type="button" onClick={save}>{typeDirty?'Réessayer l’enregistrement du type':'Réessayer l’enregistrement de la note'}</button>}
     {confirming?<div className="domains-card notion-input" role="group" aria-label="Confirmer la suppression du lien">
       <p>Retirer le lien avec « {link.target.name} » ? Les deux notions et leurs sources seront conservées.</p>
       <div className="domains-actions">

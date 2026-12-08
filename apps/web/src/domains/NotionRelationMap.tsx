@@ -1,6 +1,6 @@
 import {useId,useState} from 'react';
 import {Link} from '@tanstack/react-router';
-import {hierarchy,identity,type NotionIdentity,type NotionLink} from './notion-links-model';
+import {hierarchy,identity,relationGroup,relations,type NotionIdentity,type NotionLink} from './notion-links-model';
 import './notion-relation-map.css';
 
 const route='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId';
@@ -45,7 +45,7 @@ export function NotionRelationMap({from,name,links}:{from:NotionIdentity;name:st
           </button>)}
         </div>
         <div role="status" className="notion-map-selection">
-          {active?<p><strong>{active.target.name}</strong> · {hierarchy(active.target)} · reliée à « {name} ».</p>:<p>
+          {active?<p><strong>{active.target.name}</strong> · {hierarchy(active.target)} · {relationGroup[active.relation]} : {relations[active.relation]}.</p>:<p>
             « {name} » · {links.length} relation{links.length===1?'':'s'} directe{links.length===1?'':'s'}.
           </p>}
         </div>

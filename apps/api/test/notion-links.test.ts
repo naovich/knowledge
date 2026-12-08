@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,8 +121,13 @@ test('links existing notions across domains once and resolves only direct, disam
 
     assert.equal((await f.request('POST', linksPath(b), { target:c })).status,201);
     assert.deepEqual((await f.list(a)).map(link=>link.target.notionId),[b.notionId]);
+    const location=join(f.root,'notion-links','links.json');
+    const historical=JSON.parse(await readFile(location,'utf8'));
+    for(const entry of historical.links)delete entry.relation;
+    await writeFile(location,JSON.stringify(historical));
     await f.restart();
     assert.deepEqual((await f.list(a)).map(link=>link.id), [connection.id]);
+    assert.equal((await f.list(a))[0]?.relation,'related');
     assert.equal((await stat(join(f.root,'notion-links'))).mode & 0o777, 0o700);
     assert.equal((await stat(join(f.root,'notion-links','links.json'))).mode & 0o777, 0o600);
   } finally { await f.dispose(); }
@@ -178,4 +183,32 @@ test('does not expose relations to a notion removed from the active library', as
     assert.deepEqual(await response.json(), { notions:[] });
     await error(await f.request('GET', linksPath(b)), 404, 'NOTION_NOT_FOUND');
   } finally { await f.dispose(); }
+});
+
+test('typed links are inverted by viewer and update without changing the note or counterpart',async()=>{
+  const f=await fixture();
+  try{
+    const a=await f.createNotion('Capacité avancée'),b=await f.createNotion('Notion de base');
+    await error(await f.request('POST',linksPath(a),{target:b,relation:'__proto__'}),400,'INVALID_NOTION_LINK');
+    const created=await f.request('POST',linksPath(a),{target:b,relation:'prerequisite',note:'Ordre défini manuellement.'});
+    assert.equal(created.status,201);
+    const link=await relation(created);
+    assert.equal(link.relation,'prerequisite');
+    const reverse=(await f.list(b))[0]!;
+    assert.equal(reverse.relation,'prerequisite_for');
+    assert.equal(reverse.id,link.id);
+    assert.equal(reverse.note,'Ordre défini manuellement.');
+    const patch=await f.request('PATCH',linksPath(b)+'/'+link.id,{relation:'basis_of',expectedRevision:link.revision});
+    assert.equal(patch.status,200);
+    assert.equal((await relation(patch)).relation,'basis_of');
+    const [forward]=(await f.list(a));
+    assert.equal(forward?.relation,'based_on');
+    assert.equal(forward?.target.notionId,b.notionId);
+    assert.equal(forward?.note,'Ordre défini manuellement.');
+    assert.equal(forward?.revision,2);
+    await error(await f.request('PATCH',linksPath(a)+'/'+link.id,{relation:'contradicts',expectedRevision:1}),409,'STALE_REVISION');
+    await f.restart();
+    assert.equal((await f.list(a))[0]?.relation,'based_on');
+    assert.equal((await f.list(b))[0]?.relation,'basis_of');
+  }finally{await f.dispose();}
 });
