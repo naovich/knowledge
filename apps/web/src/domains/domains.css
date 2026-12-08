@@ -80,3 +80,5 @@
 .domains-page .notion-links .notion-input { grid-template-columns: minmax(0, 1fr); }
 .domains-page .notion-links select { width: 100%; min-width: 0; max-width: 100%; }
 .domains-page .notion-links label { overflow-wrap: anywhere; }
+.domains-page .notion-prerequisites > summary { cursor: pointer; font-weight: 700; }
+.domains-page .notion-prerequisite { min-width: 0; overflow-wrap: anywhere; }

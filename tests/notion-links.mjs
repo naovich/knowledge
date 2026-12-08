@@ -52,6 +52,10 @@ async function browserChecks(){
 
   const relation=page.getByRole('region',{name:'Relations directes'});
   await expect(relation.getByText('Aucune relation directe pour cette notion.')).toBeVisible();
+  await relation.getByText('Prérequis de la notion',{exact:true}).click();
+  const prerequisites=relation.getByRole('region',{name:'À apprendre avant cette notion'});
+  await expect(prerequisites.getByText('Aucun prérequis déclaré pour cette notion.')).toBeVisible();
+
   await relation.getByRole('button',{name:'Ajouter un lien'}).click();
   await relation.getByRole('searchbox',{name:'Rechercher une notion'}).fill(homonym);
   const select=relation.getByRole('combobox',{name:'Notion à relier'});
@@ -62,11 +66,16 @@ async function browserChecks(){
   await relation.getByLabel('Note du lien (facultative)').fill('Note du lien initiale');
   await relation.getByRole('button',{name:'Créer le lien'}).click();
   await expect(relation.getByRole('link',{name:'Ouvrir '+homonym})).toBeVisible();
-  await expect(relation.getByText(/Écologie .* → Biodiversité → Module 1 → Chapitre 1 → Relations/)).toBeVisible();
+  await expect(relation.getByRole('list',{name:'Notions directement liées'}).getByText(/Écologie .* → Biodiversité → Module 1 → Chapitre 1 → Relations/)).toBeVisible();
   const row=relation.getByRole('listitem').filter({has:page.getByRole('link',{name:'Ouvrir '+homonym})});
   const first=(await req(A.url+'/links',undefined,'GET',200)).links[0];
   assert.equal(first.relation,'prerequisite');
   await expect(row.getByText('Prérequis · Cette notion demande d’abord la notion liée.')).toBeVisible();
+  await expect(prerequisites.getByRole('link',{name:'Ouvrir le prérequis : '+homonym,exact:true})).toHaveAttribute('href',B.url);
+  await expect(prerequisites.getByText('Pourquoi : Note du lien initiale',{exact:true})).toBeVisible();
+  await prerequisites.getByText('Activité d’apprentissage',{exact:true}).click();
+  await expect(prerequisites.getByText('Maîtrise non évaluée.',{exact:true})).toBeVisible();
+
   const typeFilter=relation.getByLabel('Filtrer les relations par type');
   await typeFilter.selectOption('Contradiction');
   await expect(relation.getByText('Aucune relation de ce type.')).toBeVisible();
@@ -86,10 +95,14 @@ async function browserChecks(){
   await expect(row.getByText('Note enregistrée : Note externe')).toBeVisible();
   await row.getByRole('button',{name:'Réappliquer ma note'}).click();
   await expect(row.getByRole('status')).toHaveText('Note enregistrée.');
+  await expect(prerequisites.getByText('Aucun prérequis déclaré pour cette notion.')).toBeVisible();
   await row.getByRole('link',{name:'Ouvrir '+homonym}).click();
   await expect(page.getByRole('heading',{name:homonym,exact:true})).toBeVisible();
   await expect(relation.getByRole('link',{name:'Ouvrir Température'})).toBeVisible();
   await expect(relation.getByText('Dépendance · La notion liée dépend de cette notion.')).toBeVisible();
+  await relation.getByText('Prérequis de la notion',{exact:true}).click();
+  await expect(prerequisites.getByText('Aucun prérequis déclaré pour cette notion.')).toBeVisible();
+
   await relation.getByLabel('Type et sens du lien avec Température').selectOption('contradicts');
   await expect(relation.getByText('Type de relation enregistré.')).toBeVisible();
   assert.equal((await req(A.url+'/links',undefined,'GET',200)).links[0].relation,'contradicts');
