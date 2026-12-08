@@ -99,6 +99,40 @@ try{
   await expect(concepts.getByRole('heading',{name:'Orbite planétaire',exact:true})).toBeVisible();
   await concepts.getByRole('button',{name:'Bloc b0001'}).first().click();
   await expect(page.locator('#source-block-b0001')).toBeFocused();
+  async function create(path,payload,key){
+    const r=await fetch(api+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
+    assert.equal(r.status,201);
+    return (await r.json())[key];
+  }
+  const domain=await create('/api/domains',{name:'Rapprochement synthétique'},'domain');
+  const coursePath='/api/domains/'+domain.id+'/courses';
+  const course=await create(coursePath,{name:'Astronomie synthétique',level:'beginner'},'course');
+  const courseRoot=coursePath+'/'+course.id;
+  const makeNode=(kind,parentId,name)=>create(courseRoot+'/structure',{kind,parentId,name},'node');
+  const module=await makeNode('module',course.id,'Systèmes');
+  const chapter=await makeNode('chapter',module.id,'Astres');
+  const section=await makeNode('section',chapter.id,'Étoiles');
+  const notionPath=courseRoot+'/sections/'+section.id+'/notions';
+  const notion=await create(notionPath,{name:'Etoile'},'notion');
+  const beforeNotions=await (await fetch(api+notionPath)).json();
+  const qualification=concepts.getByRole('region',{name:'Rapprocher des notions d’un cours'});
+  await qualification.getByRole('button',{name:'Choisir un cours à comparer'}).click();
+  await qualification.getByLabel('Domaine de comparaison').selectOption(domain.id);
+  await qualification.getByLabel('Cours de comparaison').selectOption(course.id);
+  const compared=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/qualified-notions')&&r.request().method()==='POST');
+  await qualification.getByRole('button',{name:'Comparer les intitulés (simulation S3)',exact:true}).click();
+  const comparedResponse=await compared;
+  const comparison=await comparedResponse.json();
+  assert.equal(comparedResponse.status(),200,JSON.stringify(comparison));
+  assert.equal(comparison.mode,'mock');
+  assert.equal(comparison.notions[0].matches[0].id,notion.id);
+  assert.equal(comparison.notions[0].references[0].blockId,'b0001');
+  await expect(qualification.getByText('Intitulé identique dans le cours',{exact:true})).toBeVisible();
+  await expect(qualification.getByText('Aucun intitulé proche trouvé',{exact:true})).toBeVisible();
+  await expect(qualification.getByRole('link',{name:'Etoile',exact:true})).toHaveAttribute('href',notionPath.slice(4)+'/'+notion.id);
+  assert.deepEqual(await (await fetch(api+notionPath)).json(),beforeNotions);
+  console.log('Chrome E2-US05 : rapprochement S3 simulé et références vérifiées ; le cours est resté intact.');
+
 
   const lateSummaryRequest=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/summary')&&request.method()==='POST');
   await summary.getByRole('button',{name:(llm?consent('regénérer'):'Regénérer le résumé')}).click();

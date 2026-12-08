@@ -14,6 +14,7 @@ import Fastify, {
 } from 'fastify';
 
 import { DeterministicMockLearningPlanGenerator } from './mock-generator.ts';
+import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
 import {
   generateRevisionQuizQuestionV1,
   parseRevisionQuizRequestV1,
@@ -350,6 +351,18 @@ export function buildS3Service(
   });
 
   app.get('/health', { exposeHeadRoute: false }, async () => ({ status: 'ok' }));
+
+  app.post('/concepts/qualify', { bodyLimit: 160 * 1024 }, async (request, reply) => {
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+      return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    try {
+      return qualifyConceptsMock(parseConceptQualificationRequestV1(request.body, request.headers[s3ModeHeader]));
+    } catch (error) {
+      if (error instanceof ConceptQualificationValidationError)
+        return reply.status(400).send({ ...errorBody('INVALID_CONCEPT_QUALIFICATION_REQUEST', 'Invalid qualification request.'), issues: error.issues.slice(0, 12) });
+      throw error;
+    }
+  });
 
   app.post('/learning/contextualize', {
     config: { description: 'Local v1 learning_plan contract. See openapi.yaml.' },

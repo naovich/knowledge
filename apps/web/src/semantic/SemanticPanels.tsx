@@ -4,6 +4,7 @@ import {
   errorMessage,generateConceptCandidates,generateSummary,readConceptCandidates,readSummary,sourceOriginal,
   type ConceptState,type DocumentBlock,type PreparedDocument,type S2Citation,type Source,type SummaryLength,type SummaryState,
 } from '../api';
+import {QualifiedNotions} from './QualifiedNotions';
 import './semantic.css';
 
 type Load<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
@@ -148,6 +149,7 @@ function ConceptPanel({source,prepared}:{source:Source;prepared:PreparedDocument
       </ul>}
       <Warnings values={active.analysis.warnings}/>
     </ResultNotice>}
+    {active?.analysis&&<QualifiedNotions key={source.id+':'+active.analysis.generatedAt} sourceId={source.id}/>}
   </Panel>;
 }
 

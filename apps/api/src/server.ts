@@ -7,6 +7,7 @@ import openapiGlue from 'fastify-openapi-glue';
 
 import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
+import { makeQualifiedNotions } from './s3-qualified-notions.ts';
 import { makeSourceAttachmentStore, parseAttachmentTarget, type AttachmentTarget } from './source-attachments.ts';
 import { handleDomainRequest } from './domains.ts';
 import { handleCourseRequest } from './courses.ts';
@@ -189,6 +190,22 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     if (!section) throw new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
     return section;
   });
+  const qualifiedNotions = makeQualifiedNotions({
+    port: config.s3Port,
+    readAnalysis: sourceId => semanticAnalysis.readConcepts(sourceId),
+    readReferences: (sourceId, ids) => store.preparedReferences(sourceId, ids),
+    async readNotions(domainId, courseId) {
+      const nodes = await courseStructure.list(domainId, courseId);
+      const sections = nodes.filter(node => node.kind === 'section');
+      if (sections.length > 200) throw new ApiError(413, 'QUALIFICATION_TOO_LARGE', 'Ce cours dépasse la taille du pilote local.');
+      const rows = [];
+      for (const section of sections) {
+        rows.push(...await notions.list(domainId, courseId, section.id));
+        if (rows.length > 200) throw new ApiError(413, 'QUALIFICATION_TOO_LARGE', 'Ce cours dépasse la taille du pilote local.');
+      }
+      return rows;
+    },
+  });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
@@ -335,6 +352,18 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         } finally {
           uploads--;
         }
+        return;
+      }
+      const qualificationMatch = /^\/api\/sources\/([a-f0-9-]{36})\/qualified-notions$/.exec(target);
+      if (req.method === 'POST' && qualificationMatch) {
+        if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
+          throw new ApiError(415, 'JSON_REQUIRED', 'Envoie le cours au format JSON.');
+        const bytes = await bodyBuffer(req, 2048, () =>
+          new ApiError(413, 'QUALIFICATION_TOO_LARGE', 'Les paramètres dépassent la taille maximale.'));
+        let input: unknown;
+        try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+        catch { throw new ApiError(400, 'INVALID_QUALIFICATION_SCOPE', 'Le JSON du cours est invalide.'); }
+        sendJson(res, 200, await qualifiedNotions(qualificationMatch[1]!, input));
         return;
       }
       const analysisMatch = /^\/api\/sources\/([a-f0-9-]+)\/(summary|concept-candidates)$/.exec(target);
