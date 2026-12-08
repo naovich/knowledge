@@ -13,7 +13,7 @@ export type PlanningSuggestion = {
   result?: {
     kind: 'validated-attempt-result';
     occurredOn: string;
-    outcome: 'remembered' | 'missed';
+    outcome: 'remembered' | 'hesitated' | 'missed';
   };
   nextAction: { kind: 'open-review'; label: string };
 };

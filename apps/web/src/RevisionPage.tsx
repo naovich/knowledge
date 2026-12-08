@@ -135,7 +135,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       await openSession(session,signal);
     });
   }
-  function assess(value:'remembered'|'missed'){
+  function assess(value:'remembered'|'hesitated'|'missed'){
     if(!turn||turn.exercise.kind!=='flashcard'||!revealed)return;
     if(!submissionId.current)submissionId.current=crypto.randomUUID();
     void run(async signal=>{
@@ -199,6 +199,11 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   function returnToDashboard(){leaveTurn('Aucune nouvelle action n’a été envoyée. Relis la session ouverte avant de continuer.');}
   function reveal(){focusTarget.current='answer';setRevealed(true);}
 
+  const currentCourse=turn?home?.courses.find(item=>item.id===turn.session.course.id):undefined;
+  const currentNotion=turn?currentCourse?.notions.find(item=>item.id===turn.exercise.notionId):undefined;
+  const currentNotionUrl=currentCourse&&currentNotion?
+    '/domains/'+encodeURIComponent(currentCourse.domainId)+'/courses/'+encodeURIComponent(currentCourse.id)+'/sections/'+
+    encodeURIComponent(currentNotion.sectionId)+'/notions/'+encodeURIComponent(currentNotion.id):null;
   if(turn)return <section className="revision-page" aria-busy={busy}>
     <div className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Révision en cours</p><h1>{turn.session.course.name}</h1></div>
       {(orderedReview?.session.status??quizReview?.session.status??turn.session.status)==='active'&&<button type="button" className="secondary" disabled={busy} onClick={pause}>Mettre en pause</button>}</div>
@@ -212,8 +217,10 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       <h2 id="flashcard-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
       {!revealed?<button type="button" className="primary" disabled={busy} onClick={reveal}>Retourner la carte</button>:<>
         <div className="flashcard-answer"><h3 ref={answerHeading} tabIndex={-1}>Verso — contenu enregistré</h3><p>{turn.exercise.answer}</p></div>
+        {currentNotionUrl&&<a href={currentNotionUrl} target="_blank" rel="noopener noreferrer">Ouvrir la notion</a>}
         <div className="revision-actions" aria-label="Auto-évaluation">
           <button type="button" className="secondary" disabled={busy} onClick={()=>assess('missed')}>À revoir</button>
+          <button type="button" className="secondary" disabled={busy} onClick={()=>assess('hesitated')}>Avec hésitation</button>
           <button type="button" className="primary" disabled={busy} onClick={()=>assess('remembered')}>Je m’en souvenais</button>
         </div>
       </>}
@@ -299,7 +306,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   </section>;
 }
 
-const attemptLabels={remembered:'Retenue',missed:'À revoir',correct:'Ordre correct',incorrect:'Ordre à revoir'} as const;
+const attemptLabels={remembered:'Retenue',hesitated:'Avec hésitation',missed:'À revoir',correct:'Ordre correct',incorrect:'Ordre à revoir'} as const;
 
 function AnswerHistory({session}:{session:RevisionSession}){
   const [open,setOpen]=useState(false),[reload,setReload]=useState(0);
@@ -332,6 +339,7 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
       {session.status==='completed'&&<details><summary>Voir le bilan</summary>
         <p>Exercices enregistrés : {session.attempts.length}</p>
         {session.attempts.some(attempt=>!('kind' in attempt))&&<><p>Flashcards retenues : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='remembered').length}</p>
+          <p>Flashcards avec hésitation : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='hesitated').length}</p>
           <p>Flashcards à revoir : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='missed').length}</p></>}
         {session.attempts.some(attempt=>'kind' in attempt&&attempt.kind==='ordered_steps')&&<><p>Mises en ordre correctes : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.kind==='ordered_steps'&&attempt.correct).length}</p>
           <p>Mises en ordre à revoir : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.kind==='ordered_steps'&&!attempt.correct).length}</p></>}

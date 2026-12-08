@@ -64,7 +64,7 @@ export type RevisionMaterialBoundary = {
 export type FlashcardAttempt = {
   id: string;
   exerciseId: string;
-  selfAssessment: 'remembered' | 'missed';
+  selfAssessment: 'remembered' | 'hesitated' | 'missed';
   submittedAt: string;
 };
 export type OrderedStepsAttempt = {
@@ -110,7 +110,7 @@ export type RevisionSubmissionResult = {
   replayed: boolean;
 };
 
-export type RevisionReviewOutcome = 'remembered' | 'missed' | 'correct' | 'incorrect';
+export type RevisionReviewOutcome = 'remembered' | 'hesitated' | 'missed' | 'correct' | 'incorrect';
 export type RevisionReviewHistoryEntry = {
   attemptId: string;
   notionId: string;
@@ -260,7 +260,7 @@ function isAttempt(value: unknown): value is RevisionAttempt {
     return Object.keys(value).length === 6 && safeText(value.selectedChoiceId, 256) &&
       typeof value.correct === 'boolean';
   return Object.keys(value).length === 4 &&
-    (value.selfAssessment === 'remembered' || value.selfAssessment === 'missed');
+    (value.selfAssessment === 'remembered' || value.selfAssessment === 'hesitated' || value.selfAssessment === 'missed');
 }
 
 function isStoredSession(value: unknown, completed: boolean): value is StoredSession {
@@ -647,7 +647,7 @@ export async function makeRevisionSessionStore(
         let quizFeedback: RevisionQuizCorrectionV1 | undefined;
         if (exercise.kind === 'flashcard') {
           if (orderedStepIds !== undefined || input.selectedChoiceId !== undefined ||
-            (input.selfAssessment !== 'remembered' && input.selfAssessment !== 'missed'))
+            (input.selfAssessment !== 'remembered' && input.selfAssessment !== 'hesitated' && input.selfAssessment !== 'missed'))
             throw invalid('Cette flashcard attend une auto-évaluation après affichage de la réponse.');
         } else if (exercise.kind === 'ordered_steps') {
           if (input.selfAssessment !== undefined || input.selectedChoiceId !== undefined || !Array.isArray(orderedStepIds) ||
@@ -667,7 +667,7 @@ export async function makeRevisionSessionStore(
         const submittedAt = clock().toISOString();
         const acceptedOrderedStepIds = Array.isArray(orderedStepIds) ? orderedStepIds as string[] : undefined;
         const attempt: RevisionAttempt = exercise.kind === 'flashcard' ? {
-          id: submissionId, exerciseId, selfAssessment: input.selfAssessment as 'remembered' | 'missed', submittedAt,
+          id: submissionId, exerciseId, selfAssessment: input.selfAssessment as 'remembered' | 'hesitated' | 'missed', submittedAt,
         } : exercise.kind === 'ordered_steps' ? {
           id: submissionId, exerciseId, kind: 'ordered_steps', orderedStepIds: [...acceptedOrderedStepIds!],
           correct: exercise.correctOrder.every((id, stepIndex) => id === acceptedOrderedStepIds![stepIndex]), submittedAt,

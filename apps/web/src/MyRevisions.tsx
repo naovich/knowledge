@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react';
 
 import {loadRevisionPlanning,type PlanningCourse,type PlanningSuggestion,type RevisionPlanningDashboard} from './revision-planning-api';
+import {buildExamRevisionPlan,EXAM_PLAN_MIN_NOTIONS,toExamSessionSelection,validateExamDate} from './exam-revision';
 
 const civilDateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' });
 const civilDate = (value: string) => {
@@ -23,7 +24,7 @@ function SuggestionList({course,suggestions,selected,selectionCourseId,onToggle}
     return <li key={suggestion.notion.id}>
       <div><h4>{suggestion.notion.title}</h4>
         <p><time dateTime={suggestion.dueOn}>{civilDate(suggestion.dueOn)}</time> · {suggestion.reason.label}</p>
-        {suggestion.result&&<p className="planning-evidence">Dernière autoévaluation reliée : {suggestion.result.outcome==='remembered'?'rappelée':'à revoir'}, le {civilDate(suggestion.result.occurredOn)}.</p>}
+        {suggestion.result&&<p className="planning-evidence">Dernière autoévaluation reliée : {suggestion.result.outcome==='remembered'?'rappelée':suggestion.result.outcome==='hesitated'?'avec hésitation':'à revoir'}, le {civilDate(suggestion.result.occurredOn)}.</p>}
       </div>
       <button type="button" className="secondary" aria-pressed={selectedNow} disabled={anotherCourseSelected} onClick={()=>onToggle(course,suggestion)}>
         {selectedNow?'Retirer':'Sélectionner'}
@@ -41,6 +42,9 @@ export function MyRevisions({refreshToken=0,onUseSelection}:{
   const [recap,setRecap]=useState(false);
   const [error,setError]=useState('');
   const [reload,setReload]=useState(0);
+  const [examCourseId,setExamCourseId]=useState('');
+  const [examDate,setExamDate]=useState('');
+  const [examRecap,setExamRecap]=useState(false);
 
   useEffect(()=>{
     const controller=new AbortController();setError('');
@@ -56,6 +60,14 @@ export function MyRevisions({refreshToken=0,onUseSelection}:{
       .map(suggestion=>({course,suggestion})),
   )??[],[planning,selected]);
   const selectionCourse=selection[0]?.course;
+  const examDateCheck=useMemo(()=>{
+    if(!planning||!examDate)return null;
+    return validateExamDate(examDate,planning.referenceDate);
+  },[planning,examDate]);
+  const examPlanResult=useMemo(()=>{
+    if(!planning||!examCourseId||!examDate)return null;
+    return buildExamRevisionPlan(planning,examCourseId,examDate);
+  },[planning,examCourseId,examDate]);
   function toggle(course:PlanningCourse,suggestion:PlanningSuggestion){
     setSelected(current=>{const next=new Set(current),id=key(course.id,suggestion.notion.id);next.has(id)?next.delete(id):next.add(id);return next;});
     setRecap(false);
@@ -65,6 +77,12 @@ export function MyRevisions({refreshToken=0,onUseSelection}:{
     if(onUseSelection({courseId:selectionCourse.id,notionIds:selection.map(item=>item.suggestion.notion.id)}))setRecap(false);
   }
   function clearSelection(){setSelected(new Set());setRecap(false);}
+  function useExamPlan(){
+    if(!examPlanResult?.ok)return;
+    const payload=toExamSessionSelection(examPlanResult.plan);
+    if(!payload)return;
+    if(onUseSelection(payload))setExamRecap(false);
+  }
 
   return <section className="panel my-revisions" aria-labelledby="mes-revisions" aria-busy={!planning&&!error}>
     <div className="split"><div><p className="section-kicker">Planning de révision</p><h2 id="mes-revisions">Mes révisions</h2></div>
@@ -76,6 +94,54 @@ export function MyRevisions({refreshToken=0,onUseSelection}:{
     {!planning&&!error&&<p className="notice" role="status"><span className="spinner" aria-hidden="true"/>Chargement du planning…</p>}
     {error&&<div className="notice notice-error" role="alert"><p>{error}</p><button type="button" className="secondary" onClick={()=>setReload(value=>value+1)}>Réessayer</button></div>}
     {planning&&planning.courses.length===0&&<p className="revision-muted">Aucune notion disponible avec une date de création exploitable.</p>}
+    {planning&&planning.courses.length>0&&<section className="planning-course" aria-labelledby="plan-examen">
+      <header><h3 id="plan-examen">Avant examen</h3><p>Choisis explicitement un cours et une date d’examen pour préparer jusqu’à 8 notions ciblées.</p></header>
+      <div className="revision-actions">
+        <div><label htmlFor="exam-course">Cours</label>
+          <select id="exam-course" value={examCourseId} onChange={event=>{setExamCourseId(event.target.value);setExamRecap(false);}}>
+            <option value="">Choisir un cours…</option>
+            {planning.courses.map(course=><option key={course.id} value={course.id}>{course.name} ({course.domainName})</option>)}
+          </select>
+        </div>
+        <div><label htmlFor="exam-date">Date d’examen</label>
+          <input id="exam-date" type="date" min={planning.referenceDate} value={examDate} onChange={event=>{setExamDate(event.target.value);setExamRecap(false);}}/>
+        </div>
+        {(examCourseId||examDate)&&<button type="button" className="secondary" onClick={()=>{setExamCourseId('');setExamDate('');setExamRecap(false);}}>Effacer</button>}
+      </div>
+      {examCourseId&&!examDate&&<p className="revision-muted">Choisis maintenant une date d’examen (aujourd’hui ou future).</p>}
+      {!examCourseId&&examDate&&examDateCheck&&!examDateCheck.ok&&<div className="notice notice-error" role="alert"><p>{examDateCheck.message}</p></div>}
+      {!examCourseId&&examDate&&examDateCheck?.ok&&<p className="revision-muted">Choisis maintenant un cours pour afficher son plan d’examen.</p>}
+      {examPlanResult&&!examPlanResult.ok&&<div className="notice notice-error" role="alert"><p>{examPlanResult.message}</p></div>}
+      {examPlanResult?.ok&&examPlanResult.plan.items.length===0&&<div>
+        <p className="revision-muted">Aucune notion de {examPlanResult.plan.course.name} ({examPlanResult.plan.course.domainName}) n’est due ou prévue d’ici le {civilDate(examPlanResult.plan.examDate)}.</p>
+        <p className="revision-muted">{examPlanResult.plan.scopeNote}</p>
+      </div>}
+      {examPlanResult?.ok&&examPlanResult.plan.items.length>0&&<div>
+        <p><strong>{examPlanResult.plan.course.name}</strong> ({examPlanResult.plan.course.domainName}) — examen le <time dateTime={examPlanResult.plan.examDate}>{civilDate(examPlanResult.plan.examDate)}</time> · {examPlanResult.plan.items.length} notion(s) proposée(s) (8 maximum).</p>
+        <p className="revision-muted">{examPlanResult.plan.masteryDisclaimer}</p>
+        {!examPlanResult.plan.meetsRecommendedMinimum&&<p className="revision-muted">Moins de {EXAM_PLAN_MIN_NOTIONS} notions répondent aux critères avant cette date ; aucune autre notion n’est ajoutée automatiquement.</p>}
+        {examPlanResult.plan.notSelectedBeforeExamCount>0&&<p className="revision-muted">{examPlanResult.plan.notSelectedBeforeExamCount} autre(s) notion(s) prévue(s) avant l’examen ne sont pas sélectionnées automatiquement.</p>}
+        <p className="revision-muted">{examPlanResult.plan.scopeNote}</p>
+        <ul className="planning-suggestions">{examPlanResult.plan.items.map(item=><li key={item.notion.id}>
+          <div><h4>{item.notion.title}</h4>
+            <p><time dateTime={item.dueOn}>{civilDate(item.dueOn)}</time> · {item.reasons.map(reason=>reason.label).join(' · ')}</p>
+            {item.result&&<p className="planning-evidence">Dernière autoévaluation reliée : {item.result.outcome==='remembered'?'rappelée':item.result.outcome==='hesitated'?'avec hésitation':'à revoir'}, le {civilDate(item.result.occurredOn)}.</p>}
+          </div>
+        </li>)}</ul>
+        {!examRecap&&<div className="revision-actions">
+          <button type="button" className="primary" onClick={()=>{setRecap(false);setExamRecap(true);}}>Voir le récapitulatif du plan ({examPlanResult.plan.items.length})</button>
+        </div>}
+        {examRecap&&<section className="revision-recap planning-recap" aria-labelledby="recap-exam-planning">
+          <h4 id="recap-exam-planning">Récapitulatif du plan d’examen</h4>
+          <p>Cette sélection pour {examPlanResult.plan.course.name} n’est pas enregistrée et ne démarre aucune question. Transfère-la pour préparer la session avant de la démarrer explicitement.</p>
+          <ul>{examPlanResult.plan.items.map(item=><li key={item.notion.id}><strong>{item.notion.title}</strong> — {examPlanResult.plan.course.name}, {civilDate(item.dueOn)}</li>)}</ul>
+          <div className="revision-actions">
+            <button type="button" className="primary" onClick={useExamPlan}>Transférer vers le récapitulatif de session</button>
+            <button type="button" className="secondary" onClick={()=>setExamRecap(false)}>Modifier la date ou le cours</button>
+          </div>
+        </section>}
+      </div>}
+    </section>}
     {planning&&planning.courses.map(course=><article className="planning-course" key={course.id}>
       <header><h3>{course.name}</h3><p>{course.domainName}</p></header>
       <div className="planning-columns">
@@ -86,7 +152,7 @@ export function MyRevisions({refreshToken=0,onUseSelection}:{
       </div>
     </article>)}
     {planning&&<div className="planning-footer">
-      <button type="button" className="primary" disabled={!selection.length} onClick={()=>setRecap(true)}>Voir le récapitulatif ({selection.length})</button>
+      <button type="button" className="primary" disabled={!selection.length} onClick={()=>{setExamRecap(false);setRecap(true);}}>Voir le récapitulatif ({selection.length})</button>
       {selection.length>0&&<button type="button" className="secondary" onClick={clearSelection}>Effacer la sélection</button>}
       <details><summary>Ce que couvre ce planning</summary><p>{planning.coverage.policy}</p>
         <p>{planning.coverage.includedNotionCount} notion(s) incluse(s), {planning.coverage.linkedValidatedAttemptCount} tentative(s) reliée(s), {planning.coverage.excludedWithoutValidCreatedAt} notion(s) écartée(s) faute de date valide.</p>

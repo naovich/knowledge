@@ -143,3 +143,19 @@ test('rejects invalid UTC instants without normalizing the civil date or clock t
     today: '2026-12-07', now: '2026-12-06T23:10:00.123Z',
   }));
 });
+
+test('a hesitant answer schedules next day and breaks the confident recall streak', () => {
+  const events: RevisionPlanningActivity[]=[
+    {kind:'validated-attempt',occurredOn:'2026-01-27',outcome:'remembered'},
+    {kind:'validated-attempt',occurredOn:'2026-01-28',outcome:'remembered'},
+    {kind:'validated-attempt',occurredOn:'2026-01-30',outcome:'hesitated'},
+  ];
+  const userNotion=notion('hesitation',events,{introducedOn:'2026-01-01'});
+  const suggestion=generateRevisionPlanning({notions:[userNotion]},clock).dueSuggestions[0]!;
+  assert.equal(suggestion.dueOn,'2026-01-31');
+  assert.equal(suggestion.result?.outcome,'hesitated');
+  assert.match(suggestion.reason.label,/hésitation/);
+  const next=generateRevisionPlanning({notions:[{...userNotion,activities:[...events,
+    {kind:'validated-attempt',occurredOn:'2026-01-31',outcome:'remembered'}]}]},clock).upcomingSuggestions[0]!;
+  assert.equal(next.dueOn,'2026-02-01');
+});

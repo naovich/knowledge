@@ -394,3 +394,52 @@ test('Chrome plays the source-attested simulated QCM and never reveals correctio
   await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
   await past.getByRole('listitem').filter({hasText:/QCM simulé · Réponse correcte/}).waitFor();
 });
+
+test('Chrome saves hesitant recall after reveal and offers to revisit the exact notion',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  await page.goto(origin+'/revision?courseId='+records.optics.course.id);
+  await page.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
+  await page.getByRole('radio',{name:/Flashcards uniquement/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const flash=page.locator('.flashcard');
+  await flash.getByRole('button',{name:'Retourner la carte'}).waitFor();
+  assert.equal(await flash.getByRole('button',{name:'Avec hésitation'}).count(),0);
+  await flash.getByRole('button',{name:'Retourner la carte'}).click();
+  const link=flash.getByRole('link',{name:'Ouvrir la notion'});
+  assert.match(await link.getAttribute('href'),new RegExp('/notions/'+records.optics.notions[0].id+'$'));
+  await flash.getByRole('button',{name:'Avec hésitation'}).click();
+  const planning=page.getByRole('region',{name:'Mes révisions'});
+  await planning.getByText(/Rappel dès le lendemain après une réponse avec hésitation/).waitFor({timeout:8000});
+  const past=page.locator('.revision-session').filter({hasText:'Optique locale'}).first();
+  await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
+  await past.getByRole('listitem').filter({hasText:/Flashcard · Avec hésitation/}).waitFor();
+});
+
+test('Chrome filters exam revisions to one course and transfers without starting any question',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
+  await page.goto(origin+'/revision');
+  const exam=page.getByRole('region',{name:'Avant examen'});
+  await exam.getByLabel('Cours',{exact:true}).selectOption(records.mechanics.course.id);
+  const date=exam.getByLabel('Date d’examen');
+  const today=await date.getAttribute('min');
+  assert.match(today,/^\d{4}-\d{2}-\d{2}$/);
+  await date.fill(today);
+  await exam.getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
+  assert.equal(await exam.getByRole('heading',{name:'Loi de la réflexion',exact:true}).count(),0);
+  assert.equal(writes.length,0);
+  await exam.getByRole('button',{name:'Voir le récapitulatif du plan (1)'}).click();
+  assert.equal(writes.length,0);
+  await exam.getByRole('button',{name:'Transférer vers le récapitulatif de session'}).click();
+  assert.equal(writes.length,0);
+  const available=page.getByRole('group',{name:'Notions disponibles'});
+  assert.equal(await available.getByRole('checkbox',{name:/Vitesse/,checked:true}).count(),1);
+  assert.equal(await page.locator('.flashcard, .ordered-exercise, .quiz-exercise').count(),0);
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
+  assert.equal(writes.length,2);
+});

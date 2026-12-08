@@ -3,7 +3,7 @@ export type RevisionQuizPick={sourceId:string;blockId:string;sourceName:string};
 export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'>;quizPicks?:RevisionQuizPick[]};
 export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[]};
 export type RevisionAttempt=
-  |{id:string;exerciseId:string;selfAssessment:'remembered'|'missed';submittedAt:string}
+  |{id:string;exerciseId:string;selfAssessment:'remembered'|'hesitated'|'missed';submittedAt:string}
   |{id:string;exerciseId:string;kind:'ordered_steps';orderedStepIds:string[];correct:boolean;submittedAt:string}
   |{id:string;exerciseId:string;kind:'quiz_single_choice';selectedChoiceId:string;correct:boolean;submittedAt:string};
 export type RevisionStatus='preparation'|'active'|'paused'|'completed';
@@ -82,7 +82,7 @@ export function resumeRevision(session:RevisionSession,signal?:AbortSignal){
 export function pauseRevision(session:RevisionSession,signal?:AbortSignal){
   return request<{session:RevisionSession}>(sessionPath(session.id)+'/pause',signal,'POST',{expectedRevision:session.revision}).then(result=>result.session);
 }
-export function submitRevision(session:RevisionSession,exerciseId:string,submissionId:string,selfAssessment:'remembered'|'missed',signal?:AbortSignal){
+export function submitRevision(session:RevisionSession,exerciseId:string,submissionId:string,selfAssessment:'remembered'|'hesitated'|'missed',signal?:AbortSignal){
   return request<SubmissionResult>(sessionPath(session.id)+'/attempts',signal,'POST',{
     submissionId,exerciseId,selfAssessment,expectedRevision:session.revision,
   });
@@ -99,7 +99,7 @@ export function submitQuizRevision(session:RevisionSession,exerciseId:string,sub
 }
 
 export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps'|'quiz_single_choice';
-  submittedAt:string;outcome:'remembered'|'missed'|'correct'|'incorrect'};
+  submittedAt:string;outcome:'remembered'|'hesitated'|'missed'|'correct'|'incorrect'};
 export type RevisionSessionHistory={sessionId:string;status:RevisionStatus;entries:RevisionHistoryEntry[]};
 export function readRevisionHistory(sessionId:string,signal:AbortSignal){
   return request<RevisionSessionHistory>(sessionPath(sessionId)+'/history',signal);

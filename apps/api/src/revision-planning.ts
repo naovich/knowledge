@@ -5,7 +5,7 @@ export type RevisionPlanningClock = {
   now: string;
 };
 
-export type ValidatedRevisionOutcome = 'remembered' | 'missed';
+export type ValidatedRevisionOutcome = 'remembered' | 'hesitated' | 'missed';
 
 export type RevisionPlanningActivity =
   | { kind: 'validated-attempt'; occurredOn: CivilDate; outcome: ValidatedRevisionOutcome }
@@ -143,7 +143,7 @@ function validateActivities(notion: RevisionPlanningNotion, introducedNumber: nu
     if (occurred < introducedNumber) invalid(`une activité de ${notion.id} ne peut pas précéder son introduction.`);
     if (occurred > todayNumber) invalid(`une activité de ${notion.id} ne peut pas être future.`);
     previous = occurred;
-    if (activity.kind === 'validated-attempt' && activity.outcome !== 'remembered' && activity.outcome !== 'missed')
+    if (activity.kind === 'validated-attempt' && activity.outcome !== 'remembered' && activity.outcome !== 'hesitated' && activity.outcome !== 'missed')
       invalid(`le résultat de tentative de ${notion.id} est inconnu.`);
   }
 }
@@ -161,7 +161,7 @@ function rememberedStreak(activities: readonly RevisionPlanningActivity[]) {
   for (let index = activities.length - 1; index >= 0; index--) {
     const activity = activities[index];
     if (activity?.kind !== 'validated-attempt') continue;
-    if (activity.outcome === 'missed') break;
+    if (activity.outcome !== 'remembered') break;
     count++;
   }
   return count;
@@ -171,7 +171,7 @@ function schedule(notion: RevisionPlanningNotion) {
   const attempt = latestValidatedAttempt(notion.activities);
   if (attempt) {
     const streak = rememberedStreak(notion.activities);
-    const interval = attempt.outcome === 'missed'
+    const interval = attempt.outcome !== 'remembered'
       ? 1
       : rememberedIntervalsInDays[Math.min(Math.max(streak - 1, 0), rememberedIntervalsInDays.length - 1)]!;
     const spacedDueOn = addCivilDays(attempt.occurredOn, interval);
@@ -189,7 +189,9 @@ function schedule(notion: RevisionPlanningNotion) {
         kind: 'spaced-after-validated-attempt',
         label: attempt.outcome === 'missed'
           ? 'Rappel rapproché après une tentative validée non rappelée.'
-          : `Rappel espacé ${interval} jour${interval > 1 ? 's' : ''} après une tentative validée rappelée.`,
+          : attempt.outcome === 'hesitated'
+            ? 'Rappel dès le lendemain après une réponse avec hésitation.'
+            : `Rappel espacé ${interval} jour${interval > 1 ? 's' : ''} après une tentative validée rappelée.`,
       } as const,
       result: { kind: 'validated-attempt-result', occurredOn: attempt.occurredOn, outcome: attempt.outcome } as const,
     };
