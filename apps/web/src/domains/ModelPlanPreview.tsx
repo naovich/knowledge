@@ -90,6 +90,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
     {result&&<section aria-labelledby={id+'result'} className="course-plan-draft">
       <h6 id={id+'result'} tabIndex={-1} ref={resultHeading}>{result.plan.title}</h6>
       <p>Résultat en lecture seule · Niveau {coursePlanLevelLabels[result.plan.targetLevel]}.</p>
+      {result.selection.key!==selectionKey&&<p role="status">Cet aperçu correspond à une sélection précédente. Vérifie la sélection actuelle et autorise un nouvel aperçu pour l’actualiser.</p>}
       <p>Sources envoyées pour cet aperçu : {result.selection.sources.map(source=>source.name).join(', ')}.</p>
       {result.plan.modules.map(module=><section key={module.id} className="course-plan-module">
         <p><strong>{module.title}</strong></p>

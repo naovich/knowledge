@@ -98,7 +98,7 @@ async function seedQuiz(app,dataDir,withTrueFalse=false){
   const updated=await app.inject({method:'PATCH',url:notionEndpoint+'/'+notion.id,headers:{...localHeaders,'content-type':'application/json'},
     payload:{definition:'Une notion de physique.',expectedRevision:notion.revision}});
   assert.equal(updated.statusCode,200,updated.body);
-  return {course,notion,text,notionEndpoint};
+  return {course,notion,text,notionEndpoint,sourceId:stored.id};
 }
 async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false,singleCitation=false){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
@@ -1707,6 +1707,22 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   await pilot.getByRole('alert').filter({hasText:'La réponse ne correspond pas à la demande'}).waitFor();
   assert.equal(await pilot.getByRole('heading',{name:'Sortie mal étiquetée'}).count(),0);
   await output.waitFor();
+  assert.deepEqual(await snapshot(),before);
+  await first.check();
+  const outdated=pilot.getByText('Cet aperçu correspond à une sélection précédente.',{exact:false});
+  await outdated.waitFor();
+  assert.equal(await confirm.count(),0);
+  assert.equal(modelInputs.length,2,'changing the selection does not send its texts');
+  await inspect.click();
+  await assertFocused(page,review,'both selected sources must be reviewed again');
+  const reviewRegion=pilot.getByRole('complementary',{name:'Vérifier les sources avant envoi'});
+  await reviewRegion.getByText('Manuel fictif : Optique',{exact:true}).waitFor();
+  await reviewRegion.getByText(title,{exact:true}).waitFor();
+  await confirm.click();
+  await outdated.waitFor({state:'hidden'});
+  assert.equal(modelInputs.length,3);
+  assert.equal(modelInputs[2].sources.length,2);
+  assert.deepEqual(new Set(modelInputs[2].sources.map(item=>item.sourceId)),new Set([stored.id,quiz.sourceId]));
   assert.deepEqual(await snapshot(),before);
   await page.reload();
   await pilot.getByRole('heading',{name:'Aperçu S3 en mode modèle'}).waitFor();
