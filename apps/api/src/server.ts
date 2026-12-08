@@ -7,6 +7,7 @@ import openapiGlue from 'fastify-openapi-glue';
 
 import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
+import { buildLearningEvidence } from './learning-evidence.ts';
 import { makeQualifiedNotions } from './s3-qualified-notions.ts';
 import { makeSourceAttachmentStore, parseAttachmentTarget, type AttachmentTarget } from './source-attachments.ts';
 import { handleDomainRequest } from './domains.ts';
@@ -289,6 +290,16 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown; }
         catch { throw new ApiError(400, 'INVALID_TAG_FIELDS', 'Les informations du tag ne sont pas un JSON valide.'); }
       })) return;
+      const evidenceMatch= /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/([a-f0-9-]{36})\/learning-evidence$/.exec(req.url ?? '');
+      if (req.method === 'GET' && evidenceMatch) {
+        const domainId=evidenceMatch[1]!, courseId=evidenceMatch[2]!, sectionId=evidenceMatch[3]!, notionId=evidenceMatch[4]!;
+        const notion=await notions.get(domainId,courseId,sectionId,notionId);
+        const course=(await courses.list(domainId)).find(item=>item.id===courseId);
+        if(!course)throw new ApiError(404,'COURSE_NOT_FOUND','Ce cours n’existe plus dans ce domaine.');
+        const evidence=await revision.sessions.listPlanningEvidence();
+        sendJson(res,200,buildLearningEvidence({courseId:course.id,notionId:notion.id,targetLevel:course.level},evidence));
+        return;
+      }
       if (await handleNotionRequest(req, res, notions)) return;
       if (await handleCourseStructureRequest(req, res, courseStructure)) return;
       if (await handleS3CoursePlanRequest(req, res)) return;

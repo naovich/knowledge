@@ -44,6 +44,12 @@ async function browserChecks(){
   page.setDefaultTimeout(timeout);
   await page.goto(web+A.url);
   await expect(page.getByRole('heading',{name:'Température'})).toBeVisible();
+  await page.getByText('Activité d’apprentissage',{exact:true}).click();
+  const evidence=page.getByRole('region',{name:'Rappels déclarés'});
+  await expect(evidence.getByText('Maîtrise non évaluée.',{exact:true})).toBeVisible();
+  await expect(evidence.getByText('Débutant',{exact:true})).toBeVisible();
+  await expect(evidence.getByText('Aucun rappel déclaré pour cette notion.',{exact:true})).toBeVisible();
+
   const relation=page.getByRole('region',{name:'Relations directes'});
   await expect(relation.getByText('Aucune relation directe pour cette notion.')).toBeVisible();
   await relation.getByRole('button',{name:'Ajouter un lien'}).click();
