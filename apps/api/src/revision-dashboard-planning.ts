@@ -11,6 +11,7 @@ import {
   type RevisionSuggestion,
 } from './revision-planning.ts';
 import type { RevisionSessionStore } from './revision-sessions.ts';
+import {nextCivilDay,planVersion,revisionPlanId,revisionPlanVersion,validCivilDate,type RevisionPostponements} from './revision-postponements.ts';
 
 type PlanningStores = {
   domains: DomainStore;
@@ -62,23 +63,29 @@ export function makeRevisionDashboardPlanningService(
   stores: PlanningStores,
   sessions: Pick<RevisionSessionStore, 'listPlanningEvidence'>,
   clock: () => Date = () => new Date(),
+  postponements?: RevisionPostponements,
 ) {
-  return async (timeZone: string): Promise<RevisionDashboardPlanning> => {
+  async function build(timeZone:string,focus?:{courseId:string;notionId:string}){
+
     if (!validTimeZone(timeZone))
       throw new ApiError(400, 'INVALID_TIME_ZONE', 'Le fuseau horaire du navigateur n’est pas reconnu.');
     const now = clock();
     const today = civilDate(now, timeZone)!;
     const evidence = await sessions.listPlanningEvidence();
     const courses: RevisionPlanningCourse[] = [];
+    let scopedAction: {baseline:string;nextDueOn:string;version:string}|undefined;
     let includedNotionCount = 0;
     let excludedWithoutValidCreatedAt = 0;
     let linkedValidatedAttemptCount = 0;
 
     for (const domain of await stores.domains.list()) {
       for (const course of await stores.courses.list(domain.id)) {
+        if(focus&&course.id!==focus.courseId)continue;
         const notions: RevisionPlanningNotion[] = [];
+        const latestEvidence=new Map<string,string>();
         for (const section of (await stores.structure.list(domain.id, course.id)).filter(node => node.kind === 'section')) {
           for (const notion of await stores.notions.list(domain.id, course.id, section.id)) {
+            if(focus&&notion.id!==focus.notionId)continue;
             const introducedOn = civilDate(notion.createdAt, timeZone);
             if (!introducedOn || introducedOn > today) { excludedWithoutValidCreatedAt++; continue; }
             const activities = evidence
@@ -86,9 +93,9 @@ export function makeRevisionDashboardPlanningService(
               .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt))
               .flatMap(item => {
                 const occurredOn = civilDate(item.occurredAt, timeZone);
-                return occurredOn && occurredOn >= introducedOn && occurredOn <= today
-                  ? [{ kind: 'validated-attempt' as const, occurredOn, outcome: item.outcome }]
-                  : [];
+                if(!occurredOn||occurredOn<introducedOn||occurredOn>today)return [];
+                latestEvidence.set(notion.id,item.occurredAt+'|'+item.outcome);
+                return [{ kind: 'validated-attempt' as const, occurredOn, outcome: item.outcome }];
               });
             linkedValidatedAttemptCount += activities.length;
             notions.push({ id: notion.id, title: notion.title.trim() || notion.name, introducedOn, activities });
@@ -97,15 +104,35 @@ export function makeRevisionDashboardPlanningService(
         if (!notions.length) continue;
         includedNotionCount += notions.length;
         const plan = generateRevisionPlanning({ notions }, { today, now: now.toISOString() });
+        const suggest=[...plan.dueSuggestions,...plan.upcomingSuggestions];
+        const rows:RevisionSuggestion[]=[];
+        for(const suggestion of suggest){
+          if(!postponements){rows.push(suggestion);continue;}
+          const notionId=suggestion.notion.id;
+          const baseline=planVersion(course.id,notionId,latestEvidence.get(notionId)??'');
+          const saved=await postponements.read(course.id,notionId);
+          const active=saved?.baseline===baseline&&saved.dueOn>suggestion.dueOn?saved:null;
+          const dueOn=active?.dueOn??suggestion.dueOn;
+          const nextDueOn=nextCivilDay(dueOn>today?dueOn:today);
+          const version=planVersion(baseline,active?.revision??'',today,timeZone,dueOn);
+          const action=nextDueOn?{nextDueOn,version}:undefined;
+          if(focus&&action)scopedAction={baseline,...action};
+          const timing=dueOn<=today?'due':'upcoming';
+          const priority=timing==='due'||suggestion.result?.outcome==='missed'||suggestion.result?.outcome==='hesitated'?'high':'normal';
+          rows.push({...suggestion,dueOn,timing,priority,...(action?{postponement:action}:{}),...(active?{
+            reason:{kind:'manual-postponement',label:'Report confirmé par toi. Date initiale : '+suggestion.dueOn+'.'},
+          }:{})});
+        }
+        if(postponements)rows.sort((a,b)=>a.dueOn.localeCompare(b.dueOn));
         courses.push({
           id: course.id, name: course.name, domainName: domain.name,
-          dueSuggestions: plan.dueSuggestions,
-          upcomingSuggestions: plan.upcomingSuggestions,
+          dueSuggestions: rows.filter(row=>row.timing==='due'),
+          upcomingSuggestions: rows.filter(row=>row.timing==='upcoming'),
         });
       }
     }
     courses.sort((left, right) => left.name.localeCompare(right.name, 'fr'));
-    return {
+    const dashboard:RevisionDashboardPlanning={
       referenceDate: today,
       generatedAt: now.toISOString(),
       timeZone,
@@ -122,11 +149,30 @@ export function makeRevisionDashboardPlanningService(
         ],
       },
     };
-  };
+    return {dashboard,scopedAction};
+  }
+  async function planning(timeZone:string){return (await build(timeZone)).dashboard;}
+  return Object.assign(planning,{async postpone(input:unknown){
+    if(!postponements||!input||typeof input!=='object'||Array.isArray(input))
+      throw new ApiError(400,'INVALID_POSTPONEMENT','Confirme le report d’une notion et sa date proposée.');
+    const {courseId,notionId,timeZone,version,nextDueOn}=input as Record<string,unknown>;
+    if(Object.keys(input).length!==5||typeof courseId!=='string'||!revisionPlanId.test(courseId)||
+      typeof notionId!=='string'||!revisionPlanId.test(notionId)||typeof timeZone!=='string'||!validTimeZone(timeZone)||
+      typeof version!=='string'||!revisionPlanVersion.test(version)||!validCivilDate(nextDueOn))
+      throw new ApiError(400,'INVALID_POSTPONEMENT','Confirme le report d’une notion et sa date proposée.');
+    const saved=await postponements.update(courseId,notionId,async()=>{
+      const {scopedAction}=await build(timeZone,{courseId,notionId});
+      if(!scopedAction)throw new ApiError(404,'POSTPONEMENT_NOT_FOUND','Cette notion n’est plus disponible dans le planning de ce cours.');
+      if(scopedAction.version!==version||scopedAction.nextDueOn!==nextDueOn)
+        throw new ApiError(409,'POSTPONEMENT_CHANGED','Le planning a changé. Vérifie la nouvelle date avant de confirmer.');
+      return {baseline:scopedAction.baseline,dueOn:nextDueOn};
+    });
+    return {courseId,notionId,dueOn:saved.dueOn};
+  }});
 }
 
 export function makeRevisionDashboardPlanningHandler(
-  planning: ReturnType<typeof makeRevisionDashboardPlanningService>,
+  planning: (timeZone:string)=>Promise<RevisionDashboardPlanning>,
 ) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     let url: URL;

@@ -109,3 +109,50 @@ test('serves the planning through a passive no-store GET endpoint', async () => 
     (error: unknown) => Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'INVALID_PLANNING_QUERY'),
   );
 });
+
+test('manual postpone changes only the chosen notion, is revision guarded and yields to newer verified evidence',async()=>{
+  const {mkdtemp,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {makeRevisionPostponements}=await import('../src/revision-postponements.ts');
+  const dir=await mkdtemp(join(tmpdir(),'knowledge-postpone-test-'));
+  const timeZone='Europe/Paris';
+  const uid=(value:string)=>value.repeat(8)+'-'+value.repeat(4)+'-'+value.repeat(4)+'-'+value.repeat(4)+'-'+value.repeat(12);
+  const a={...course,id:uid('a')},b={...course,id:uid('b')},n={...notion,id:uid('c')},other={...notion,id:uid('d')};
+  const stores={
+    domains:{list:async()=>[domain]},courses:{list:async()=>[a,b]},structure:{list:async()=>[section]},
+    notions:{list:async(_d:string,courseId:string)=>courseId===a.id?[n]:[other]},
+  } as never;
+  const evidence:Array<{courseId:string;notionId:string;occurredAt:string;outcome:'missed'}>=[];
+  const sessions={listPlanningEvidence:async()=>evidence};
+  const clock=()=>new Date('2026-03-30T00:15:00.000Z');
+  try{
+    const service=makeRevisionDashboardPlanningService(stores,sessions,clock,await makeRevisionPostponements(dir));
+    const find=async (id:string)=>{
+      const row=(await service(timeZone)).courses.find(item=>item.id===id)!;
+      return [...row.dueSuggestions,...row.upcomingSuggestions][0]!;
+    };
+    const before=await find(a.id);
+    assert.equal(before.dueOn,'2026-03-29');
+    assert.equal(before.postponement?.nextDueOn,'2026-03-31');
+    const cmd={courseId:a.id,notionId:n.id,timeZone,...before.postponement!};
+    await assert.rejects(service.postpone({...cmd,nextDueOn:'2026-04-04'}),{code:'POSTPONEMENT_CHANGED'});
+    await assert.rejects(service.postpone({...cmd,courseId:b.id}),{code:'POSTPONEMENT_NOT_FOUND'});
+    const competing=await Promise.allSettled([service.postpone(cmd),service.postpone(cmd)]);
+    assert.equal(competing.filter(x=>x.status==='fulfilled').length,1);
+    assert.equal(competing.filter(x=>x.status==='rejected').length,1);
+    assert.equal((await find(b.id)).dueOn,before.dueOn);
+    const changed=await find(a.id);
+    assert.equal(changed.dueOn,'2026-03-31');
+    assert.equal(changed.reason.kind,'manual-postponement');
+    assert.equal(changed.priority,'normal');
+    assert.equal(changed.result,undefined);
+    assert.equal(changed.postponement?.nextDueOn,'2026-04-01');
+    const reopened=makeRevisionDashboardPlanningService(stores,sessions,clock,await makeRevisionPostponements(dir));
+    assert.equal((await reopened(timeZone)).courses.find(row=>row.id===a.id)?.upcomingSuggestions[0]?.dueOn,'2026-03-31');
+    evidence.push({courseId:a.id,notionId:n.id,occurredAt:'2026-03-29T10:00:00.000Z',outcome:'missed'});
+    const refreshed=await find(a.id);
+    assert.equal(refreshed.reason.kind,'spaced-after-validated-attempt');
+    assert.equal(refreshed.dueOn,'2026-03-30');
+  }finally{await rm(dir,{recursive:true,force:true});}
+});

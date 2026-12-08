@@ -547,3 +547,32 @@ test('Chrome saves one written answer to a local open question and reveals only 
   await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
   await past.getByRole('listitem').filter({hasText:/Question ouverte · Réponse enregistrée/}).waitFor();
 });
+
+test('Chrome proposes a distinct later date and only persists it after confirmation',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
+  await page.goto(origin+'/revision?courseId='+records.optics.course.id);
+  const planning=page.getByRole('region',{name:'Mes révisions'});
+  const row=planning.locator('.planning-suggestions li').filter({has:page.getByRole('heading',{name:'Loi de la réflexion',exact:true})});
+  const initialDate=await row.locator('time').getAttribute('datetime');
+  await row.getByRole('button',{name:'Reporter',exact:true}).click();
+  const proposedDate=await row.locator('p').filter({hasText:'Nouvelle date proposée'}).locator('time').getAttribute('datetime');
+  assert(proposedDate>initialDate);
+  assert.equal(writes.length,0);
+  await row.getByRole('button',{name:'Annuler',exact:true}).click();
+  assert.equal(writes.length,0);
+  await row.getByRole('button',{name:'Reporter',exact:true}).click();
+  await row.getByRole('button',{name:'Confirmer le report',exact:true}).click();
+  await planning.getByRole('status').filter({hasText:'révision reportée au'}).waitFor();
+  await row.getByText(/Report confirmé par toi/).waitFor();
+  assert.equal(await row.locator('time').getAttribute('datetime'),proposedDate);
+  assert.equal(writes.length,1);
+  assert.match(writes[0],/\/api\/revision\/postponements$/);
+  await page.reload();
+  await row.getByText(/Report confirmé par toi/).waitFor();
+  assert.equal(await row.locator('time').getAttribute('datetime'),proposedDate);
+  assert.equal(writes.length,1);
+  assert.equal(await page.locator('.flashcard, .ordered-exercise, .quiz-exercise').count(),0);
+});

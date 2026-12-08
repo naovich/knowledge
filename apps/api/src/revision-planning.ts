@@ -39,6 +39,7 @@ export type RevisionPlanningInput = {
 export type RevisionReason =
   | { kind: 'new-notion'; label: string }
   | { kind: 'reminder-needed'; label: string }
+  | { kind: 'manual-postponement'; label: string }
   | { kind: 'spaced-after-validated-attempt'; label: string };
 
 export type RevisionResult = {
@@ -104,6 +105,7 @@ export type RevisionSuggestion = {
   reason: RevisionReason;
   result?: RevisionResult;
   recallSignal?: RevisionRecallSignal;
+  postponement?: {nextDueOn:string;version:string};
   nextAction: { kind: 'open-review'; label: string };
 };
 

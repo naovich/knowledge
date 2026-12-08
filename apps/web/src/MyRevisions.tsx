@@ -1,9 +1,9 @@
 import type {RevisionSession} from './revision-api';
 import { RevisionRecallSignal } from './RevisionRecallSignal';
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 
 import { RevisionMaintenance } from './RevisionMaintenance';
-import {loadRevisionPlanning,type PlanningCourse,type PlanningSuggestion,type RevisionPlanningDashboard} from './revision-planning-api';
+import {loadRevisionPlanning,postponeRevision,type PlanningCourse,type PlanningSuggestion,type RevisionPlanningDashboard} from './revision-planning-api';
 import {buildExamRevisionPlan,EXAM_PLAN_MIN_NOTIONS,toExamSessionSelection,validateExamDate} from './exam-revision';
 
 const civilDateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' });
@@ -13,25 +13,41 @@ const civilDate = (value: string) => {
 };
 const key = (courseId: string, notionId: string) => `${courseId}:${notionId}`;
 
-function SuggestionList({course,suggestions,selected,selectionCourseId,onToggle}:{
+type PostponeChoice={courseId:string;notionId:string;title:string;timeZone:string;choice:NonNullable<PlanningSuggestion['postponement']>};
+function SuggestionList({course,suggestions,selected,selectionCourseId,onToggle,onPostpone,postponeChoice,postponeBusy,onConfirm,onCancel,canPostpone}:{
   course:PlanningCourse;
   suggestions:PlanningSuggestion[];
   selected:ReadonlySet<string>;
   selectionCourseId:string;
   onToggle:(course:PlanningCourse,suggestion:PlanningSuggestion)=>void;
+  onPostpone:(course:PlanningCourse,suggestion:PlanningSuggestion)=>void;
+  postponeChoice:PostponeChoice|null;
+  postponeBusy:boolean;
+  onConfirm:()=>void;
+  onCancel:()=>void;
+  canPostpone:boolean;
 }) {
   if (!suggestions.length) return <p className="revision-muted">Aucune notion.</p>;
   return <ul className="planning-suggestions">{suggestions.map(suggestion => {
     const selectedNow = selected.has(key(course.id, suggestion.notion.id));
     const anotherCourseSelected=Boolean(selectionCourseId&&selectionCourseId!==course.id);
+    const confirming=postponeChoice?.courseId===course.id&&postponeChoice.notionId===suggestion.notion.id;
     return <li key={suggestion.notion.id}>
       <div><h4>{suggestion.notion.title}</h4>
         <p><time dateTime={suggestion.dueOn}>{civilDate(suggestion.dueOn)}</time> · {suggestion.reason.label}{suggestion.timing==='upcoming'&&suggestion.priority==='high'&&<> · <strong>À revoir en priorité</strong></>}</p>
         {suggestion.result&&<p className="planning-evidence">Dernière autoévaluation reliée : {suggestion.result.outcome==='remembered'?'rappelée':suggestion.result.outcome==='hesitated'?'avec hésitation':'à revoir'}, le {civilDate(suggestion.result.occurredOn)}.</p>}
       </div>
-      <button type="button" className="secondary" aria-pressed={selectedNow} disabled={anotherCourseSelected} onClick={()=>onToggle(course,suggestion)}>
-        {selectedNow?'Retirer':'Sélectionner'}
-      </button>
+      <div className="revision-actions">
+        <button type="button" className="secondary" aria-pressed={selectedNow} disabled={anotherCourseSelected} onClick={()=>onToggle(course,suggestion)}>
+          {selectedNow?'Retirer':'Sélectionner'}
+        </button>
+        {suggestion.postponement&&!confirming&&<button type="button" className="secondary" disabled={!canPostpone||postponeBusy} onClick={()=>onPostpone(course,suggestion)}>Reporter</button>}
+        {confirming&&<div aria-label={'Confirmer le report : '+suggestion.notion.title}>
+          <p>Nouvelle date proposée : <time dateTime={postponeChoice.choice.nextDueOn}>{civilDate(postponeChoice.choice.nextDueOn)}</time>.</p>
+          <button type="button" className="secondary" disabled={!canPostpone||postponeBusy} onClick={onConfirm}>Confirmer le report</button>{' '}
+          <button type="button" className="secondary" disabled={postponeBusy} onClick={onCancel}>Annuler</button>
+        </div>}
+      </div>
     </li>;
   })}</ul>;
 }
@@ -44,6 +60,11 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
   const [refreshing,setRefreshing]=useState(true);
   const [planning,setPlanning]=useState<RevisionPlanningDashboard|null>(null);
   const [selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
+  const [postponeChoice,setPostponeChoice]=useState<PostponeChoice|null>(null);
+  const [postponeMessage,setPostponeMessage]=useState<{ok:boolean;text:string}|null>(null);
+  const [postponeBusy,setPostponeBusy]=useState(false);
+  const postRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>postRequest.current?.abort(),[]);
   const [recap,setRecap]=useState(false);
   const [error,setError]=useState('');
   const [reload,setReload]=useState(0);
@@ -85,6 +106,27 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
     if(!selectionCourse||!selection.length)return;
     if(onUseSelection({courseId:selectionCourse.id,notionIds:selection.map(item=>item.suggestion.notion.id)}))setRecap(false);
   }
+  function confirmPostponement(){
+    if(!postponeChoice||refreshing||error||postRequest.current)return;
+    const selection=postponeChoice,controller=new AbortController();
+    postRequest.current=controller;setPostponeBusy(true);setPostponeMessage(null);
+    void postponeRevision(selection.courseId,selection.notionId,selection.choice,selection.timeZone,controller.signal)
+      .then(saved=>{if(!controller.signal.aborted)setPostponeMessage({ok:true,text:selection.title+' : révision reportée au '+civilDate(saved.dueOn)+'.'});})
+      .catch(cause=>{if(!controller.signal.aborted)setPostponeMessage({ok:false,text:cause instanceof Error?cause.message:'Report non vérifié. Relis le planning.'});})
+      .finally(()=>{
+        if(controller.signal.aborted)return;
+        postRequest.current=null;setPostponeBusy(false);setPostponeChoice(null);setRefreshing(true);setReload(value=>value+1);
+      });
+  }
+  const postponementProps={
+    postponeChoice,postponeBusy,canPostpone:!refreshing&&!error,
+    onPostpone:(course:PlanningCourse,suggestion:PlanningSuggestion)=>{
+      if(!planning||refreshing||error||!suggestion.postponement)return;
+      setPostponeMessage(null);setPostponeChoice({courseId:course.id,notionId:suggestion.notion.id,title:suggestion.notion.title,
+        timeZone:planning.timeZone,choice:suggestion.postponement});
+    },
+    onConfirm:confirmPostponement,onCancel:()=>setPostponeChoice(null),
+  };
   function clearSelection(){setSelected(new Set());setRecap(false);}
   function useExamPlan(){
     if(!examPlanResult?.ok)return;
@@ -106,7 +148,8 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
         </li>)}</ul>:<p>Aucune prochaine date fondée sur une autoévaluation n’est disponible pour ces notions.</p>}
       <p>Pour préparer une autre séance, sélectionne les notions dans le planning ci-dessous. Rien ne démarre automatiquement.</p>
     </section>}
-    <button type="button" className="secondary" disabled={refreshing} onClick={()=>setReload(value=>value+1)}>Recalculer le planning</button>
+    <button type="button" className="secondary" disabled={refreshing||postponeBusy} onClick={()=>{setPostponeChoice(null);setRefreshing(true);setReload(value=>value+1);}}>Recalculer le planning</button>
+    {postponeMessage&&<p className="notice" role={postponeMessage.ok?'status':'alert'}>{postponeMessage.text}</p>}
     <p>Consulte les notions dues ou à venir. Rien ne démarre tant que tu parcours ou sélectionnes ce planning.</p>
     {selectionCourse&&<p className="notice" role="status">Sélection en cours pour {selectionCourse.name}. Efface-la pour choisir des notions d’un autre cours.</p>}
     {!planning&&!error&&<p className="notice" role="status"><span className="spinner" aria-hidden="true"/>Chargement du planning…</p>}
@@ -172,9 +215,9 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
       <header><h3>{course.name}</h3><p>{course.domainName}</p></header>
       <div className="planning-columns">
         <section aria-labelledby={`due-${course.id}`}><h4 id={`due-${course.id}`}>À réviser maintenant <span className="count">{course.dueSuggestions.length}</span></h4>
-          <SuggestionList course={course} suggestions={course.dueSuggestions} selected={selected} selectionCourseId={selectionCourse?.id??''} onToggle={toggle}/></section>
+          <SuggestionList course={course} suggestions={course.dueSuggestions} selected={selected} selectionCourseId={selectionCourse?.id??''} onToggle={toggle} {...postponementProps}/></section>
         <section aria-labelledby={`upcoming-${course.id}`}><h4 id={`upcoming-${course.id}`}>À venir <span className="count">{course.upcomingSuggestions.length}</span></h4>
-          <SuggestionList course={course} suggestions={course.upcomingSuggestions} selected={selected} selectionCourseId={selectionCourse?.id??''} onToggle={toggle}/></section>
+          <SuggestionList course={course} suggestions={course.upcomingSuggestions} selected={selected} selectionCourseId={selectionCourse?.id??''} onToggle={toggle} {...postponementProps}/></section>
       </div>
     </article>)}
     {planning&&<div className="planning-footer">

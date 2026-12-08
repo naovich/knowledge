@@ -11,7 +11,7 @@ export type RevisionRecallSignal = {
 };
 
 export type PlanningReason = {
-  kind: 'new-notion' | 'reminder-needed' | 'spaced-after-validated-attempt';
+  kind: 'new-notion' | 'reminder-needed' | 'spaced-after-validated-attempt' | 'manual-postponement';
   label: string;
 };
 
@@ -28,6 +28,7 @@ export type PlanningSuggestion = {
     outcome: 'remembered' | 'hesitated' | 'missed';
   };
   recallSignal?: RevisionRecallSignal;
+  postponement?: {nextDueOn:string;version:string};
   nextAction: { kind: 'open-review'; label: string };
 };
 
@@ -71,4 +72,15 @@ export async function loadRevisionPlanning(signal: AbortSignal): Promise<Revisio
     throw new Error(typeof apiError?.message === 'string' ? apiError.message : 'Le planning de révision est indisponible.');
   }
   return payload as RevisionPlanningDashboard;
+}
+
+export async function postponeRevision(courseId:string,notionId:string,choice:NonNullable<PlanningSuggestion['postponement']>,timeZone:string,signal:AbortSignal){
+  const response=await fetch('/api/revision/postponements',{method:'POST',signal,credentials:'same-origin',
+    headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({courseId,notionId,timeZone,...choice})});
+  const result=await response.json().catch(()=>null);
+  if(!response.ok)throw new Error(typeof result?.error?.message==='string'?result.error.message:'Impossible de confirmer le report. Vérifie le planning.');
+  const saved=result?.postponement;
+  if(saved?.courseId!==courseId||saved?.notionId!==notionId||saved?.dueOn!==choice.nextDueOn)
+    throw new Error('Impossible de vérifier le report. Relis le planning.');
+  return saved as {courseId:string;notionId:string;dueOn:string};
 }

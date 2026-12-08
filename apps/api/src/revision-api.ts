@@ -1,3 +1,4 @@
+import {makeRevisionPostponements} from './revision-postponements.ts';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -316,8 +317,15 @@ export async function makeRevisionApi(
 ) {
   const material = makeRevisionMaterialService(stores);
   const sessions = await makeRevisionSessionStore(dataDir, material);
-  const planning = makeRevisionDashboardPlanningService(stores, sessions);
-  return { material, sessions, planning, handle: makeRevisionRequestHandler(material, sessions, makeRevisionDashboardPlanningHandler(planning)) };
+  const postponements=await makeRevisionPostponements(dataDir);
+  const planning = makeRevisionDashboardPlanningService(stores, sessions, undefined, postponements);
+  const readPlanning=makeRevisionDashboardPlanningHandler(planning);
+  const handlePlanning=async(req:IncomingMessage,res:ServerResponse)=>{
+    if(req.method!=='POST'||req.url!=='/api/revision/postponements')return readPlanning(req,res);
+    reply(res,200,{postponement:await planning.postpone(await json(req))});
+    return true;
+  };
+  return { material, sessions, planning, handle: makeRevisionRequestHandler(material, sessions, handlePlanning) };
 }
 
 export function makeRevisionRequestHandler(
