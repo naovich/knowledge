@@ -5,12 +5,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
+import type { S3CourseAdoptionCandidate } from './s3-course-adoption-plan.ts';
 
 export type StructureKind = 'module' | 'chapter' | 'section';
 export type StructureOriginRef = { sourceId: string; sourceName: string; blockId: string; preparedVersion?: string; page?: number };
 export type TrustedStructureOriginRef = Required<Pick<StructureOriginRef, 'sourceId' | 'sourceName' | 'blockId' | 'preparedVersion'>> &
   Pick<StructureOriginRef, 'page'>;
-export type StructureOrigin = {
+export type DraftStructureOrigin = {
   kind: 'course-plan-draft';
   draftId: string;
   proposalKind: 'deterministic-preview';
@@ -18,6 +19,18 @@ export type StructureOrigin = {
   basis: 's2-mock' | 'deterministic' | 's1-outline' | 's1-block';
   refs: StructureOriginRef[];
 };
+export type S3StructureOrigin = {
+  kind: 's3-learning-plan';
+  proposalKind: 's3-mock-preview';
+  executionMode: 'mock';
+  disclosure: 'S3 mock — pas une IA';
+  targetLevel: 'beginner' | 'intermediate' | 'advanced' | 'expert';
+  planModuleId: string;
+  planBlockId?: string;
+  provenanceKind: 'module' | 'source' | 'generated';
+  refs: TrustedStructureOriginRef[];
+};
+export type StructureOrigin = DraftStructureOrigin | S3StructureOrigin;
 export type StructureNode = {
   id: string;
   parentId: string;
@@ -30,7 +43,13 @@ export type StructureNode = {
   origin?: StructureOrigin;
 };
 type AppliedDraft = { requestHash: string; draftTitle: string; structureRevision: number; nodeIds: string[] };
-type StructureSnapshot = { structureRevision: number; nodes: StructureNode[]; appliedDrafts: Record<string, AppliedDraft> };
+type AppliedS3Candidate = { payloadHash: string; title: string; courseRevision: number; structureRevision: number; nodeIds: string[] };
+type StructureSnapshot = {
+  structureRevision: number;
+  nodes: StructureNode[];
+  appliedDrafts: Record<string, AppliedDraft>;
+  appliedS3Candidates: Record<string, AppliedS3Candidate>;
+};
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const uuid = (value: unknown): value is string => typeof value === 'string' && idPattern.test(value);
@@ -48,6 +67,8 @@ const staleStructure = () => new ApiError(409, 'STALE_STRUCTURE_REVISION', 'La s
 const duplicateApplication = () => new ApiError(409, 'DRAFT_APPLICATION_MISMATCH', 'Cet identifiant de brouillon a déjà servi pour une autre intégration.');
 const unavailableReference = () => new ApiError(409, 'DRAFT_SOURCE_UNAVAILABLE', 'Une source préparée du brouillon n’est plus disponible. Regénère le brouillon avant de l’intégrer.');
 const mismatchedReference = () => new ApiError(409, 'DRAFT_SOURCE_MISMATCH', 'Un bloc du brouillon ne correspond plus à sa source préparée. Regénère le brouillon avant de l’intégrer.');
+const staleS3Course = () => new ApiError(409, 'STALE_S3_COURSE_REVISION', 'Le cours a changé depuis la préparation de la proposition S3. Regénère-la avant de l’appliquer.');
+const staleS3Source = () => new ApiError(409, 'STALE_S3_SOURCE', 'Une source attestant la proposition S3 a changé ou n’est plus disponible. Regénère la proposition avant de l’appliquer.');
 const required = () => new ApiError(400, 'STRUCTURE_NAME_REQUIRED', 'Renseigne un nom pour cet élément.');
 const tooLarge = () => new ApiError(413, 'STRUCTURE_BODY_TOO_LARGE', 'Les informations de structure dépassent la taille maximale.');
 const limit = 64 * 1024;
@@ -57,6 +78,11 @@ const moduleBases = new Set(['s2-mock', 'deterministic']);
 const itemBases = new Set(['s2-mock', 's1-outline', 's1-block']);
 const originBases = new Set([...moduleBases, ...itemBases]);
 const enumString = (value: unknown, values: ReadonlySet<string>): value is string => typeof value === 'string' && values.has(value);
+const version = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const exact = (value: Record<string, unknown>, keys: readonly string[]) =>
+  Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+const identifier = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\u0000-\u001f\u007f]/u.test(value);
 
 function text(value: unknown, key: 'name' | 'description' | 'goal') {
   if (typeof value !== 'string') throw invalid('Le nom, la description et l’objectif doivent être du texte.');
@@ -149,16 +175,170 @@ function readApplication(input: unknown) {
         throw invalid('Une partie du brouillon est invalide.');
       const refs = readRefs(item.refs);
       if (!refs.length) throw invalid('Chaque partie doit conserver au moins une référence source vérifiée.');
-      return { title: text(item.title, 'name'), description: text(item.description, 'description'), basis: item.basis as StructureOrigin['basis'], refs };
+      return { title: text(item.title, 'name'), description: text(item.description, 'description'), basis: item.basis as DraftStructureOrigin['basis'], refs };
     });
     return { title: text(module.title, 'name'), description: text(module.description, 'description'),
-      basis: module.basis as StructureOrigin['basis'], refs: readRefs(module.refs), items };
+      basis: module.basis as DraftStructureOrigin['basis'], refs: readRefs(module.refs), items };
   });
   if (itemCount > 256) throw invalid('Le brouillon contient trop de parties pour une intégration unique.');
   const normalized = { applicationId: input.applicationId, expectedStructureRevision: input.expectedStructureRevision,
     draft: { schemaVersion: 1, courseId: draft.courseId, draftId: draft.draftId, title, targetLevel: draft.targetLevel,
       sourceIds: [...sourceIds], modules, createdAt: draft.createdAt, updatedAt: draft.updatedAt, proposalKind: draft.proposalKind } };
   return { ...normalized, requestHash: createHash('sha256').update(JSON.stringify(normalized)).digest('hex') };
+}
+
+function readS3Candidate(input: unknown): { candidate: S3CourseAdoptionCandidate; payloadHash: string } {
+  const topKeys = ['schemaVersion', 'candidateKind', 'automatic', 'requiresExplicitApplication', 'preview', 'course', 'title',
+    'corpusSourceIds', 'sourceVersions', 'citedSourceIds', 'modules', 'notions', 'tags', 'links', 'notices'];
+  if (!record(input) || !exact(input, topKeys) || input.schemaVersion !== 1 || input.candidateKind !== 's3-course-adoption' ||
+    input.automatic !== false || input.requiresExplicitApplication !== true || !record(input.preview) ||
+    !exact(input.preview, ['proposalKind', 'executionMode', 'disclosure']) || input.preview.proposalKind !== 's3-mock-preview' ||
+    input.preview.executionMode !== 'mock' || input.preview.disclosure !== 'S3 mock — pas une IA' || !record(input.course) ||
+    !exact(input.course, ['id', 'expectedRevision', 'expectedStructureRevision', 'currentLevel', 'targetLevel', 'levelAction']) ||
+    !uuid(input.course.id) || !Number.isSafeInteger(input.course.expectedRevision) || Number(input.course.expectedRevision) < 1 ||
+    !Number.isSafeInteger(input.course.expectedStructureRevision) || Number(input.course.expectedStructureRevision) < 0 ||
+    !enumString(input.course.currentLevel, targetLevels) || !enumString(input.course.targetLevel, targetLevels) || input.course.levelAction !== 'preserve' ||
+    !Array.isArray(input.notions) || input.notions.length !== 0 || !Array.isArray(input.tags) || input.tags.length !== 0 ||
+    !Array.isArray(input.links) || input.links.length !== 0)
+    throw invalid('La proposition S3 ne correspond pas au contrat d’adoption version 1.');
+
+  const title = text(input.title, 'name');
+  if (!Array.isArray(input.corpusSourceIds) || input.corpusSourceIds.length < 1 || input.corpusSourceIds.length > 64 ||
+    !input.corpusSourceIds.every(uuid) || new Set(input.corpusSourceIds).size !== input.corpusSourceIds.length)
+    throw invalid('Le corpus de la proposition S3 est invalide.');
+  const corpusSourceIds = [...input.corpusSourceIds] as string[];
+  const corpus = new Set(corpusSourceIds);
+  if (!Array.isArray(input.sourceVersions) || input.sourceVersions.length > 64) throw invalid('Les versions de sources S3 sont invalides.');
+  const sourceVersions = input.sourceVersions.map(entry => {
+    if (!record(entry) || !exact(entry, ['sourceId', 'preparedVersion']) || !uuid(entry.sourceId) || !corpus.has(entry.sourceId) || !version(entry.preparedVersion))
+      throw invalid('Une version de source S3 est invalide.');
+    return { sourceId: entry.sourceId, preparedVersion: entry.preparedVersion };
+  });
+  if (new Set(sourceVersions.map(entry => entry.sourceId)).size !== sourceVersions.length)
+    throw invalid('Les versions de sources S3 doivent être distinctes.');
+  const versions = new Map(sourceVersions.map(entry => [entry.sourceId, entry.preparedVersion]));
+  if (!Array.isArray(input.citedSourceIds) || input.citedSourceIds.length > 64 || !input.citedSourceIds.every(uuid) ||
+    new Set(input.citedSourceIds).size !== input.citedSourceIds.length || input.citedSourceIds.some(sourceId => !versions.has(sourceId)))
+    throw invalid('Les sources citées par la proposition S3 sont invalides.');
+  const citedSourceIds = [...input.citedSourceIds] as string[];
+  // Property narrowing on `input.course` does not survive into the closures below: capture the validated values once.
+  const course = {
+    id: input.course.id, expectedRevision: Number(input.course.expectedRevision),
+    expectedStructureRevision: Number(input.course.expectedStructureRevision),
+    currentLevel: input.course.currentLevel as S3StructureOrigin['targetLevel'],
+    targetLevel: input.course.targetLevel as S3StructureOrigin['targetLevel'],
+  };
+
+  const baseOrigin = (value: unknown) => {
+    if (!record(value) || value.kind !== 's3-learning-plan' || value.proposalKind !== 's3-mock-preview' || value.executionMode !== 'mock' ||
+      value.disclosure !== 'S3 mock — pas une IA' || value.targetLevel !== course.targetLevel || !identifier(value.planModuleId))
+      throw invalid('Une origine S3 est invalide.');
+    return { kind: 's3-learning-plan' as const, proposalKind: 's3-mock-preview' as const, executionMode: 'mock' as const,
+      disclosure: 'S3 mock — pas une IA' as const, targetLevel: course.targetLevel, planModuleId: value.planModuleId };
+  };
+  const readRefs = (value: unknown): TrustedStructureOriginRef[] => {
+    if (!Array.isArray(value) || value.length < 1 || value.length > 64) throw invalid('Une attestation S3 est invalide.');
+    const seen = new Set<string>();
+    return value.map(raw => {
+      if (!record(raw) || !exact(raw, raw.page === undefined
+        ? ['sourceId', 'sourceName', 'blockId', 'preparedVersion']
+        : ['sourceId', 'sourceName', 'blockId', 'preparedVersion', 'page']) || !uuid(raw.sourceId) || !versions.has(raw.sourceId) ||
+        typeof raw.sourceName !== 'string' || !raw.sourceName.trim() || raw.sourceName.length > 180 ||
+        typeof raw.blockId !== 'string' || !/^b\d{4,}$/u.test(raw.blockId) || raw.blockId.length > 160 ||
+        !version(raw.preparedVersion) || raw.preparedVersion !== versions.get(raw.sourceId) ||
+        (raw.page !== undefined && (!Number.isSafeInteger(raw.page) || Number(raw.page) < 1)))
+        throw invalid('Une référence d’attestation S3 est invalide.');
+      const key = raw.sourceId + '\u0000' + raw.blockId;
+      if (seen.has(key)) throw invalid('Une attestation S3 ne peut pas répéter une référence.');
+      seen.add(key);
+      return { sourceId: raw.sourceId, sourceName: raw.sourceName.normalize('NFC').trim(), blockId: raw.blockId,
+        preparedVersion: raw.preparedVersion, ...(raw.page === undefined ? {} : { page: Number(raw.page) }) };
+    });
+  };
+
+  if (!Array.isArray(input.modules) || input.modules.length < 1 || input.modules.length > 32)
+    throw invalid('La proposition S3 doit contenir de un à trente-deux modules.');
+  const moduleIds = new Set<string>();
+  const blockIds = new Set<string>();
+  const referencedSources = new Set<string>();
+  let children = 0;
+  const modules = input.modules.map(rawModule => {
+    if (!record(rawModule) || !exact(rawModule, ['kind', 'name', 'description', 'goal', 'chapters', 'origin']) || rawModule.kind !== 'module' ||
+      rawModule.description !== '' || rawModule.goal !== '' || !Array.isArray(rawModule.chapters) || rawModule.chapters.length < 1 || !record(rawModule.origin) ||
+      !exact(rawModule.origin, ['kind', 'proposalKind', 'executionMode', 'disclosure', 'targetLevel', 'planModuleId']))
+      throw invalid('Un module S3 est invalide.');
+    const origin = baseOrigin(rawModule.origin);
+    if (moduleIds.has(origin.planModuleId)) throw invalid('Les identifiants de modules S3 doivent être distincts.');
+    moduleIds.add(origin.planModuleId);
+    const chapters = rawModule.chapters.map(rawChapter => {
+      if (++children > 256) throw invalid('La proposition S3 dépasse les limites du stockage.');
+      if (!record(rawChapter) || !exact(rawChapter, ['kind', 'name', 'description', 'goal', 'sections', 'origin']) || rawChapter.kind !== 'chapter' ||
+        rawChapter.goal !== '' || !Array.isArray(rawChapter.sections) || !record(rawChapter.origin) ||
+        !exact(rawChapter.origin, ['kind', 'proposalKind', 'executionMode', 'disclosure', 'targetLevel', 'planModuleId', 'planBlockId', 'provenance']) ||
+        rawChapter.origin.planModuleId !== origin.planModuleId || !identifier(rawChapter.origin.planBlockId) || !record(rawChapter.origin.provenance))
+        throw invalid('Un chapitre S3 est invalide.');
+      const chapterOrigin = baseOrigin(rawChapter.origin);
+      const planBlockId = rawChapter.origin.planBlockId;
+      if (blockIds.has(planBlockId)) throw invalid('Les identifiants de chapitres S3 doivent être distincts.');
+      blockIds.add(planBlockId);
+      let provenance: { kind: 'source'; refs: TrustedStructureOriginRef[] } | { kind: 'generated'; disclosure: 'generated_without_source'; refs: [] };
+      if (rawChapter.origin.provenance.kind === 'source') {
+        if (!exact(rawChapter.origin.provenance, ['kind', 'refs'])) throw invalid('Une provenance de chapitre S3 est invalide.');
+        const refs = readRefs(rawChapter.origin.provenance.refs);
+        refs.forEach(ref => referencedSources.add(ref.sourceId));
+        provenance = { kind: 'source', refs };
+      } else {
+        if (!exact(rawChapter.origin.provenance, ['kind', 'disclosure', 'refs']) || rawChapter.origin.provenance.kind !== 'generated' ||
+          rawChapter.origin.provenance.disclosure !== 'generated_without_source' || !Array.isArray(rawChapter.origin.provenance.refs) ||
+          rawChapter.origin.provenance.refs.length !== 0)
+          throw invalid('Une provenance générée S3 est invalide.');
+        provenance = { kind: 'generated', disclosure: 'generated_without_source', refs: [] };
+      }
+      const sections = rawChapter.sections.map(rawSection => {
+        if (++children > 256) throw invalid('La proposition S3 dépasse les limites du stockage.');
+        if (!record(rawSection) || !exact(rawSection, ['kind', 'name', 'description', 'origin']) || rawSection.kind !== 'section' ||
+          rawSection.description !== '' || !record(rawSection.origin) ||
+          !exact(rawSection.origin, ['kind', 'proposalKind', 'executionMode', 'disclosure', 'targetLevel', 'planModuleId', 'planBlockId', 'provenance']) ||
+          rawSection.origin.planModuleId !== origin.planModuleId || rawSection.origin.planBlockId !== planBlockId || !record(rawSection.origin.provenance) ||
+          !exact(rawSection.origin.provenance, ['kind', 'refs']) || rawSection.origin.provenance.kind !== 'source')
+          throw invalid('Une section S3 non attestée est refusée.');
+        baseOrigin(rawSection.origin);
+        const refs = readRefs(rawSection.origin.provenance.refs);
+        if (refs.length !== 1 || provenance.kind !== 'source' ||
+          !provenance.refs.some(ref => ref.sourceId === refs[0]!.sourceId && ref.blockId === refs[0]!.blockId))
+          throw invalid('Une section S3 doit être attestée par une référence précise de son chapitre.');
+        referencedSources.add(refs[0]!.sourceId);
+        return { kind: 'section' as const, name: text(rawSection.name, 'name'), description: '' as const,
+          origin: { ...baseOrigin(rawSection.origin), planBlockId, provenance: { kind: 'source' as const, refs } } };
+      });
+      return { kind: 'chapter' as const, name: text(rawChapter.name, 'name'), description: text(rawChapter.description, 'description'), goal: '' as const,
+        sections, origin: { ...chapterOrigin, planBlockId, provenance } };
+    });
+    return { kind: 'module' as const, name: text(rawModule.name, 'name'), description: '' as const, goal: '' as const, chapters, origin };
+  });
+  if (children > 256 || referencedSources.size !== citedSourceIds.length || citedSourceIds.some(sourceId => !referencedSources.has(sourceId)))
+    throw invalid('La proposition S3 dépasse les limites du stockage ou ses sources citées ne correspondent pas aux attestations.');
+
+  const noticeCodes = new Set(['COURSE_LEVEL_PRESERVED', 'SECTIONS_PARTIAL', 'NO_NOTIONS_PROPOSED', 'NO_TAGS_PROPOSED', 'NO_LINKS_PROPOSED',
+    'S3_WARNING', 'S3_UNUSABLE_SOURCE']);
+  if (!Array.isArray(input.notices) || input.notices.length > 64) throw invalid('Les avis de la proposition S3 sont invalides.');
+  const notices = input.notices.map(raw => {
+    if (!record(raw) || typeof raw.code !== 'string' || !noticeCodes.has(raw.code) || typeof raw.message !== 'string' || !raw.message.trim() || raw.message.length > 4_000 ||
+      Object.keys(raw).some(key => !['code', 'message', 'sourceId', 's3Code'].includes(key)) ||
+      (raw.sourceId !== undefined && (!uuid(raw.sourceId) || !corpus.has(raw.sourceId))) ||
+      (raw.s3Code !== undefined && (typeof raw.s3Code !== 'string' || !raw.s3Code || raw.s3Code.length > 160)))
+      throw invalid('Un avis de la proposition S3 est invalide.');
+    return { code: raw.code, message: raw.message.normalize('NFC').trim(),
+      ...(raw.sourceId === undefined ? {} : { sourceId: raw.sourceId }), ...(raw.s3Code === undefined ? {} : { s3Code: raw.s3Code }) };
+  });
+  const candidate = {
+    schemaVersion: 1 as const, candidateKind: 's3-course-adoption' as const, automatic: false as const, requiresExplicitApplication: true as const,
+    preview: { proposalKind: 's3-mock-preview' as const, executionMode: 'mock' as const, disclosure: 'S3 mock — pas une IA' as const },
+    course: { ...course, levelAction: 'preserve' as const },
+    title, corpusSourceIds, sourceVersions, citedSourceIds, modules, notions: [] as [], tags: [] as [], links: [] as [], notices,
+  } as S3CourseAdoptionCandidate;
+  const payloadHash = createHash('sha256').update(JSON.stringify({ courseId: candidate.course.id, candidate })).digest('hex');
+  return { candidate, payloadHash };
 }
 
 function typeForParent(courseId: string, parentId: string, nodes: StructureNode[]): StructureKind | undefined {
@@ -173,20 +353,42 @@ function decodeNode(node: unknown): node is Omit<StructureNode, 'revision'> & { 
     typeof node.goal === 'string' && (node.kind !== 'section' || node.goal === '') &&
     Number.isSafeInteger(node.position) && Number(node.position) >= 0 &&
     (node.revision === undefined || (Number.isSafeInteger(node.revision) && Number(node.revision) >= 1)) &&
-    (node.origin === undefined || decodeOrigin(node.origin));
+    (node.origin === undefined || (decodeOrigin(node.origin) && originMatchesKind({ kind: node.kind, origin: node.origin })));
 }
 
 function decodeOrigin(value: unknown): value is StructureOrigin {
-  return record(value) && value.kind === 'course-plan-draft' && uuid(value.draftId) && value.proposalKind === 'deterministic-preview' &&
-    enumString(value.targetLevel, targetLevels) && enumString(value.basis, originBases) && Array.isArray(value.refs) && value.refs.every(ref =>
-      record(ref) && uuid(ref.sourceId) && typeof ref.sourceName === 'string' && typeof ref.blockId === 'string' &&
-      (ref.preparedVersion === undefined || (typeof ref.preparedVersion === 'string' && /^[a-f0-9]{64}$/.test(ref.preparedVersion))) &&
-      (ref.page === undefined || (Number.isSafeInteger(ref.page) && Number(ref.page) > 0)));
+  if (!record(value) || !enumString(value.targetLevel, targetLevels) || !Array.isArray(value.refs)) return false;
+  const refs = value.refs.every(ref => record(ref) && uuid(ref.sourceId) && typeof ref.sourceName === 'string' && typeof ref.blockId === 'string' &&
+    (ref.preparedVersion === undefined || version(ref.preparedVersion)) &&
+    (ref.page === undefined || (Number.isSafeInteger(ref.page) && Number(ref.page) > 0)));
+  if (!refs) return false;
+  if (value.kind === 'course-plan-draft')
+    return uuid(value.draftId) && value.proposalKind === 'deterministic-preview' && enumString(value.basis, originBases);
+  if (value.kind !== 's3-learning-plan' || value.proposalKind !== 's3-mock-preview' || value.executionMode !== 'mock' ||
+    value.disclosure !== 'S3 mock — pas une IA' || !identifier(value.planModuleId) ||
+    !value.refs.every(ref => record(ref) && version(ref.preparedVersion))) return false;
+  // Modules carry no block or evidence; generated chapters disclose the absence of evidence; attested nodes keep at least one ref.
+  if (value.provenanceKind === 'module') return value.planBlockId === undefined && value.refs.length === 0;
+  if (value.provenanceKind === 'generated') return identifier(value.planBlockId) && value.refs.length === 0;
+  return value.provenanceKind === 'source' && identifier(value.planBlockId) && value.refs.length > 0;
+}
+
+function originMatchesKind(node: { kind: StructureKind; origin?: StructureOrigin }) {
+  if (node.origin?.kind !== 's3-learning-plan') return true;
+  const provenance = node.origin.provenanceKind;
+  return node.kind === 'module' ? provenance === 'module' : node.kind === 'chapter' ? provenance !== 'module' : provenance === 'source';
 }
 
 function decodeAppliedDraft(value: unknown): value is AppliedDraft {
   return record(value) && typeof value.requestHash === 'string' && /^[a-f0-9]{64}$/.test(value.requestHash) &&
     typeof value.draftTitle === 'string' && Number.isSafeInteger(value.structureRevision) && Number(value.structureRevision) >= 1 &&
+    Array.isArray(value.nodeIds) && value.nodeIds.every(uuid);
+}
+
+function decodeAppliedS3Candidate(value: unknown): value is AppliedS3Candidate {
+  return record(value) && version(value.payloadHash) && typeof value.title === 'string' &&
+    Number.isSafeInteger(value.courseRevision) && Number(value.courseRevision) >= 1 &&
+    Number.isSafeInteger(value.structureRevision) && Number(value.structureRevision) >= 1 &&
     Array.isArray(value.nodeIds) && value.nodeIds.every(uuid);
 }
 
@@ -244,19 +446,25 @@ export async function makeCourseStructureStore(
         if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
           throw new Error('Le fichier de structure Knowledge doit être privé.');
         const value: unknown = JSON.parse(await file.readFile('utf8'));
-        if (!record(value) || ![1, 2].includes(Number(value.schemaVersion)) || !Array.isArray(value.nodes) || !value.nodes.every(decodeNode))
+        if (!record(value) || ![1, 2, 3].includes(Number(value.schemaVersion)) || !Array.isArray(value.nodes) || !value.nodes.every(decodeNode))
           throw new Error('Le fichier de structure Knowledge est invalide.');
         const nodes = flatten(value.nodes.map(node => ({ ...node, revision: node.revision ?? 1 })), courseId);
-        if (value.schemaVersion === 1) return { structureRevision: 0, nodes, appliedDrafts: {} };
+        if (value.schemaVersion === 1) return { structureRevision: 0, nodes, appliedDrafts: {}, appliedS3Candidates: {} };
         if (!Number.isSafeInteger(value.structureRevision) || Number(value.structureRevision) < 0 || !record(value.appliedDrafts) ||
           Object.entries(value.appliedDrafts).some(([key, application]) => !uuid(key) || !decodeAppliedDraft(application)))
           throw new Error('Le fichier de structure Knowledge est invalide.');
-        return { structureRevision: Number(value.structureRevision), nodes, appliedDrafts: value.appliedDrafts as Record<string, AppliedDraft> };
+        if (value.schemaVersion === 2) return { structureRevision: Number(value.structureRevision), nodes,
+          appliedDrafts: value.appliedDrafts as Record<string, AppliedDraft>, appliedS3Candidates: {} };
+        if (!record(value.appliedS3Candidates) || Object.entries(value.appliedS3Candidates)
+          .some(([key, application]) => !version(key) || !decodeAppliedS3Candidate(application) || key !== application.payloadHash))
+          throw new Error('Le fichier de structure Knowledge est invalide.');
+        return { structureRevision: Number(value.structureRevision), nodes, appliedDrafts: value.appliedDrafts as Record<string, AppliedDraft>,
+          appliedS3Candidates: value.appliedS3Candidates as Record<string, AppliedS3Candidate> };
       } finally {
         await file.close();
       }
     } catch (error) {
-      if (record(error) && error.code === 'ENOENT') return { structureRevision: 0, nodes: [], appliedDrafts: {} };
+      if (record(error) && error.code === 'ENOENT') return { structureRevision: 0, nodes: [], appliedDrafts: {}, appliedS3Candidates: {} };
       throw error;
     }
   }
@@ -266,7 +474,10 @@ export async function makeCourseStructureStore(
     try {
       const file = await open(temp, 'wx', 0o600);
       try {
-        await file.writeFile(JSON.stringify({ schemaVersion: 2, ...state }));
+        // Keep files without S3 data readable by the previous (schema 2) reader; S3 adoptions require schema 3.
+        const { appliedS3Candidates, ...legacy } = state;
+        const s3 = Object.keys(appliedS3Candidates).length > 0 || state.nodes.some(node => node.origin?.kind === 's3-learning-plan');
+        await file.writeFile(JSON.stringify(s3 ? { schemaVersion: 3, ...state } : { schemaVersion: 2, ...legacy }));
         await file.sync();
       } finally {
         await file.close();
@@ -350,6 +561,93 @@ export async function makeCourseStructureStore(
         const changed = order.some((id, position) => expectedOrder[position] !== id);
         if (changed) for (const sibling of siblings) sibling.position = positions.get(sibling.id)!;
         return { value: flatten(nodes, courseId), changed };
+      });
+    },
+    /** Explicit storage-only application. No route or background flow invokes this method. */
+    async applyS3Candidate(domainId: string, courseId: string, input: unknown) {
+      const { candidate, payloadHash } = readS3Candidate(input);
+      if (candidate.course.id !== courseId) throw invalid('Cette proposition S3 appartient à un autre cours.');
+      return await write(domainId, courseId, async state => {
+        const previous = state.appliedS3Candidates[payloadHash];
+        if (previous) {
+          const nodes = previous.nodeIds.map(id => state.nodes.find(node => node.id === id));
+          if (nodes.some(node => !node)) throw new ApiError(409, 'S3_APPLIED_STRUCTURE_CHANGED', 'La structure ajoutée par cette proposition S3 a été modifiée.');
+          return { value: { nodes: nodes as StructureNode[], structureRevision: previous.structureRevision, replayed: true }, changed: false };
+        }
+        if (state.structureRevision !== candidate.course.expectedStructureRevision) throw staleStructure();
+
+        const expectedVersions = new Map(candidate.sourceVersions.map(entry => [entry.sourceId, entry.preparedVersion]));
+        const requestedBySource = new Map<string, Set<string>>();
+        for (const module of candidate.modules) for (const chapter of module.chapters) {
+          const provenances = [chapter.origin.provenance, ...chapter.sections.map(section => section.origin.provenance)];
+          for (const provenance of provenances) if (provenance.kind === 'source') for (const ref of provenance.refs) {
+            const blockIds = requestedBySource.get(ref.sourceId) ?? new Set<string>();
+            blockIds.add(ref.blockId);
+            requestedBySource.set(ref.sourceId, blockIds);
+          }
+        }
+        const trusted = new Map<string, TrustedStructureOriginRef>();
+        for (const [sourceId, blockIds] of requestedBySource) {
+          let resolved: TrustedStructureOriginRef[];
+          try { resolved = await resolveReferences(sourceId, [...blockIds]); }
+          catch { throw staleS3Source(); }
+          if (!Array.isArray(resolved) || resolved.length !== blockIds.size) throw staleS3Source();
+          for (const reference of resolved) {
+            const key = sourceId + '\u0000' + reference.blockId;
+            if (reference.sourceId !== sourceId || !blockIds.has(reference.blockId) || trusted.has(key) ||
+              typeof reference.sourceName !== 'string' || !reference.sourceName.trim() || reference.sourceName.length > 180 ||
+              reference.preparedVersion !== expectedVersions.get(sourceId) ||
+              (reference.page !== undefined && (!Number.isSafeInteger(reference.page) || reference.page < 1))) throw staleS3Source();
+            trusted.set(key, { sourceId, sourceName: reference.sourceName.normalize('NFC').trim(), blockId: reference.blockId,
+              preparedVersion: reference.preparedVersion, ...(reference.page === undefined ? {} : { page: reference.page }) });
+          }
+        }
+
+        // This is the last asynchronous check before the atomically published structure file.
+        // Fail closed: the S3 adoption is bound to the exact course revision and level it was prepared for.
+        const currentCourse = await requireCourse(domainId, courseId);
+        if (!record(currentCourse) || currentCourse.id !== courseId || currentCourse.revision !== candidate.course.expectedRevision ||
+          currentCourse.level !== candidate.course.currentLevel) throw staleS3Course();
+        const canonical = (refs: readonly TrustedStructureOriginRef[]) => refs.map(ref => {
+          const resolved = trusted.get(ref.sourceId + '\u0000' + ref.blockId);
+          if (!resolved) throw staleS3Source();
+          return resolved;
+        });
+        const baseOrigin = (origin: { targetLevel: S3StructureOrigin['targetLevel']; planModuleId: string }) => ({
+          kind: 's3-learning-plan' as const, proposalKind: 's3-mock-preview' as const, executionMode: 'mock' as const,
+          disclosure: 'S3 mock — pas une IA' as const, targetLevel: origin.targetLevel, planModuleId: origin.planModuleId,
+        });
+        const created: StructureNode[] = [];
+        let modulePosition = state.nodes.filter(node => node.parentId === courseId).length;
+        for (const module of candidate.modules) {
+          const moduleId = randomUUID();
+          const moduleNode: StructureNode = { id: moduleId, parentId: courseId, kind: 'module', name: module.name, description: '', goal: '',
+            position: modulePosition++, revision: 1,
+            origin: { ...baseOrigin(module.origin), provenanceKind: 'module', refs: [] } };
+          state.nodes.push(moduleNode); created.push(moduleNode);
+          let chapterPosition = 0;
+          for (const chapter of module.chapters) {
+            const chapterId = randomUUID();
+            const chapterRefs = chapter.origin.provenance.kind === 'source' ? canonical(chapter.origin.provenance.refs) : [];
+            const chapterNode: StructureNode = { id: chapterId, parentId: moduleId, kind: 'chapter', name: chapter.name,
+              description: chapter.description, goal: '', position: chapterPosition++, revision: 1,
+              origin: { ...baseOrigin(chapter.origin), planBlockId: chapter.origin.planBlockId,
+                provenanceKind: chapter.origin.provenance.kind, refs: chapterRefs } };
+            state.nodes.push(chapterNode); created.push(chapterNode);
+            let sectionPosition = 0;
+            for (const section of chapter.sections) {
+              const sectionNode: StructureNode = { id: randomUUID(), parentId: chapterId, kind: 'section', name: section.name,
+                description: '', goal: '', position: sectionPosition++, revision: 1,
+                origin: { ...baseOrigin(section.origin), planBlockId: section.origin.planBlockId, provenanceKind: 'source',
+                  refs: canonical(section.origin.provenance.refs) } };
+              state.nodes.push(sectionNode); created.push(sectionNode);
+            }
+          }
+        }
+        const appliedRevision = state.structureRevision + 1;
+        state.appliedS3Candidates[payloadHash] = { payloadHash, title: candidate.title,
+          courseRevision: candidate.course.expectedRevision, structureRevision: appliedRevision, nodeIds: created.map(node => node.id) };
+        return { value: { nodes: created, structureRevision: appliedRevision, replayed: false }, changed: true };
       });
     },
     async applyDraft(domainId: string, courseId: string, input: unknown) {
