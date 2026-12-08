@@ -11,6 +11,7 @@ import {
   type RevisionQuizCorrectionV1,
   type RevisionQuizRequestV1,
 } from '../../s3/src/revision-quiz.ts';
+import { isOpenQuestionText, openQuestionLimits, promptWithholdsSupport } from './s3-revision-open-question-transport.ts';
 
 export type RevisionCourse = { id: string; name: string };
 export type RevisionNotion = { id: string; name: string };
@@ -35,7 +36,16 @@ export type QuizSingleChoiceExercise = {
   prompt: string;
   choices: Array<{ id: string; text: string }>;
 };
-export type RevisionExercise = FlashcardExercise | OrderedStepsExercise | QuizSingleChoiceExercise;
+/** Public DTO: the private support is withheld until a successful submission. */
+export type OpenQuestionExercise = {
+  kind: 'open_question';
+  id: string;
+  notionId: string;
+  prompt: string;
+  reviewReason: string;
+};
+export type StoredOpenQuestionExercise = OpenQuestionExercise & { support: string };
+export type RevisionExercise = FlashcardExercise | OrderedStepsExercise | QuizSingleChoiceExercise | OpenQuestionExercise;
 export type StoredOrderedStepsExercise = OrderedStepsExercise & { correctOrder: string[] };
 export type StoredQuizExercise = {
   id: string;
@@ -45,8 +55,13 @@ export type StoredQuizExercise = {
   request: RevisionQuizRequestV1;
   question: PreparedRevisionQuizQuestionV1;
 };
-export type StoredRevisionExercise = FlashcardExercise | StoredOrderedStepsExercise | StoredQuizExercise;
-export type RevisionFormatPreference = 'adaptive' | 'flashcard' | 'ordered_steps' | 'quiz_single_choice';
+export type StoredRevisionExercise =
+  | FlashcardExercise | StoredOrderedStepsExercise | StoredQuizExercise | StoredOpenQuestionExercise;
+export type RevisionFormatPreference = 'adaptive' | 'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question';
+const formatPreferences: readonly unknown[] = ['adaptive', 'flashcard', 'ordered_steps', 'quiz_single_choice', 'open_question'];
+export const openQuestionResponseMaximum = 3000;
+export const openQuestionNextAction =
+  'Compare ta réponse au support enregistré, puis reprogramme cette notion dans une prochaine session de révision.';
 export type RevisionMaterial = {
   course: RevisionCourse;
   notions: RevisionNotion[];
@@ -83,7 +98,17 @@ export type QuizAttempt = {
   correct: boolean;
   submittedAt: string;
 };
-export type RevisionAttempt = FlashcardAttempt | OrderedStepsAttempt | QuizAttempt;
+/** Saved exactly as typed. `submitted` is not a correctness judgment and feeds no mastery or planning. */
+export type OpenQuestionAttempt = {
+  id: string;
+  exerciseId: string;
+  kind: 'open_question';
+  responseText: string;
+  outcome: 'submitted';
+  submittedAt: string;
+};
+export type OpenQuestionFeedback = { support: string; nextAction: string; mode: 'mock' };
+export type RevisionAttempt = FlashcardAttempt | OrderedStepsAttempt | QuizAttempt | OpenQuestionAttempt;
 export type RevisionSessionStatus = 'preparation' | 'active' | 'paused' | 'completed';
 export type RevisionSession = {
   id: string;
@@ -107,17 +132,20 @@ export type RevisionSubmissionResult = {
   nextExercise?: RevisionExercise;
   feedback?: { correct: boolean; correctSteps: string[] };
   quizFeedback?: RevisionQuizCorrectionV1;
+  openQuestionFeedback?: OpenQuestionFeedback;
   replayed: boolean;
 };
 
-export type RevisionReviewOutcome = 'remembered' | 'hesitated' | 'missed' | 'correct' | 'incorrect';
+export type RevisionReviewOutcome = 'remembered' | 'hesitated' | 'missed' | 'correct' | 'incorrect' | 'submitted';
 export type RevisionReviewHistoryEntry = {
   attemptId: string;
   notionId: string;
   notionName: string;
-  format: 'flashcard' | 'ordered_steps' | 'quiz_single_choice';
+  format: 'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question';
   submittedAt: string;
   outcome: RevisionReviewOutcome;
+  /** Present only for open questions: the prompt came from the local S3 mock, never a real provider. */
+  origin?: 's3_mock';
 };
 export type RevisionSessionHistory = {
   sessionId: string;
@@ -166,9 +194,10 @@ function collectSessionHistory(
       notionName: notion.name,
       format: expectedKind,
       submittedAt: attempt.submittedAt,
-      outcome: 'kind' in attempt
-        ? (attempt.correct ? 'correct' : 'incorrect')
-        : attempt.selfAssessment,
+      outcome: !('kind' in attempt) ? attempt.selfAssessment
+        : attempt.kind === 'open_question' ? attempt.outcome
+          : attempt.correct ? 'correct' : 'incorrect',
+      ...('kind' in attempt && attempt.kind === 'open_question' ? { origin: 's3_mock' as const } : {}),
     }];
   });
   return {
@@ -193,6 +222,14 @@ const invalid = (message: string) => new ApiError(400, 'INVALID_REVISION_SESSION
 const invalidState = () => new ApiError(409, 'INVALID_REVISION_SESSION_STATE', 'Cette action n’est pas possible dans l’état actuel de la session.');
 const duplicateAttempt = () => new ApiError(409, 'EXERCISE_ALREADY_ATTEMPTED', 'Cet exercice a déjà une tentative enregistrée.');
 const submissionMismatch = () => new ApiError(409, 'SUBMISSION_ID_MISMATCH', 'Cet identifiant de soumission a déjà servi pour une autre réponse.');
+
+function isOpenQuestionResponse(value: unknown): value is string {
+  return safeText(value, openQuestionResponseMaximum);
+}
+
+function openQuestionFeedback(exercise: StoredOpenQuestionExercise): OpenQuestionFeedback {
+  return { support: exercise.support, nextAction: openQuestionNextAction, mode: 'mock' };
+}
 
 function safeText(value: unknown, maximum: number) {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= maximum && value.isWellFormed() &&
@@ -223,6 +260,10 @@ function isExercise(value: unknown): value is StoredRevisionExercise {
   if (!record(value) || !uuid(value.id) || !uuid(value.notionId) || !safeText(value.prompt, 4000)) return false;
   if (value.kind === 'flashcard')
     return Object.keys(value).length === 5 && safeText(value.answer, 50000);
+  if (value.kind === 'open_question')
+    return Object.keys(value).length === 6 && safeText(value.prompt, openQuestionLimits.promptChars) &&
+      safeText(value.reviewReason, 500) && isOpenQuestionText(value.support, openQuestionLimits.supportChars) &&
+      promptWithholdsSupport(value.prompt as string, value.support);
   if (value.kind === 'quiz_single_choice') {
     if (Object.keys(value).length !== 6 || !record(value.request) || !record(value.question)) return false;
     try {
@@ -259,6 +300,8 @@ function isAttempt(value: unknown): value is RevisionAttempt {
   if (value.kind === 'quiz_single_choice')
     return Object.keys(value).length === 6 && safeText(value.selectedChoiceId, 256) &&
       typeof value.correct === 'boolean';
+  if (value.kind === 'open_question')
+    return Object.keys(value).length === 6 && isOpenQuestionResponse(value.responseText) && value.outcome === 'submitted';
   return Object.keys(value).length === 4 &&
     (value.selfAssessment === 'remembered' || value.selfAssessment === 'hesitated' || value.selfAssessment === 'missed');
 }
@@ -275,6 +318,7 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     const exercise = exercises[index];
     if (!exercise || attempt.exerciseId !== exercise.id) return false;
     if (exercise.kind === 'flashcard') return !('kind' in attempt);
+    if (exercise.kind === 'open_question') return 'kind' in attempt && attempt.kind === 'open_question';
     if (exercise.kind === 'quiz_single_choice') {
       if (!('kind' in attempt) || attempt.kind !== 'quiz_single_choice') return false;
       try {
@@ -298,14 +342,8 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     attempts.length !== value.nextExerciseIndex || !Number.isSafeInteger(value.revision) || Number(value.revision) < 1 ||
     typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt)) ||
     typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt)) ||
-    (value.formatPreference !== undefined && value.formatPreference !== 'adaptive' &&
-      value.formatPreference !== 'flashcard' && value.formatPreference !== 'ordered_steps' &&
-      value.formatPreference !== 'quiz_single_choice') ||
-    (value.formatPreference === undefined && exercises.some(exercise => exercise.kind !== 'flashcard')) ||
-    (value.formatPreference === 'adaptive' && exercises.some(exercise => exercise.kind === 'quiz_single_choice')) ||
-    (value.formatPreference === 'flashcard' && exercises.some(exercise => exercise.kind !== 'flashcard')) ||
-    (value.formatPreference === 'ordered_steps' && exercises.some(exercise => exercise.kind !== 'ordered_steps')) ||
-    (value.formatPreference === 'quiz_single_choice' && exercises.some(exercise => exercise.kind !== 'quiz_single_choice'))) return false;
+    (value.formatPreference !== undefined && !formatPreferences.includes(value.formatPreference)) ||
+    !exercisesMatchFormat(exercises, (value.formatPreference ?? 'flashcard') as RevisionFormatPreference)) return false;
   if (completed) {
     return value.status === 'completed' && value.nextExerciseIndex === exercises.length &&
       typeof value.completedAt === 'string' && Number.isFinite(Date.parse(value.completedAt));
@@ -313,6 +351,14 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
   return ((value.status === 'preparation' && value.nextExerciseIndex === 0 && attempts.length === 0) ||
     ((value.status === 'active' || value.status === 'paused') && Number(value.nextExerciseIndex) < exercises.length)) &&
     value.completedAt === undefined;
+}
+
+/** Adaptive never yields generated formats; explicit formats yield only their own kind; open questions are single-notion. */
+function exercisesMatchFormat(exercises: readonly StoredRevisionExercise[], formatPreference: RevisionFormatPreference) {
+  if (formatPreference === 'adaptive')
+    return exercises.every(exercise => exercise.kind === 'flashcard' || exercise.kind === 'ordered_steps');
+  if (formatPreference === 'open_question' && exercises.length !== 1) return false;
+  return exercises.every(exercise => exercise.kind === formatPreference);
 }
 
 function validateMaterial(
@@ -329,16 +375,18 @@ function validateMaterial(
     !Array.isArray(material.exercises) || !material.exercises.length || material.exercises.length > maxExercisesPerSession || !material.exercises.every(isExercise) ||
     new Set(material.exercises.map(exercise => exercise.id)).size !== material.exercises.length ||
     material.exercises.some(exercise => !notionIds.includes(exercise.notionId)) ||
-    (formatPreference === 'adaptive' && material.exercises.some(exercise => exercise.kind === 'quiz_single_choice')) ||
-    (formatPreference === 'flashcard' && material.exercises.some(exercise => exercise.kind !== 'flashcard')) ||
-    (formatPreference === 'ordered_steps' && material.exercises.some(exercise => exercise.kind !== 'ordered_steps')) ||
-    (formatPreference === 'quiz_single_choice' && material.exercises.some(exercise => exercise.kind !== 'quiz_single_choice')))
+    !exercisesMatchFormat(material.exercises, formatPreference))
     throw new Error('La frontière de validation a renvoyé un matériel de révision invalide.');
   return material as RevisionMaterial;
 }
 
 function publicExercise(exercise: StoredRevisionExercise): RevisionExercise {
   if (exercise.kind === 'flashcard') return structuredClone(exercise);
+  if (exercise.kind === 'open_question') {
+    // Explicit allow-list: the stored support must never reach a pre-answer DTO.
+    return { kind: 'open_question', id: exercise.id, notionId: exercise.notionId,
+      prompt: exercise.prompt, reviewReason: exercise.reviewReason };
+  }
   if (exercise.kind === 'quiz_single_choice') {
     const safePrompt = createRevisionQuizPromptV1(exercise.question, exercise.request);
     return {
@@ -449,15 +497,15 @@ export async function makeRevisionSessionStore(
         (input.sessionId !== undefined && !uuid(input.sessionId)) ||
         !uuid(input.courseId) || !Array.isArray(input.notionIds) || !input.notionIds.length || input.notionIds.length > maxNotionsPerSession ||
         !input.notionIds.every(uuid) || new Set(input.notionIds).size !== input.notionIds.length ||
-        (input.formatPreference !== undefined && input.formatPreference !== 'adaptive' &&
-          input.formatPreference !== 'flashcard' && input.formatPreference !== 'ordered_steps' &&
-          input.formatPreference !== 'quiz_single_choice'))
+        (input.formatPreference !== undefined && !formatPreferences.includes(input.formatPreference)))
         throw invalid('Un cours connu et une liste de notions connues et distinctes sont nécessaires.');
       const courseId = input.courseId;
       const notionIds = [...input.notionIds];
       const sessionId = typeof input.sessionId === 'string' ? input.sessionId : randomUUID();
       // Requests predating format selection omitted this field and must keep their flashcard-only behavior.
-      const formatPreference = input.formatPreference ?? 'flashcard';
+      const formatPreference = (input.formatPreference ?? 'flashcard') as RevisionFormatPreference;
+      if (formatPreference === 'open_question' && (notionIds.length !== 1 || input.quizPick !== undefined))
+        throw invalid('La question ouverte simulée porte sur une seule notion enregistrée, sans passage QCM.');
       const rawPick = input.quizPick;
       let quizPick: RevisionQuizPick | undefined;
       if (formatPreference === 'quiz_single_choice') {
@@ -498,6 +546,9 @@ export async function makeRevisionSessionStore(
           exercise.request.support[0]?.blocks.length !== 1 || exercise.request.support[0]?.blocks[0]?.blockId !== quizPick.blockId)
           throw new Error('Le support QCM renvoyé ne correspond pas à la sélection.');
       }
+      if (formatPreference === 'open_question' &&
+        (material.exercises.length !== 1 || material.exercises[0]!.notionId !== notionIds[0]))
+        throw new Error('La question ouverte renvoyée ne correspond pas à la sélection.');
       return await write(snapshot => {
         const replay = [...snapshot.openSessions, ...snapshot.completedSessions].find(session => session.id === sessionId);
         if (replay) {
@@ -594,9 +645,13 @@ export async function makeRevisionSessionStore(
 
     async submit(sessionId: string, input: unknown): Promise<RevisionSubmissionResult> {
       if (!record(input) || Object.keys(input).some(key =>
-        !['submissionId', 'exerciseId', 'selfAssessment', 'orderedStepIds', 'selectedChoiceId', 'expectedRevision'].includes(key)) ||
+        !['submissionId', 'exerciseId', 'selfAssessment', 'orderedStepIds', 'selectedChoiceId', 'responseText', 'expectedRevision'].includes(key)) ||
         !uuid(input.submissionId) || !uuid(input.exerciseId))
         throw invalid('La soumission de révision est invalide.');
+      // A written answer is never combined with another answer shape: reject the ambiguity before any lookup.
+      if (input.responseText !== undefined && (typeof input.responseText !== 'string' ||
+        input.selfAssessment !== undefined || input.orderedStepIds !== undefined || input.selectedChoiceId !== undefined))
+        throw invalid('Une réponse rédigée ne peut pas être combinée à une autre forme de réponse.');
       const expected = expectedRevision(input.expectedRevision);
       const submissionId = input.submissionId;
       const exerciseId = input.exerciseId;
@@ -609,8 +664,12 @@ export async function makeRevisionSessionStore(
           const knownExercise = knownSession.exercises.find(exercise => exercise.id === existing.exerciseId);
           const replayOrder = Array.isArray(input.orderedStepIds) ? input.orderedStepIds : null;
           const replayMatches = existing.exerciseId === exerciseId &&
+            ('kind' in existing && existing.kind === 'open_question'
+              ? existing.responseText === input.responseText
+              : input.responseText === undefined) &&
             ('kind' in existing
-              ? existing.kind === 'ordered_steps'
+              ? existing.kind === 'open_question' ? true
+              : existing.kind === 'ordered_steps'
                 ? replayOrder !== null && input.selfAssessment === undefined && input.selectedChoiceId === undefined &&
                   existing.orderedStepIds.length === replayOrder.length &&
                   existing.orderedStepIds.every((id, index) => id === replayOrder[index])
@@ -631,6 +690,7 @@ export async function makeRevisionSessionStore(
                   correctSteps: knownExercise.correctOrder.map(id => knownExercise.steps.find(step => step.id === id)!.text) },
               } : {}),
               ...(quizFeedback ? { quizFeedback } : {}),
+              ...(knownExercise.kind === 'open_question' ? { openQuestionFeedback: openQuestionFeedback(knownExercise) } : {}),
               replayed: true },
             changed: false,
           };
@@ -645,7 +705,12 @@ export async function makeRevisionSessionStore(
         }
         const orderedStepIds = input.orderedStepIds;
         let quizFeedback: RevisionQuizCorrectionV1 | undefined;
-        if (exercise.kind === 'flashcard') {
+        if (exercise.kind !== 'open_question' && input.responseText !== undefined)
+          throw invalid('Cet exercice n’attend pas de réponse rédigée.');
+        if (exercise.kind === 'open_question') {
+          if (!isOpenQuestionResponse(input.responseText))
+            throw invalid(`Cette question ouverte attend une réponse rédigée non vide de ${openQuestionResponseMaximum} caractères au plus.`);
+        } else if (exercise.kind === 'flashcard') {
           if (orderedStepIds !== undefined || input.selectedChoiceId !== undefined ||
             (input.selfAssessment !== 'remembered' && input.selfAssessment !== 'hesitated' && input.selfAssessment !== 'missed'))
             throw invalid('Cette flashcard attend une auto-évaluation après affichage de la réponse.');
@@ -666,7 +731,10 @@ export async function makeRevisionSessionStore(
         }
         const submittedAt = clock().toISOString();
         const acceptedOrderedStepIds = Array.isArray(orderedStepIds) ? orderedStepIds as string[] : undefined;
-        const attempt: RevisionAttempt = exercise.kind === 'flashcard' ? {
+        const attempt: RevisionAttempt = exercise.kind === 'open_question' ? {
+          id: submissionId, exerciseId, kind: 'open_question', responseText: input.responseText as string,
+          outcome: 'submitted', submittedAt,
+        } : exercise.kind === 'flashcard' ? {
           id: submissionId, exerciseId, selfAssessment: input.selfAssessment as 'remembered' | 'hesitated' | 'missed', submittedAt,
         } : exercise.kind === 'ordered_steps' ? {
           id: submissionId, exerciseId, kind: 'ordered_steps', orderedStepIds: [...acceptedOrderedStepIds!],
@@ -695,6 +763,7 @@ export async function makeRevisionSessionStore(
                 correctSteps: exercise.correctOrder.map(id => exercise.steps.find(step => step.id === id)!.text) },
             } : {}),
             ...(quizFeedback ? { quizFeedback } : {}),
+            ...(exercise.kind === 'open_question' ? { openQuestionFeedback: openQuestionFeedback(exercise) } : {}),
             replayed: false },
           changed: true,
         };

@@ -22,6 +22,7 @@ import { makeKnowledgePersistence, type PersistenceConfig } from './persistence.
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 import { makeRevisionApi } from './revision-api.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
+import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
 import type { S2ExecutionMode } from './s2.ts';
 import { makeS3CoursePlanHandler } from './s3-course-plan.ts';
 import { makeS3CourseProposalRegistry } from './s3-course-proposal-registry.ts';
@@ -210,7 +211,10 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
-  const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions, ...(quiz?{quiz}:{}) });
+  const openQuestion = config.s3Port===undefined ? undefined :
+    {transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000})};
+  const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions,
+    ...(quiz?{quiz}:{}),...(openQuestion?{openQuestion}:{}) });
   async function requireAttachmentTarget(target: AttachmentTarget) {
     if (target.kind === 'course') {
       const course = (await courses.list(target.domainId)).find(item => item.id === target.id);

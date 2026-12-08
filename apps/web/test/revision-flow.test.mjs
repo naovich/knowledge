@@ -494,3 +494,46 @@ test('Chrome shows observed recall changes from two stored flashcard attempts wi
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
   await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
 });
+
+test('Chrome saves one written answer to a local open question and reveals only the reference afterward',async t=>{
+  const setup=await fixture(t,true);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  await page.goto(origin+'/revision?courseId='+records.optics.course.id);
+  await page.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
+  await page.getByRole('radio',{name:/Question ouverte/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  const start=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const started=await start;
+  assert.equal(started.status(),200);
+  const startedPayload=await started.json();
+  assert.equal(startedPayload.exercise.kind,'open_question');
+  assert(!JSON.stringify(startedPayload).includes('L’angle réfléchi est égal à l’angle incident.'));
+  const panel=page.getByRole('article',{name:/Explique.*Loi de la réflexion/});
+  await panel.getByRole('heading',{name:/Explique.*Loi de la réflexion/}).waitFor();
+  assert.equal(await panel.getByText('Contenu de référence',{exact:true}).count(),0);
+  assert.equal(await panel.getByRole('button',{name:'Enregistrer ma réponse'}).isDisabled(),true);
+  await panel.getByLabel('Ta réponse').fill('Les deux angles sont égaux si l’on mesure depuis la normale.');
+  const received=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
+  await panel.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  const attempt=await received;
+  assert.equal(attempt.status(),200);
+  assert.equal((await attempt.json()).attempt.kind,'open_question');
+  const payload=attempt.request().postDataJSON(),attemptPath=new URL(attempt.url()).pathname;
+  const replay=await app.inject({method:'POST',url:attemptPath,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
+  assert.equal(replay.statusCode,200,replay.body);
+  assert.equal(replay.json().replayed,true);
+  assert.equal(replay.json().session.attempts.length,1);
+  assert.equal(replay.json().openQuestionFeedback.support,'L’angle réfléchi est égal à l’angle incident.');
+  const changed=await app.inject({method:'POST',url:attemptPath,headers:{...localHeaders,'content-type':'application/json'},
+    payload:JSON.stringify({...payload,responseText:'Réponse modifiée après enregistrement.'})});
+  assert.equal(changed.statusCode,409);
+
+  await panel.getByRole('heading',{name:'Contenu de référence',exact:true}).waitFor();
+  await panel.getByText('L’angle réfléchi est égal à l’angle incident.',{exact:true}).waitFor();
+  await panel.getByText(/Aucun score de maîtrise/).waitFor();
+  await panel.getByRole('button',{name:'Voir le bilan'}).click();
+  const past=page.locator('.revision-session').filter({hasText:'Optique locale'}).first();
+  await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
+  await past.getByRole('listitem').filter({hasText:/Question ouverte · Réponse enregistrée/}).waitFor();
+});

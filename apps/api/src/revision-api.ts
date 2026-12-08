@@ -7,6 +7,7 @@ import type { DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
 import { prepareRevisionQuiz } from './revision-quiz-generation.ts';
 import { type S3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
+import { isS3OpenQuestionRequest, type S3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
 import { type SourceStore } from './storage.ts';
 
 import type { Notion, NotionBlock, NotionStore } from './notions.ts';
@@ -26,7 +27,7 @@ export type RevisionCatalogNotion = {
   name: string;
   sectionId: string;
   sectionName: string;
-  formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice'>;
+  formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question'>;
   quizPicks?: Array<{sourceId:string;blockId:string;sourceName:string}>;
 };
 
@@ -44,7 +45,23 @@ type MaterialStores = {
   structure: CourseStructureStore;
   notions: NotionStore;
   quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport };
+  /** Present only when an explicit local S3 port is configured; there is no provider fallback. */
+  openQuestion?: { transport: S3OpenQuestionTransport };
 };
+
+export const openQuestionReviewReason = 'Rappel actif choisi explicitement pour cette notion enregistrée.';
+
+/**
+ * The private support of an open question: the trusted saved card text, only when it comes from
+ * the notion's own definition or explanation (never an example, caution or free block).
+ */
+export function openQuestionSupport(notion: Notion) {
+  const card = revisionCard(notion);
+  const notionName = (notion.title || notion.name).trim();
+  if (!card || !(notion.definition.trim() || notion.explanation.trim())) return null;
+  const request = { notionId: notion.id, notionName, support: card.answer };
+  return isS3OpenQuestionRequest(request) ? request : null;
+}
 
 function availableQuizPicks(section: StructureNode) {
   const origin=section.origin;
@@ -149,6 +166,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
               const quizPicks=stores.quiz ? availableQuizPicks(section) : [];
               const formats: RevisionCatalogNotion['formats']=['flashcard', ...(orderedSteps ? ['ordered_steps'] as const : [])];
               if (quizPicks.length) formats.push('quiz_single_choice');
+              if (stores.openQuestion && openQuestionSupport(notion)) formats.push('open_question');
               return { id:notion.id, name:notion.title||notion.name, sectionId:section.id, sectionName:section.name, formats,
                 ...(quizPicks.length ? {quizPicks} : {}) };
             }),
@@ -181,6 +199,31 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         } catch {
           throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE','Le QCM simulé n’a pas pu être préparé. Vérifie le passage et réessaie.');
         }
+      }
+      if (formatPreference === 'open_question') {
+        const row = selected[0];
+        const openQuestion = stores.openQuestion;
+        if (!openQuestion || !row || selected.length !== 1)
+          throw new ApiError(422, 'REVISION_FORMAT_UNAVAILABLE', 'La question ouverte simulée exige S3 en local et une seule notion.');
+        const request = openQuestionSupport(row.notion);
+        if (!request) throw new ApiError(
+          422, 'REVISION_FORMAT_UNAVAILABLE',
+          'La question ouverte exige une définition ou une explication enregistrée sur cette notion. La sélection est conservée.',
+        );
+        let prompt: string;
+        try {
+          // The transport re-checks mode, notionId, exact support echo, bounds and that the prompt withholds the support.
+          ({ prompt } = await openQuestion.transport.generate(request, AbortSignal.timeout(10_000)));
+        } catch {
+          throw new ApiError(422, 'REVISION_OPEN_QUESTION_UNAVAILABLE',
+            'La question ouverte simulée n’a pas pu être préparée par S3 local. Réessaie.');
+        }
+        return {
+          course: { id: course.id, name: course.name },
+          notions: [{ id: row.notion.id, name: row.notion.title || row.notion.name }],
+          exercises: [{ id: randomUUID(), notionId: row.notion.id, kind: 'open_question', prompt,
+            reviewReason: openQuestionReviewReason, support: request.support }],
+        };
       }
       if (formatPreference === 'ordered_steps') {
         const unavailable = selected.filter(row => !row!.orderedSteps)

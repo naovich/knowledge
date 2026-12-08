@@ -14,6 +14,7 @@ import Fastify, {
 } from 'fastify';
 
 import { DeterministicMockLearningPlanGenerator } from './mock-generator.ts';
+import {openQuestionMock,readOpenQuestionInput} from './revision-open-question.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
 import {
   generateRevisionQuizQuestionV1,
@@ -351,6 +352,16 @@ export function buildS3Service(
   });
 
   app.get('/health', { exposeHeadRoute: false }, async () => ({ status: 'ok' }));
+
+  app.post('/revision/open-question', {bodyLimit: 100 * 1024}, async (request, reply) => {
+    if(request.headers[s3ModeHeader]!=='mock')
+      return reply.status(400).send(errorBody('INVALID_GENERATION_MODE','This open question pilot requires explicit mock mode.'));
+    if(!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type']??''))
+      return reply.status(415).send(errorBody('JSON_REQUIRED','Use the application/json media type.'));
+    const input=readOpenQuestionInput(request.body);
+    if(!input)return reply.status(400).send(errorBody('INVALID_OPEN_QUESTION_REQUEST','Invalid open question input.'));
+    return openQuestionMock(input);
+  });
 
   app.post('/concepts/qualify', { bodyLimit: 160 * 1024 }, async (request, reply) => {
     if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
