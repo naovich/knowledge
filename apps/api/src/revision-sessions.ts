@@ -593,6 +593,20 @@ export async function makeRevisionSessionStore(
       return collectPlanningEvidence([...snapshot.openSessions, ...snapshot.completedSessions]);
     },
 
+    /** Read-only assessment evidence for a single verified notion. No prompts, answers, scores or material are returned. */
+    async notionAssessmentHistory(courseId:string,notionId:string) {
+      const modeByFormat={flashcard:'self-reported',ordered_steps:'recorded-order',quiz_single_choice:'simulated',open_question:'simulated'} as const satisfies Record<RevisionReviewHistoryEntry['format'],string>;
+      const snapshot=await read();
+      const items=[...snapshot.openSessions,...snapshot.completedSessions]
+        .filter(session=>session.course.id===courseId&&session.notions.some(notion=>notion.id===notionId))
+        .flatMap(session=>collectSessionHistory(session).entries
+          .filter(entry=>entry.notionId===notionId&&Number.isFinite(Date.parse(entry.submittedAt)))
+          .map(({attemptId,format,outcome,submittedAt})=>({attemptId,format,outcome,submittedAt,
+            mode:modeByFormat[format]})))
+        .sort((a,b)=>Date.parse(b.submittedAt)-Date.parse(a.submittedAt)||a.attemptId.localeCompare(b.attemptId));
+      return {total:items.length,items:items.slice(0,20)};
+    },
+
     async history(sessionId: string): Promise<RevisionSessionHistory> {
       if (!uuid(sessionId)) throw missing();
       const snapshot = await read();

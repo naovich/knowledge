@@ -1205,3 +1205,60 @@ test('Chrome shows the explicitly declared relation citation in the map, never i
   await map.getByRole('link',{name:'Ouvrir la notion sélectionnée'}).click();
   await page.waitForURL('**/notions/'+b.id);
 });
+
+test('Chrome filters real saved attempts by notion and format from the relation map without recording activity',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup,{course,notions}=records.optics;
+  const [a,b,c]=notions;
+  const write=async(method,url,payload)=>{
+    const res=await app.inject({method,url,headers:{...localHeaders,'content-type':'application/json'},payload});
+    assert([200,201].includes(res.statusCode),res.body);
+    return res.json();
+  };
+  const entry='/api/revision/sessions';
+  async function attempt(courseId,notionId,formatPreference,fields){
+    const {session}=await write('POST',entry,{sessionId:randomUUID(),courseId,notionIds:[notionId],formatPreference});
+    const turn=await write('POST',entry+'/'+session.id+'/start',{expectedRevision:session.revision});
+    return await write('POST',entry+'/'+session.id+'/attempts',{expectedRevision:turn.session.revision,exerciseId:turn.exercise.id,
+      submissionId:randomUUID(),...fields(turn.exercise)});
+  }
+  await attempt(course.id,a.id,'flashcard',()=>({selfAssessment:'remembered'}));
+  await attempt(course.id,c.id,'ordered_steps',exercise=>({orderedStepIds:exercise.steps.map(step=>step.id)}));
+  await attempt(records.mechanics.course.id,records.mechanics.notions[0].id,'flashcard',()=>({selfAssessment:'hesitated'}));
+  const scope={domainId:records.domain.id,courseId:course.id,sectionId:a.sectionId};
+  const base='/domains/'+scope.domainId+'/courses/'+course.id+'/sections/'+a.sectionId+'/notions/';
+  for(const notionId of [b.id,c.id]){
+    await write('POST','/api'+base+a.id+'/links',{target:{...scope,notionId}});
+  }
+  const exact=await app.inject({method:'GET',url:'/api'+base+c.id+'/revision-attempts',headers:localHeaders});
+  assert.equal(exact.statusCode,200,exact.body);
+  const assessment=exact.json();
+  assert.equal(assessment.notionId,c.id);assert.equal(assessment.total,1);
+  assert.deepEqual(Object.keys(assessment.items[0]).sort(),['attemptId','format','mode','outcome','submittedAt'].sort());
+  assert.equal(assessment.items[0].mode,'recorded-order');
+  assert.equal((await app.inject({method:'GET',url:'/api'+base+records.mechanics.notions[0].id+'/revision-attempts',headers:localHeaders})).statusCode,404);
+  const requests=[];
+  page.on('request',req=>{if(req.url().includes('/api/'))requests.push({method:req.method(),url:req.url()});});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+base+a.id);
+  const relations=page.getByRole('region',{name:'Relations directes'});
+  await relations.getByRole('button',{name:'Ouvrir la cartographie'}).click();
+  const map=relations.getByRole('region',{name:'Cartographie relationnelle'});
+  assert.equal(requests.filter(req=>req.url.endsWith('/revision-attempts')).length,0);
+  await map.getByRole('button',{name:'Afficher les exercices associés'}).click();
+  const center=map.getByRole('region',{name:'Exercices associés à « Loi de la réflexion »'});
+  await center.getByText(/Flashcard · Retenu selon toi/).waitFor();
+  assert.equal(await center.getByText(/Hésitation/).count(),0);
+  await center.getByLabel('Filtrer les exercices par format').selectOption('ordered_steps');
+  await center.getByText('Aucun exercice affiché dans ce format.').waitFor();
+  await map.getByRole('button',{name:/Réfraction/}).click();
+  await map.getByRole('region',{name:'Exercices associés à « Réfraction »'}).getByText('Aucun exercice enregistré pour cette notion.').waitFor();
+  await map.getByRole('button',{name:/Réglage du microscope/}).click();
+  const target=map.getByRole('region',{name:'Exercices associés à « Réglage du microscope »'});
+  await target.getByText(/Mise en ordre · .*Ordre enregistré dans la notion/).waitFor();
+  assert.equal(await target.getByText(/Retenu selon toi/).count(),0);
+  assert.deepEqual(requests.filter(req=>req.method!=='GET'),[]);
+  await target.getByRole('link',{name:'Ouvrir les révisions de ce cours'}).click();
+  await page.waitForURL('**/revision?courseId='+course.id);
+  assert.equal(await page.locator('.flashcard, .ordered-exercise, .quiz-exercise').count(),0);
+});

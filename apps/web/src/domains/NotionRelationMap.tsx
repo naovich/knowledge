@@ -2,6 +2,7 @@ import {useEffect,useId,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {hierarchy,identity,relationGroup,relations,type NotionIdentity,type NotionLink} from './notion-links-model';
 import {RelationCitation} from './RelationCitation';
+import {NotionAssessmentHistory} from './NotionAssessmentHistory';
 import './notion-relation-map.css';
 
 const route='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId';
@@ -20,7 +21,7 @@ const edgeKind=(link:NotionLink)=>{
 const shorten=(s:string)=>Array.from(s).length>18?Array.from(s).slice(0,17).join('')+'…':s;
 
 export function NotionRelationMap({from,name,links}:{from:NotionIdentity;name:string;links:NotionLink[]}){
-  const [open,setOpen]=useState(false),[selected,setSelected]=useState<string|null>(null),[page,setPage]=useState(0);
+  const [open,setOpen]=useState(false),[assessments,setAssessments]=useState(false),[selected,setSelected]=useState<string|null>(null),[page,setPage]=useState(0);
   const title=useId();
   useEffect(()=>{
     if(selected&&!links.some(link=>link.id===selected))setSelected(null);
@@ -75,6 +76,11 @@ export function NotionRelationMap({from,name,links}:{from:NotionIdentity;name:st
           <button type="button" aria-disabled={current===maxPage} onClick={()=>{if(current<maxPage){setSelected(null);setPage(current+1);}}}>Suivants</button>
         </div>}
       </>}
+      <p><button type="button" aria-expanded={assessments} aria-controls={title+'assessments'} onClick={()=>setAssessments(open=>!open)}>
+        {assessments?'Masquer les exercices associés':'Afficher les exercices associés'}
+      </button></p>
+      {assessments&&<div id={title+'assessments'}><NotionAssessmentHistory key={JSON.stringify(active?identity(active.target):from)}
+        identity={active?identity(active.target):from} name={active?.target.name??name}/></div>}
     </div>}
   </section>;
 }

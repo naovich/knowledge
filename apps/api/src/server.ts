@@ -384,8 +384,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res,200,{note:await learningNotes.save(noteScope,input)});
         return;
       }
-      const evidenceMatch= /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/([a-f0-9-]{36})\/(learning-evidence|reading-mark)$/.exec(req.url ?? '');
-      if (evidenceMatch && ((evidenceMatch[5] === 'learning-evidence' && req.method === 'GET') ||
+      const evidenceMatch= /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/([a-f0-9-]{36})\/(learning-evidence|reading-mark|revision-attempts)$/.exec(req.url ?? '');
+      if (evidenceMatch && (((evidenceMatch[5] === 'learning-evidence' || evidenceMatch[5] === 'revision-attempts') && req.method === 'GET') ||
         (evidenceMatch[5] === 'reading-mark' && req.method === 'PATCH'))) {
         const domainId=evidenceMatch[1]!, courseId=evidenceMatch[2]!, sectionId=evidenceMatch[3]!, notionId=evidenceMatch[4]!;
         // Authoritative membership: the notion must currently belong to this section of this course in this domain.
@@ -404,6 +404,10 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         }
         const course=(await courses.list(domainId)).find(item=>item.id===courseId);
         if(!course)throw new ApiError(404,'COURSE_NOT_FOUND','Ce cours n’existe plus dans ce domaine.');
+        if(evidenceMatch[5]==='revision-attempts'){
+          sendJson(res,200,{courseId,notionId:notion.id,...await revision.sessions.notionAssessmentHistory(courseId,notion.id)});
+          return;
+        }
         const evidence=await revision.sessions.listPlanningEvidence();
         const reading=await readingMarks.read({courseId:course.id,notionId:notion.id});
         sendJson(res,200,buildLearningEvidence({courseId:course.id,notionId:notion.id,targetLevel:course.level},evidence,reading));
