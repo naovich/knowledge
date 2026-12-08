@@ -6,8 +6,8 @@ import {readLearningPreferences,saveLearningPreferences,goalLabels,type Learning
 const levels=Object.keys(targetLevels) as StartingLevel[];
 const goals=Object.keys(goalLabels) as LearningGoal[];
 const message=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les préférences d’apprentissage.';
-export function LearningPreferences(){
-  const [open,setOpen]=useState(false),[reload,retry]=useState(0),[prefs,setPrefs]=useState<Preferences|null>(null);
+export function LearningPreferences({defaultOpen=false}:{defaultOpen?:boolean}={}){
+  const [open,setOpen]=useState(defaultOpen),[reload,retry]=useState(0),[prefs,setPrefs]=useState<Preferences|null>(null);
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [choice,setChoice]=useState<StartingLevel|null>(null),[chosenGoals,setChosenGoals]=useState<LearningGoal[]>([]);
   const [requiresRefresh,setRequiresRefresh]=useState(false);
@@ -35,7 +35,7 @@ export function LearningPreferences(){
       if(!c.signal.aborted){setChoice(prefs.startingLevel);setChosenGoals(prefs.goals);setRequiresRefresh(true);setError(message(cause));}
     }).finally(()=>{if(saving.current===c){saving.current=null;if(!c.signal.aborted)setBusy(false);}});
   }
-  return <details className="domains-card learning-preferences" onToggle={event=>setOpen(event.currentTarget.open)}>
+  return <details className="domains-card learning-preferences" open={defaultOpen?open:undefined} onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Préférences d’apprentissage</summary>
     {open&&<section aria-labelledby={title}>
       <h2 id={title}>Mes préférences</h2>
@@ -57,16 +57,16 @@ export function LearningPreferences(){
           }}/> {goalLabels[goal]}</label>)}
           {!chosenGoals.length&&<p>Aucun objectif renseigné.</p>}
         </fieldset>
-        {prefs.goals.length>0&&<div aria-label="Pistes pour tes objectifs">
-          <h3>Pistes pour commencer</h3>
+        {prefs.goals.length>0&&<section aria-labelledby={title+'-next'}>
+          <h3 id={title+'-next'}>Pistes pour commencer</h3>
           <ul>{prefs.goals.map(goal=><li key={goal}>
             {goal==='exam'?<Link to="/revision" hash="plan-examen" search={{courseId:undefined}}>Préparer une révision avant examen</Link>:
               goal==='maintenance'?<Link to="/revision" search={{courseId:undefined}}>Consulter les prochaines révisions</Link>:
-              goal==='work'?<a href="#knowledge-domains-title">Choisir un domaine lié à mon travail</a>:
-              goal==='project'?<a href="#knowledge-domains-title">Choisir ou créer un domaine pour mon projet</a>:
-              <a href="#knowledge-domains-title">Explorer les domaines de la bibliothèque</a>}
+              goal==='work'?<Link to="/domains" hash="knowledge-domains-title" search={{domainId:undefined,courseId:undefined}}>Choisir un domaine lié à mon travail</Link>:
+              goal==='project'?<Link to="/domains" hash="knowledge-domains-title" search={{domainId:undefined,courseId:undefined}}>Choisir ou créer un domaine pour mon projet</Link>:
+              <Link to="/domains" hash="knowledge-domains-title" search={{domainId:undefined,courseId:undefined}}>Explorer les domaines de la bibliothèque</Link>}
           </li>)}</ul>
-        </div>}
+        </section>}
         {(busy||notice)&&<p role="status">{busy?'Enregistrement…':notice}</p>}
       </div>:!error?<p role="status">Chargement des préférences…</p>:null}
       {error&&<div role="alert"><p>{error}</p><button type="button" onClick={()=>retry(value=>value+1)}>Relire les préférences</button></div>}

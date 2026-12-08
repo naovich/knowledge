@@ -1,3 +1,4 @@
+import {Link} from '@tanstack/react-router';
 import {ContentTags,TagLibrary} from './TagPanels';
 import {LearningPreferences} from './LearningPreferences';
 import {LibraryReviewAttention} from './LibraryReviewAttention';
@@ -269,7 +270,10 @@ export function DomainsPage({focusDomainId,focusCourseId,focusNodeId}:{focusDoma
     <header className="domains-header">
       <div><h1 id="knowledge-domains-title">Domaines de la bibliothèque</h1>
         <p>Regroupe tes cours autour de grands sujets d’apprentissage.</p></div>
-      {!loading&&!error&&!creating&&<button type="button" onClick={()=>{setCreating(true);setNotice('');}}>Nouveau domaine</button>}
+      <div className="domains-actions">
+        <Link to="/espace">Mon espace</Link>
+        {!loading&&!error&&!creating&&<button type="button" onClick={()=>{setCreating(true);setNotice('');}}>Nouveau domaine</button>}
+      </div>
     </header>
     {loading&&<p role="status">Chargement des domaines…</p>}
     {error&&<div className="domains-card"><p role="alert" className="domains-error">{error}</p>

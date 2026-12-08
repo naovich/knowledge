@@ -1,3 +1,4 @@
+import {LocalDashboard} from './domains/LocalDashboard';
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
@@ -93,6 +94,7 @@ const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',val
   const domainId=readPortalId(raw.domainId),courseId=domainId?readPortalId(raw.courseId):undefined;
   return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined};
 },component:Domains});
+const localDashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/espace',component:LocalDashboard});
 const revisionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/revision',validateSearch:(raw:Record<string,unknown>)=>({courseId:readPortalId(raw.courseId)}),component:Revision});
 function Revision(){return <RevisionPage initialCourseId={revisionRoute.useSearch().courseId}/>;}
 function Domains(){
@@ -112,7 +114,7 @@ function CourseReader(){
   const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId,mode}=courseReaderRoute.useSearch();
   return <CourseReaderPage key={domainId+':'+courseId} domainId={domainId} courseId={courseId} sectionId={sectionId} mode={mode}/>;
 }
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,localDashboardRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});
