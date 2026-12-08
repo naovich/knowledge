@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
-import { resolveTagContents, type TagContentsLimits, type TagLibrary } from './tag-contents.ts';
+import { resolveTagContents, type TagContentItem, type TagContentsLimits, type TagLibrary } from './tag-contents.ts';
 
 export type TagScope = {kind:'global'} | {kind:'domain';domainId:string} | {kind:'course';domainId:string;courseId:string};
 export type TagTarget =
@@ -16,7 +16,19 @@ export type TagTarget =
 type Fields = {label:string;description:string;color:string|null};
 export type Tag = Fields & {id:string;scope:TagScope;revision:number;createdAt:string;updatedAt:string};
 type Association = {kind:TagTarget['kind'];targetId:string;tagId:string};
-type Snapshot = {schemaVersion:1;tags:Tag[];associations:Association[]};
+// A merge archives the exact source tags (as they were) and the target tag as saved at merge time.
+export type TagMerge = {id:string;targetTag:Tag;sourceTags:Tag[];affectedCount:number;mergedAt:string};
+// `merges` is optional on disk so snapshots written before E1-US13 still load unchanged.
+type Snapshot = {schemaVersion:1;tags:Tag[];associations:Association[];merges:TagMerge[]};
+export type TagMergePreview = {token:string;sourceTags:Tag[];targetTag:Tag;affectedCount:number;items:TagContentItem[]};
+
+export class TagMergedError extends ApiError {
+  readonly mergedInto:{mergeId:string;tagId:string;label:string};
+  constructor(label:string,mergedInto:{mergeId:string;tagId:string;label:string}){
+    super(410,'TAG_MERGED','Le tag « '+label+' » a été fusionné dans « '+mergedInto.label+' ». Utilise le tag final.');
+    this.mergedInto=mergedInto;
+  }
+}
 
 const idPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const uuid=(value:unknown):value is string=>typeof value==='string'&&idPattern.test(value);
@@ -30,6 +42,9 @@ const incompatible=()=>new ApiError(409,'TAG_SCOPE_MISMATCH','Ce tag ne peut pas
 const targetKinds=new Set<TagTarget['kind']>(['domain','course','module','chapter','section','notion']);
 const colorPattern=/^#[0-9a-f]{6}$/i;
 const maxSnapshotBytes=4*1024*1024;
+const maxMergeSources=19;
+const maxMerges=1000;
+const invalidMerge=(message:string)=>new ApiError(400,'INVALID_TAG_MERGE',message);
 const writes=new Map<string,Promise<void>>();
 
 function text(value:unknown,field:'label'|'description'){
@@ -83,16 +98,36 @@ function readFields(input:Record<string,unknown>):Partial<Fields>{
   if(Object.hasOwn(input,'color'))fields.color=readColor(input.color);
   return fields;
 }
+function date(value:unknown):value is string{return typeof value==='string'&&Number.isFinite(Date.parse(value));}
+function parseTag(v:unknown):Tag{
+  if(!record(v)||!uuid(v.id)||!revision(v.revision)||!date(v.createdAt)||!date(v.updatedAt))
+    throw new Error('Tag stocké invalide.');
+  return {id:v.id,scope:readScope(v.scope),label:text(v.label,'label'),description:text(v.description,'description'),
+    color:readColor(v.color),revision:v.revision,createdAt:v.createdAt,updatedAt:v.updatedAt};
+}
+function parseMerges(input:unknown,activeIds:Set<string>):TagMerge[]{
+  if(input===undefined)return [];
+  if(!Array.isArray(input)||input.length>maxMerges)throw new Error('Historique de fusion invalide.');
+  const mergeIds=new Set<string>(),consumed=new Set<string>();
+  return input.map((v:unknown):TagMerge=>{
+    if(!record(v)||!uuid(v.id)||mergeIds.has(v.id)||!date(v.mergedAt)||!Number.isSafeInteger(v.affectedCount)
+      ||Number(v.affectedCount)<0||!Array.isArray(v.sourceTags)||v.sourceTags.length<1||v.sourceTags.length>maxMergeSources)
+      throw new Error('Fusion stockée invalide.');
+    mergeIds.add(v.id);
+    const targetTag=parseTag(v.targetTag),sourceTags=v.sourceTags.map(parseTag);
+    for(const source of sourceTags){
+      // A consumed ID is archived exactly once and never comes back as an active tag.
+      if(source.id===targetTag.id||consumed.has(source.id)||activeIds.has(source.id)||scopeKey(source.scope)!==scopeKey(targetTag.scope))
+        throw new Error('Fusion stockée incohérente.');
+      consumed.add(source.id);
+    }
+    return {id:v.id,targetTag,sourceTags,affectedCount:Number(v.affectedCount),mergedAt:v.mergedAt};
+  });
+}
 function parseSnapshot(input:unknown):Snapshot{
   if(!record(input)||input.schemaVersion!==1||!Array.isArray(input.tags)||!Array.isArray(input.associations))
     throw new Error('Données de tags invalides.');
-  const tags=input.tags.map((v:unknown):Tag=>{
-    if(!record(v)||!uuid(v.id)||!revision(v.revision)||typeof v.createdAt!=='string'||!Number.isFinite(Date.parse(v.createdAt))
-      ||typeof v.updatedAt!=='string'||!Number.isFinite(Date.parse(v.updatedAt)))
-      throw new Error('Tag stocké invalide.');
-    return {id:v.id,scope:readScope(v.scope),label:text(v.label,'label'),description:text(v.description,'description'),
-      color:readColor(v.color),revision:v.revision,createdAt:v.createdAt,updatedAt:v.updatedAt};
-  });
+  const tags=input.tags.map(parseTag);
   const ids=new Set(tags.map(t=>t.id)),meanings=new Set(tags.map(meaningKey));
   if(ids.size!==tags.length||meanings.size!==tags.length)throw new Error('Tags stockés en double.');
   const associations=input.associations.map((v:unknown):Association=>{
@@ -101,7 +136,24 @@ function parseSnapshot(input:unknown):Snapshot{
     return {kind:v.kind as TagTarget['kind'],targetId:v.targetId,tagId:v.tagId};
   });
   if(new Set(associations.map(pairKey)).size!==associations.length)throw new Error('Associations stockées en double.');
-  return {schemaVersion:1,tags,associations};
+  return {schemaVersion:1,tags,associations,merges:parseMerges(input.merges,ids)};
+}
+
+function uniqueIds(value:unknown):string[]|null{
+  if(!Array.isArray(value)||!value.every(uuid)||new Set(value).size!==value.length)return null;
+  return value;
+}
+function readMergeSelection(input:unknown,keys:string[]){
+  if(!record(input)||Object.keys(input).length!==keys.length||!keys.every(k=>Object.hasOwn(input,k)))
+    throw invalidMerge('La fusion attend exactement les champs '+keys.join(', ')+'.');
+  const targetTagId=input.targetTagId;
+  if(!uuid(targetTagId))throw invalidMerge('Choisis le tag final par son identifiant.');
+  const sourceTagIds=uniqueIds(input.sourceTagIds);
+  if(!sourceTagIds)throw invalidMerge('Les tags à fusionner doivent être des identifiants distincts.');
+  if(sourceTagIds.length<1||sourceTagIds.length>maxMergeSources)
+    throw invalidMerge('Sélectionne entre 1 et '+maxMergeSources+' tags à fusionner en plus du tag final.');
+  if(sourceTagIds.includes(targetTagId))throw invalidMerge('Le tag final ne peut pas faire partie des tags fusionnés.');
+  return {input,sourceTagIds,targetTagId};
 }
 
 export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarget)=>Promise<unknown>,library?:TagLibrary,
@@ -123,7 +175,7 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
         return parseSnapshot(JSON.parse(await file.readFile('utf8')));
       }finally{await file.close();}
     }catch(error){
-      if(record(error)&&error.code==='ENOENT')return {schemaVersion:1,tags:[],associations:[]};
+      if(record(error)&&error.code==='ENOENT')return {schemaVersion:1,tags:[],associations:[],merges:[]};
       throw new ApiError(422,'TAGS_UNREADABLE','Les données locales des tags sont illisibles.');
     }
   }
@@ -154,8 +206,56 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
 
   function index(data:Snapshot,id:string){
     const i=uuid(id)?data.tags.findIndex(tag=>tag.id===id):-1;
-    if(i<0)throw missing();
+    if(i<0)throw merged(data,id)??missing();
     return i;
+  }
+
+  // Explains why a consumed tag ID is gone, following later merges to the currently active survivor.
+  function merged(data:Snapshot,id:string):TagMergedError|null{
+    const consumedBy=(tagId:string)=>data.merges.find(m=>m.sourceTags.some(t=>t.id===tagId));
+    const first=consumedBy(id);
+    if(!first)return null;
+    let merge=first;
+    for(let hops=0;hops<data.merges.length;hops++){
+      const next=consumedBy(merge.targetTag.id);
+      if(!next)break;
+      merge=next;
+    }
+    const survivor=data.tags.find(t=>t.id===merge.targetTag.id)??merge.targetTag;
+    return new TagMergedError(first.sourceTags.find(t=>t.id===id)!.label,{mergeId:first.id,tagId:survivor.id,label:survivor.label});
+  }
+
+  function mergeSelection(data:Snapshot,sourceTagIds:string[],targetTagId:string){
+    const targetTag=data.tags[index(data,targetTagId)]!;
+    const sourceTags=sourceTagIds.map(id=>data.tags[index(data,id)]!);
+    // Same scope only: merging must never broaden where the surviving tag can be applied.
+    if(sourceTags.some(t=>scopeKey(t.scope)!==scopeKey(targetTag.scope)))
+      throw new ApiError(409,'TAG_MERGE_SCOPE_MISMATCH','Seuls des tags de la même portée peuvent être fusionnés.');
+    const selected=new Set([targetTag.id,...sourceTagIds]);
+    const sources=new Set(sourceTagIds);
+    // Digest of exact IDs, revisions and associations — never labels, so a homonym cannot be swapped in.
+    const token=createHash('sha256').update(JSON.stringify({
+      target:[targetTag.id,targetTag.revision,scopeKey(targetTag.scope)],
+      sources:sourceTags.map((t):[string,number]=>[t.id,t.revision]).sort((a,b)=>a[0]<b[0]?-1:1),
+      associations:data.associations.filter(a=>selected.has(a.tagId)).map(pairKey).sort(),
+    })).digest('hex');
+    const refs=new Map<string,{kind:TagTarget['kind'];targetId:string}>();
+    for(const a of data.associations)if(sources.has(a.tagId))refs.set(a.kind+':'+a.targetId,{kind:a.kind,targetId:a.targetId});
+    return {targetTag,sourceTags,token,refs:[...refs.values()]};
+  }
+
+  async function mergeImpact(targetTag:Tag,refs:{kind:TagTarget['kind'];targetId:string}[]){
+    if(!library)throw new ApiError(501,'TAG_MERGE_UNAVAILABLE','La fusion de tags n’est pas disponible.');
+    const resolved=await resolveTagContents(library,targetTag,refs,contentLimits);
+    if(!resolved.complete||resolved.items.length!==refs.length||resolved.items.some(item=>!fits(targetTag.scope,item.target)))
+      throw new ApiError(422,'TAG_MERGE_PREVIEW_INCOMPLETE',
+        'L’aperçu des contenus concernés est incomplet : la fusion est refusée pour ne rien rattacher à l’aveugle.');
+    return resolved.items;
+  }
+
+  function previewToken(selectionToken:string,items:TagContentItem[]){
+    const visible=items.map(item=>JSON.stringify([item.target,item.name,item.context])).sort();
+    return createHash('sha256').update(JSON.stringify([selectionToken,visible])).digest('hex');
   }
 
   function checked(data:Snapshot,next:Tag){
@@ -223,6 +323,43 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
       const refs=data.associations.filter(a=>a.tagId===tag.id).map(a=>({kind:a.kind,targetId:a.targetId}));
       return resolveTagContents(library,tag,refs,contentLimits);
     },
+    async previewMerge(input:unknown):Promise<TagMergePreview>{
+      const {sourceTagIds,targetTagId}=readMergeSelection(input,['sourceTagIds','targetTagId']);
+      const {targetTag,sourceTags,token,refs}=mergeSelection(await read(),sourceTagIds,targetTagId);
+      const items=await mergeImpact(targetTag,refs);
+      return {token:previewToken(token,items),sourceTags,targetTag,affectedCount:items.length,items};
+    },
+    async merge(input:unknown):Promise<TagMerge>{
+      const selection=readMergeSelection(input,['sourceTagIds','targetTagId','token','confirm']);
+      if(selection.input.confirm!==true)throw invalidMerge('Confirme explicitement la fusion.');
+      const token=selection.input.token;
+      if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))throw invalidMerge('Affiche l’aperçu de la fusion avant de confirmer.');
+      return write(async data=>{
+        // Recomputed inside the serialized write: any change since the preview invalidates the confirmation.
+        const {targetTag,sourceTags,token:current,refs}=mergeSelection(data,selection.sourceTagIds,selection.targetTagId);
+        if(data.merges.length>=maxMerges)
+          throw new ApiError(507,'TAG_STORAGE_LIMIT','L’historique local des fusions de tags a atteint sa limite.');
+        const items=await mergeImpact(targetTag,refs);
+        if(previewToken(current,items)!==token)
+          throw new ApiError(409,'TAG_MERGE_STALE','Les tags sélectionnés ou leurs contenus ont changé. Affiche un nouvel aperçu avant de confirmer.');
+        const sources=new Set(selection.sourceTagIds);
+        const kept=data.associations.filter(a=>!sources.has(a.tagId));
+        const present=new Set(kept.map(pairKey));
+        for(const ref of refs){
+          // Union by exact kind+ID: a content linked to several merged tags receives the final tag once.
+          const pair={kind:ref.kind,targetId:ref.targetId,tagId:targetTag.id};
+          if(!present.has(pairKey(pair))){present.add(pairKey(pair));kept.push(pair);}
+        }
+        data.associations=kept;
+        data.tags=data.tags.filter(t=>!sources.has(t.id));
+        const value:TagMerge={id:randomUUID(),targetTag:structuredClone(targetTag),sourceTags:structuredClone(sourceTags),
+          affectedCount:items.length,mergedAt:new Date().toISOString()};
+        data.merges.push(value);
+        return {value,changed:true};
+      });
+    },
+    // Newest first.
+    async merges(){return (await read()).merges.reverse();},
     async forTarget(target:TagTarget){
       await requireTarget(target);
       return targetTags(await read(),target);
@@ -269,8 +406,26 @@ function send(res:ServerResponse,status:number,value:unknown){
 }
 
 export async function handleTagRequest(req:IncomingMessage,res:ServerResponse,store:TagStore,readJson:(req:IncomingMessage)=>Promise<unknown>){
+  try{return await routeTagRequest(req,res,store,readJson);}
+  catch(error){
+    if(!(error instanceof TagMergedError))throw error;
+    // Same envelope as other API errors, plus where the consumed tag now lives.
+    res.setHeader('connection','close');
+    send(res,error.status,{error:{code:error.code,message:error.message,mergedInto:error.mergedInto}});
+    return true;
+  }
+}
+
+async function routeTagRequest(req:IncomingMessage,res:ServerResponse,store:TagStore,readJson:(req:IncomingMessage)=>Promise<unknown>){
   const [path,rawQuery]=(req.url??'').split(/\?(.*)/s,2);
   const query=new URLSearchParams(rawQuery);
+  if(path==='/api/tag-merges/preview'&&req.method==='POST'&&rawQuery===undefined){
+    send(res,200,await store.previewMerge(await readJson(req)));return true;
+  }
+  if(path==='/api/tag-merges'&&rawQuery===undefined){
+    if(req.method==='GET'){emptyBody(req);send(res,200,{merges:await store.merges()});return true;}
+    if(req.method==='POST'){send(res,201,{merge:await store.merge(await readJson(req))});return true;}
+  }
   if(path==='/api/tags'&&!rawQuery){
     if(req.method==='GET'){send(res,200,{tags:await store.list()});return true;}
     if(req.method==='POST'){send(res,201,{tag:await store.create(await readJson(req))});return true;}

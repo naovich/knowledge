@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {listCourses,type Course} from './course-model';
 import {TagContents} from './TagContents';
+import {TagMergePanel} from './TagMergePanel';
 import {DomainApiError,type Domain} from './domain-model';
 import {
   associationPath,availableScopes,changeAssociation,createTag,deleteTag,listAssociations,listTags,normalizedTag,tagDescription,updateTag,
@@ -132,6 +133,7 @@ export function TagLibrary({domains}:{domains:Domain[]}){
       {notice&&<p role="status">{notice}</p>}
       {tags?.length===0&&<p>Aucun tag pour le moment.</p>}
       {!!tags?.length&&<TagContents tags={tags} names={names} reload={reload}/>}
+      {tags&&<TagMergePanel tags={tags} names={names} onMerged={publish}/>}
       {!!tags?.length&&<ul className="domains-list" aria-label="Tags existants">{tags.map(tag=><li key={tag.id} className="tag-library-item">
         <TagName tag={tag} names={names}/>
         <div className="domains-actions">

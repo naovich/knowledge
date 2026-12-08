@@ -32,6 +32,7 @@ const {notion}=await json(courseRoot+'/'+course.id+'/sections/'+section.id+'/not
 const label='À revoir '+suffix;
 const {tag:global}=await json('/api/tags',201,'POST',{label,scope:{kind:'global'},description:'Marqueur général'});
 const {tag:scoped}=await json('/api/tags',201,'POST',{label,scope:{kind:'course',domainId:domain.id,courseId:course.id},description:'Marqueur de cours'});
+const {tag:mergeSource}=await json('/api/tags',201,'POST',{label,scope:{kind:'global'},description:'Marqueur à regrouper'});
 
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
@@ -135,6 +136,27 @@ try{
   await expect(updated).toHaveCount(0);
   await expect(inDomain.getByRole('list',{name:'Tags associés'}).getByRole('listitem')).toHaveCount(1);
   assert.equal((await json('/api/domains/'+domain.id,200)).domain.id,domain.id);
+  await json(binding('module',module.id,mergeSource.id),200,'PUT');
+  await json(binding('notion',notion.id,mergeSource.id),200,'PUT');
+  await page.getByText('Fusionner des tags',{exact:true}).click();
+  const mergePanel=page.locator('.tag-merge-panel');
+  await mergePanel.getByLabel('Tag final à conserver').selectOption(global.id);
+  await expect(mergePanel.getByRole('checkbox',{name:/Marqueur de cours/})).toHaveCount(0);
+  await mergePanel.getByRole('checkbox',{name:/Marqueur à regrouper/}).check();
+  await mergePanel.getByRole('button',{name:'Voir l’impact de la fusion',exact:true}).click();
+  const mergePreview=mergePanel.getByRole('region',{name:'Aperçu avant fusion'});
+  await expect(mergePreview.getByText(/Plumes/)).toBeVisible();
+  await mergePreview.getByRole('button',{name:'Annuler l’aperçu'}).click();
+  assert((await json('/api/tags',200)).tags.some(tag=>tag.id===mergeSource.id));
+  await mergePanel.getByRole('button',{name:'Voir l’impact de la fusion',exact:true}).click();
+  await mergePreview.getByRole('button',{name:'Confirmer la fusion'}).click();
+  await expect(mergePanel.getByText(/Fusion effectuée/)).toBeVisible();
+  assert(!(await json('/api/tags',200)).tags.some(tag=>tag.id===mergeSource.id));
+  const moduleTags=(await json(binding('module',module.id),200)).tags;
+  assert.equal(moduleTags.filter(tag=>tag.id===global.id).length,1);
+  assert((await json(binding('notion',notion.id),200)).tags.some(tag=>tag.id===global.id));
+  await expect(mergePanel.getByRole('region',{name:'Historique des fusions'}).getByText(/Marqueur à regrouper/)).toBeVisible();
+  console.log('Chrome E1-US13 : aperçu et annulation sans effet, fusion confirmée, dédoublonnage et historique.');
   await card.getByRole('button',{name:'Masquer la structure'}).click();
   await selector.selectOption(global.id);
   await results.getByRole('link',{name:'Familles',exact:true}).click();
