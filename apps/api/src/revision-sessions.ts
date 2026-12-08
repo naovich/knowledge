@@ -4,6 +4,13 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
+import {
+  correctRevisionQuizSubmissionV1,
+  createRevisionQuizPromptV1,
+  type PreparedRevisionQuizQuestionV1,
+  type RevisionQuizCorrectionV1,
+  type RevisionQuizRequestV1,
+} from '../../s3/src/revision-quiz.ts';
 
 export type RevisionCourse = { id: string; name: string };
 export type RevisionNotion = { id: string; name: string };
@@ -21,20 +28,37 @@ export type OrderedStepsExercise = {
   prompt: string;
   steps: Array<{ id: string; text: string }>;
 };
-export type RevisionExercise = FlashcardExercise | OrderedStepsExercise;
+export type QuizSingleChoiceExercise = {
+  id: string;
+  notionId: string;
+  kind: 'quiz_single_choice';
+  prompt: string;
+  choices: Array<{ id: string; text: string }>;
+};
+export type RevisionExercise = FlashcardExercise | OrderedStepsExercise | QuizSingleChoiceExercise;
 export type StoredOrderedStepsExercise = OrderedStepsExercise & { correctOrder: string[] };
-export type StoredRevisionExercise = FlashcardExercise | StoredOrderedStepsExercise;
-export type RevisionFormatPreference = 'adaptive' | 'flashcard' | 'ordered_steps';
+export type StoredQuizExercise = {
+  id: string;
+  notionId: string;
+  kind: 'quiz_single_choice';
+  prompt: string;
+  request: RevisionQuizRequestV1;
+  question: PreparedRevisionQuizQuestionV1;
+};
+export type StoredRevisionExercise = FlashcardExercise | StoredOrderedStepsExercise | StoredQuizExercise;
+export type RevisionFormatPreference = 'adaptive' | 'flashcard' | 'ordered_steps' | 'quiz_single_choice';
 export type RevisionMaterial = {
   course: RevisionCourse;
   notions: RevisionNotion[];
   exercises: StoredRevisionExercise[];
 };
+export type RevisionQuizPick = { sourceId: string; blockId: string };
 export type RevisionMaterialBoundary = {
   validateSelection(
     courseId: string,
     notionIds: readonly string[],
     formatPreference?: RevisionFormatPreference,
+    quizPick?: RevisionQuizPick,
   ): Promise<RevisionMaterial>;
 };
 export type FlashcardAttempt = {
@@ -51,7 +75,15 @@ export type OrderedStepsAttempt = {
   correct: boolean;
   submittedAt: string;
 };
-export type RevisionAttempt = FlashcardAttempt | OrderedStepsAttempt;
+export type QuizAttempt = {
+  id: string;
+  exerciseId: string;
+  kind: 'quiz_single_choice';
+  selectedChoiceId: string;
+  correct: boolean;
+  submittedAt: string;
+};
+export type RevisionAttempt = FlashcardAttempt | OrderedStepsAttempt | QuizAttempt;
 export type RevisionSessionStatus = 'preparation' | 'active' | 'paused' | 'completed';
 export type RevisionSession = {
   id: string;
@@ -74,6 +106,7 @@ export type RevisionSubmissionResult = {
   attempt: RevisionAttempt;
   nextExercise?: RevisionExercise;
   feedback?: { correct: boolean; correctSteps: string[] };
+  quizFeedback?: RevisionQuizCorrectionV1;
   replayed: boolean;
 };
 
@@ -82,7 +115,7 @@ export type RevisionReviewHistoryEntry = {
   attemptId: string;
   notionId: string;
   notionName: string;
-  format: 'flashcard' | 'ordered_steps';
+  format: 'flashcard' | 'ordered_steps' | 'quiz_single_choice';
   submittedAt: string;
   outcome: RevisionReviewOutcome;
 };
@@ -119,7 +152,7 @@ function collectSessionHistory(
   const seenAttemptIds = new Set<string>();
   const entries = session.attempts.flatMap<RevisionReviewHistoryEntry>(attempt => {
     if (seenAttemptIds.has(attempt.id)) return [];
-    const expectedKind = 'kind' in attempt ? 'ordered_steps' : 'flashcard';
+    const expectedKind = 'kind' in attempt ? attempt.kind : 'flashcard';
     const matches = session.exercises.filter(exercise =>
       exercise.kind === expectedKind && exercise.id === attempt.exerciseId,
     );
@@ -178,10 +211,31 @@ function isNotion(value: unknown): value is RevisionNotion {
   return record(value) && Object.keys(value).length === 2 && uuid(value.id) && safeText(value.name, 160);
 }
 
+function gradeQuizChoice(exercise: StoredQuizExercise, selectedChoiceId: string): RevisionQuizCorrectionV1 {
+  return correctRevisionQuizSubmissionV1(exercise.question, exercise.request, {
+    contractVersion: exercise.question.contractVersion,
+    questionId: exercise.question.questionId,
+    selectedChoiceId,
+  });
+}
+
 function isExercise(value: unknown): value is StoredRevisionExercise {
   if (!record(value) || !uuid(value.id) || !uuid(value.notionId) || !safeText(value.prompt, 4000)) return false;
   if (value.kind === 'flashcard')
     return Object.keys(value).length === 5 && safeText(value.answer, 50000);
+  if (value.kind === 'quiz_single_choice') {
+    if (Object.keys(value).length !== 6 || !record(value.request) || !record(value.question)) return false;
+    try {
+      const quizPrompt = createRevisionQuizPromptV1(
+        value.question as PreparedRevisionQuizQuestionV1,
+        value.request,
+      );
+      return quizPrompt.target.notionId === value.notionId &&
+        (value.question as PreparedRevisionQuizQuestionV1).targetNotionId === value.notionId;
+    } catch {
+      return false;
+    }
+  }
   if (value.kind !== 'ordered_steps' || Object.keys(value).length !== 6 || !Array.isArray(value.steps) ||
     value.steps.length < orderedStepsLimits.minimum || value.steps.length > orderedStepsLimits.maximum || !Array.isArray(value.correctOrder) ||
     value.correctOrder.length !== value.steps.length) return false;
@@ -202,6 +256,9 @@ function isAttempt(value: unknown): value is RevisionAttempt {
     return Object.keys(value).length === 6 && Array.isArray(value.orderedStepIds) &&
       value.orderedStepIds.length >= orderedStepsLimits.minimum && value.orderedStepIds.length <= orderedStepsLimits.maximum && value.orderedStepIds.every(uuid) &&
       new Set(value.orderedStepIds).size === value.orderedStepIds.length && typeof value.correct === 'boolean';
+  if (value.kind === 'quiz_single_choice')
+    return Object.keys(value).length === 6 && safeText(value.selectedChoiceId, 256) &&
+      typeof value.correct === 'boolean';
   return Object.keys(value).length === 4 &&
     (value.selfAssessment === 'remembered' || value.selfAssessment === 'missed');
 }
@@ -218,7 +275,15 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     const exercise = exercises[index];
     if (!exercise || attempt.exerciseId !== exercise.id) return false;
     if (exercise.kind === 'flashcard') return !('kind' in attempt);
-    return 'kind' in attempt && attempt.orderedStepIds.length === exercise.steps.length &&
+    if (exercise.kind === 'quiz_single_choice') {
+      if (!('kind' in attempt) || attempt.kind !== 'quiz_single_choice') return false;
+      try {
+        return attempt.correct === gradeQuizChoice(exercise, attempt.selectedChoiceId).correct;
+      } catch {
+        return false;
+      }
+    }
+    return 'kind' in attempt && attempt.kind === 'ordered_steps' && attempt.orderedStepIds.length === exercise.steps.length &&
       attempt.orderedStepIds.every(id => exercise.correctOrder.includes(id)) &&
       attempt.correct === exercise.correctOrder.every((id, stepIndex) => id === attempt.orderedStepIds[stepIndex]);
   });
@@ -234,10 +299,13 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt)) ||
     typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt)) ||
     (value.formatPreference !== undefined && value.formatPreference !== 'adaptive' &&
-      value.formatPreference !== 'flashcard' && value.formatPreference !== 'ordered_steps') ||
+      value.formatPreference !== 'flashcard' && value.formatPreference !== 'ordered_steps' &&
+      value.formatPreference !== 'quiz_single_choice') ||
     (value.formatPreference === undefined && exercises.some(exercise => exercise.kind !== 'flashcard')) ||
+    (value.formatPreference === 'adaptive' && exercises.some(exercise => exercise.kind === 'quiz_single_choice')) ||
     (value.formatPreference === 'flashcard' && exercises.some(exercise => exercise.kind !== 'flashcard')) ||
-    (value.formatPreference === 'ordered_steps' && exercises.some(exercise => exercise.kind !== 'ordered_steps'))) return false;
+    (value.formatPreference === 'ordered_steps' && exercises.some(exercise => exercise.kind !== 'ordered_steps')) ||
+    (value.formatPreference === 'quiz_single_choice' && exercises.some(exercise => exercise.kind !== 'quiz_single_choice'))) return false;
   if (completed) {
     return value.status === 'completed' && value.nextExerciseIndex === exercises.length &&
       typeof value.completedAt === 'string' && Number.isFinite(Date.parse(value.completedAt));
@@ -261,14 +329,26 @@ function validateMaterial(
     !Array.isArray(material.exercises) || !material.exercises.length || material.exercises.length > maxExercisesPerSession || !material.exercises.every(isExercise) ||
     new Set(material.exercises.map(exercise => exercise.id)).size !== material.exercises.length ||
     material.exercises.some(exercise => !notionIds.includes(exercise.notionId)) ||
+    (formatPreference === 'adaptive' && material.exercises.some(exercise => exercise.kind === 'quiz_single_choice')) ||
     (formatPreference === 'flashcard' && material.exercises.some(exercise => exercise.kind !== 'flashcard')) ||
-    (formatPreference === 'ordered_steps' && material.exercises.some(exercise => exercise.kind !== 'ordered_steps')))
+    (formatPreference === 'ordered_steps' && material.exercises.some(exercise => exercise.kind !== 'ordered_steps')) ||
+    (formatPreference === 'quiz_single_choice' && material.exercises.some(exercise => exercise.kind !== 'quiz_single_choice')))
     throw new Error('La frontière de validation a renvoyé un matériel de révision invalide.');
   return material as RevisionMaterial;
 }
 
 function publicExercise(exercise: StoredRevisionExercise): RevisionExercise {
   if (exercise.kind === 'flashcard') return structuredClone(exercise);
+  if (exercise.kind === 'quiz_single_choice') {
+    const safePrompt = createRevisionQuizPromptV1(exercise.question, exercise.request);
+    return {
+      id: exercise.id,
+      notionId: exercise.notionId,
+      kind: 'quiz_single_choice',
+      prompt: exercise.prompt,
+      choices: safePrompt.choices.map(choice => ({ id: choice.choiceId, text: choice.text })),
+    };
+  }
   const { correctOrder: _correctOrder, ...visible } = exercise;
   return structuredClone(visible);
 }
@@ -365,24 +445,42 @@ export async function makeRevisionSessionStore(
 
   return {
     async prepare(input: unknown) {
-      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds', 'formatPreference'].includes(key)) ||
+      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds', 'formatPreference', 'quizPick'].includes(key)) ||
         (input.sessionId !== undefined && !uuid(input.sessionId)) ||
         !uuid(input.courseId) || !Array.isArray(input.notionIds) || !input.notionIds.length || input.notionIds.length > maxNotionsPerSession ||
         !input.notionIds.every(uuid) || new Set(input.notionIds).size !== input.notionIds.length ||
         (input.formatPreference !== undefined && input.formatPreference !== 'adaptive' &&
-          input.formatPreference !== 'flashcard' && input.formatPreference !== 'ordered_steps'))
+          input.formatPreference !== 'flashcard' && input.formatPreference !== 'ordered_steps' &&
+          input.formatPreference !== 'quiz_single_choice'))
         throw invalid('Un cours connu et une liste de notions connues et distinctes sont nécessaires.');
       const courseId = input.courseId;
       const notionIds = [...input.notionIds];
       const sessionId = typeof input.sessionId === 'string' ? input.sessionId : randomUUID();
       // Requests predating format selection omitted this field and must keep their flashcard-only behavior.
       const formatPreference = input.formatPreference ?? 'flashcard';
+      const rawPick = input.quizPick;
+      let quizPick: RevisionQuizPick | undefined;
+      if (formatPreference === 'quiz_single_choice') {
+        if (notionIds.length !== 1 || !record(rawPick) || Object.keys(rawPick).length !== 2 ||
+          !uuid(rawPick.sourceId) || typeof rawPick.blockId !== 'string' || !/^b[0-9]{4,30}$/u.test(rawPick.blockId))
+          throw invalid('Choisis une notion et un passage attesté pour ce QCM simulé.');
+        quizPick = { sourceId: rawPick.sourceId, blockId: rawPick.blockId };
+      } else if (rawPick !== undefined) throw invalid('Un passage peut être sélectionné uniquement pour le QCM.');
+      const matchesPick = (session: StoredSession) => {
+        if (!quizPick) return true;
+        const exercise = session.exercises[0];
+        if (exercise?.kind !== 'quiz_single_choice') return false;
+        const [{sourceId, blocks} = {sourceId:'',blocks:[]}] = exercise.request.support;
+        return exercise.request.support.length === 1 && blocks.length === 1 &&
+          sourceId === quizPick.sourceId && blocks[0]?.blockId === quizPick.blockId;
+      };
+
       const current = await read();
       const existing = [...current.openSessions, ...current.completedSessions]
         .find(session => session.id === sessionId);
       if (existing) {
         if (existing.course.id !== courseId || existing.notions.length !== notionIds.length ||
-          existing.notions.some((notion, index) => notion.id !== notionIds[index]) ||
+          existing.notions.some((notion, index) => notion.id !== notionIds[index]) || !matchesPick(existing) ||
           (existing.formatPreference === undefined
             ? input.formatPreference !== undefined && input.formatPreference !== 'flashcard'
             : existing.formatPreference !== formatPreference))
@@ -390,14 +488,21 @@ export async function makeRevisionSessionStore(
         return publicSession(existing);
       }
       const material = validateMaterial(
-        await materialBoundary.validateSelection(courseId, [...notionIds], formatPreference),
+        await materialBoundary.validateSelection(courseId, [...notionIds], formatPreference, quizPick),
         courseId, notionIds, formatPreference,
       );
+      if (quizPick) {
+        const exercise = material.exercises[0];
+        if (material.exercises.length !== 1 || exercise?.kind !== 'quiz_single_choice' ||
+          exercise.request.support.length !== 1 || exercise.request.support[0]?.sourceId !== quizPick.sourceId ||
+          exercise.request.support[0]?.blocks.length !== 1 || exercise.request.support[0]?.blocks[0]?.blockId !== quizPick.blockId)
+          throw new Error('Le support QCM renvoyé ne correspond pas à la sélection.');
+      }
       return await write(snapshot => {
         const replay = [...snapshot.openSessions, ...snapshot.completedSessions].find(session => session.id === sessionId);
         if (replay) {
           if (replay.course.id !== courseId || replay.notions.length !== notionIds.length ||
-            replay.notions.some((notion, index) => notion.id !== notionIds[index]) ||
+            replay.notions.some((notion, index) => notion.id !== notionIds[index]) || !matchesPick(replay) ||
             (replay.formatPreference === undefined
               ? input.formatPreference !== undefined && input.formatPreference !== 'flashcard'
               : replay.formatPreference !== formatPreference))
@@ -489,7 +594,7 @@ export async function makeRevisionSessionStore(
 
     async submit(sessionId: string, input: unknown): Promise<RevisionSubmissionResult> {
       if (!record(input) || Object.keys(input).some(key =>
-        !['submissionId', 'exerciseId', 'selfAssessment', 'orderedStepIds', 'expectedRevision'].includes(key)) ||
+        !['submissionId', 'exerciseId', 'selfAssessment', 'orderedStepIds', 'selectedChoiceId', 'expectedRevision'].includes(key)) ||
         !uuid(input.submissionId) || !uuid(input.exerciseId))
         throw invalid('La soumission de révision est invalide.');
       const expected = expectedRevision(input.expectedRevision);
@@ -505,19 +610,27 @@ export async function makeRevisionSessionStore(
           const replayOrder = Array.isArray(input.orderedStepIds) ? input.orderedStepIds : null;
           const replayMatches = existing.exerciseId === exerciseId &&
             ('kind' in existing
-              ? replayOrder !== null && input.selfAssessment === undefined &&
-                existing.orderedStepIds.length === replayOrder.length &&
-                existing.orderedStepIds.every((id, index) => id === replayOrder[index])
-              : input.orderedStepIds === undefined && existing.selfAssessment === input.selfAssessment);
+              ? existing.kind === 'ordered_steps'
+                ? replayOrder !== null && input.selfAssessment === undefined && input.selectedChoiceId === undefined &&
+                  existing.orderedStepIds.length === replayOrder.length &&
+                  existing.orderedStepIds.every((id, index) => id === replayOrder[index])
+                : typeof input.selectedChoiceId === 'string' && input.selfAssessment === undefined &&
+                  input.orderedStepIds === undefined && existing.selectedChoiceId === input.selectedChoiceId
+              : input.orderedStepIds === undefined && input.selectedChoiceId === undefined &&
+                existing.selfAssessment === input.selfAssessment);
           if (!replayMatches || !knownExercise)
             throw submissionMismatch();
+          const quizFeedback = knownExercise.kind === 'quiz_single_choice' && 'kind' in existing && existing.kind === 'quiz_single_choice'
+            ? gradeQuizChoice(knownExercise, existing.selectedChoiceId)
+            : undefined;
           return {
             value: { session: publicSession(knownSession), attempt: structuredClone(existing),
               ...(knownSession.status === 'active' ? { nextExercise: publicExercise(knownSession.exercises[knownSession.nextExerciseIndex]!) } : {}),
-              ...(knownExercise.kind === 'ordered_steps' && 'kind' in existing ? {
+              ...(knownExercise.kind === 'ordered_steps' && 'kind' in existing && existing.kind === 'ordered_steps' ? {
                 feedback: { correct: existing.correct,
                   correctSteps: knownExercise.correctOrder.map(id => knownExercise.steps.find(step => step.id === id)!.text) },
               } : {}),
+              ...(quizFeedback ? { quizFeedback } : {}),
               replayed: true },
             changed: false,
           };
@@ -531,22 +644,36 @@ export async function makeRevisionSessionStore(
           throw invalid('La réponse ne correspond pas au prochain exercice de cette session.');
         }
         const orderedStepIds = input.orderedStepIds;
+        let quizFeedback: RevisionQuizCorrectionV1 | undefined;
         if (exercise.kind === 'flashcard') {
-          if (orderedStepIds !== undefined || (input.selfAssessment !== 'remembered' && input.selfAssessment !== 'missed'))
+          if (orderedStepIds !== undefined || input.selectedChoiceId !== undefined ||
+            (input.selfAssessment !== 'remembered' && input.selfAssessment !== 'missed'))
             throw invalid('Cette flashcard attend une auto-évaluation après affichage de la réponse.');
-        } else if (input.selfAssessment !== undefined || !Array.isArray(orderedStepIds) ||
-          orderedStepIds.length !== exercise.steps.length || !orderedStepIds.every(uuid) ||
-          new Set(orderedStepIds).size !== orderedStepIds.length ||
-          orderedStepIds.some(id => !exercise.correctOrder.includes(id))) {
-          throw invalid('Cet exercice attend chaque étape une seule fois dans l’ordre choisi.');
+        } else if (exercise.kind === 'ordered_steps') {
+          if (input.selfAssessment !== undefined || input.selectedChoiceId !== undefined || !Array.isArray(orderedStepIds) ||
+            orderedStepIds.length !== exercise.steps.length || !orderedStepIds.every(uuid) ||
+            new Set(orderedStepIds).size !== orderedStepIds.length ||
+            orderedStepIds.some(id => !exercise.correctOrder.includes(id)))
+            throw invalid('Cet exercice attend chaque étape une seule fois dans l’ordre choisi.');
+        } else {
+          if (input.selfAssessment !== undefined || orderedStepIds !== undefined || typeof input.selectedChoiceId !== 'string')
+            throw invalid('Ce quiz attend le choix sélectionné parmi les propositions.');
+          try {
+            quizFeedback = gradeQuizChoice(exercise, input.selectedChoiceId);
+          } catch {
+            throw invalid('Ce quiz attend le choix sélectionné parmi les propositions.');
+          }
         }
         const submittedAt = clock().toISOString();
         const acceptedOrderedStepIds = Array.isArray(orderedStepIds) ? orderedStepIds as string[] : undefined;
         const attempt: RevisionAttempt = exercise.kind === 'flashcard' ? {
           id: submissionId, exerciseId, selfAssessment: input.selfAssessment as 'remembered' | 'missed', submittedAt,
-        } : {
+        } : exercise.kind === 'ordered_steps' ? {
           id: submissionId, exerciseId, kind: 'ordered_steps', orderedStepIds: [...acceptedOrderedStepIds!],
-          correct: exercise.correctOrder.every((id, index) => id === acceptedOrderedStepIds![index]), submittedAt,
+          correct: exercise.correctOrder.every((id, stepIndex) => id === acceptedOrderedStepIds![stepIndex]), submittedAt,
+        } : {
+          id: submissionId, exerciseId, kind: 'quiz_single_choice',
+          selectedChoiceId: input.selectedChoiceId as string, correct: quizFeedback!.correct, submittedAt,
         };
         session.attempts.push(attempt);
         session.nextExerciseIndex++;
@@ -563,10 +690,11 @@ export async function makeRevisionSessionStore(
         return {
           value: { session: publicSession(session), attempt: structuredClone(attempt),
             ...(nextExercise ? { nextExercise } : {}),
-            ...(exercise.kind === 'ordered_steps' && 'kind' in attempt ? {
+            ...(exercise.kind === 'ordered_steps' && 'kind' in attempt && attempt.kind === 'ordered_steps' ? {
               feedback: { correct: attempt.correct,
                 correctSteps: exercise.correctOrder.map(id => exercise.steps.find(step => step.id === id)!.text) },
             } : {}),
+            ...(quizFeedback ? { quizFeedback } : {}),
             replayed: false },
           changed: true,
         };

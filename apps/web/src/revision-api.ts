@@ -1,9 +1,11 @@
-export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps';
-export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'>};
+export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps'|'quiz_single_choice';
+export type RevisionQuizPick={sourceId:string;blockId:string;sourceName:string};
+export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'>;quizPicks?:RevisionQuizPick[]};
 export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[]};
 export type RevisionAttempt=
   |{id:string;exerciseId:string;selfAssessment:'remembered'|'missed';submittedAt:string}
-  |{id:string;exerciseId:string;kind:'ordered_steps';orderedStepIds:string[];correct:boolean;submittedAt:string};
+  |{id:string;exerciseId:string;kind:'ordered_steps';orderedStepIds:string[];correct:boolean;submittedAt:string}
+  |{id:string;exerciseId:string;kind:'quiz_single_choice';selectedChoiceId:string;correct:boolean;submittedAt:string};
 export type RevisionStatus='preparation'|'active'|'paused'|'completed';
 export type RevisionSession={
   id:string;
@@ -21,9 +23,18 @@ export type RevisionSession={
 };
 export type FlashcardExercise={id:string;notionId:string;kind:'flashcard';prompt:string;answer:string};
 export type OrderedStepsExercise={id:string;notionId:string;kind:'ordered_steps';prompt:string;steps:Array<{id:string;text:string}>};
-export type RevisionExercise=FlashcardExercise|OrderedStepsExercise;
+export type QuizSingleChoiceExercise={id:string;notionId:string;kind:'quiz_single_choice';prompt:string;choices:Array<{id:string;text:string}>};
+export type RevisionExercise=FlashcardExercise|OrderedStepsExercise|QuizSingleChoiceExercise;
 export type ExerciseTurn={session:RevisionSession;exercise:RevisionExercise};
-export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};replayed:boolean};
+export type RevisionQuizFeedback={
+  correct:boolean;
+  selectedChoiceId:string|null;
+  correctChoiceId:string;
+  choiceFeedback:Array<{choiceId:string;text:string;status:'correct_choice'|'distractor';explanation:string}>;
+  improvementHint:string;
+  references:Array<{sourceId:string;blockIds:string[]}>;
+};
+export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};quizFeedback?:RevisionQuizFeedback;replayed:boolean};
 export type RevisionDashboard={openSessions:RevisionSession[];completedSessions:RevisionSession[]};
 
 export class RevisionApiError extends Error{
@@ -56,8 +67,8 @@ export async function loadRevisionHome(signal:AbortSignal){
   ]);
   return {courses:materials.courses,...dashboard};
 }
-export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal){
-  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference}).then(result=>result.session);
+export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal,quizPick?:{sourceId:string;blockId:string}){
+  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference,...(quizPick?{quizPick}:{})}).then(result=>result.session);
 }
 export function readRevisionSession(sessionId:string,signal?:AbortSignal){
   return request<{session:RevisionSession}>(sessionPath(sessionId),signal).then(result=>result.session);
@@ -81,8 +92,13 @@ export function submitOrderedRevision(session:RevisionSession,exerciseId:string,
     submissionId,exerciseId,orderedStepIds,expectedRevision:session.revision,
   });
 }
+export function submitQuizRevision(session:RevisionSession,exerciseId:string,submissionId:string,selectedChoiceId:string,signal?:AbortSignal){
+  return request<SubmissionResult>(sessionPath(session.id)+'/attempts',signal,'POST',{
+    submissionId,exerciseId,selectedChoiceId,expectedRevision:session.revision,
+  });
+}
 
-export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps';
+export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps'|'quiz_single_choice';
   submittedAt:string;outcome:'remembered'|'missed'|'correct'|'incorrect'};
 export type RevisionSessionHistory={sessionId:string;status:RevisionStatus;entries:RevisionHistoryEntry[]};
 export function readRevisionHistory(sessionId:string,signal:AbortSignal){

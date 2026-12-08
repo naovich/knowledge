@@ -5,6 +5,10 @@ import type { CourseStructureStore, StructureNode } from './course-structure.ts'
 import type { CourseStore } from './courses.ts';
 import type { DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
+import { prepareRevisionQuiz } from './revision-quiz-generation.ts';
+import { type S3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
+import { type SourceStore } from './storage.ts';
+
 import type { Notion, NotionBlock, NotionStore } from './notions.ts';
 import { makeRevisionDashboardPlanningHandler, makeRevisionDashboardPlanningService } from './revision-dashboard-planning.ts';
 import {
@@ -22,7 +26,8 @@ export type RevisionCatalogNotion = {
   name: string;
   sectionId: string;
   sectionName: string;
-  formats: Array<'flashcard' | 'ordered_steps'>;
+  formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice'>;
+  quizPicks?: Array<{sourceId:string;blockId:string;sourceName:string}>;
 };
 
 export type RevisionCatalogCourse = {
@@ -38,7 +43,14 @@ type MaterialStores = {
   courses: CourseStore;
   structure: CourseStructureStore;
   notions: NotionStore;
+  quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport };
 };
+
+function availableQuizPicks(section: StructureNode) {
+  const origin=section.origin;
+  if (origin?.kind!=='s3-learning-plan'||origin.provenanceKind!=='source') return [];
+  return origin.refs.map(({sourceId,blockId,sourceName})=>({sourceId,blockId,sourceName}));
+}
 
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const maxBodyBytes = 64 * 1024;
@@ -133,24 +145,43 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             name: course.name,
             domainId: domain.id,
             domainName: domain.name,
-            notions: rows.map(({ notion, section, orderedSteps }) => ({
-              id: notion.id,
-              name: notion.title || notion.name,
-              sectionId: section.id,
-              sectionName: section.name,
-              formats: orderedSteps ? ['flashcard', 'ordered_steps'] : ['flashcard'],
-            })),
+            notions: rows.map(({ notion, section, orderedSteps }) => {
+              const quizPicks=stores.quiz ? availableQuizPicks(section) : [];
+              const formats: RevisionCatalogNotion['formats']=['flashcard', ...(orderedSteps ? ['ordered_steps'] as const : [])];
+              if (quizPicks.length) formats.push('quiz_single_choice');
+              return { id:notion.id, name:notion.title||notion.name, sectionId:section.id, sectionName:section.name, formats,
+                ...(quizPicks.length ? {quizPicks} : {}) };
+            }),
           });
         }
       }
       return result;
     },
 
-    async validateSelection(courseId, notionIds, formatPreference: RevisionFormatPreference = 'flashcard') {
+    async validateSelection(courseId, notionIds, formatPreference: RevisionFormatPreference = 'flashcard', quizPick) {
       const { domain, course } = await locateCourse(stores, courseId);
       const rows = await usableNotions(stores, domain.id, course.id);
       const selected = notionIds.map(id => rows.find(row => row.notion.id === id));
       if (selected.some(row => !row)) throw missingMaterial();
+      if (formatPreference === 'quiz_single_choice') {
+        const row=selected[0];
+        const quiz=stores.quiz;
+        if(!quiz||!row||selected.length!==1||!quizPick)
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Le QCM simulé exige un passage attesté et une notion.');
+        if(!availableQuizPicks(row.section).some(ref=>ref.sourceId===quizPick.sourceId&&ref.blockId===quizPick.blockId))
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette section.');
+        try {
+          const {request,question}=await prepareRevisionQuiz(
+            {domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks:[quizPick]},
+            {notions:stores.notions,structure:stores.structure,sources:quiz.sources}, quiz.transport,
+            {explicitPermission:true,signal:AbortSignal.timeout(12_000)},
+          );
+          return {course:{id:course.id,name:course.name}, notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],
+            exercises:[{id:randomUUID(),notionId:row.notion.id,kind:'quiz_single_choice',prompt:question.stem,request,question}]};
+        } catch {
+          throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE','Le QCM simulé n’a pas pu être préparé. Vérifie le passage et réessaie.');
+        }
+      }
       if (formatPreference === 'ordered_steps') {
         const unavailable = selected.filter(row => !row!.orderedSteps)
           .map(row => row!.notion.title || row!.notion.name);

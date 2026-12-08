@@ -1,3 +1,4 @@
+import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
 import { buildS3Service, listenOnLoopback } from './server.ts';
 
 function localPort(): number {
@@ -8,7 +9,8 @@ function localPort(): number {
   return value;
 }
 
-// No model generator or opt-in is read from environment: standalone runtime is mock-only.
-const app = buildS3Service();
+// Standalone runtime remains mock-only; revision quizzes need separate explicit opt-in.
+const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
+const app = buildS3Service(quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {});
 const address = await listenOnLoopback(app, localPort());
 console.log(`Knowledge S3 mock: ${address} (loopback only; not a production generator)`);

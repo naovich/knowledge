@@ -18,6 +18,7 @@ import { isDocxContainer } from './docx.ts';
 import { makeKnowledgePersistence, type PersistenceConfig } from './persistence.ts';
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 import { makeRevisionApi } from './revision-api.ts';
+import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import type { S2ExecutionMode } from './s2.ts';
 import { makeS3CoursePlanHandler } from './s3-course-plan.ts';
 import { makeS3CourseProposalRegistry } from './s3-course-proposal-registry.ts';
@@ -150,6 +151,7 @@ export type ApiConfig = {
   s2Mode?: S2ExecutionMode;
   s3Port?: number;
   s3TimeoutMs?: number;
+  s3QuizMockEnabled?: boolean;
   persistence?: PersistenceConfig;
 };
 
@@ -187,7 +189,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     return section;
   });
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
-  const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions });
+  const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
+    {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
+  const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions, ...(quiz?{quiz}:{}) });
   const tags = await makeTagStore(config.dataDir, async target => {
     if (target.kind === 'domain') return await domains.get(target.id);
     if (target.kind === 'course') {

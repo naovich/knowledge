@@ -8,6 +8,10 @@ import test from 'node:test';
 
 import { chromium } from '@playwright/test';
 import { buildApi } from '../../api/src/server.ts';
+import { buildS3Service } from '../../s3/src/server.ts';
+import { revisionQuizMockGenerator } from '../../s3/src/revision-quiz-mock.ts';
+import { makeSourceStore } from '../../api/src/storage.ts';
+
 
 const here=dirname(fileURLToPath(import.meta.url));
 const dist=join(here,'..','dist');
@@ -62,11 +66,42 @@ async function seed(app){
   return {domain,optics,mechanics,empty};
 }
 
-async function fixture(t){
+async function seedQuiz(app,dataDir){
+  const sources=await makeSourceStore(dataDir);
+  const title='Manuel fictif : Optique';
+  const text='La lumière change de direction à l’interface de deux milieux.';
+  const stored=await sources.create('optique.txt',text,Buffer.from(text),{kind:'text',title});
+  await sources.save({...stored,status:'ready',error:undefined,prepared:{fullText:text,
+    blocks:[{blockId:'b0001',text,kind:'section_title',fullTextRange:{start:0,end:text.length,unit:'character',format:'plain'}}]}});
+  async function post(url,input){
+    const r=await app.inject({method:'POST',url,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(input)});
+    assert([200,201].includes(r.statusCode),url+' '+r.body);
+    return r.json();
+  }
+  const domain=(await post('/api/domains',{name:'Domaine pilote QCM'})).domain;
+  const course=(await post('/api/domains/'+domain.id+'/courses',{name:'Cours pilote QCM',level:'beginner'})).course;
+  const root='/api/domains/'+domain.id+'/courses/'+course.id;
+  const plan=(await post(root+'/plan-proposals/s3-mock',{sourceIds:[stored.id],targetLevel:'beginner'})).proposal;
+  assert.equal(plan.adoption.eligible,true);
+  const applied=(await post(root+'/plan-proposals/s3-mock/apply',{proposalId:plan.adoption.proposalId,confirm:true})).applied;
+  const section=applied.nodes.find(item=>item.kind==='section');
+  assert(section,'real mock plan must contain a source-attested section');
+  const notionEndpoint=root+'/sections/'+section.id+'/notions';
+  const notion=(await post(notionEndpoint,{name:'Réfraction pilote'})).notion;
+  const updated=await app.inject({method:'PATCH',url:notionEndpoint+'/'+notion.id,headers:{...localHeaders,'content-type':'application/json'},
+    payload:{definition:'Une notion de physique.',expectedRevision:notion.revision}});
+  assert.equal(updated.statusCode,200,updated.body);
+  return {course,notion,text};
+}
+async function fixture(t,withQuiz=false){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
-  const app=await buildApi({dataDir,s1Port:1,webPort:5173,s2Mode:'off'});
+  const s3=withQuiz?buildS3Service({revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator}):null;
+  const s3Port=s3?Number(new URL(await s3.listen({host:'127.0.0.1',port:0})).port):undefined;
+  if(s3)t.after(()=>s3.close());
+  const app=await buildApi({dataDir,s1Port:1,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz});
   await app.ready();
   const records=await seed(app);
+  const quiz=withQuiz?await seedQuiz(app,dataDir):null;
   const macChrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const executablePath=process.env.KNOWLEDGE_CHROME_EXECUTABLE_PATH??(existsSync(macChrome)?macChrome:undefined);
   const channel=process.env.KNOWLEDGE_CHROME_CHANNEL;
@@ -96,7 +131,7 @@ async function fixture(t){
     if(!asset.startsWith(dist))throw new Error('Invalid asset path.');
     await route.fulfill({status:200,contentType:mime(asset),body:await readFile(asset)});
   });
-  return {app,page,origin:'http://127.0.0.1:41731',records};
+  return {app,page,origin:'http://127.0.0.1:41731',records,quiz};
 }
 
 test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, route resets and accessible focus',async t=>{
@@ -328,4 +363,34 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await page.locator('a[href="/revision?courseId='+records.empty.course.id+'"]').click();
   await page.getByText(/Le cours demandé n’est pas disponible pour la révision/).waitFor();
   assert.equal(await page.locator('#revision-course').inputValue(),'','an unavailable course must not silently select another course');
+});
+
+test('Chrome plays the source-attested simulated QCM and never reveals correction before explicit validation',async t=>{
+  const setup=await fixture(t,true);if(!setup)return;
+  const {page,origin,quiz}=setup;
+  const sessionWrites=[];
+  page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))sessionWrites.push(req.url());});
+  await page.goto(origin+'/revision?courseId='+quiz.course.id);
+  await page.getByText('Réfraction pilote',{exact:true}).first().waitFor();
+  assert.equal(sessionWrites.length,0);
+  await page.getByRole('checkbox',{name:/Réfraction pilote/}).check();
+  await page.getByRole('radio',{name:/QCM simulé/i}).check();
+  await page.getByRole('group',{name:'Passage source pour le QCM simulé'}).getByRole('radio',{name:/Manuel fictif : Optique/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  assert.equal(sessionWrites.length,0);
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const quizPanel=page.locator('.quiz-exercise');
+  await quizPanel.getByText(/QCM simulé : quel extrait/i).waitFor();
+  assert.equal(await quizPanel.getByText('Bonne réponse',{exact:false}).count(),0);
+  assert.equal(await quizPanel.getByRole('region',{name:'Sources associées'}).count(),0);
+  await quizPanel.getByRole('radio',{name:quiz.text}).check();
+  await quizPanel.getByRole('button',{name:/Valider/i}).click();
+  await quizPanel.getByRole('heading',{name:'Réponse correcte'}).waitFor();
+  assert.equal(await quizPanel.getByText('Distracteur',{exact:false}).count(),2);
+  assert.equal(await quizPanel.getByRole('region',{name:'Sources associées'}).count(),1);
+  assert.equal(sessionWrites.filter(url=>url.endsWith('/attempts')).length,1);
+  await quizPanel.getByRole('button',{name:'Continuer',exact:true}).click();
+  const past=page.locator('.revision-session').filter({hasText:'Cours pilote QCM'}).first();
+  await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
+  await past.getByRole('listitem').filter({hasText:/QCM simulé · Réponse correcte/}).waitFor();
 });

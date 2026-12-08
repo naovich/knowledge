@@ -3,15 +3,17 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 
 import {
   loadRevisionHome,pauseRevision,prepareRevision,readRevisionSession,resumeRevision,startRevision,submitRevision,
-  submitOrderedRevision,RevisionApiError,type ExerciseTurn,type RevisionCatalogCourse,type RevisionDashboard,
+  submitOrderedRevision,submitQuizRevision,RevisionApiError,type ExerciseTurn,type RevisionCatalogCourse,type RevisionDashboard,
   type RevisionFormatPreference,type RevisionSession,type SubmissionResult,
 } from './revision-api';
 import {MyRevisions} from './MyRevisions';
+import {RevisionQuizTurn} from './RevisionQuizTurn';
 import './revision.css';
 
 type Home=RevisionDashboard&{courses:RevisionCatalogCourse[]};
 type FocusTarget='landing'|'prompt'|'answer'|'recap';
 type RevisionDraft={selected:ReadonlySet<string>;formatPreference:RevisionFormatPreference};
+type QuizPickSelection={sourceId:string;blockId:string};
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
 const message=(error:unknown)=>error instanceof Error?error.message:'La révision n’a pas pu continuer. Réessaie.';
 const validCourse=(id:string|undefined,courses:RevisionCatalogCourse[])=>courses.some(course=>course.id===id)?id!:'';
@@ -20,8 +22,10 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const [home,setHome]=useState<Home|null>(null),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [courseId,setCourseId]=useState(''),[selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
   const [formatPreference,setFormatPreference]=useState<RevisionFormatPreference>('adaptive');
+  const [quizPick,setQuizPick]=useState<QuizPickSelection|null>(null);
   const [recap,setRecap]=useState(false),[turn,setTurn]=useState<ExerciseTurn|null>(null),[revealed,setRevealed]=useState(false);
   const [orderedStepIds,setOrderedStepIds]=useState<string[]>([]),[orderedReview,setOrderedReview]=useState<SubmissionResult|null>(null);
+  const [quizReview,setQuizReview]=useState<SubmissionResult|null>(null);
   const [orderAnnouncement,setOrderAnnouncement]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
@@ -29,9 +33,9 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const landingHeading=useRef<HTMLHeadingElement>(null),promptHeading=useRef<HTMLHeadingElement>(null),answerHeading=useRef<HTMLHeadingElement>(null),recapHeading=useRef<HTMLHeadingElement>(null);
   const moveFocus=useRef<{id:string;direction:-1|1}|null>(null),moveButtons=useRef(new Map<string,HTMLButtonElement>());
 
-  function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setRecap(false);creationId.current='';submissionId.current='';}
+  function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
-    request.current?.abort();request.current=null;drafts.current.clear();setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
+    request.current?.abort();request.current=null;drafts.current.clear();setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
   useEffect(()=>{
     const changed=routeCourse.current!==initialCourseId;
@@ -61,12 +65,16 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const selectedNotions=course?.notions.filter(notion=>selected.has(notion.id))??[];
   const unavailableForOrdering=formatPreference==='ordered_steps'
     ?selectedNotions.filter(notion=>!notion.formats.includes('ordered_steps')):[];
+  const hasQuizOption=Boolean(course?.notions.some(notion=>(notion.quizPicks?.length??0)>0));
+  const eligibleQuizPicks=formatPreference==='quiz_single_choice'&&selectedNotions.length===1?selectedNotions[0]!.quizPicks??[]:[];
+  const chosenQuizPick=eligibleQuizPicks.find(pick=>pick.sourceId===quizPick?.sourceId&&pick.blockId===quizPick?.blockId)??null;
+  const unavailableForQuiz=formatPreference==='quiz_single_choice'&&(selectedNotions.length!==1||!chosenQuizPick);
   const unavailable=Boolean(home&&initialCourseId&&!validCourse(initialCourseId,home.courses)&&!courseId);
 
   function chooseCourse(id:string){
     if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
     const draft=drafts.current.get(id);
-    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');
+    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');setQuizPick(null);
     setRecap(false);creationId.current='';submissionId.current='';setError('');
   }
   function usePlanningSelection(selection:{courseId:string;notionIds:string[]}){
@@ -78,11 +86,11 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
     const nextSelected=new Set(selection.notionIds);
     drafts.current.set(selection.courseId,{selected:nextSelected,formatPreference:'adaptive'});
-    setCourseId(selection.courseId);setSelected(nextSelected);setFormatPreference('adaptive');setRecap(true);
+    setCourseId(selection.courseId);setSelected(nextSelected);setFormatPreference('adaptive');setQuizPick(null);setRecap(true);
     creationId.current='';submissionId.current='';setError('');focusTarget.current='recap';return true;
   }
-  function toggle(id:string){setSelected(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;});setRecap(false);creationId.current='';}
-  function chooseFormat(value:RevisionFormatPreference){setFormatPreference(value);setRecap(false);creationId.current='';setError('');}
+  function toggle(id:string){setSelected(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;});setQuizPick(null);setRecap(false);creationId.current='';}
+  function chooseFormat(value:RevisionFormatPreference){setFormatPreference(value);setQuizPick(null);setRecap(false);creationId.current='';setError('');}
   function refresh(){setReload(value=>value+1);}
   async function run(operation:(signal:AbortSignal)=>Promise<void>){
     if(request.current)return;
@@ -91,13 +99,13 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setBusy(false);}}
   }
   function showTurn(next:ExerciseTurn){
-    focusTarget.current='prompt';setTurn(next);setRevealed(false);setOrderedReview(null);
+    focusTarget.current=next.exercise.kind==='quiz_single_choice'?null:'prompt';setTurn(next);setRevealed(false);setOrderedReview(null);setQuizReview(null);
     setOrderAnnouncement('');
     setOrderedStepIds(next.exercise.kind==='ordered_steps'?next.exercise.steps.map(step=>step.id):[]);
     submissionId.current=crypto.randomUUID();
   }
   function leaveTurn(nextNotice:string){
-    focusTarget.current='landing';setTurn(null);setRevealed(false);setOrderedReview(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice(nextNotice);refresh();
+    focusTarget.current='landing';setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice(nextNotice);refresh();
   }
   async function recoverAfterFailure(sessionId:string,cause:unknown,signal:AbortSignal){
     try{
@@ -116,10 +124,13 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   }
   function continueSession(session:RevisionSession){void run(signal=>openSession(session,signal));}
   function begin(){
-    if(!course||!selectedNotions.length)return;
+    if(!course||!selectedNotions.length||unavailableForOrdering.length>0||unavailableForQuiz)return;
     if(!creationId.current)creationId.current=crypto.randomUUID();
     void run(async signal=>{
-      const session=await prepareRevision(creationId.current,course.id,selectedNotions.map(notion=>notion.id),formatPreference,signal);
+      const session=await prepareRevision(
+        creationId.current,course.id,selectedNotions.map(notion=>notion.id),formatPreference,signal,
+        formatPreference==='quiz_single_choice'&&chosenQuizPick?{sourceId:chosenQuizPick.sourceId,blockId:chosenQuizPick.blockId}:undefined,
+      );
       if(session.status==='completed'){resetDraft();setNotice('Cette session est déjà terminée et figure dans l’historique.');refresh();return;}
       await openSession(session,signal);
     });
@@ -160,8 +171,25 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     if(orderedReview.session.status==='completed')leaveTurn('Session terminée. Elle apparaît maintenant dans l’historique.');
     else if(orderedReview.nextExercise)showTurn({session:orderedReview.session,exercise:orderedReview.nextExercise});
   }
+  function submitQuiz(selectedChoiceId:string){
+    if(!turn||turn.exercise.kind!=='quiz_single_choice'||quizReview)return;
+    if(!submissionId.current)submissionId.current=crypto.randomUUID();
+    void run(async signal=>{
+      try{
+        const result=await submitQuizRevision(turn.session,turn.exercise.id,submissionId.current,selectedChoiceId,signal);
+        if(result.quizFeedback)setQuizReview(result);
+        else if(result.session.status==='completed')leaveTurn('Session terminée. Elle apparaît maintenant dans l’historique.');
+        else if(result.nextExercise)showTurn({session:result.session,exercise:result.nextExercise});
+      }catch(cause){await recoverAfterFailure(turn.session.id,cause,signal);}
+    });
+  }
+  function continueAfterQuiz(){
+    if(!quizReview)return;
+    if(quizReview.session.status==='completed')leaveTurn('Session terminée. Elle apparaît maintenant dans l’historique.');
+    else if(quizReview.nextExercise)showTurn({session:quizReview.session,exercise:quizReview.nextExercise});
+  }
   function pause(){
-    const session=orderedReview?.session??turn?.session;if(!session||session.status!=='active')return;
+    const session=orderedReview?.session??quizReview?.session??turn?.session;if(!session||session.status!=='active')return;
     void run(async signal=>{
       try{await pauseRevision(session,signal);leaveTurn('Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.');}
       catch(cause){await recoverAfterFailure(session.id,cause,signal);}
@@ -173,7 +201,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
 
   if(turn)return <section className="revision-page" aria-busy={busy}>
     <div className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Révision en cours</p><h1>{turn.session.course.name}</h1></div>
-      {(orderedReview?.session.status??turn.session.status)==='active'&&<button type="button" className="secondary" disabled={busy} onClick={pause}>Mettre en pause</button>}</div>
+      {(orderedReview?.session.status??quizReview?.session.status??turn.session.status)==='active'&&<button type="button" className="secondary" disabled={busy} onClick={pause}>Mettre en pause</button>}</div>
     {error&&<div className="notice notice-error" role="alert"><p>{error}</p><div className="revision-actions">
       <button type="button" className="secondary" disabled={busy} onClick={retryCurrentState}>Relire l’état de la session</button>
       <button type="button" className="secondary" disabled={busy} onClick={returnToDashboard}>Retour au tableau de bord</button>
@@ -189,7 +217,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
           <button type="button" className="primary" disabled={busy} onClick={()=>assess('remembered')}>Je m’en souvenais</button>
         </div>
       </>}
-    </article>:<article className="panel ordered-exercise" aria-labelledby="ordered-prompt">
+    </article>:turn.exercise.kind==='ordered_steps'?<article className="panel ordered-exercise" aria-labelledby="ordered-prompt">
       <p className="revision-progress">Mise en ordre {turn.session.nextExerciseIndex+1} sur {turn.session.exerciseCount}</p>
       <p className="revision-mode">Format : étapes ordonnées · Réponse : réorganisation à l’écran</p>
       <p className="visually-hidden" role="status" aria-live="polite">{orderAnnouncement}</p>
@@ -206,7 +234,17 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
         {!orderedReview.feedback?.correct&&<><p>Ordre enregistré dans la notion :</p><ol>{orderedReview.feedback?.correctSteps.map((step,index)=><li key={index}>{step}</li>)}</ol></>}
         <button type="button" className="primary" disabled={busy} onClick={continueAfterOrder}>{orderedReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
       </div>}
-    </article>}
+    </article>:<>
+      <p className="revision-progress">QCM simulé {turn.session.nextExerciseIndex+1} sur {turn.session.exerciseCount}</p>
+      <RevisionQuizTurn
+        key={turn.exercise.id}
+        prompt={{id:turn.exercise.id,notionId:turn.exercise.notionId,stem:turn.exercise.prompt,choices:turn.exercise.choices.map(choice=>({choiceId:choice.id,text:choice.text}))}}
+        feedback={quizReview?.quizFeedback}
+        busy={busy}
+        onSubmit={submitQuiz}
+        onContinue={continueAfterQuiz}
+      />
+    </>}
   </section>;
 
   return <section className="revision-page" aria-busy={loading||busy}>
@@ -228,18 +266,26 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
             </select>
             {course&&<fieldset><legend>Notions disponibles</legend>{course.notions.map(notion=><label key={notion.id}>
               <input type="checkbox" checked={selected.has(notion.id)} disabled={busy} onChange={()=>toggle(notion.id)}/>
-              <span><strong>{notion.name}</strong><br/><small>{notion.sectionName}{notion.formats.includes('ordered_steps')?' · mise en ordre disponible':''}</small></span>
+              <span><strong>{notion.name}</strong><br/><small>{notion.sectionName}{notion.formats.includes('ordered_steps')?' · mise en ordre disponible':''}{(notion.quizPicks?.length??0)>0?' · QCM simulé disponible':''}</small></span>
             </label>)}</fieldset>}
             <fieldset className="revision-formats"><legend>Format des questions pour cette session</legend>
               <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre seulement si les étapes sont explicitement numérotées, sinon flashcard.</small></span></label>
               <label><input type="radio" name="revision-format" value="flashcard" checked={formatPreference==='flashcard'} disabled={busy} onChange={()=>chooseFormat('flashcard')}/><span><strong>Flashcards uniquement</strong><br/><small>Rappel mental, carte retournée, puis auto-évaluation.</small></span></label>
               <label><input type="radio" name="revision-format" value="ordered_steps" checked={formatPreference==='ordered_steps'} disabled={busy} onChange={()=>chooseFormat('ordered_steps')}/><span><strong>Mise en ordre uniquement</strong><br/><small>Disponible uniquement pour des étapes numérotées de 1 à n dans la notion.</small></span></label>
+              {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>QCM simulé</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).</small></span></label>}
             </fieldset>
-            <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:''}</p>
-            {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
+            {formatPreference==='quiz_single_choice'&&selectedNotions.length===1&&eligibleQuizPicks.length>0&&<fieldset className="revision-formats"><legend>Passage source pour le QCM simulé</legend>
+              {eligibleQuizPicks.map(pick=><label key={`${pick.sourceId}:${pick.blockId}`}>
+                <input type="radio" name="revision-quiz-pick" value={`${pick.sourceId}:${pick.blockId}`} checked={chosenQuizPick?.sourceId===pick.sourceId&&chosenQuizPick?.blockId===pick.blockId} disabled={busy} onChange={()=>{setQuizPick({sourceId:pick.sourceId,blockId:pick.blockId});setRecap(false);creationId.current='';setError('');}}/>
+                <span><strong>{pick.sourceName}</strong><br/><small>Bloc {pick.blockId}</small></span>
+              </label>)}
+            </fieldset>}
+            <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?'Le QCM simulé nécessite exactement une seule notion sélectionnée et un passage source choisi.':eligibleQuizPicks.length===0?`QCM simulé indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:'Choisis explicitement un passage source pour le QCM simulé.'):''}</p>
+            {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
               <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference)}</p>
+              {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>QCM simulé · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
               <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>
-              <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
+              <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0||unavailableForQuiz} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
                 <button type="button" className="secondary" disabled={busy} onClick={()=>setRecap(false)}>Modifier</button></div>
             </div>}
           </>}
@@ -272,7 +318,7 @@ function AnswerHistory({session}:{session:RevisionSession}){
     {open&&error&&<p role="alert">{error} <button type="button" className="secondary" onClick={()=>setReload(value=>value+1)}>Réessayer</button></p>}
     {open&&!error&&!history&&<p role="status">Chargement des réponses…</p>}
     {open&&history&&(history.entries.length?<ul>
-      {history.entries.map(entry=><li key={entry.attemptId}><strong>{entry.notionName}</strong> · {entry.format==='flashcard'?'Flashcard':'Mise en ordre'} · {attemptLabels[entry.outcome]} · <time dateTime={entry.submittedAt}>{dateFormat.format(new Date(entry.submittedAt))}</time></li>)}
+      {history.entries.map(entry=><li key={entry.attemptId}><strong>{entry.notionName}</strong> · {entry.format==='flashcard'?'Flashcard':entry.format==='ordered_steps'?'Mise en ordre':'QCM simulé'} · {entry.format==='quiz_single_choice'?(entry.outcome==='correct'?'Réponse correcte':'Réponse à revoir'):attemptLabels[entry.outcome]} · <time dateTime={entry.submittedAt}>{dateFormat.format(new Date(entry.submittedAt))}</time></li>)}
     </ul>:<p>Aucune réponse enregistrée pour cette session.</p>)}
     {open&&history&&<p>{history.status==='completed'?'Pour revoir des notions, prépare une nouvelle session.':'Tu peux reprendre cette session sans refaire les réponses déjà enregistrées.'}</p>}
   </details>;
@@ -287,8 +333,10 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
         <p>Exercices enregistrés : {session.attempts.length}</p>
         {session.attempts.some(attempt=>!('kind' in attempt))&&<><p>Flashcards retenues : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='remembered').length}</p>
           <p>Flashcards à revoir : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='missed').length}</p></>}
-        {session.attempts.some(attempt=>'kind' in attempt)&&<><p>Mises en ordre correctes : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.correct).length}</p>
-          <p>Mises en ordre à revoir : {session.attempts.filter(attempt=>'kind' in attempt&&!attempt.correct).length}</p></>}
+        {session.attempts.some(attempt=>'kind' in attempt&&attempt.kind==='ordered_steps')&&<><p>Mises en ordre correctes : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.kind==='ordered_steps'&&attempt.correct).length}</p>
+          <p>Mises en ordre à revoir : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.kind==='ordered_steps'&&!attempt.correct).length}</p></>}
+        {session.attempts.some(attempt=>'kind' in attempt&&attempt.kind==='quiz_single_choice')&&<><p>QCM simulés corrects : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.kind==='quiz_single_choice'&&attempt.correct).length}</p>
+          <p>QCM simulés à revoir : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.kind==='quiz_single_choice'&&!attempt.correct).length}</p></>}
       </details>}
       {session.attempts.length>0&&<AnswerHistory session={session}/>}
       {onContinue&&<button type="button" className="secondary" aria-label={`${action} la session « ${session.course.name} », créée ${created}, référence ${session.id.slice(0,8)}`} disabled={busy} onClick={()=>onContinue(session)}>{action}</button>}
@@ -297,5 +345,5 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
 }
 
 function formatLabel(value:RevisionFormatPreference){
-  return value==='adaptive'?'Adaptatif':value==='flashcard'?'Flashcards uniquement':'Mise en ordre uniquement';
+  return value==='adaptive'?'Adaptatif':value==='flashcard'?'Flashcards uniquement':value==='ordered_steps'?'Mise en ordre uniquement':'QCM simulé';
 }
