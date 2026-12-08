@@ -11,6 +11,7 @@ import {makeBookStudy} from './book-study.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
 import { makeReadingMarkStore } from './reading-marks.ts';
 import {makeLearningPreferences} from './learning-preferences.ts';
+import { defaultWorkspaceName, makeLocalWorkspace } from './local-workspace.ts';
 import { learningNoteScope, makeLearningNoteStore } from './learning-notes.ts';
 import { makeQualifiedNotions } from './s3-qualified-notions.ts';
 import { makeSourceAttachmentStore, parseAttachmentTarget, type AttachmentTarget } from './source-attachments.ts';
@@ -216,6 +217,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const learningNotes = await makeLearningNoteStore(config.dataDir);
   const readingMarks = await makeReadingMarkStore(config.dataDir);
   const learningPreferences = await makeLearningPreferences(config.dataDir);
+  const localWorkspace = await makeLocalWorkspace(config.dataDir);
   const bookStudy=await makeBookStudy(config.dataDir,store);
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
@@ -317,6 +319,17 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       // Reads and writes keyed by a notion's section wait while a move runs, and get a retryable 503 while an
       // unfinished move affecting them cannot be replayed (see notion-moves.ts). Other routes are not gated.
       if(isSectionKeyedRequest(req.url??''))release=await notionMoves.admit(req.url??'');
+
+      if(req.url==='/api/local-workspace'&&(req.method==='GET'||req.method==='PATCH')){
+        if(req.method==='GET'){sendJson(res,200,{workspace:await localWorkspace.get(),defaultName:defaultWorkspaceName});return;}
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie les paramètres au format JSON.');
+        const bytes=await bodyBuffer(req,1024,()=>new ApiError(413,'WORKSPACE_TOO_LARGE','Le nom de l’espace dépasse la limite.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_WORKSPACE','Le JSON de l’espace est invalide.');}
+        sendJson(res,200,{workspace:await localWorkspace.save(input),defaultName:defaultWorkspaceName});return;
+      }
 
       if(req.url==='/api/learning-preferences'&&(req.method==='GET'||req.method==='PATCH')){
         if(req.method==='GET'){sendJson(res,200,{preferences:await learningPreferences.get()});return;}

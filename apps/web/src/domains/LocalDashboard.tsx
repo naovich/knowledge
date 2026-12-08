@@ -3,6 +3,7 @@ import {Link} from '@tanstack/react-router';
 import {loadRevisionHome} from '../revision-api';
 import {loadRevisionPlanning,type RevisionPlanningDashboard} from '../revision-planning-api';
 import {LearningPreferences} from './LearningPreferences';
+import {LocalWorkspace} from './LocalWorkspace';
 
 type Home=Awaited<ReturnType<typeof loadRevisionHome>>;
 const date=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
@@ -68,6 +69,7 @@ export function LocalDashboard(){
         <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Voir les notions à revoir dans la bibliothèque</Link>
       </section>
     </div>
+    <LocalWorkspace/>
     <LearningPreferences defaultOpen/>
   </section>;
 }

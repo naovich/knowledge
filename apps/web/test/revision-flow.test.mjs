@@ -766,6 +766,38 @@ test('Chrome opens the personal dashboard without writes, then shows real comple
   assert.equal(writes.length,before+1);
 });
 
+test('Chrome creates a named local workspace and autosaves a valid rename without moving the library',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  const writes=[];
+  const path='/api/local-workspace';
+  const library='/api/domains/'+records.domain.id+'/courses';
+  const get=async url=>(await app.inject({method:'GET',url,headers:localHeaders})).json();
+  const before=await get(library);
+  page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(new URL(req.url()).pathname);});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/espace');
+  const workspace=page.getByRole('region',{name:'Espace personnel local'});
+  const name=workspace.getByRole('textbox',{name:'Nom de l’espace'});
+  await workspace.getByText('Aucun nom d’espace n’a été enregistré.',{exact:false}).waitFor();
+  assert.equal(await name.inputValue(),'Mon espace');
+  assert.equal((await get(path)).workspace,null);
+  assert.deepEqual(writes,[]);
+  await name.fill('   ');
+  assert(await workspace.getByRole('button',{name:'Créer un espace personnel'}).isDisabled());
+  await name.fill('Sujets de sciences');
+  await workspace.getByRole('button',{name:'Créer un espace personnel'}).click();
+  await workspace.getByText('Espace personnel créé.',{exact:true}).waitFor();
+  await name.fill('Révisions de sciences');
+  await workspace.getByText('Nom enregistré.',{exact:true}).waitFor();
+  await page.reload();
+  await workspace.getByText('Révisions de sciences',{exact:true}).waitFor();
+  assert.deepEqual(writes,[path,path]);
+  assert.equal((await get(path)).workspace.revision,2);
+  assert.deepEqual(await get(library),before);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+});
+
 test('Chrome reads a book in source order without marking study progress',async t=>{
   const setup=await fixture(t);if(!setup)return;
   const {page,origin,dataDir}=setup;
