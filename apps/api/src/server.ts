@@ -9,6 +9,7 @@ import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
 import {makeBookStudy} from './book-study.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
+import { makeReadingMarkStore } from './reading-marks.ts';
 import {makeLearningPreferences} from './learning-preferences.ts';
 import { learningNoteScope, makeLearningNoteStore } from './learning-notes.ts';
 import { makeQualifiedNotions } from './s3-qualified-notions.ts';
@@ -213,6 +214,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     },
   });
   const learningNotes = await makeLearningNoteStore(config.dataDir);
+  const readingMarks = await makeReadingMarkStore(config.dataDir);
   const learningPreferences = await makeLearningPreferences(config.dataDir);
   const bookStudy=await makeBookStudy(config.dataDir,store);
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
@@ -369,14 +371,29 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res,200,{note:await learningNotes.save(noteScope,input)});
         return;
       }
-      const evidenceMatch= /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/([a-f0-9-]{36})\/learning-evidence$/.exec(req.url ?? '');
-      if (req.method === 'GET' && evidenceMatch) {
+      const evidenceMatch= /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/([a-f0-9-]{36})\/(learning-evidence|reading-mark)$/.exec(req.url ?? '');
+      if (evidenceMatch && ((evidenceMatch[5] === 'learning-evidence' && req.method === 'GET') ||
+        (evidenceMatch[5] === 'reading-mark' && req.method === 'PATCH'))) {
         const domainId=evidenceMatch[1]!, courseId=evidenceMatch[2]!, sectionId=evidenceMatch[3]!, notionId=evidenceMatch[4]!;
+        // Authoritative membership: the notion must currently belong to this section of this course in this domain.
         const notion=await notions.get(domainId,courseId,sectionId,notionId);
+        if(req.method==='PATCH'){
+          if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+            throw new ApiError(415,'JSON_REQUIRED','Envoie le marquage de lecture au format JSON.');
+          const bytes=await bodyBuffer(req,1024,()=>new ApiError(413,'READING_MARK_TOO_LARGE','La commande de lecture est trop longue.'));
+          let input:unknown;
+          try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+          catch{throw new ApiError(400,'INVALID_READING_MARK','Le JSON du marquage de lecture est invalide.');}
+          // Membership is re-checked inside the write queue, right before the mark is persisted.
+          const reading=await readingMarks.set({courseId,notionId:notion.id},input,()=>notions.get(domainId,courseId,sectionId,notionId));
+          sendJson(res,200,{courseId,notionId:notion.id,reading});
+          return;
+        }
         const course=(await courses.list(domainId)).find(item=>item.id===courseId);
         if(!course)throw new ApiError(404,'COURSE_NOT_FOUND','Ce cours n’existe plus dans ce domaine.');
         const evidence=await revision.sessions.listPlanningEvidence();
-        sendJson(res,200,buildLearningEvidence({courseId:course.id,notionId:notion.id,targetLevel:course.level},evidence));
+        const reading=await readingMarks.read({courseId:course.id,notionId:notion.id});
+        sendJson(res,200,buildLearningEvidence({courseId:course.id,notionId:notion.id,targetLevel:course.level},evidence,reading));
         return;
       }
       if (await handleNotionRequest(req, res, notions)) return;

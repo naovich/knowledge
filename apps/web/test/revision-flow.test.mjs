@@ -809,3 +809,254 @@ test('Chrome reads a book in source order without marking study progress',async 
   assert.equal(writes.length,0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
 });
+
+test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, and never shows a score',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  const {domain,optics}=records;
+  const notion=optics.notions[1];
+  const exact='/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+notion.sectionId+'/notions/'+notion.id;
+  const markPath='/api'+exact+'/reading-mark';
+  const writes=[];
+  page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(req.method()+' '+new URL(req.url()).pathname);});
+  const noScore=async statuses=>{
+    const text=await statuses.innerText();
+    assert.doesNotMatch(text,/score|\d+\s*%|\b\d+\s*\/\s*\d+\b|\bpoints?\b/iu,'no score, percentage or grade is ever shown');
+  };
+  async function openPanel(){
+    await page.getByRole('heading',{name:'Réfraction',exact:true,level:1}).waitFor();
+    await page.getByText('Activité d’apprentissage',{exact:true}).click();
+    const statuses=page.getByRole('region',{name:'Statuts d’apprentissage'});
+    await statuses.waitFor();
+    await statuses.getByText('Aucun signal vérifié de compréhension.',{exact:true}).waitFor();
+    await statuses.getByText('Aucun signal vérifié d’application.',{exact:true}).waitFor();
+    await statuses.getByText('Aucune évaluation confirmée.',{exact:true}).waitFor();
+    const recall=page.getByRole('region',{name:'Rappels déclarés'});
+    await recall.getByText('Débutant',{exact:true}).waitFor();
+    await recall.getByText('Maîtrise non évaluée.',{exact:true}).waitFor();
+    await recall.getByText('Aucun rappel déclaré pour cette notion.',{exact:true}).waitFor();
+    return statuses;
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+exact);
+  let statuses=await openPanel();
+  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await noScore(statuses);
+  assert.equal(writes.length,0,'opening the notion and its evidence never marks it');
+
+  await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
+  await statuses.getByRole('status').getByText('Notion marquée comme lue.',{exact:true}).waitFor();
+  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  assert.equal(await statuses.getByRole('button',{name:'Annuler le marquage lu'}).getAttribute('aria-pressed'),'true');
+  await noScore(statuses);
+  assert.deepEqual(writes,['PATCH '+markPath]);
+
+  await page.reload();
+  statuses=await openPanel();
+  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  await noScore(statuses);
+  assert.equal(writes.length,1,'reloading does not write');
+
+  await statuses.getByRole('button',{name:'Annuler le marquage lu'}).click();
+  await statuses.getByRole('status').getByText('Marquage lu annulé.',{exact:true}).waitFor();
+  await page.reload();
+  statuses=await openPanel();
+  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await statuses.getByText('Historique du marquage lu (2)',{exact:true}).click();
+  const history=await statuses.getByRole('listitem').allInnerTexts();
+  assert.equal(history.length,2);
+  assert.match(history[0],/Marquage lu annulé$/u);
+  assert.match(history[1],/Marquée comme lue$/u);
+  await noScore(statuses);
+  assert.deepEqual(writes,['PATCH '+markPath,'PATCH '+markPath]);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+});
+
+// Two notions with distinct reading revisions (A=2 not marked, B=0) and a gate that holds one chosen
+// reading-mark PATCH: `forward` applies it on the real server first, `conflict` answers a synthetic 409
+// without reaching the server. Every reading-mark PATCH sent by the page is recorded with its body.
+async function delayedReadingMarks({app,page,records}){
+  const {domain,optics}=records;
+  const [b,a]=[optics.notions[0],optics.notions[1]];
+  const id=n=>({domainId:domain.id,courseId:optics.course.id,sectionId:n.sectionId,notionId:n.id});
+  const exact=n=>'/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+n.sectionId+'/notions/'+n.id;
+  const markPath=n=>'/api'+exact(n)+'/reading-mark';
+  const call=async(method,url,payload)=>{
+    const r=await app.inject({method,url,headers:{...localHeaders,...(payload===undefined?{}:{'content-type':'application/json'})},
+      ...(payload===undefined?{}:{payload:JSON.stringify(payload)})});
+    assert([200,201].includes(r.statusCode),url+' '+r.body);return r.json();
+  };
+  const serverReading=async n=>(await call('GET','/api'+exact(n)+'/learning-evidence')).reading;
+  // An A → B typed link gives a real client-side navigation where only the route params change.
+  await call('POST','/api'+exact(a)+'/links',{target:id(b),note:'',relation:'related'});
+  // Give A a revision B cannot share: A=2 (not marked), B=0.
+  await call('PATCH',markPath(a),{read:true,expectedRevision:0});
+  await call('PATCH',markPath(a),{read:false,expectedRevision:1});
+  assert.equal((await serverReading(a)).revision,2);
+  assert.equal((await serverReading(b)).revision,0);
+
+  const patches=[];
+  let hold=null;
+  page.on('request',req=>{if(req.method()==='PATCH'&&new URL(req.url()).pathname.endsWith('/reading-mark'))
+    patches.push({path:new URL(req.url()).pathname,body:JSON.parse(req.postData()??'{}')});});
+  // Registered after the fixture route, so it runs first; anything not held falls back to the real API.
+  await page.route('**/reading-mark',async route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(request.method()!=='PATCH'||!hold||hold.path!==path){await route.fallback();return;}
+    const current=hold;hold=null;
+    let response;
+    if(current.mode==='forward'){
+      const r=await app.inject({method:'PATCH',url:path,headers:{...localHeaders,'content-type':'application/json'},payload:request.postData()??''});
+      response={status:r.statusCode,body:r.body};
+    }else response={status:409,body:JSON.stringify({error:{code:'READING_MARK_CHANGED',message:'Conflit synthétique retardé.'}})};
+    current.reached();
+    await current.gate;
+    // The page may already have aborted this request: Playwright then rejects the fulfillment.
+    await route.fulfill({status:response.status,contentType:'application/json',body:response.body}).catch(()=>{});
+    current.delivered();
+  });
+  function holdNext(n,mode){
+    let release,reached,delivered;
+    const gate=new Promise(r=>{release=r;});
+    const reachedP=new Promise(r=>{reached=r;}),deliveredP=new Promise(r=>{delivered=r;});
+    hold={path:markPath(n),mode,gate,reached,delivered};
+    return {release,reached:reachedP,delivered:deliveredP};
+  }
+  async function openPanel(name){
+    await page.getByRole('heading',{name,exact:true,level:1}).waitFor();
+    const summary=page.getByText('Activité d’apprentissage',{exact:true});
+    if(!await summary.evaluate(node=>(node.parentElement instanceof HTMLDetailsElement)&&node.parentElement.open))await summary.click();
+    const statuses=page.getByRole('region',{name:'Statuts d’apprentissage'});
+    await statuses.waitFor();
+    return statuses;
+  }
+  const settle=()=>page.waitForTimeout(400);
+  return {a,b,id,exact,markPath,serverReading,patches,holdNext,openPanel,settle};
+}
+
+test('Chrome keeps a delayed reading-mark response, notice and error on the notion that sent it',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin}=setup;
+  const {a,b,exact,markPath,serverReading,patches,holdNext,openPanel,settle}=await delayedReadingMarks(setup);
+
+  // 1. A success that reaches the server, delayed until after the learner has moved to B.
+  await page.goto(origin+exact(a));
+  let statuses=await openPanel(a.name);
+  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  const first=holdNext(a,'forward');
+  await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
+  await first.reached;
+  assert.equal(await statuses.getByRole('button',{name:'Marquer comme lu'}).isDisabled(),true,'A is busy while its write is pending');
+  await page.getByRole('link',{name:'Ouvrir '+b.name}).click();
+  statuses=await openPanel(b.name);
+  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  first.release();await first.delivered;await settle();
+  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  assert.equal(await statuses.getByText('Notion marquée comme lue.',{exact:true}).count(),0,'A’s notice never appears on B');
+  assert.equal(await statuses.getByRole('alert').count(),0);
+  assert.equal(await statuses.getByRole('button',{name:'Marquer comme lu'}).isEnabled(),true,'B is not blocked by A’s request');
+  assert.equal(await statuses.getByRole('button',{name:'Marquer comme lu'}).getAttribute('aria-pressed'),'false');
+  const aAfter=await serverReading(a);
+  assert.equal(aAfter.status,'read','the write that reached the server stays applied');
+  assert.equal(aAfter.revision,3);
+  assert.equal((await serverReading(b)).revision,0,'B was never written by A’s completion');
+  assert.deepEqual(patches,[{path:markPath(a),body:{read:true,expectedRevision:2}}],'no replay of A’s toggle');
+
+  // 2. B’s own toggle uses B’s path and revision, never A’s.
+  await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
+  await statuses.getByRole('status').getByText('Notion marquée comme lue.',{exact:true}).waitFor();
+  assert.deepEqual(patches[1],{path:markPath(b),body:{read:true,expectedRevision:0}});
+  assert.equal((await serverReading(b)).revision,1);
+
+  // 3. A delayed conflict from B must not surface on A (nor trigger a reload/retry there) after going back.
+  const second=holdNext(b,'conflict');
+  await statuses.getByRole('button',{name:'Annuler le marquage lu'}).click();
+  await second.reached;
+  await page.goBack();
+  statuses=await openPanel(a.name);
+  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  second.release();await second.delivered;await settle();
+  assert.equal(await page.getByText('Conflit synthétique retardé.').count(),0,'B’s late error never appears on A');
+  assert.equal(await statuses.getByRole('alert').count(),0);
+  assert.equal(await statuses.getByText('Marquage lu annulé.',{exact:true}).count(),0);
+  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  assert.equal(patches.length,3,'B’s failed toggle is not retried');
+  assert.equal((await serverReading(b)).status,'read','the synthetic failure never reached the server');
+
+  // 4. A’s next toggle uses A’s fresh revision.
+  await statuses.getByRole('button',{name:'Annuler le marquage lu'}).click();
+  await statuses.getByRole('status').getByText('Marquage lu annulé.',{exact:true}).waitFor();
+  assert.deepEqual(patches[3],{path:markPath(a),body:{read:false,expectedRevision:3}});
+  assert.equal(patches.length,4);
+});
+
+test('Chrome scopes a still-mounted LearningEvidence to its identity when a delayed PATCH settles after A → B',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin}=setup;
+  const {a,b,id,markPath,serverReading,patches,holdNext,openPanel,settle}=await delayedReadingMarks(setup);
+  // The route remounts the whole notion page, so this harness keeps the reusable component itself mounted
+  // and only changes its `identity` prop: the guarantee must hold without any help from the parent.
+  const out=await mkdtemp(join(tmpdir(),'knowledge-evidence-harness-'));
+  t.after(()=>rm(out,{recursive:true,force:true}));
+  const {build}=await import('vite');
+  const {default:react}=await import('@vitejs/plugin-react');
+  await build({configFile:false,root:join(here,'..'),logLevel:'silent',plugins:[react()],
+    build:{outDir:out,emptyOutDir:true,minify:false,rollupOptions:{input:join(here,'learning-evidence-harness.tsx'),
+      output:{entryFileNames:'harness.js',inlineDynamicImports:true}}}});
+  const ids=JSON.stringify({a:id(a),b:id(b)});
+  await page.route(origin+'/harness**',async route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==='/harness/harness.js'){await route.fulfill({status:200,contentType:mime('x.js'),body:await readFile(join(out,'harness.js'))});return;}
+    await route.fulfill({status:200,contentType:mime('x.html'),body:'<!doctype html><html lang="fr"><body><div id="root"></div>'+
+      '<script>window.__evidenceIds='+ids+'</script><script type="module" src="/harness/harness.js"></script></body></html>'});
+  });
+  const show=async name=>{
+    await page.getByRole('button',{name:'Afficher '+name,exact:true}).click();
+    return openPanel('Notion '+name);
+  };
+
+  // 1. A's success reaches the server but its response is held until B is displayed in the same instance.
+  await page.goto(origin+'/harness');
+  let statuses=await openPanel('Notion A');
+  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  const first=holdNext(a,'forward');
+  await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
+  await first.reached;
+  statuses=await show('B');
+  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  first.release();await first.delivered;await settle();
+  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  assert.equal(await statuses.getByText('Notion marquée comme lue.',{exact:true}).count(),0,'A’s notice never appears on B');
+  assert.equal(await statuses.getByRole('alert').count(),0);
+  const bButton=statuses.getByRole('button',{name:'Marquer comme lu'});
+  assert.equal(await bButton.isEnabled(),true,'B is not blocked by A’s pending request');
+  assert.equal(await bButton.getAttribute('aria-pressed'),'false','A’s mark never lands on B');
+  assert.equal((await serverReading(a)).revision,3,'A’s server-side toggle is kept');
+  assert.deepEqual(patches,[{path:markPath(a),body:{read:true,expectedRevision:2}}],'no replay of A’s toggle');
+
+  // 2. B's own toggle uses B's revision, never A's.
+  await bButton.click();
+  await statuses.getByRole('status').getByText('Notion marquée comme lue.',{exact:true}).waitFor();
+  assert.deepEqual(patches[1],{path:markPath(b),body:{read:true,expectedRevision:0}});
+
+  // 3. B's held conflict settles after A is back: no error, notice or conflict reload on A.
+  const second=holdNext(b,'conflict');
+  await statuses.getByRole('button',{name:'Annuler le marquage lu'}).click();
+  await second.reached;
+  statuses=await show('A');
+  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  const reads=[];
+  page.on('request',req=>{if(req.method()==='GET'&&req.url().endsWith('/learning-evidence'))reads.push(req.url());});
+  second.release();await second.delivered;await settle();
+  assert.equal(await page.getByText('Conflit synthétique retardé.').count(),0,'B’s late error never appears on A');
+  assert.equal(await statuses.getByRole('alert').count(),0);
+  assert.equal(await statuses.getByText('Marquage lu annulé.',{exact:true}).count(),0);
+  assert.equal(reads.length,0,'B’s conflict does not trigger a reload of A');
+  assert.equal(patches.length,3,'B’s failed toggle is not retried');
+
+  // 4. A's next toggle uses A's fresh revision.
+  await statuses.getByRole('button',{name:'Annuler le marquage lu'}).click();
+  await statuses.getByRole('status').getByText('Marquage lu annulé.',{exact:true}).waitFor();
+  assert.deepEqual(patches[3],{path:markPath(a),body:{read:false,expectedRevision:3}});
+  assert.equal(patches.length,4);
+});

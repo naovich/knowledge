@@ -1,39 +1,102 @@
-import {useEffect,useId,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
-import {domainRequest} from './domain-model';
+import {DomainApiError} from './domain-model';
 import {targetLevels} from './course-model';
+import {readLearningEvidence,setReadingMark,type LearningEvidence as Evidence} from './learning-evidence-model';
 import type {NotionIdentity} from './notion-links-model';
 
-type Evidence={
-  courseId:string;notionId:string;targetLevel:string;
-  mastery:{state:'limited-evidence'|'no-confirmed-assessment';score:null};
-  recall:{nature:'self-assessed-flashcard';total:number;recent:Array<{occurredAt:string;outcome:'remembered'|'hesitated'|'missed'}>};
-};
 const labels={remembered:'Retenu',hesitated:'Avec hésitation',missed:'Pas retenu'};
+const events={'marked-read':'Marquée comme lue','unmarked-read':'Marquage lu annulé'};
 const date=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
 
-export function LearningEvidence({identity}:{identity:NotionIdentity}){
+/** Every piece of local state (request, notice, error, revision) belongs to one exact notion. */
+export function evidenceKey({domainId,courseId,sectionId,notionId}:NotionIdentity){
+  return JSON.stringify([domainId,courseId,sectionId,notionId]);
+}
+
+/**
+ * `canMark` is only granted where the learner is looking at this exact notion.
+ * The keyed child is remounted whenever any part of the identity changes, even if the parent stays
+ * mounted: the old instance's cleanup aborts its pending write and its late completion can no longer
+ * touch the next notion's data, revision, notice or error.
+ */
+export function LearningEvidence({identity,canMark=false}:{identity:NotionIdentity;canMark?:boolean}){
+  return <NotionLearningEvidence key={evidenceKey(identity)} identity={identity} canMark={canMark}/>;
+}
+
+function NotionLearningEvidence({identity,canMark}:{identity:NotionIdentity;canMark:boolean}){
   const {domainId,courseId,sectionId,notionId}=identity;
   const [open,setOpen]=useState(false),[reload,retry]=useState(0),[data,setData]=useState<Evidence|null>(null),[error,setError]=useState('');
-  const title=useId();
+  const [busy,setBusy]=useState(false),[markError,setMarkError]=useState(''),[announce,setAnnounce]=useState('');
+  const write=useRef<AbortController|null>(null),alive=useRef(true);
+  const title=useId(),statusTitle=useId();
+  useEffect(()=>{
+    alive.current=true;
+    return ()=>{
+      // Aborting only stops waiting: a write the server already applied stays applied and is never replayed.
+      alive.current=false;write.current?.abort();write.current=null;
+    };
+  },[]);
   useEffect(()=>{
     if(!open)return;
+    // A write conflict message survives the reload it triggers (same notion only: the instance is keyed).
     const c=new AbortController();setData(null);setError('');
-    const path='/api/domains/'+encodeURIComponent(domainId)+'/courses/'+encodeURIComponent(courseId)+'/sections/'+encodeURIComponent(sectionId)+'/notions/'+encodeURIComponent(notionId)+'/learning-evidence';
-    domainRequest<Evidence>(path,c.signal).then(result=>{
-      if(result.courseId!==courseId||result.notionId!==notionId||result.mastery.score!==null||result.recall.nature!=='self-assessed-flashcard')
-        throw new Error('Résultat de progression non reconnu.');
-      if(!c.signal.aborted)setData(result);
-    }).catch(cause=>{if(!c.signal.aborted)setError(cause instanceof Error?cause.message:'Progression indisponible.');});
+    readLearningEvidence({domainId,courseId,sectionId,notionId},c.signal).then(result=>{
+      if(!c.signal.aborted&&alive.current)setData(result);
+    }).catch(cause=>{if(!c.signal.aborted&&alive.current)setError(cause instanceof Error?cause.message:'Progression indisponible.');});
     return ()=>c.abort();
   },[open,reload,domainId,courseId,sectionId,notionId]);
+
+  async function toggle(){
+    if(!data||write.current)return;
+    const read=data.reading.status!=='read',c=new AbortController();write.current=c;
+    setBusy(true);setMarkError('');setAnnounce('');
+    try{
+      const reading=await setReadingMark({domainId,courseId,sectionId,notionId},read,data.reading.revision,c.signal);
+      if(c.signal.aborted||!alive.current||write.current!==c)return;
+      setData(current=>current&&current.courseId===courseId&&current.notionId===notionId?{...current,reading}:current);
+      setAnnounce(reading.status==='read'?'Notion marquée comme lue.':'Marquage lu annulé.');
+    }catch(cause){
+      if(c.signal.aborted||!alive.current||write.current!==c)return;
+      setMarkError(cause instanceof Error?cause.message:'Le marquage n’a pas été enregistré.');
+      if(cause instanceof DomainApiError&&cause.code==='READING_MARK_CHANGED')retry(n=>n+1);
+    }finally{if(alive.current&&write.current===c){write.current=null;setBusy(false);}}
+  }
+
+  const reading=data?.reading;
   return <details className="domains-card" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Activité d’apprentissage</summary>
-    {open&&<section aria-labelledby={title}>
-      <h2 id={title}>Rappels déclarés</h2>
+    {open&&<>
       {!data&&!error&&<p role="status">Chargement de l’activité…</p>}
       {error&&<div role="alert"><p>{error}</p><button type="button" onClick={()=>retry(n=>n+1)}>Réessayer</button></div>}
-      {data&&<>
+      {data&&reading&&<section aria-labelledby={statusTitle} className="learning-statuses">
+        <h2 id={statusTitle}>Statuts d’apprentissage</h2>
+        <p>Chaque statut est une preuve distincte. Aucun n’en déduit un autre et aucun ne produit de note.</p>
+        <dl>
+          <dt>Lu</dt>
+          <dd>{reading.status==='read'&&reading.since?<>Marquée comme lue par toi le <time dateTime={reading.since}>{date.format(new Date(reading.since))}</time>.</>
+            :'Pas marquée comme lue.'} Déclaration personnelle : ni consulter la notion, ni le temps passé, ni un passage de livre, ni une flashcard ne la modifient.</dd>
+          <dt>Compris</dt><dd>Aucun signal vérifié de compréhension.</dd>
+          <dt>Appliqué</dt><dd>Aucun signal vérifié d’application.</dd>
+          <dt>Maîtrisé</dt><dd>{data.mastery.state==='limited-evidence'?'Aucune évaluation confirmée ; seuls des rappels déclarés existent (preuve limitée).':'Aucune évaluation confirmée.'}</dd>
+        </dl>
+        {canMark&&<p>
+          <button type="button" aria-pressed={reading.status==='read'} disabled={busy} aria-busy={busy} onClick={()=>void toggle()}>
+            {reading.status==='read'?'Annuler le marquage lu':'Marquer comme lu'}
+          </button>
+        </p>}
+        <p role="status">{announce}</p>
+        {markError&&<p role="alert">{markError}</p>}
+        {reading.history.total>0&&<details>
+          <summary>Historique du marquage lu ({reading.history.total})</summary>
+          <ul>{reading.history.recent.map((row,i)=><li key={row.at+'-'+i}>
+            <time dateTime={row.at}>{date.format(new Date(row.at))}</time>{' · '+events[row.kind]}
+          </li>)}</ul>
+          {reading.history.total>reading.history.recent.length&&<p>Seuls les {reading.history.recent.length} derniers événements sont affichés ; les précédents restent conservés.</p>}
+        </details>}
+      </section>}
+      {data&&<section aria-labelledby={title}>
+        <h2 id={title}>Rappels déclarés</h2>
         <p>Niveau cible actuel du cours : <strong>{targetLevels[data.targetLevel as keyof typeof targetLevels]??data.targetLevel}</strong>.</p>
         <p><strong>Maîtrise non évaluée.</strong> Le niveau cible est un repère du cours, pas un niveau atteint.</p>
         {data.recall.total?<><p>{data.recall.total} rappel{data.recall.total===1?'':'s'} déclaré{data.recall.total===1?'':'s'} après une flashcard. Ce n’est pas une note.</p>
@@ -41,7 +104,7 @@ export function LearningEvidence({identity}:{identity:NotionIdentity}){
             <time dateTime={row.occurredAt}>{date.format(new Date(row.occurredAt))}</time>{' · '+labels[row.outcome]}
           </li>)}</ul></>:<p>Aucun rappel déclaré pour cette notion.</p>}
         <Link to="/revision" search={{courseId}}>Voir les révisions de ce cours</Link>
-      </>}
-    </section>}
+      </section>}
+    </>}
   </details>;
 }

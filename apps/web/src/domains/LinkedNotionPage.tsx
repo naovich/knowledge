@@ -32,7 +32,7 @@ export function LinkedNotionPage({identity}:{identity:NotionIdentity}){
     {error?<><p role="alert" className="domains-error">{error}</p><button type="button" onClick={()=>setRevision(value=>value+1)}>Réessayer</button></>
       :notion?<><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
         <TargetSourceAttachments target={{kind:'notion',id:notionId,domainId,courseId,sectionId}} label={notion.name} defaultOpen/>
-        <LearningEvidence identity={identity}/>
+        <LearningEvidence identity={identity} canMark/>
         <LearningNotePanel scope={identity} title={notion.name} label="Note personnelle de la notion"/>
         <NotionEditor notion={notion} scope={scope} onUpdated={setNotion}/></>
       :<p role="status">Chargement de la notion…</p>}
