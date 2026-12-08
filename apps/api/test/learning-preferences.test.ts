@@ -49,3 +49,26 @@ test('goals migrate from level-only preferences and preserve the other field',as
     assert.deepEqual((await prefs.patch({goals:[],expectedRevision:6})).goals,[]);
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('study settings are optional, merged, clearable and protected from stale writes',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'knowledge-study-preferences-test-'));
+  try{
+    const prefs=await makeLearningPreferences(root);
+    const old=await prefs.patch({startingLevel:'advanced',goals:['exam'],expectedRevision:0});
+    assert.equal(old.study,undefined);
+    for(const study of [{},{pace:45},{language:'uk'},{format:'anything'},{detail:['detailed']},{other:'value'},null])
+      await assert.rejects(prefs.patch({study,expectedRevision:1}),{code:'INVALID_PREFERENCES'});
+    const saved=await prefs.patch({study:{format:'flashcard',pace:'short',language:'en',detail:'detailed',feedback:'end'},expectedRevision:1});
+    assert.deepEqual(saved.study,{format:'flashcard',pace:'short',language:'en',detail:'detailed',feedback:'end'});
+    assert.equal(saved.startingLevel,'advanced');assert.deepEqual(saved.goals,['exam']);
+    const reopened=await makeLearningPreferences(root);
+    assert.deepEqual(await reopened.get(),saved);
+    assert.deepEqual(await prefs.patch({study:{pace:'short'},expectedRevision:2}),saved);
+    const onlyPace=await prefs.patch({study:{pace:'extended'},expectedRevision:2});
+    assert.equal(onlyPace.study?.format,'flashcard');assert.equal(onlyPace.study?.pace,'extended');
+    await assert.rejects(reopened.patch({study:{language:null},expectedRevision:2}),{code:'PREFERENCES_CHANGED'});
+    const cleared=await reopened.patch({study:{format:null,pace:null,language:null,detail:null,feedback:null},expectedRevision:3});
+    assert.equal(cleared.study,undefined);assert.deepEqual(cleared.goals,['exam']);
+    assert.deepEqual(await prefs.get(),cleared);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

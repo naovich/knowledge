@@ -8,6 +8,7 @@ import {
 } from './revision-api';
 import {MyRevisions} from './MyRevisions';
 import {RevisionQuizTurn} from './RevisionQuizTurn';
+import {readLearningPreferences,studyLabels,type StudyPreferences} from './domains/learning-preferences-model';
 import './revision.css';
 
 type Home=RevisionDashboard&{courses:RevisionCatalogCourse[]};
@@ -20,6 +21,7 @@ const validCourse=(id:string|undefined,courses:RevisionCatalogCourse[])=>courses
 
 export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const [home,setHome]=useState<Home|null>(null),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
+  const [study,setStudy]=useState<StudyPreferences|null>(null);
   const [courseId,setCourseId]=useState(''),[selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
   const [formatPreference,setFormatPreference]=useState<RevisionFormatPreference>('adaptive');
   const [quizPick,setQuizPick]=useState<QuizPickSelection|null>(null);
@@ -54,6 +56,12 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     return()=>abort.abort();
   },[initialCourseId,reload]);
   useEffect(()=>()=>request.current?.abort(),[]);
+  useEffect(()=>{
+    const abort=new AbortController();
+    void readLearningPreferences(abort.signal).then(prefs=>{if(!abort.signal.aborted)setStudy(prefs.study??null);})
+      .catch(()=>{if(!abort.signal.aborted)setStudy(null);});
+    return ()=>abort.abort();
+  },[initialCourseId,reload]);
   useLayoutEffect(()=>{
     const pendingMove=moveFocus.current;
     if(pendingMove){moveFocus.current=null;moveButtons.current.get(`${pendingMove.id}:${pendingMove.direction}`)?.focus();}
@@ -74,6 +82,12 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const hasOpenOption=Boolean(course?.notions.some(notion=>notion.formats.includes('open_question')));
   const unavailableForOpen=formatPreference==='open_question'&&
     (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('open_question'));
+  const recommendedFormat=study?.format;
+  const compatibleRecommendation=!!course&&!!recommendedFormat&&
+    (recommendedFormat==='adaptive'||recommendedFormat==='flashcard'||
+      (recommendedFormat==='ordered_steps'&&selectedNotions.length>0&&selectedNotions.every(notion=>notion.formats.includes('ordered_steps')))||
+      (recommendedFormat==='open_question'&&selectedNotions.length===1&&selectedNotions[0]?.formats.includes('open_question'))||
+      (recommendedFormat==='quiz_single_choice'&&selectedNotions.length===1&&!!selectedNotions[0]?.quizPicks?.length));
   const unavailable=Boolean(home&&initialCourseId&&!validCourse(initialCourseId,home.courses)&&!courseId);
 
   function chooseCourse(id:string){
@@ -319,6 +333,18 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
               <input type="checkbox" checked={selected.has(notion.id)} disabled={busy} onChange={()=>toggle(notion.id)}/>
               <span><strong>{notion.name}</strong><br/><small>{notion.sectionName}{notion.formats.includes('ordered_steps')?' · mise en ordre disponible':''}{(notion.quizPicks?.length??0)>0?' · QCM simulé disponible':''}</small></span>
             </label>)}</fieldset>}
+            {study&&<aside aria-label="Repères de séance" className="notice">
+              {study.pace&&<p>Durée indicative préférée : {studyLabels.pace[study.pace]}.</p>}
+              {study.language&&<p>Langue préférée : {studyLabels.language[study.language]}. Les exercices gardent la langue de leur contenu.</p>}
+              {study.detail&&<p>Détail souhaité : {studyLabels.detail[study.detail]}.</p>}
+              {study.feedback&&<p>Retour souhaité : {studyLabels.feedback[study.feedback]}. Les corrections disponibles restent propres à chaque format.</p>}
+              {recommendedFormat&&<p>Format préféré : {studyLabels.format[recommendedFormat]}.</p>}
+              {recommendedFormat&&compatibleRecommendation&&recommendedFormat!==formatPreference&&
+                <button type="button" className="secondary" disabled={busy} onClick={()=>chooseFormat(recommendedFormat)}>
+                  Utiliser le format préféré pour cette séance
+                </button>}
+              {recommendedFormat&&!compatibleRecommendation&&<p>Ce format n’est pas disponible pour les notions actuellement sélectionnées.</p>}
+            </aside>}
             <fieldset className="revision-formats"><legend>Format des questions pour cette session</legend>
               <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre seulement si les étapes sont explicitement numérotées, sinon flashcard.</small></span></label>
               <label><input type="radio" name="revision-format" value="flashcard" checked={formatPreference==='flashcard'} disabled={busy} onChange={()=>chooseFormat('flashcard')}/><span><strong>Flashcards uniquement</strong><br/><small>Rappel mental, carte retournée, puis auto-évaluation.</small></span></label>

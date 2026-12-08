@@ -1540,3 +1540,58 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.equal(await output.count(),0,'a reload does not retain the preview');
   assert.equal(await confirm.count(),0);
 });
+
+test('Chrome saves study preferences and suggests, but never silently chooses, a review format',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  await page.setViewportSize({width:390,height:844});
+  const writes=[];
+  page.on('request',req=>{if(['POST','PATCH'].includes(req.method()))writes.push(new URL(req.url()).pathname);});
+  await page.goto(origin+'/espace');
+  const settings=page.getByRole('group',{name:'Préférences de séance'});
+  const controls=[
+    ['Format de révision préféré','flashcard'],
+    ['Durée de séance préférée','short'],
+    ['Langue d’apprentissage préférée','en'],
+    ['Niveau de détail préféré','detailed'],
+    ['Moment du retour préféré','end'],
+  ];
+  for(const [label,value] of controls){
+    const select=settings.getByLabel(label,{exact:true});
+    await select.waitFor();
+    assert.equal(await select.inputValue(),'');
+    const saved=page.waitForResponse(res=>res.request().method()==='PATCH'&&res.url().endsWith('/api/learning-preferences'));
+    await select.selectOption(value);
+    assert.equal((await saved).status(),200);
+    await page.getByText('Préférences de séance enregistrées.',{exact:true}).waitFor();
+    assert.equal(await select.inputValue(),value);
+  }
+  await page.reload();
+  for(const [label,value] of controls){
+    const select=settings.getByLabel(label,{exact:true});
+    await select.waitFor();
+    assert.equal(await select.inputValue(),value);
+  }
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  const loaded=(await app.inject({method:'GET',url:'/api/learning-preferences',headers:localHeaders})).json().preferences;
+  assert.deepEqual(loaded.study,{format:'flashcard',pace:'short',language:'en',detail:'detailed',feedback:'end'});
+  assert.equal(writes.length,5);
+  await page.goto(origin+'/revision?courseId='+records.optics.course.id);
+  const hint=page.getByRole('complementary',{name:'Repères de séance'});
+  const use=hint.getByRole('button',{name:'Utiliser le format préféré pour cette séance'});
+  await use.waitFor();
+  assert.match(await hint.textContent(),/environ 5 min/);
+  assert.match(await hint.textContent(),/Anglais/);
+  assert.match(await hint.textContent(),/Détaillé/);
+  assert.match(await hint.textContent(),/En fin de séance/);
+  const adaptive=page.getByRole('radio',{name:/^Adaptatif/});
+  const flashcards=page.getByRole('radio',{name:/Flashcards uniquement/});
+  assert.equal(await adaptive.isChecked(),true);
+  assert.equal(await flashcards.isChecked(),false);
+  await use.click();
+  assert.equal(await flashcards.isChecked(),true);
+  await page.locator('#revision-course').selectOption(records.mechanics.course.id);
+  assert.equal(await adaptive.isChecked(),true);
+  assert.equal(await page.locator('.flashcard').count(),0);
+  assert.deepEqual(writes,Array(5).fill('/api/learning-preferences'));
+});

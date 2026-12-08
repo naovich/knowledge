@@ -1,10 +1,18 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {targetLevels} from './course-model';
-import {readLearningPreferences,saveLearningPreferences,goalLabels,type LearningGoal,type LearningPreferences as Preferences,type StartingLevel} from './learning-preferences-model';
+import {readLearningPreferences,saveLearningPreferences,goalLabels,studyLabels,type StudyField,type StudyChange,type LearningGoal,type LearningPreferences as Preferences,type LearningPreferencesChange,type StartingLevel} from './learning-preferences-model';
 
 const levels=Object.keys(targetLevels) as StartingLevel[];
 const goals=Object.keys(goalLabels) as LearningGoal[];
+const studyFields:{field:StudyField;label:string;defaultLabel:string}[]=[
+  {field:'format',label:'Format de révision préféré',defaultLabel:'Sans préférence (adaptatif proposé)'},
+  {field:'pace',label:'Durée de séance préférée',defaultLabel:'Sans préférence (15 min comme repère)'},
+  {field:'language',label:'Langue d’apprentissage préférée',defaultLabel:'Sans préférence (langue du contenu)'},
+  {field:'detail',label:'Niveau de détail préféré',defaultLabel:'Sans préférence (standard)'},
+  {field:'feedback',label:'Moment du retour préféré',defaultLabel:'Sans préférence (selon l’exercice)'},
+];
+
 const message=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les préférences d’apprentissage.';
 export function LearningPreferences({defaultOpen=false}:{defaultOpen?:boolean}={}){
   const [open,setOpen]=useState(defaultOpen),[reload,retry]=useState(0),[prefs,setPrefs]=useState<Preferences|null>(null);
@@ -22,7 +30,7 @@ export function LearningPreferences({defaultOpen=false}:{defaultOpen?:boolean}={
     return ()=>c.abort();
   },[open,reload]);
   useEffect(()=>()=>saving.current?.abort(),[]);
-  function change(value:{startingLevel?:StartingLevel|null;goals?:LearningGoal[]}){
+  function change(value:LearningPreferencesChange){
     if(!prefs||saving.current||requiresRefresh)return;
     const c=new AbortController();saving.current=c;
     setBusy(true);setError('');setNotice('');
@@ -30,7 +38,7 @@ export function LearningPreferences({defaultOpen=false}:{defaultOpen?:boolean}={
     if(value.goals)setChosenGoals(value.goals);
     void saveLearningPreferences(value,prefs.revision,c.signal).then(next=>{
       if(!c.signal.aborted){setPrefs(next);setChoice(next.startingLevel);setChosenGoals(next.goals);
-        setNotice(value.goals?'Objectifs d’apprentissage enregistrés.':'Niveau de départ enregistré.');}
+        setNotice(value.study?'Préférences de séance enregistrées.':value.goals?'Objectifs d’apprentissage enregistrés.':'Niveau de départ enregistré.');}
     }).catch(cause=>{
       if(!c.signal.aborted){setChoice(prefs.startingLevel);setChosenGoals(prefs.goals);setRequiresRefresh(true);setError(message(cause));}
     }).finally(()=>{if(saving.current===c){saving.current=null;if(!c.signal.aborted)setBusy(false);}});
@@ -56,6 +64,21 @@ export function LearningPreferences({defaultOpen=false}:{defaultOpen?:boolean}={
             change({goals:event.currentTarget.checked?[...chosenGoals,goal]:chosenGoals.filter(value=>value!==goal)});
           }}/> {goalLabels[goal]}</label>)}
           {!chosenGoals.length&&<p>Aucun objectif renseigné.</p>}
+        </fieldset>
+        <fieldset disabled={busy||requiresRefresh}>
+          <legend>Préférences de séance</legend>
+          <p>Le format préféré est une suggestion. La langue, le détail et le moment du retour sont des repères : ils ne traduisent pas les cours et ne modifient pas les exercices existants.</p>
+          {studyFields.map(setting=><div key={setting.field}>
+            <label htmlFor={field+'-'+setting.field}>{setting.label}</label>
+            <select id={field+'-'+setting.field} value={prefs.study?.[setting.field]??''} onChange={event=>{
+              const candidate=event.currentTarget.value;
+              if(!candidate||Object.hasOwn(studyLabels[setting.field],candidate))
+                change({study:{[setting.field]:candidate||null} as StudyChange});
+            }}>
+              <option value="">{setting.defaultLabel}</option>
+              {Object.entries(studyLabels[setting.field]).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>)}
         </fieldset>
         {prefs.goals.length>0&&<section aria-labelledby={title+'-next'}>
           <h3 id={title+'-next'}>Pistes pour commencer</h3>
