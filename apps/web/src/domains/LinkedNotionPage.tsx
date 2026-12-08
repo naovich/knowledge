@@ -1,3 +1,4 @@
+import {LearningNotePanel} from './LearningNotePanel';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {NotionEditor} from './NotionEditor';
@@ -32,6 +33,7 @@ export function LinkedNotionPage({identity}:{identity:NotionIdentity}){
       :notion?<><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
         <TargetSourceAttachments target={{kind:'notion',id:notionId,domainId,courseId,sectionId}} label={notion.name} defaultOpen/>
         <LearningEvidence identity={identity}/>
+        <LearningNotePanel scope={identity} title={notion.name} label="Note personnelle de la notion"/>
         <NotionEditor notion={notion} scope={scope} onUpdated={setNotion}/></>
       :<p role="status">Chargement de la notion…</p>}
   </section>;

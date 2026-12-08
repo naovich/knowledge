@@ -1,3 +1,4 @@
+import {LearningNotePanel} from './LearningNotePanel';
 import {useEffect,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {listDomains,type Domain} from './domain-model';
@@ -74,6 +75,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen,cardView}:{domainId:
   return <article className="panel lesson-content" aria-labelledby="reader-section">
     <p>{item.module.name} › {item.chapter.name}</p>
     <h2 id="reader-section" ref={title} tabIndex={-1}>{item.section.name}</h2>
+    <LearningNotePanel scope={{domainId,courseId,sectionId}} title={item.section.name} label="Note personnelle de la section"/>
     {cardView&&<p>Fiches : extraits des notions enregistrées, sans génération automatique.</p>}
     {item.section.description&&<p className="reader-prose">{item.section.description}</p>}
     {!!refs.length&&<ul aria-label="Passages sources de la section">{refs.map((ref,i)=><li key={i}>
@@ -134,6 +136,7 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
       <p>{plan.domain.name} · Niveau cible : {targetLevels[plan.course.level]}</p>
       {!focused&&!treeView&&plan.course.description&&<p>{plan.course.description}</p>}
       {!focused&&!treeView&&plan.course.goal&&<p><strong>Objectif :</strong> {plan.course.goal}</p>}
+      {!focused&&!treeView&&<LearningNotePanel scope={{domainId,courseId}} title={plan.course.name} label="Note personnelle du cours"/>}
       {treeView?<LibraryTree domains={[plan.domain]} courseRoot={{domain:plan.domain,course:plan.course}}/>:
       !sections.length?<p role="status">Ce cours ne contient encore aucune section à lire.</p>:<div className={focused?'reader-focus-content':'reader-columns'}>
         {!focused&&<nav className="panel reader-plan" aria-label="Plan du cours">

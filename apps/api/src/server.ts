@@ -8,6 +8,7 @@ import openapiGlue from 'fastify-openapi-glue';
 import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
+import { learningNoteScope, makeLearningNoteStore } from './learning-notes.ts';
 import { makeQualifiedNotions } from './s3-qualified-notions.ts';
 import { makeSourceAttachmentStore, parseAttachmentTarget, type AttachmentTarget } from './source-attachments.ts';
 import { handleDomainRequest } from './domains.ts';
@@ -208,6 +209,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       return rows;
     },
   });
+  const learningNotes = await makeLearningNoteStore(config.dataDir);
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
@@ -294,6 +296,25 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown; }
         catch { throw new ApiError(400, 'INVALID_TAG_FIELDS', 'Les informations du tag ne sont pas un JSON valide.'); }
       })) return;
+      const noteScope=learningNoteScope(req.url??'');
+      if(noteScope&&(req.method==='GET'||req.method==='PATCH')){
+        const {domainId,courseId,sectionId,notionId}=noteScope;
+        if(notionId&&sectionId)await notions.get(domainId,courseId,sectionId,notionId);
+        else if(sectionId){
+          if(!(await courseStructure.list(domainId,courseId)).some(node=>node.kind==='section'&&node.id===sectionId))
+            throw new ApiError(404,'SECTION_NOT_FOUND','Cette section n’existe plus dans ce cours.');
+        }else if(!(await courses.list(domainId)).some(course=>course.id===courseId))
+          throw new ApiError(404,'COURSE_NOT_FOUND','Ce cours n’existe plus dans ce domaine.');
+        if(req.method==='GET'){sendJson(res,200,{note:await learningNotes.read(noteScope)});return;}
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie la note au format JSON.');
+        const bytes=await bodyBuffer(req,150*1024,()=>new ApiError(413,'LEARNING_NOTE_TOO_LARGE','La note personnelle dépasse la limite.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_LEARNING_NOTE','Le JSON de la note personnelle est invalide.');}
+        sendJson(res,200,{note:await learningNotes.save(noteScope,input)});
+        return;
+      }
       const evidenceMatch= /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/([a-f0-9-]{36})\/learning-evidence$/.exec(req.url ?? '');
       if (req.method === 'GET' && evidenceMatch) {
         const domainId=evidenceMatch[1]!, courseId=evidenceMatch[2]!, sectionId=evidenceMatch[3]!, notionId=evidenceMatch[4]!;

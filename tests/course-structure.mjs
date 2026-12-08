@@ -64,6 +64,23 @@ async function apiChecks(){
   assert.deepEqual(await load(path),reordered);
   const foreignDomain=await createDomain('Autre domaine API '+nameSuffix);
   await errorCode(endpoint(foreignDomain.id,a.id),404,'GET',undefined,'COURSE_NOT_FOUND');
+  const notePath=path.replace(/\/structure$/,'')+'/sections/'+first.id+'/learning-note';
+  const emptyNote=(await json(notePath,200)).note;
+  assert.equal(emptyNote.revision,0);
+  assert.equal(emptyNote.text,'');
+  const text='  Première ligne.\nDeuxième ligne.  ';
+  const concurrent=await Promise.all(['Autre écriture',text].map(value=>fetch(api+notePath,{method:'PATCH',
+    headers:{'content-type':'application/json'},body:JSON.stringify({text:value,expectedRevision:0}),
+  }).then(response=>response.status)));
+  assert.deepEqual(concurrent.toSorted(),[200,409]);
+  const saved=(await json(notePath,200)).note;
+  assert.equal(saved.revision,1);
+  assert(['Autre écriture',text].includes(saved.text));
+  assert.equal((await json(notePath,200,'PATCH',{text,expectedRevision:1})).note.text,text);
+  await errorCode(notePath,400,'PATCH',{text:'x'.repeat(20_001),expectedRevision:1},'INVALID_LEARNING_NOTE');
+  await errorCode(notePath.replace(a.id,b.id),404,'GET',undefined,'SECTION_NOT_FOUND');
+  assert.deepEqual(await load(path),reordered,'A personal note does not edit the canonical course structure.');
+  console.log('API E4-US08 : notes scoped to content, line breaks preserved, one concurrent save succeeds, no content edits.');
   console.log('API structure: strict hierarchy, cross-course/domain isolation, partial tree, distinct duplicates, persisted order, stale refusal.');
 }
 
@@ -320,6 +337,52 @@ async function browserChecks(){
     assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
     console.log('Chrome E4-US02 : fiche tirée des données enregistrées, points clés, exemple, piège et reprise de la section.');
 
+
+    const root=courseRoot(treeDomain.id)+'/'+treeCourse.id;
+    const notePanel=label=>reader.locator('details.learning-note').filter({has:page.getByText(label,{exact:true})});
+    const courseNote=notePanel('Note personnelle du cours'),sectionNote=notePanel('Note personnelle de la section');
+    await courseNote.getByText('Note personnelle du cours',{exact:true}).click();
+    await courseNote.getByRole('textbox',{name:'Texte de la note'}).fill('Notes du cours');
+    await expect(courseNote.getByText('Note enregistrée.',{exact:true})).toBeVisible();
+    await sectionNote.getByText('Note personnelle de la section',{exact:true}).click();
+    const area=sectionNote.getByRole('textbox',{name:'Texte de la note'});
+    await expect(area).toHaveValue('');
+    await area.fill('À revoir ici');
+    await expect(sectionNote.getByText('Note enregistrée.',{exact:true})).toBeVisible();
+    const emptyPath=root+'/sections/'+emptySection.id+'/learning-note';
+    assert.equal((await json(emptyPath,200)).note.text,'À revoir ici');
+    assert.equal((await json(root+'/learning-note',200)).note.text,'Notes du cours');
+    await json(emptyPath,200,'PATCH',{text:'Autre onglet',expectedRevision:1});
+    await area.fill('Ma copie à comparer');
+    await expect(sectionNote.getByText('Autre onglet',{exact:true})).toBeVisible();
+    assert.equal((await json(emptyPath,200)).note.text,'Autre onglet');
+    await area.fill('À revoir ici');
+    assert.equal(await page.evaluate(path=>sessionStorage.getItem('knowledge:learning-note:'+path),emptyPath),'À revoir ici',
+      'Editing back to an older baseline during conflict must not drop the unsaved draft.');
+    await area.fill('Ma copie à comparer');
+    await sectionNote.getByRole('button',{name:'Enregistrer ma version',exact:true}).click();
+    await expect(sectionNote.getByText('Note enregistrée.',{exact:true})).toBeVisible();
+    assert.equal((await json(emptyPath,200)).note.text,'Ma copie à comparer');
+    await page.evaluate(({path})=>sessionStorage.setItem('knowledge:learning-note:'+path,'Brouillon récupéré'),{path:emptyPath});
+    await page.reload();
+    await sectionNote.getByText('Note personnelle de la section',{exact:true}).click();
+    await expect(area).toHaveValue('Brouillon récupéré');
+    await expect(sectionNote.getByText('Brouillon non enregistré.',{exact:true})).toBeVisible();
+    assert.equal((await json(emptyPath,200)).note.text,'Ma copie à comparer');
+    await sectionNote.getByRole('button',{name:'Abandonner mon brouillon',exact:true}).click();
+    await expect(area).toHaveValue('Ma copie à comparer');
+    await reader.getByRole('link',{name:'Section précédente'}).click();
+    await sectionNote.getByText('Note personnelle de la section',{exact:true}).click();
+    await expect(area).toHaveValue('');
+    await reader.getByRole('link',{name:'Ouvrir la fiche « Notion de bibliothèque »'}).click();
+    await page.getByText('Note personnelle de la notion',{exact:true}).click();
+    await page.getByRole('textbox',{name:'Texte de la note'}).fill('Ma note sur la notion');
+    await expect(page.getByText('Note enregistrée.',{exact:true})).toBeVisible();
+    assert.equal((await json(notionPath+'/learning-note',200)).note.text,'Ma note sur la notion');
+    assert.equal((await json(notionPath,200)).notion.definition,'Une définition enregistrée, sans génération.');
+    await page.goBack();
+    await expect(reader).toBeVisible();
+    console.log('Chrome E4-US08 : notes privées de cours/section/notion, autosave, versions concurrentes et brouillon sans rejeu.');
 
     await reader.getByRole('link',{name:'Retour à la bibliothèque'}).click();
     await expect(page.getByRole('heading',{name:'Domaines de la bibliothèque'})).toBeVisible();
