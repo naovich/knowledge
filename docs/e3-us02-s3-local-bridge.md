@@ -59,3 +59,11 @@ pas de notions, tags ou liens. Les références et le caractère simulé
 restent visibles dans la structure. Les demandes concurrentes n’ajoutent
 pas de doublon. Une proposition périmée ou un cours modifié renvoie un
 conflit : il faut vérifier le cours puis refaire l’aperçu.
+
+Les références de page restent des liens vers l’original. Pour une
+référence sans page, la structure ouvre le bloc préparé dans Knowledge si
+la révision enregistrée correspond exactement. Le lecteur charge le
+texte et sa révision depuis le même instantané. Si S1 a recréé un bloc
+avec le même identifiant dans une autre préparation, le lecteur signale
+que la citation n’est plus vérifiable et n’identifie pas ce nouveau
+passage comme celui d’origine. La source et l’original restent accessibles.

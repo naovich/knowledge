@@ -4,10 +4,11 @@ import type {CoursePlanDraft,CoursePlanRef} from './course-plan-model.ts';
 export const structureLabels={module:'Module',chapter:'Chapitre',section:'Section'} as const;
 export type StructureKind=keyof typeof structureLabels;
 export type StructureFields={name:string;description:string;goal:string};
+type StructureOriginRef=CoursePlanRef&{preparedVersion?:string};
 export type StructureOrigin={kind:'course-plan-draft';draftId:string;proposalKind:'deterministic-preview';targetLevel:string;
-  basis:'s2-mock'|'deterministic'|'s1-outline'|'s1-block';refs:CoursePlanRef[]}|
+  basis:'s2-mock'|'deterministic'|'s1-outline'|'s1-block';refs:StructureOriginRef[]}|
   {kind:'s3-learning-plan';proposalKind:'s3-mock-preview';executionMode:'mock';disclosure:'S3 mock — pas une IA';targetLevel:string;
-    planModuleId:string;planBlockId?:string;provenanceKind:'module'|'source'|'generated';refs:CoursePlanRef[]};
+    planModuleId:string;planBlockId?:string;provenanceKind:'module'|'source'|'generated';refs:StructureOriginRef[]};
 export type StructureNode=StructureFields&{id:string;parentId:string;kind:StructureKind;position:number;revision:number;origin?:StructureOrigin};
 export type StructureSnapshot={nodes:StructureNode[];structureRevision:number};
 export const nextStructureKind:Record<StructureKind,StructureKind|null>={module:'chapter',chapter:'section',section:null};

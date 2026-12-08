@@ -1387,3 +1387,48 @@ for(const mode of ['simulated','native'])test('Chrome imports and cites a DOCX w
   await page.getByRole('heading',{name:'Géométrie fictive.docx',exact:true}).waitFor();
   assert.match(await textBox.textContent(),/triangle ALTITUDE EXERCISE/);
 });
+
+test('Chrome opens an exact versioned source passage from an adopted course plan',async t=>{
+  const setup=await fixture(t,true);if(!setup)return;
+  const {app,page,origin,quiz,dataDir}=setup;
+  await page.setViewportSize({width:390,height:844});
+  const data=await makeSourceStore(dataDir);
+  const title='Exemple Word synthétique';
+  const text='Le coefficient directeur vaut 2.';
+  const stored=await data.create('affine.docx','',await readFile(docxFixture),{kind:'docx',title});
+  await data.save({...stored,status:'ready',prepared:{fullText:text,
+    blocks:[{blockId:'b0001',kind:'paragraph',text,fullTextRange:{start:0,end:text.length,unit:'character',format:'plain'}}]}});
+  const course=quiz.course;
+  const root='/api/domains/'+course.domainId+'/courses/'+course.id;
+  const post=async(path,payload)=>{
+    const resp=await app.inject({method:'POST',url:path,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
+    assert.equal(resp.statusCode,200,resp.body);return resp.json();
+  };
+  const proposal=(await post(root+'/plan-proposals/s3-mock',{sourceIds:[stored.id],targetLevel:'beginner'})).proposal;
+  assert.equal(proposal.adoption.eligible,true);
+  await post(root+'/plan-proposals/s3-mock/apply',{proposalId:proposal.adoption.proposalId,confirm:true});
+  await page.goto(origin+'/domains?'+new URLSearchParams({domainId:course.domainId,courseId:course.id}));
+  const courseCard=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
+    .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
+  await courseCard.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
+  const link=page.getByRole('link',{name:'Ouvrir le passage b0001 dans affine.docx',exact:true});
+  await link.click();
+  const focus=page.locator('#source-block-b0001');
+  await assertFocused(page,focus,'the requested source block is focused on arrival');
+  assert.match(await focus.textContent(),/Passage cité.*coefficient directeur vaut 2/i);
+  const url=page.url();
+  await page.reload();
+  await assertFocused(page,focus,'the same link is addressable after reload');
+  // Replace the prepared generation but keep its reused block ID, as S1 can do.
+  const current=await data.get(stored.id);
+  const changed='Ce nouveau texte ne doit pas être présenté comme la citation.';
+  await data.save({...current,prepared:{fullText:changed,blocks:[{blockId:'b0001',kind:'paragraph',text:changed,
+    fullTextRange:{start:0,end:changed.length,unit:'character',format:'plain'}}]}});
+  await page.goto(url);
+  await page.getByText('Ce passage ne peut plus être vérifié dans la version actuelle.',{exact:false}).waitFor();
+  assert.equal(await page.getByText('Passage cité',{exact:true}).count(),0);
+  assert.equal(await focus.evaluate(el=>el===document.activeElement),false);
+  await page.getByRole('link',{name:'Télécharger le document Word original'}).waitFor();
+  await page.getByRole('link',{name:'Retour au cours',exact:true}).click();
+  assert.match(page.url(),new RegExp('courseId='+course.id));
+});

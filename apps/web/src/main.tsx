@@ -4,7 +4,7 @@ import {LocalDashboard} from './domains/LocalDashboard';
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
-import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
+import {errorMessage,importDocument,importText,listSources,prepareSource,readOriginalText,readSource,readSourceForCitation,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import {CourseReaderPage} from './domains/CourseReaderPage';
@@ -32,6 +32,7 @@ const contextLimit=2000;
 const readContext=(value:unknown)=>typeof value==='string'?value.trim().slice(0,contextLimit):'';
 const readPortalId=(value:unknown)=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value)?value:undefined;
 type SourceSearch={context?:string;domainId?:string;courseId?:string};
+type SourceCitation={block:string;version:string};
 const query=(context:string,portal:Pick<SourceSearch,'domainId'|'courseId'>={}):SourceSearch=>({
   ...(context?{context}:{}),...(portal.domainId&&portal.courseId?portal:{}),
 });
@@ -91,7 +92,11 @@ const sourcesRoute=createRoute({
   component:Sources,
 });
 const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',component:LibraryIntro});
-const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',component:SourceDetail});
+const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',validateSearch:(raw:Record<string,unknown>):Partial<SourceCitation>=>{
+  if(typeof raw.block==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(raw.block)&&
+    typeof raw.version==='string'&&/^[a-f0-9]{64}$/.test(raw.version))return {block:raw.block,version:raw.version};
+  return {};
+},component:SourceDetail});
 const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',validateSearch:(raw:Record<string,unknown>):{domainId?:string;courseId?:string;nodeId?:string}=>{
   const domainId=readPortalId(raw.domainId),courseId=domainId?readPortalId(raw.courseId):undefined;
   return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined};
@@ -267,12 +272,14 @@ function cleanError(error:Source['error']){
 
 function SourceDetail(){
   const {sourceId}=detailRoute.useParams();
-  const {context,domainId,courseId}=detailRoute.useSearch();
+  const {context,domainId,courseId,block,version}=detailRoute.useSearch();
   // Reset local preparation state when moving between sources, even if a request is still in flight.
-  return <DocumentReader key={sourceId+'\u0000'+(context??'')} id={sourceId} scope={context??''} portal={{domainId,courseId}}/>;
+  const citation=block&&version?{block,version}:undefined;
+  return <DocumentReader key={JSON.stringify([sourceId,context,block,version])} id={sourceId} scope={context??''}
+    portal={{domainId,courseId}} citation={citation}/>;
 }
-function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<SourceSearch,'domainId'|'courseId'>}){
-  const [doc,setDoc]=useState<Load<Source>>({state:'loading'});
+function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;portal:Pick<SourceSearch,'domainId'|'courseId'>;citation?:SourceCitation}){
+  const [doc,setDoc]=useState<Load<{source:Source;preparedVersion:string|null}>>({state:'loading'});
   const [reload,setReload]=useState(0),[preparing,setPreparing]=useState(false),[failure,setFailure]=useState('');
   const [outline,setOutline]=useState<'summary'|'consult'|'ignored'>('summary');
   const [outlineFocus,setOutlineFocus]=useState(0);
@@ -285,16 +292,25 @@ function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<So
   useEffect(()=>{
     const controller=new AbortController();
     setDoc({state:'loading'});
-    readSource(id,controller.signal).then(result=>{
+    const lookup=citation?readSourceForCitation(id,controller.signal):
+      readSource(id,controller.signal).then(source=>({source,preparedVersion:null}));
+    lookup.then(result=>{
       if(controller.signal.aborted)return;
-      if(scope&&result.context!==scope){
+      if(scope&&result.source.context!==scope){
         setDoc({state:'error',message:'Cette source ne fait pas partie du contexte affiché.'});
       }else setDoc({state:'ready',value:result});
     }).catch(error=>{if(!controller.signal.aborted)setDoc({state:'error',message:errorMessage(error)});});
     return ()=>controller.abort();
-  },[id,scope,reload]);
+  },[id,scope,reload,citation?.version]);
   const loaded=doc.state==='ready';
-  useEffect(()=>{if(loaded)heading.current?.focus({preventScroll:true});},[loaded]);
+  const citedBlock=loaded&&citation&&doc.value.preparedVersion===citation.version&&
+    doc.value.source.prepared?.blocks?.filter(block=>block.blockId===citation.block).length===1?citation.block:undefined;
+  useEffect(()=>{
+    if(!loaded)return;
+    const target=citedBlock?document.getElementById(blockTarget(citedBlock)):null;
+    if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'center'});}
+    else heading.current?.focus({preventScroll:true});
+  },[loaded,citedBlock]);
   useEffect(()=>{if(outlineFocus)outlineHeading.current?.focus();},[outlineFocus]);
   async function retry(){
     if(preparing)return;
@@ -303,9 +319,10 @@ function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<So
     const controller=new AbortController();
     preparation.current=controller;
     try{
-      const result=await prepareSource(id,controller.signal);
-      if(alive.current){
-        if(scope&&result.context!==scope)setDoc({state:'error',message:'Cette source ne fait pas partie du contexte affiché.'});
+      const next=await prepareSource(id,controller.signal);
+      const result=citation?await readSourceForCitation(id,controller.signal):{source:next,preparedVersion:null};
+      if(alive.current&&!controller.signal.aborted){
+        if(scope&&result.source.context!==scope)setDoc({state:'error',message:'Cette source ne fait pas partie du contexte affiché.'});
         else setDoc({state:'ready',value:result});
       }
       refreshList();
@@ -314,7 +331,7 @@ function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<So
   }
   async function detectOutline(force=false){
     if(doc.state!=='ready'||preparing)return;
-    const needsPreparation=force||!doc.value.prepared;
+    const needsPreparation=force||!doc.value.source.prepared;
     setOutline('consult');
     if(needsPreparation)await retry();
     if(alive.current)setOutlineFocus(count=>count+1);
@@ -328,7 +345,7 @@ function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<So
     <h2>Source indisponible</h2><ErrorNotice retry={()=>setReload(value=>value+1)}>{doc.message}</ErrorNotice>
     <Link to="/sources" search={query(scope,portal)} className="text-button">Retour aux sources</Link>
   </section>;
-  const source=doc.value;
+  const source=doc.value.source;
   const isText=source.kind==='text';
   const isDocx=source.kind==='docx';
   return <article className="panel reader" aria-labelledby="document-titre" aria-busy={preparing}>
@@ -368,7 +385,10 @@ function DocumentReader({id,scope,portal}:{id:string;scope:string;portal:Pick<So
     </>}
     <SourceAttachmentsPanel source={source}/>
     {!preparing&&<SemanticPanels source={source}/>}
-    {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared}/>}
+    {citation&&!citedBlock&&<p role="status" className="notice notice-warning">
+      Ce passage ne peut plus être vérifié dans la version actuelle. La source et son original restent consultables.
+    </p>}
+    {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared} citedBlock={citedBlock}/>}
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;
 }
@@ -435,7 +455,7 @@ function DetectedOutline({source}:{source:Source}){
   }
   return group(outlineHierarchy(entries));
 }
-function PreparedSections({id,prepared}:{id:string;prepared:PreparedDocument}){
+function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedDocument;citedBlock?:string}){
   const {fullText:text,blocks,processingLimits:limits}=prepared;
   const textBox=useRef<HTMLDivElement>(null);
   function rangeIsUsable(range:TextRange|undefined):range is TextRange{
@@ -472,7 +492,7 @@ function PreparedSections({id,prepared}:{id:string;prepared:PreparedDocument}){
     <section aria-labelledby="blocs-titre">
       <h3 id="blocs-titre">Blocs et références</h3>
       {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i} id={blockTarget(block.blockId)} tabIndex={-1}>
-        <div><code>{block.blockId}</code>{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/>
+        <div><code>{block.blockId}</code>{block.blockId===citedBlock&&<strong>Passage cité</strong>}{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/>
           {!validPage(block.sourceRef?.page)&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
             onClick={()=>showPassage(block.fullTextRange!)}>Repérer le passage dans le texte extrait</button>}</div>
         {block.text?.trim()?<p>{block.text}</p>:<p className="assist-note">Aucun texte associé à ce bloc.</p>}

@@ -143,6 +143,19 @@ export async function makeSourceStore(root: string) {
     return { ...meta, prepared: null };
   }
 
+  async function getVersioned(id: string): Promise<{ source: Source; preparedVersion: string | null }> {
+    const { preparedVersion, ...meta } = await index(id);
+    if (preparedVersion === null) return { source: { ...meta, prepared: null }, preparedVersion };
+    try {
+      const value = await readJson(join(sourceDir(id), preparedFile(preparedVersion)), preparedLimit);
+      if (!isPrepared(value)) throw corrupt();
+      return { source: { ...meta, prepared: value }, preparedVersion };
+    } catch (error) {
+      if (isMissing(error)) throw corrupt();
+      throw error;
+    }
+  }
+
   return {
     metadata,
     async preparedSnapshot(id: string) {
@@ -171,18 +184,8 @@ export async function makeSourceStore(root: string) {
         throw error;
       }
     },
-    async get(id: string): Promise<Source> {
-      const { preparedVersion, ...meta } = await index(id);
-      if (preparedVersion === null) return { ...meta, prepared: null };
-      try {
-        const value = await readJson(join(sourceDir(id), preparedFile(preparedVersion)), preparedLimit);
-        if (!isPrepared(value)) throw corrupt();
-        return { ...meta, prepared: value };
-      } catch (error) {
-        if (isMissing(error)) throw corrupt();
-        throw error;
-      }
-    },
+    getVersioned,
+    async get(id: string): Promise<Source> { return (await getVersioned(id)).source; },
     async list() {
       const dirs = await readdir(root, { withFileTypes: true });
       const sources: Source[] = [];

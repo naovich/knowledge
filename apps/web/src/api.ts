@@ -94,6 +94,13 @@ async function requestSource(path:string,init?:RequestInit){
 export function readSource(id:string,signal:AbortSignal){
   return requestSource(sourcePath(id),{signal});
 }
+export async function readSourceForCitation(id:string,signal:AbortSignal){
+  const result=await request<{source:Source;preparedVersion:string|null}>(sourcePath(id)+'/citation',{signal});
+  if(!result.source||result.source.id!==id||
+    !(result.preparedVersion===null||(typeof result.preparedVersion==='string'&&/^[a-f0-9]{64}$/.test(result.preparedVersion))))
+    throw new ApiError(502,'INVALID_RESPONSE');
+  return result;
+}
 export function importDocument(file:File,context:string,mode:'pdf'|'docx'){
   const data=new FormData();
   data.set('file',file);

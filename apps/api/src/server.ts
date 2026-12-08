@@ -519,11 +519,15 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           return;
         }
       }
-      const match = /^\/api\/sources\/([a-f0-9-]+)(?:\/(original|prepare))?$/.exec(target);
+      const match = /^\/api\/sources\/([a-f0-9-]+)(?:\/(original|prepare|citation))?$/.exec(target);
       if (match) {
         const [, id, action] = match;
         if (!action && req.method === 'GET') {
           sendJson(res, 200, { source: await store.get(id!) });
+          return;
+        }
+        if (action === 'citation' && req.method === 'GET') {
+          sendJson(res, 200, await store.getVersioned(id!));
           return;
         }
         if (action === 'prepare' && req.method === 'POST') {
