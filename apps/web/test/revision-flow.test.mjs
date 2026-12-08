@@ -100,7 +100,7 @@ async function seedQuiz(app,dataDir,withTrueFalse=false){
   assert.equal(updated.statusCode,200,updated.body);
   return {course,notion,text,notionEndpoint};
 }
-async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false){
+async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false,singleCitation=false){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
   const s3=withQuiz?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator,
@@ -109,8 +109,9 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
       return {...await new DeterministicMockLearningPlanGenerator().generate(request),title:'Plan fictif de validation navigateur'};
     }}}:{}),
   }):null;
-  const trueFalseService={calls:0,unavailable:false};
+  const trueFalseService={calls:0,quizCalls:0,unavailable:false};
   s3?.addHook('onRequest',async(req,reply)=>{
+    if(req.url==='/internal/revision/quiz')trueFalseService.quizCalls++;
     if(req.url!=='/internal/revision/true-false')return;
     trueFalseService.calls++;
     if(trueFalseService.unavailable)return reply.code(503).send({error:{code:'S3_TEMPORARILY_UNAVAILABLE'}});
@@ -120,7 +121,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz,s3TrueFalseMockEnabled:withTrueFalse,s3ModelPreviewEnabled:withModelPreview,revisionPhotoOcrEnabled:withPhotoOcr});
   await app.ready();
   const records=await seed(app);
-  const quiz=withQuiz?await seedQuiz(app,dataDir,withTrueFalse):null;
+  const quiz=withQuiz?await seedQuiz(app,dataDir,withTrueFalse&&!singleCitation):null;
   const macChrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const executablePath=process.env.KNOWLEDGE_CHROME_EXECUTABLE_PATH??(existsSync(macChrome)?macChrome:undefined);
   const channel=process.env.KNOWLEDGE_CHROME_CHANNEL;
@@ -517,6 +518,38 @@ test('adaptive revision mixes formats with a single local true/false and leaves 
   const fallbackStart=await send('POST','/api/revision/sessions/'+fallback.id+'/start',{expectedRevision:fallback.revision});
   assert.equal(fallbackStart.exercise.kind,'flashcard');
   assert.equal(trueFalseService.calls,2);
+});
+
+test('adaptive revision chooses one attested QCM for a unique source and shows its feedback in Chrome',async t=>{
+  const setup=await fixture(t,true,1,false,false,true,true);if(!setup)return;
+  const {app,page,origin,quiz,trueFalseService}=setup;
+  page.setDefaultTimeout(5000);
+  const catalog=await app.inject({method:"GET",url:"/api/revision/materials",headers:localHeaders});
+  const eligible=catalog.json().courses.find(item=>item.id===quiz.course.id)?.notions[0];
+  assert.equal(eligible?.adaptiveSourcedFormat,"quiz_single_choice",JSON.stringify(eligible));
+  await page.goto(origin+'/revision?courseId='+quiz.course.id);
+  await page.getByRole('checkbox',{name:/Réfraction pilote/}).check();
+  await page.getByRole('radio',{name:/Adaptatif/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  assert.equal(trueFalseService.calls+trueFalseService.quizCalls,0);
+  const started=page.waitForResponse(r=>r.request().method()==='POST'&&(r.url().endsWith('/start')||r.url().endsWith('/sessions')&&!r.ok()));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const reply=await started,turnData=await reply.json();
+  assert.equal(reply.status(),200,JSON.stringify(turnData));
+  assert.equal(turnData.exercise.kind,'quiz_single_choice',JSON.stringify(turnData));
+  const turn=page.locator('.quiz-exercise');
+  await turn.getByText(/QCM simulé : quel extrait/i).waitFor();
+  assert.equal(trueFalseService.calls,0);
+  assert.equal(trueFalseService.quizCalls,1);
+  assert.equal(await turn.getByRole('region',{name:'Sources associées'}).count(),0);
+  await turn.getByRole('radio',{name:quiz.text}).check();
+  await turn.getByRole('button',{name:/Valider/i}).click();
+  await turn.getByRole('heading',{name:'Réponse correcte'}).waitFor();
+  await turn.getByRole('region',{name:'Sources associées'}).waitFor();
+  await turn.getByRole('button',{name:'Continuer',exact:true}).click();
+  const finished=page.locator('.revision-session').filter({hasText:'Cours pilote QCM'}).first();
+  await finished.getByText('Voir les réponses enregistrées',{exact:true}).click();
+  await finished.getByRole('listitem').filter({hasText:/QCM simulé · Réponse correcte/}).waitFor();
 });
 
 test('Chrome saves hesitant recall after reveal and offers to revisit the exact notion',async t=>{

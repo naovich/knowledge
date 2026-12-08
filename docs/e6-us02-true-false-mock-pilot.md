@@ -5,4 +5,4 @@ Le pilote compare une citation à un passage du cours, pas une affirmation de co
 
 Pas de fournisseur externe. La sélection est gardée si les sources ont changé ou sont insuffisantes. Le contrôle de vérité des affirmations pédagogiques et leur adaptation au niveau restent hors pilote.
 
-Dans le mode **Adaptatif**, le même opt-in permet une question vrai/faux simulée au maximum par séance, pour la première notion éligible sans procédure numérotée. Si les sources ou S3 ne sont pas disponibles, cette notion garde sa flashcard. Le filtre de session reste prioritaire : **Flashcards uniquement** ne produit jamais de vrai/faux.
+Dans le mode **Adaptatif**, le même opt-in permet une question sourcée simulée au maximum par séance, pour la première notion éligible sans procédure numérotée : vrai/faux sur deux passages ou QCM sur un passage unique si le pilote QCM est aussi activé. Si les sources ou S3 ne sont pas disponibles, cette notion garde sa flashcard. Le filtre de session reste prioritaire : **Flashcards uniquement** ne produit jamais de vrai/faux.

@@ -31,6 +31,7 @@ export type RevisionCatalogNotion = {
   sectionId: string;
   sectionName: string;
   formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'true_false'>;
+  adaptiveSourcedFormat?: 'true_false' | 'quiz_single_choice';
   quizPicks?: Array<{sourceId:string;blockId:string;sourceName:string}>;
 };
 
@@ -158,6 +159,17 @@ async function usableNotions(stores: MaterialStores, domainId: string, courseId:
   return rows;
 }
 
+type UsableNotion=Awaited<ReturnType<typeof usableNotions>>[number];
+
+function adaptiveSourcedFormat(stores:MaterialStores,row:UsableNotion){
+  // Keep the combined adaptive pilot behind the same explicit flag as the
+  // true/false pilot. Do not select among several sources for a QCM.
+  if(!stores.trueFalse||row.orderedSteps)return null;
+  if(trueFalsePicks(row.section,row.parent).length>=2)return 'true_false' as const;
+  if(stores.quiz&&availableQuizPicks(row.section).length===1)return 'quiz_single_choice' as const;
+  return null;
+}
+
 export function makeRevisionMaterialService(stores: MaterialStores): RevisionMaterialBoundary & {
   catalog(): Promise<RevisionCatalogCourse[]>;
 } {
@@ -173,14 +185,16 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             name: course.name,
             domainId: domain.id,
             domainName: domain.name,
-            notions: rows.map(({ notion, section, parent, orderedSteps }) => {
+            notions: rows.map(row => {
+              const {notion,section,parent,orderedSteps}=row;
               const quizPicks=stores.quiz ? availableQuizPicks(section) : [];
               const formats: RevisionCatalogNotion['formats']=['flashcard', ...(orderedSteps ? ['ordered_steps'] as const : [])];
               if (quizPicks.length) formats.push('quiz_single_choice');
               if (stores.trueFalse && trueFalsePicks(section,parent).length>=2) formats.push('true_false');
               if (stores.openQuestion && openQuestionSupport(notion)) formats.push('open_question');
+              const adaptiveFormat=adaptiveSourcedFormat(stores,row);
               return { id:notion.id, name:notion.title||notion.name, sectionId:section.id, sectionName:section.name, formats,
-                ...(quizPicks.length ? {quizPicks} : {}) };
+                ...(quizPicks.length ? {quizPicks} : {}),...(adaptiveFormat?{adaptiveSourcedFormat:adaptiveFormat}:{}) };
             }),
           });
         }
@@ -193,24 +207,28 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       const rows = await usableNotions(stores, domain.id, course.id);
       const selected = notionIds.map(id => rows.find(row => row.notion.id === id));
       if (selected.some(row => !row)) throw missingMaterial();
+      async function generateQuiz(row:UsableNotion,{sourceId,blockId}:{sourceId:string;blockId:string}){
+        const quiz=stores.quiz;
+        if(!quiz||!availableQuizPicks(row.section).some(ref=>ref.sourceId===sourceId&&ref.blockId===blockId))
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette section.');
+        const {request,question}=await prepareRevisionQuiz(
+          {domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks:[{sourceId,blockId}]},
+          {notions:stores.notions,structure:stores.structure,sources:quiz.sources},quiz.transport,
+          {explicitPermission:true,signal:AbortSignal.timeout(12_000)},
+        );
+        return {id:randomUUID(),notionId:row.notion.id,kind:'quiz_single_choice' as const,prompt:question.stem,request,question};
+      }
       if (formatPreference === 'quiz_single_choice') {
         const row=selected[0];
-        const quiz=stores.quiz;
-        if(!quiz||!row||selected.length!==1||!quizPick)
+        if(!stores.quiz||!row||selected.length!==1||!quizPick)
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Le QCM simulé exige un passage attesté et une notion.');
         if(!availableQuizPicks(row.section).some(ref=>ref.sourceId===quizPick.sourceId&&ref.blockId===quizPick.blockId))
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette section.');
-        try {
-          const {request,question}=await prepareRevisionQuiz(
-            {domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks:[quizPick]},
-            {notions:stores.notions,structure:stores.structure,sources:quiz.sources}, quiz.transport,
-            {explicitPermission:true,signal:AbortSignal.timeout(12_000)},
-          );
-          return {course:{id:course.id,name:course.name}, notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],
-            exercises:[{id:randomUUID(),notionId:row.notion.id,kind:'quiz_single_choice',prompt:question.stem,request,question}]};
-        } catch {
+        let exercise;
+        try{exercise=await generateQuiz(row,quizPick);}catch{
           throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE','Le QCM simulé n’a pas pu être préparé. Vérifie le passage et réessaie.');
         }
+        return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
       async function generateTrueFalse(row:NonNullable<typeof selected[number]>){
         const pilot=stores.trueFalse;
@@ -272,15 +290,19 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       // Automatic mode is still local and opt-in. Prefer procedural ordering;
       // try at most one sourced mock so session latency is bounded independently
       // of the number of notions. A stale or unavailable source keeps its card.
-      const candidate=formatPreference==='adaptive'&&stores.trueFalse
-        ? selected.find(row=>!!row&&!row.orderedSteps&&trueFalsePicks(row.section,row.parent).length>=2)
+      const candidate=formatPreference==='adaptive'
+        ? selected.find(row=>!!row&&adaptiveSourcedFormat(stores,row)!==null)
         : undefined;
-      const adaptiveTrueFalse=candidate?await generateTrueFalse(candidate).catch(()=>null):null;
+      const adaptiveExercise=candidate?await (
+        adaptiveSourcedFormat(stores,candidate)==='true_false'
+          ?generateTrueFalse(candidate)
+          :generateQuiz(candidate,availableQuizPicks(candidate.section)[0]!)
+      ).catch(()=>null):null;
       const material: RevisionMaterial = {
         course: { id: course.id, name: course.name },
         notions: selected.map(row => ({ id: row!.notion.id, name: row!.notion.title || row!.notion.name })),
         exercises: selected.map(row => {
-          if(adaptiveTrueFalse?.notionId===row!.notion.id)return adaptiveTrueFalse;
+          if(adaptiveExercise?.notionId===row!.notion.id)return adaptiveExercise;
           const useOrdering = formatPreference !== 'flashcard' && row!.orderedSteps !== null;
           if (!useOrdering) return {
             id: row!.notion.id,

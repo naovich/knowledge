@@ -86,6 +86,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const unavailableForOpen=formatPreference==='open_question'&&
     (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('open_question'));
   const hasTrueFalseOption=Boolean(course?.notions.some(notion=>notion.formats.includes('true_false')));
+  const hasAdaptiveSource=Boolean(course?.notions.some(notion=>notion.adaptiveSourcedFormat));
   const unavailableForTrueFalse=formatPreference==='true_false'&&
     (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('true_false'));
   const recommendedFormat=study?.format;
@@ -389,7 +390,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
               {recommendedFormat&&!compatibleRecommendation&&<p>Ce format n’est pas disponible pour les notions actuellement sélectionnées.</p>}
             </aside>}
             <fieldset className="revision-formats"><legend>Format des questions pour cette session</legend>
-              <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre pour les procédures numérotées, flashcards pour le rappel{hasTrueFalseOption?', et jusqu’à un vrai/faux sur des passages attestés':''}.</small></span></label>
+              <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre pour les procédures numérotées, flashcards pour le rappel{hasAdaptiveSource?', et jusqu’à une question sourcée simulée':''}.</small></span></label>
               <label><input type="radio" name="revision-format" value="flashcard" checked={formatPreference==='flashcard'} disabled={busy} onChange={()=>chooseFormat('flashcard')}/><span><strong>Flashcards uniquement</strong><br/><small>Rappel mental, carte retournée, puis auto-évaluation.</small></span></label>
               <label><input type="radio" name="revision-format" value="ordered_steps" checked={formatPreference==='ordered_steps'} disabled={busy} onChange={()=>chooseFormat('ordered_steps')}/><span><strong>Mise en ordre uniquement</strong><br/><small>Disponible uniquement pour des étapes numérotées de 1 à n dans la notion.</small></span></label>
               {hasTrueFalseOption&&<label><input type="radio" name="revision-format" value="true_false" checked={formatPreference==='true_false'} disabled={busy} onChange={()=>chooseFormat('true_false')}/><span><strong>Vrai/faux simulé</strong><br/><small>Vérifier une citation sur une notion et justifier son choix.</small></span></label>}

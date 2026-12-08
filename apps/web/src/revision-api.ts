@@ -1,6 +1,6 @@
 export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'true_false';
 export type RevisionQuizPick={sourceId:string;blockId:string;sourceName:string};
-export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'true_false'>;quizPicks?:RevisionQuizPick[]};
+export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'true_false'>;quizPicks?:RevisionQuizPick[];adaptiveSourcedFormat?:'true_false'|'quiz_single_choice'};
 export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[]};
 export type RevisionAttempt=
   |{id:string;exerciseId:string;selfAssessment:'remembered'|'hesitated'|'missed';submittedAt:string}
