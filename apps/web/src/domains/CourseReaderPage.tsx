@@ -7,6 +7,7 @@ import {listStructure,orderedChildren,type StructureNode} from './structure-mode
 import {listNotions,safeSourceUrl,sourceLabels,type Notion} from './notion-model';
 import {LibraryTree} from './LibraryTree';
 import {SectionMindMap} from './SectionMindMap';
+import {SectionAudio} from './SectionAudio';
 import {sourceOriginal} from '../api';
 import './course-reader.css';
 
@@ -86,6 +87,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen,cardView}:{domainId:
     </li>)}</ul>}
     {load.state==='loading'&&<p role="status">Chargement des notions…</p>}
     {load.state==='error'&&<div role="alert"><p>{load.message}</p><button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer</button></div>}
+    {load.state==='ready'&&!cardView&&<SectionAudio key={JSON.stringify([domainId,courseId,sectionId])} name={item.section.name} description={item.section.description??''} notions={load.value}/>}
     {load.state==='ready'&&(load.value.length===0?<p>Aucune notion n’est enregistrée dans cette section.</p>:load.value.map(notion=><section key={notion.id} className="reader-notion" aria-label={notion.name}>
       <h3>{notion.title||notion.name}</h3>
       {!cardView&&![notion.definition,notion.explanation,notion.example,notion.caution].some(text=>text.trim())&&!notion.blocks.length&&<p>Le contenu de cette notion est encore vide.</p>}

@@ -1092,3 +1092,57 @@ test('Chrome scopes a still-mounted LearningEvidence to its identity when a dela
   assert.deepEqual(patches[3],{path:markPath(a),body:{read:false,expectedRevision:3}});
   assert.equal(patches.length,4);
 });
+
+test('Chrome reads only section content with an on-device French voice and stops on navigation',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>{
+    const trace=[];
+    let current=null;
+    const engine=new EventTarget();
+    Object.assign(engine,{available:true,paused:false,pending:false,speaking:false,
+      getVoices(){return [{lang:'fr-FR',localService:false},...(this.available?[{lang:'fr-CA',localService:true}]:[])];},
+      speak(u){current=u;this.speaking=true;trace.push({text:u.text,lang:u.lang,local:u.voice.localService});},
+      pause(){this.paused=true;trace.push('pause');},
+      resume(){this.paused=false;trace.push('resume');},
+      cancel(){this.speaking=false;trace.push('stop');const old=current;current=null;old?.onerror?.();},
+      finish(){const old=current;current=null;this.speaking=false;old?.onend?.();},
+    });
+    Object.defineProperty(window,'speechSynthesis',{value:engine});
+    Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(text){this.text=text;}}});
+    window.audioTest={engine,trace};
+  });
+  await page.goto(origin+'/domains/'+records.domain.id+'/courses/'+records.optics.course.id);
+  const audio=page.getByRole('region',{name:'Lecture audio de la section'});
+  const listen=audio.getByRole('button',{name:'Écouter cette section'});
+  await listen.waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.audioTest.trace),[]);
+  await page.evaluate(()=>{window.audioTest.engine.available=false;window.audioTest.engine.dispatchEvent(new Event('voiceschanged'));});
+  await audio.getByText('Lecture audio indisponible : aucune voix française locale détectée.').waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.audioTest.trace),[]);
+  await page.evaluate(()=>{window.audioTest.engine.available=true;window.audioTest.engine.dispatchEvent(new Event('voiceschanged'));});
+  await listen.click();
+  await audio.getByRole('button',{name:'Mettre en pause la lecture audio'}).click();
+  await audio.getByRole('button',{name:'Reprendre la lecture audio'}).click();
+  await page.evaluate(()=>{for(let i=0;i<30;i++)window.audioTest.engine.finish();});
+  await audio.getByText('Lecture audio terminée.').waitFor();
+  const trace=await page.evaluate(()=>window.audioTest.trace);
+  assert.deepEqual(trace.slice(0,3),[{text:'Lois',lang:'fr-CA',local:true},'pause','resume']);
+  const excerpts=trace.filter(x=>typeof x==='object');
+  assert(excerpts.some(x=>x.text.includes('L’angle réfléchi est égal à l’angle incident.')));
+  assert(excerpts.some(x=>x.text.includes('Faire la mise au point')));
+  assert(excerpts.every(x=>x.local&&x.lang==='fr-CA'&&x.text.length<=200));
+  await listen.click();
+  await audio.getByRole('button',{name:'Arrêter la lecture audio'}).click();
+  await listen.click();
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await listen.waitFor();
+  await listen.click();
+  await page.evaluate(()=>{window.audioTest.engine.available=false;window.audioTest.engine.dispatchEvent(new Event('voiceschanged'));});
+  await audio.getByText('Lecture audio indisponible : aucune voix française locale détectée.').waitFor();
+  await page.evaluate(()=>{window.audioTest.engine.available=true;window.audioTest.engine.dispatchEvent(new Event('voiceschanged'));});
+  await listen.click();
+  await page.getByRole('link',{name:'Retour à la bibliothèque'}).click();
+  await page.waitForFunction(()=>window.audioTest.trace.filter(x=>x==='stop').length===4);
+});
