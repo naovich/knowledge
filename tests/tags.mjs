@@ -54,6 +54,15 @@ try{
   await creation.getByRole('button',{name:'Créer le tag'}).click();
   await expect(creation.getByRole('alert')).toContainText('Renseigne un libellé');
   await creation.getByLabel('Libellé du tag').fill(label);
+  const hints=creation.getByRole('complementary',{name:'Tags au libellé proche'});
+  await expect(hints.getByText(/Marqueur général/)).toBeVisible();
+  await expect(hints.getByText(/Marqueur de cours/)).toBeVisible();
+  const existing=await (await json('/api/tags',200)).tags;
+  await hints.getByRole('button',{name:/Voir ce tag.*Marqueur général/}).click();
+  await expect(catalog.locator('#library-tag-'+global.id)).toBeFocused();
+  assert.deepEqual((await json('/api/tags',200)).tags,existing,'Viewing a suggestion has no write effect');
+  await expect(creation.getByRole('button',{name:'Créer le tag',exact:true})).toBeEnabled();
+
   await creation.getByLabel('Description du tag').fill('Marqueur de domaine');
   await creation.getByLabel('Couleur du tag (facultative)').fill('#4E9D76');
   await creation.getByLabel('Portée du tag').selectOption('domain');

@@ -57,3 +57,31 @@ export function listAssociations(target:TagTarget,signal:AbortSignal){
 export function changeAssociation(target:TagTarget,tag:Tag,attach:boolean,signal:AbortSignal){
   return domainRequest<TagAssociations>(associationPath(target,tag.id),signal,attach?'PUT':'DELETE');
 }
+
+const suggestionKey=(text:string)=>text.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('fr')
+  .trim().replace(/\s+/gu,' ');
+
+function oneEdit(a:string,b:string){
+  const first=Array.from(a),second=Array.from(b);
+  if(first.length>second.length)return oneEdit(b,a);
+  if(second.length-first.length>1)return false;
+  let i=0,j=0,edits=0;
+  while(i<first.length&&j<second.length){
+    if(first[i]===second[j]){i++;j++;continue;}
+    if(++edits>1)return false;
+    if(first.length===second.length)i++;
+    j++;
+  }
+  return edits+(second.length-j)<=1;
+}
+
+/** Local, optional text hints. Same spelling never implies identical scope or meaning. */
+export function suggestExistingTags(label:string,tags:readonly Tag[]){
+  const key=suggestionKey(label);
+  if(key.length<2||key.length>120)return [];
+  return tags.flatMap(tag=>{
+    const current=suggestionKey(tag.label);
+    return key===current?[{tag,rank:0}]:key.length>=5&&current.length>=5&&oneEdit(key,current)?[{tag,rank:1}]:[];
+  }).sort((a,b)=>a.rank-b.rank||a.tag.label.localeCompare(b.tag.label,'fr')||a.tag.id.localeCompare(b.tag.id))
+    .slice(0,5).map(row=>row.tag);
+}

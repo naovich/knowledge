@@ -4,7 +4,7 @@ import {TagContents} from './TagContents';
 import {TagMergePanel} from './TagMergePanel';
 import {DomainApiError,type Domain} from './domain-model';
 import {
-  associationPath,availableScopes,changeAssociation,createTag,deleteTag,listAssociations,listTags,normalizedTag,tagDescription,updateTag,
+  associationPath,availableScopes,changeAssociation,createTag,deleteTag,listAssociations,listTags,normalizedTag,suggestExistingTags,tagDescription,updateTag,
   type ScopeNames,type Tag,type TagAssociations as Associations,type TagFields,type TagScope,type TagTarget,
 } from './tag-model';
 
@@ -15,23 +15,34 @@ const scopeLabels={global:'Globale',domain:'Ce domaine',course:'Ce cours'};
 const fail=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les tags. Réessaie.';
 const stale=(error:unknown)=>error instanceof DomainApiError&&error.code==='STALE_REVISION';
 
-function TagForm({purpose,initial=blank,save,busy,cancel,children,error}:{purpose:string;initial?:TagFields;save:(fields:TagFields)=>void;busy:boolean;cancel:()=>void;children?:ReactNode;error:string}){
+function TagForm({purpose,initial=blank,save,busy,cancel,children,error,candidates=[],names,useExisting,useLabel='Voir ce tag'}:{
+  purpose:string;initial?:TagFields;save:(fields:TagFields)=>void;busy:boolean;cancel:()=>void;children?:ReactNode;error:string;
+  candidates?:Tag[];names?:ScopeNames;useExisting?:(tag:Tag)=>void;useLabel?:string;
+}){
   const id=useId(),[fields,setFields]=useState<TagFields>(initial),[fieldError,setFieldError]=useState('');
+  const suggestions=suggestExistingTags(fields.label,candidates);
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();setFieldError('');
     try{save(normalizedTag(fields));}catch(cause){setFieldError(fail(cause));}
   }
   return <form className="domains-form" aria-label={purpose} onSubmit={submit} noValidate>
     <div><label htmlFor={id+'tag-label'}>Libellé du tag</label>
-      <input id={id+'tag-label'} maxLength={160} aria-required="true" value={fields.label} disabled={busy}
+      <input id={id+'tag-label'} maxLength={120} aria-required="true" value={fields.label} disabled={busy}
         onChange={e=>setFields({...fields,label:e.target.value})}/></div>
     <div><label htmlFor={id+'tag-description'}>Description du tag</label>
-      <textarea id={id+'tag-description'} maxLength={4000} rows={2} value={fields.description} disabled={busy}
+      <textarea id={id+'tag-description'} maxLength={2000} rows={2} value={fields.description} disabled={busy}
         onChange={e=>setFields({...fields,description:e.target.value})}/></div>
     <div><label htmlFor={id+'tag-color'}>Couleur du tag (facultative)</label>
       <input id={id+'tag-color'} placeholder="#4E9D76" maxLength={7} value={fields.color??''} disabled={busy}
         onChange={e=>setFields({...fields,color:e.target.value||null})}/></div>
     {children}
+    {!!suggestions.length&&<aside aria-label="Tags au libellé proche" className="domains-card">
+      <p>Ces libellés se ressemblent. Vérifie leur portée ou leur description, ou crée un tag distinct si le sens est différent.</p>
+      <ul>{suggestions.map(tag=><li key={tag.id}><TagName tag={tag} names={names}/>
+        {useExisting&&<button type="button" className="text-button" disabled={busy}
+          aria-label={useLabel+' : '+tagDescription(tag,names)} onClick={()=>useExisting(tag)}>{useLabel}</button>}
+      </li>)}</ul>
+    </aside>}
     {(fieldError||error)&&<p role="alert" className="domains-error">{fieldError||error}</p>}
     <div className="domains-actions"><button type="submit" disabled={busy}>{purpose}</button>
       <button type="button" disabled={busy} onClick={cancel}>Annuler</button></div>
@@ -134,7 +145,7 @@ export function TagLibrary({domains}:{domains:Domain[]}){
       {tags?.length===0&&<p>Aucun tag pour le moment.</p>}
       {!!tags?.length&&<TagContents tags={tags} names={names} reload={reload}/>}
       {tags&&<TagMergePanel tags={tags} names={names} onMerged={publish}/>}
-      {!!tags?.length&&<ul className="domains-list" aria-label="Tags existants">{tags.map(tag=><li key={tag.id} className="tag-library-item">
+      {!!tags?.length&&<ul className="domains-list" aria-label="Tags existants">{tags.map(tag=><li key={tag.id} id={'library-tag-'+tag.id} tabIndex={-1} className="tag-library-item">
         <TagName tag={tag} names={names}/>
         <div className="domains-actions">
           <button type="button" aria-label={'Modifier '+tagDescription(tag,names)} disabled={busy} onClick={()=>{reset();select(tag);}}>Modifier</button>
@@ -142,7 +153,8 @@ export function TagLibrary({domains}:{domains:Domain[]}){
         </div>
       </li>)}</ul>}
       {!creating&&!selected&&!confirm&&<button type="button" onClick={()=>{reset();begin(true);setScope('global');setDomainId('');setCourseId('');}}>Nouveau tag</button>}
-      {creating&&<TagForm purpose="Créer le tag" busy={busy} save={fields=>void mutate(fields)} cancel={reset} error={error||courseError}>
+      {creating&&<TagForm purpose="Créer le tag" busy={busy} save={fields=>void mutate(fields)} cancel={reset} error={error||courseError}
+        candidates={tags??[]} names={names} useExisting={tag=>document.getElementById('library-tag-'+tag.id)?.focus()}>
         <div><label htmlFor={id+'scope'}>Portée du tag</label><select id={id+'scope'} value={scope} disabled={busy}
           onChange={e=>{setScope(e.target.value as TagScope['kind']);setDomainId('');setCourseId('');setCourseError('');}}>
           <option value="global">Globale</option><option value="domain">Domaine</option><option value="course">Cours</option>
@@ -238,6 +250,7 @@ export function ContentTags({target,names}:{target:TagTarget;names?:ScopeNames})
         <button type="button" disabled={busy} onClick={()=>{form(true);setScope('global');setError('');}}>Créer et associer un tag</button>
       </div>}
       {forming&&<TagForm purpose="Créer puis associer" busy={busy} save={fields=>void perform(undefined,true,fields)} error={error}
+        candidates={unassigned} names={names} useLabel="Sélectionner ce tag" useExisting={tag=>{setError('');form(false);pick(tag.id);}}
         cancel={()=>{setError('');form(false);}}>
         <div><label htmlFor={id+'tag-scope'}>Portée du tag</label><select id={id+'tag-scope'} value={scope} disabled={busy}
           onChange={e=>setScope(e.target.value as TagScope['kind'])}>
