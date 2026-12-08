@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {loadRevisionHome} from '../revision-api';
 import {loadRevisionPlanning,type RevisionPlanningDashboard} from '../revision-planning-api';
-import {LearningPreferences} from './LearningPreferences';
+import {LocalOnboarding} from './LocalOnboarding';
 import {LocalWorkspace} from './LocalWorkspace';
 import {LocalActivityHistory} from './LocalActivityHistory';
 
@@ -32,7 +32,8 @@ export function LocalDashboard(){
   return <section className="domains-page local-dashboard" aria-labelledby="local-dashboard-title">
     <header className="domains-header">
       <div><h1 id="local-dashboard-title">Mon espace</h1><p>Ce qui a été fait et ce que tu peux reprendre dans le pilote local.</p></div>
-      <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Retour à la bibliothèque</Link>
+      <div className="domains-actions"><a href="#knowledge-onboarding">Configurer mes débuts</a>
+        <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Retour à la bibliothèque</Link></div>
     </header>
     {(history.state==='error'||planning.state==='error')&&<button type="button" onClick={()=>setRequest(value=>value+1)}>Réessayer le chargement</button>}
     <div className="local-dashboard-grid">
@@ -72,6 +73,6 @@ export function LocalDashboard(){
     </div>
     <LocalActivityHistory/>
     <LocalWorkspace/>
-    <LearningPreferences defaultOpen/>
+    <LocalOnboarding/>
   </section>;
 }
