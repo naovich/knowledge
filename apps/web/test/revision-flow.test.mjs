@@ -1734,3 +1734,44 @@ test('Chrome creates a notion from the map, then links it without creating a dup
   assert.equal(new URL(page.url()).pathname,scope+'/'+added.id);
   assert.deepEqual(writes,['/api'+scope,'/api'+scope,'/api'+hub+'/links','/api'+hub+'/links']);
 });
+
+test('Chrome proposes a read-only prerequisite path and refuses a circular graph',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  await page.setViewportSize({width:390,height:844});
+  const [a,b,c,d]=['Loi de la réflexion','Réfraction','Réglage du microscope','Nettoyage du microscope']
+    .map(name=>records.optics.notions.find(item=>item.name===name));
+  const scope={domainId:records.domain.id,courseId:records.optics.course.id,sectionId:a.sectionId};
+  const base='/domains/'+scope.domainId+'/courses/'+scope.courseId+'/sections/'+scope.sectionId+'/notions/';
+  const edge=async(from,target,relation,note='')=>{
+    const response=await app.inject({method:'POST',url:'/api'+base+from.id+'/links',headers:{...localHeaders,'content-type':'application/json'},
+      payload:{target:{...scope,notionId:target.id},relation,note}});
+    assert.equal(response.statusCode,201,response.body);
+  };
+  await edge(a,b,'prerequisite','Commencer par la réfraction.');
+  await edge(b,c,'prerequisite','Lire la procédure avant.');
+  await edge(a,d,'related');
+  const writes=[];
+  page.on('request',req=>{if(['POST','PATCH','DELETE'].includes(req.method()))writes.push(req.url());});
+  await page.goto(origin+base+a.id);
+  await page.getByText(/^Prérequis de la notion/).click();
+  const panel=page.getByRole('region',{name:'Parcours selon les prérequis',exact:true});
+  await panel.getByRole('button',{name:'Proposer un parcours selon les prérequis'}).click();
+  const order=panel.getByRole('list',{name:'Notions dans l’ordre proposé'});
+  await assertFocused(page,panel.getByRole('heading',{name:'Ordre de lecture proposé'}),'calculation focuses its result');
+  assert.deepEqual(await order.getByRole('link').allTextContents(),[c.name,b.name,a.name]);
+  assert.match(await order.textContent(),/Lire la procédure avant/);
+  assert.equal(await order.getByRole('link',{name:c.name,exact:true}).getAttribute('href'),base+c.id);
+  assert.equal(await order.getByRole('link',{name:d.name,exact:true}).count(),0);
+  assert.deepEqual(writes,[]);
+  await page.route('**'+base+c.id+'/links',route=>route.fulfill({status:503,json:{error:{message:'Indisponible'}}}),{times:1});
+  await panel.getByRole('button',{name:'Recalculer le parcours'}).click();
+  await panel.getByRole('heading',{name:'Parcours incomplet'}).waitFor();
+  assert.equal(await order.count(),0);
+  await panel.getByText('Prérequis impossibles à lire pour : Réglage du microscope.',{exact:false}).waitFor();
+  await edge(c,a,'prerequisite');
+  await panel.getByRole('button',{name:'Recalculer le parcours'}).click();
+  await panel.getByRole('heading',{name:'Une boucle empêche de proposer un ordre'}).waitFor();
+  assert.equal(await order.count(),0);
+  assert.deepEqual(writes,[]);
+});

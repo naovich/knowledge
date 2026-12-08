@@ -1,10 +1,11 @@
 import {useId,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {LearningEvidence} from './LearningEvidence';
-import {hierarchy,identity,type NotionLink} from './notion-links-model';
+import {PrerequisitePath} from './PrerequisitePath';
+import {hierarchy,identity,type NotionIdentity,type NotionLink} from './notion-links-model';
 
 const route='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId';
-export function NotionPrerequisites({links}:{links:NotionLink[]}){
+export function NotionPrerequisites({from,name,links}:{from:NotionIdentity;name:string;links:NotionLink[]}){
   const [open,setOpen]=useState(false),title=useId();
   // Only a manually typed prerequisite in this direction belongs here.
   // A related notion, inverse link or dependency is not inferred as a prerequisite.
@@ -22,6 +23,7 @@ export function NotionPrerequisites({links}:{links:NotionLink[]}){
           <LearningEvidence identity={identity(link.target)}/>
         </li>)}
       </ul>}
+      <PrerequisitePath from={from} name={name}/>
     </section>}
   </details>;
 }

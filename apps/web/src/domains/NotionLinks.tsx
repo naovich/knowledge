@@ -65,7 +65,7 @@ export function NotionLinks({scope,notionId,notionName,sources,active=true}:{sco
     {failureMessage&&<><p role="alert" className="domains-error">{failureMessage}</p>
       <button type="button" onClick={()=>setReload(value=>value+1)}>Recharger les relations</button></>}
     {(!loading||links.length>0)&&!failureMessage&&<>
-      <NotionPrerequisites links={links}/>
+      <NotionPrerequisites key={notionId} from={from} name={notionName} links={links}/>
       {links.length>0&&<div className="notion-input">
         <label htmlFor={title+'-type'}>Filtrer les relations par type</label>
         <select id={title+'-type'} value={group} onChange={event=>setGroup(event.currentTarget.value)}>
