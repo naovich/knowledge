@@ -67,3 +67,21 @@ texte et sa révision depuis le même instantané. Si S1 a recréé un bloc
 avec le même identifiant dans une autre préparation, le lecteur signale
 que la citation n’est plus vérifiable et n’identifie pas ce nouveau
 passage comme celui d’origine. La source et l’original restent accessibles.
+
+## Pilote d’aperçu en mode modèle (lecture seule)
+
+Le chemin distinct `/api/domains/:domainId/courses/:courseId/plan-proposals/s3-model`
+est désactivé dans le lanceur normal. Le pilote de test exige une API
+construite avec `s3ModelPreviewEnabled: true`, un port S3 explicite et un
+service S3 qui a activé le mode modèle et injecté un générateur. Aucune
+configuration de fournisseur ni interface utilisateur n’est activée.
+
+Le POST n’accepte que `sourceIds`, `targetLevel` et
+`authorizeSourceText: true` pour la demande en cours. L’autorisation ne
+se propage ni aux aperçus suivants ni au mode simulé. Le transport
+boucle locale exige le marqueur de réponse `model`; il ne se replie
+jamais sur la simulation. Les sources sont celles préparées et choisies
+explicitement, et les artefacts S2 simulés ne sont pas transmis. La
+sortie conserve les contrôles de version et de provenance, n’enregistre
+aucun plan et ne fournit aucun identifiant d’adoption. Les tests
+injectent un générateur factice et n’appellent aucun fournisseur réel.

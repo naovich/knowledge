@@ -64,6 +64,11 @@ export type MockLearningPlanProposal = {
   result: LearningPlanResultV1;
 };
 
+export type ModelLearningPlanProposal = Omit<MockLearningPlanProposal, 'executionMode' | 'disclosure'> & {
+  executionMode: 'model';
+  disclosure: 'S3 model — read-only preview';
+};
+
 export type S3LearningPlanBridgeErrorCode =
   | 'INVALID_SELECTION'
   | 'INVALID_PERSISTED_SOURCE'
@@ -247,19 +252,30 @@ async function withTimeout<T>(timeoutMs: number, action: (signal: AbortSignal) =
   try {
     return await Promise.race([action(controller.signal), timeout]);
   } catch (error) {
-    if (timedOut) bridgeError('S3_TIMEOUT', 'The configured S3 mock did not answer before the timeout.', error);
+    if (timedOut) bridgeError('S3_TIMEOUT', 'The configured S3 service did not answer before the timeout.', error);
     throw error;
   } finally {
     clearTimeout(timer);
   }
 }
 
+type PlanMode = 'mock' | 'model';
+type ProposalInMode<M extends PlanMode> = M extends 'mock' ? MockLearningPlanProposal : ModelLearningPlanProposal;
+
 export function makeS3LearningPlanBridge(dependencies: S3LearningPlanBridgeDependencies) {
+  return makeValidatedLearningPlanBridge(dependencies, 'mock');
+}
+
+export function makeS3ModelLearningPlanBridge(dependencies: Omit<S3LearningPlanBridgeDependencies,'loadMockSemantic'>) {
+  return makeValidatedLearningPlanBridge({...dependencies, async loadMockSemantic() { return null; }}, 'model');
+}
+
+function makeValidatedLearningPlanBridge<M extends PlanMode>(dependencies:S3LearningPlanBridgeDependencies, mode:M) {
   if (!Number.isSafeInteger(dependencies.timeoutMs) || dependencies.timeoutMs < 1 || dependencies.timeoutMs > 120_000)
     throw new Error('S3 bridge timeout must be between 1 and 120000 milliseconds.');
 
   return {
-    async generate(selectionValue: unknown): Promise<MockLearningPlanProposal> {
+    async generate(selectionValue: unknown): Promise<ProposalInMode<M>> {
       const selection = parseSelection(selectionValue);
       const sources: PersistedPreparedSourceSnapshot[] = [];
       for (const sourceId of selection.sourceIds) {
@@ -302,15 +318,15 @@ export function makeS3LearningPlanBridge(dependencies: S3LearningPlanBridgeDepen
       } catch (error) {
         if (error instanceof S3LearningPlanBridgeError) throw error;
         if (error instanceof S3TransportInvalidResponseError)
-          bridgeError('S3_INVALID_RESPONSE', 'The configured S3 mock returned an unreadable response.', error);
-        bridgeError('S3_UNAVAILABLE', 'The configured S3 mock is unavailable.', error);
+          bridgeError('S3_INVALID_RESPONSE', 'The configured S3 service returned an unreadable response.', error);
+        bridgeError('S3_UNAVAILABLE', 'The configured S3 service is unavailable.', error);
       }
 
       let result: LearningPlanResultV1;
       try { result = parseLearningPlanResultV1(payload, authoritativeRequest); }
       catch (error) {
         if (error instanceof LearningPlanValidationError)
-          bridgeError('S3_INVALID_RESPONSE', 'The S3 mock response failed v1 target-level, provenance or bounds validation.', error);
+          bridgeError('S3_INVALID_RESPONSE', 'The S3 response failed v1 target-level, provenance or bounds validation.', error);
         throw error;
       }
 
@@ -325,11 +341,11 @@ export function makeS3LearningPlanBridge(dependencies: S3LearningPlanBridgeDepen
       }
 
       return {
-        executionMode: 'mock',
-        disclosure: 'S3 mock — not AI',
+        executionMode: mode,
+        disclosure: mode === 'mock' ? 'S3 mock — not AI' : 'S3 model — read-only preview',
         sourceVersions: sources.map(({ sourceId, preparedVersion }) => ({ sourceId, preparedVersion })),
         result,
-      };
+      } as ProposalInMode<M>;
     },
   };
 }
@@ -493,25 +509,38 @@ async function boundedResponseJson(response: Response): Promise<unknown> {
   }
 }
 
-export function makeLoopbackS3LearningPlanTransport(options: {
-  port: number;
-  fetch?: typeof globalThis.fetch;
-}) {
+type LoopbackPlanOptions = { port: number; fetch?: typeof globalThis.fetch };
+
+export function makeLoopbackS3LearningPlanTransport(options: LoopbackPlanOptions) {
+  return makeLoopbackPlanTransport(options, 'mock');
+}
+
+export function makeAuthorizedLoopbackS3ModelTransport(options: LoopbackPlanOptions): S3LearningPlanTransport {
+  return makeLoopbackPlanTransport(options, 'model');
+}
+
+function makeLoopbackPlanTransport(options: LoopbackPlanOptions, mode: PlanMode) {
   if (!Number.isSafeInteger(options.port) || options.port < 1 || options.port > 65_535)
     throw new Error('A configured loopback S3 port is required.');
   const fetchImplementation = options.fetch ?? globalThis.fetch;
   return {
     async contextualize(request: LearningPlanRequestV1|TopicLearningPlanRequestV2, signal: AbortSignal) {
+      const topic = request.contractVersion === topicLearningPlanContractVersion;
+      if (topic && mode === 'model')
+        throw new S3TransportInvalidResponseError('The authorized model transport only supports source-based plans.');
       let response: Response;
       try {
-        response = await fetchImplementation(`http://127.0.0.1:${options.port}/learning/${request.contractVersion === topicLearningPlanContractVersion ? 'topic-preview' : 'contextualize'}`, {
+        response = await fetchImplementation(`http://127.0.0.1:${options.port}/learning/${topic ? 'topic-preview' : 'contextualize'}`, {
           method: 'POST',
           redirect: 'error',
           signal,
           headers: {
             accept: 'application/json',
             'content-type': 'application/json',
-            'x-execution-mode': 'mock',
+            ...(mode === 'model' ? {
+              'x-knowledge-s3-mode': 'model',
+              'x-knowledge-s3-authorize-source-text': 'true',
+            } : {'x-execution-mode': 'mock'}),
           },
           body: JSON.stringify(request),
         });
@@ -522,9 +551,9 @@ export function makeLoopbackS3LearningPlanTransport(options: {
         await response.body?.cancel();
         throw new S3TransportUnavailableError(`Loopback S3 returned HTTP ${response.status}.`);
       }
-      if (response.headers.get('x-knowledge-s3-mode') !== 'mock') {
+      if (response.headers.get('x-knowledge-s3-mode') !== mode) {
         await response.body?.cancel();
-        throw new S3TransportInvalidResponseError('The loopback service did not identify its result as S3 mock.');
+        throw new S3TransportInvalidResponseError(`The loopback service did not identify its result as S3 ${mode}.`);
       }
       return boundedResponseJson(response);
     },

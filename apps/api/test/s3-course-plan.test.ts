@@ -189,3 +189,100 @@ test('the API rejects a service response without the genuine mock header', async
   assert.equal(badHeader.statusCode, 502);
   assert.equal(badHeader.json().error.code, 'S3_INVALID_RESPONSE');
 });
+
+test('model preview is off by default, requires per-request consent and makes no course writes', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'knowledge-s3-model-preview-'));
+  const cleanup: Array<() => Promise<unknown>> = [];
+  t.after(async () => { try { for (const close of cleanup.reverse()) await close(); }
+    finally { await rm(temp, { recursive: true, force: true }); } });
+  const generator = new DeterministicMockLearningPlanGenerator();
+  const modelInputs: Array<{ sourceId: string; blocks: { blockId: string; text: string }[]; semanticAnalysis?: unknown }[]> = [];
+  let mockCalls = 0;
+  let invalidReference = false;
+  const s3 = buildS3Service({
+    modelModeEnabled:true,
+    mockGenerator:{async generate(request){mockCalls++;return generator.generate(request);}},
+    modelGenerator:{async generate(request, context) {
+      assert(context?.signal instanceof AbortSignal);
+      modelInputs.push(structuredClone(request.sources));
+      const result = await generator.generate(request);
+      result.title = 'Plan fictif du générateur de test';
+      if (invalidReference) {
+        const provenance = result.modules[0]!.blocks[0]!.provenance;
+        assert.equal(provenance.kind, 'source');
+        if (provenance.kind === 'source') provenance.references[0]!.blockIds = ['untrusted-block'];
+      }
+      return result;
+    }},
+  });
+  const s3Port = Number(new URL(await s3.listen({ host:'127.0.0.1', port:0 })).port);
+  cleanup.push(() => s3.close());
+  async function setup(label:string, enabled?:boolean) {
+    const dataDir = join(temp,label);
+    const sourceId = await syntheticData(dataDir);
+    const app = await buildApi({ dataDir, s1Port:1, webPort:5173, s2Mode:'off', s3Port, s3ModelPreviewEnabled:enabled });
+    cleanup.push(() => app.close());
+    await app.ready();
+    const scoped = await course(app);
+    const root = '/api/domains/'+scoped.domain.id+'/courses/'+scoped.course.id;
+    return { ...scoped, app, root, sourceId, model: root+'/plan-proposals/s3-model', mock: root+'/plan-proposals/s3-mock',
+      snapshot: async () => (await app.inject({method:'GET',url:root+'/structure',headers})).json() };
+  }
+  const disabled = await setup('disabled');
+  const disabledCapability = await disabled.app.inject({method:'GET',url:disabled.model,headers});
+  assert.equal(disabledCapability.json().enabled,false);
+  const denied = await disabled.post(disabled.model,{sourceIds:[disabled.sourceId],targetLevel:'advanced',authorizeSourceText:true});
+  assert.equal(denied.statusCode,503);
+  assert.equal(denied.json().error.code,'S3_MODEL_PREVIEW_DISABLED');
+
+  const trial = await setup('trial',true);
+  const enabled = await trial.app.inject({method:'GET',url:trial.model,headers});
+  assert.equal(enabled.json().mode,'model');
+  assert.equal(modelInputs.length,0,'capability checks must not contact the model');
+  const selection = {sourceIds:[trial.sourceId],targetLevel:'advanced'};
+  for (const authorization of [undefined,false,'true',1]) {
+    const response = await trial.post(trial.model,{...selection,authorizeSourceText:authorization});
+    assert.equal(response.statusCode,403,response.body);
+    assert.equal(response.json().error.code,'S3_SOURCE_TEXT_AUTHORIZATION_REQUIRED');
+  }
+  const unknown = await trial.post(trial.model,{...selection,authorizeSourceText:true,text:'texte injecté par le client'});
+  assert.equal(unknown.statusCode,400);
+  const empty = await trial.post(trial.model,{sourceIds:[],targetLevel:'advanced',authorizeSourceText:true});
+  assert.equal(empty.statusCode,400);
+  assert.equal(modelInputs.length,0,'denied requests and invalid selections must not send text');
+  const before = await trial.snapshot();
+  const response = await trial.post(trial.model,{...selection,authorizeSourceText:true});
+  assert.equal(response.statusCode,200,response.body);
+  const {proposal}=response.json();
+  assert.equal(proposal.proposalKind,'s3-model-preview');
+  assert.equal(proposal.executionMode,'model');
+  assert.equal(proposal.readOnly,true);
+  assert.equal(proposal.title,'Plan fictif du générateur de test');
+  assert(!Object.hasOwn(proposal,'adoption'));
+  assert(!Object.hasOwn(proposal,'draftId'));
+  assert.equal(proposal.modules[0].items[0].refs[0].sourceId,trial.sourceId);
+  assert.match(proposal.modules[0].items[0].refs[0].preparedVersion,/^[a-f0-9]{64}$/);
+  assert.deepEqual(modelInputs,[[{sourceId:trial.sourceId,blocks:[{blockId:'b0001',text:'Bloc synthétique persistant pour le plan S3.'}]}]]);
+  assert.equal(mockCalls,0,'the model preview must not silently use the mock');
+  assert.deepEqual(await trial.snapshot(),before);
+  const apply = await trial.post(trial.model+'/apply',{confirm:true,proposalId:'a'.repeat(32)});
+  assert.equal(apply.statusCode,404);
+  assert.deepEqual(await trial.snapshot(),before);
+
+  invalidReference=true;
+  const invalid=await trial.post(trial.model,{...selection,authorizeSourceText:true});
+  // S3's own generateLearningPlanV1 rejects this fake generator output before HTTP returns.
+  // Non-success upstream HTTP is exposed as unavailable, without relaying upstream details.
+  assert.equal(invalid.statusCode,503,invalid.body);
+  assert.equal(invalid.json().error.code,'S3_UNAVAILABLE');
+  assert(!Object.hasOwn(invalid.json(),'proposal'));
+  assert.equal(modelInputs.length,2);
+  assert.equal(mockCalls,0);
+  assert.deepEqual(await trial.snapshot(),before);
+
+  const simulated = await trial.post(trial.mock,selection);
+  assert.equal(simulated.statusCode,200,simulated.body);
+  assert.equal(simulated.json().proposal.executionMode,'mock');
+  assert.equal(mockCalls,1);
+  assert.equal(modelInputs.length,2);
+});

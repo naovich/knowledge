@@ -163,6 +163,7 @@ export type ApiConfig = {
   s3Port?: number;
   s3TimeoutMs?: number;
   s3QuizMockEnabled?: boolean;
+  s3ModelPreviewEnabled?: boolean;
   persistence?: PersistenceConfig;
 };
 
@@ -193,6 +194,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     ...(s3Proposals ? { proposals: s3Proposals } : {}),
     port: config.s3Port,
     timeoutMs: config.s3TimeoutMs,
+    modelPreviewEnabled: config.s3ModelPreviewEnabled,
   });
   const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId) => {
     const section = (await courseStructure.list(domainId, courseId)).find(item => item.id === sectionId && item.kind === 'section');

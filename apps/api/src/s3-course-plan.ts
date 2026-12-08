@@ -17,8 +17,10 @@ import {
 } from './s3-course-proposal-registry.ts';
 import type { SemanticAnalysisStore } from './semantic-analysis.ts';
 import {
+  makeAuthorizedLoopbackS3ModelTransport,
   makeLoopbackS3LearningPlanTransport,
   makeS3LearningPlanBridge,
+  makeS3ModelLearningPlanBridge,
   makeS3TopicLearningPlanBridge,
   S3LearningPlanBridgeError,
   S3TopicLearningPlanBridgeError,
@@ -28,6 +30,7 @@ import {
 import type { SourceStore } from './storage.ts';
 
 const route = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock$/u;
+const modelRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-model$/u;
 const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/apply$/u;
 const topicRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/topic$/u;
 const bodyLimit = 8 * 1024;
@@ -41,6 +44,7 @@ type Dependencies = {
   proposals?: S3CourseProposalRegistry;
   port?: number;
   timeoutMs?: number;
+  modelPreviewEnabled?: boolean;
 };
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -70,7 +74,7 @@ async function json(req: IncomingMessage): Promise<unknown> {
   catch { throw new ApiError(400, 'INVALID_S3_SELECTION', 'La sélection S3 n’est pas un JSON valide.'); }
 }
 
-function bridgeApiError(error: S3LearningPlanBridgeError): ApiError {
+function bridgeApiError(error: S3LearningPlanBridgeError, model = false): ApiError {
   const errors: Record<S3LearningPlanBridgeError['code'], [number, string, string]> = {
     INVALID_SELECTION: [400, 'INVALID_S3_SELECTION', 'Choisis de une à seize sources distinctes et un niveau cible valide, sans ajouter de contenu.'],
     INVALID_PERSISTED_SOURCE: [422, 'S3_SOURCE_INCOMPATIBLE', 'Une préparation S1 sélectionnée ne fournit plus des blocs et offsets vérifiables. Relance sa préparation.'],
@@ -82,10 +86,23 @@ function bridgeApiError(error: S3LearningPlanBridgeError): ApiError {
     S3_INVALID_RESPONSE: [502, 'S3_INVALID_RESPONSE', 'Le service S3 mock local a renvoyé une proposition invalide. Aucun résultat n’a été publié.'],
   };
   const [status, code, message] = errors[error.code];
-  return new ApiError(status, code, message);
+  return new ApiError(status, code, model ? message.replace('S3 mock local', 'S3 en mode modèle') : message);
 }
 
 const mockDisclosure = 'S3 mock — pas une IA' as const;
+
+const modelDisclosure = 'Aperçu produit en mode modèle S3, sans intégration automatique.' as const;
+
+function readModelSelection(raw:unknown) {
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))
+    throw new ApiError(400,'INVALID_S3_SELECTION','La sélection S3 doit être un objet.');
+  const fields=raw as Record<string,unknown>;
+  if(!Object.hasOwn(fields,'authorizeSourceText')||fields.authorizeSourceText!==true)
+    throw new ApiError(403,'S3_SOURCE_TEXT_AUTHORIZATION_REQUIRED','Autorise explicitement l’envoi du texte préparé des sources sélectionnées à S3.');
+  if(Object.keys(fields).some(key=>!['sourceIds','targetLevel','authorizeSourceText'].includes(key)))
+    throw new ApiError(400,'INVALID_S3_SELECTION','La demande accepte seulement les sources, le niveau et l’autorisation explicite.');
+  return {sourceIds:fields.sourceIds,targetLevel:fields.targetLevel};
+}
 
 function topicBridgeApiError(error: S3TopicLearningPlanBridgeError): ApiError {
   const errors: Record<S3TopicLearningPlanBridgeError['code'], [number, string, string]> = {
@@ -253,10 +270,9 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
     timeoutMs: dependencies.timeoutMs ?? 30_000,
     transport,
   });
-  const bridge = transport === null ? null : makeS3LearningPlanBridge({
+  const sharedBridgeDependencies={
     timeoutMs: dependencies.timeoutMs ?? 30_000,
-    transport,
-    async loadSource(sourceId): Promise<PersistedPreparedSourceSnapshot | null> {
+    async loadSource(sourceId:string): Promise<PersistedPreparedSourceSnapshot | null> {
       try {
         const snapshot = await dependencies.sources.preparedSnapshot(sourceId);
         if (snapshot.source.status !== 'ready') return null;
@@ -275,7 +291,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
         throw error;
       }
     },
-    async loadMockSemantic(sourceId, preparedVersion): Promise<ValidatedS2MockArtifacts | null> {
+    async loadMockSemantic(sourceId:string, preparedVersion:string): Promise<ValidatedS2MockArtifacts | null> {
       const before = await dependencies.sources.preparedSnapshot(sourceId);
       if (before.preparedVersion !== preparedVersion) return null;
       const [summary, concepts] = await Promise.all([
@@ -304,7 +320,11 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
         ...(conceptCandidates?.length ? { conceptCandidates } : {}),
       };
     },
-  });
+  };
+  const bridge = transport===null ? null : makeS3LearningPlanBridge({...sharedBridgeDependencies,transport});
+  const modelBridge = dependencies.modelPreviewEnabled===true&&dependencies.port!==undefined ?
+    makeS3ModelLearningPlanBridge({...sharedBridgeDependencies,
+      transport:makeAuthorizedLoopbackS3ModelTransport({port:dependencies.port})}) : null;
 
   return async function handleS3CoursePlanRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const topicMatch = topicRoute.exec(req.url ?? '');
@@ -423,34 +443,40 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       return true;
     }
 
-    const match = route.exec(req.url ?? '');
+    const modelMatch = modelRoute.exec(req.url ?? '');
+    const match = modelMatch ?? route.exec(req.url ?? '');
     if (!match) return false;
     const [, domainId, courseId] = match;
+    const model = modelMatch !== null;
+    const selectedBridge = model ? modelBridge : bridge;
     if (req.method === 'GET') {
       await dependencies.courses.get(domainId!, courseId!);
       send(res, 200, {
-        enabled: bridge !== null,
-        mode: bridge ? 'mock' : 'off',
-        disclosure: 'S3 mock — pas une IA',
+        enabled: selectedBridge !== null,
+        mode: selectedBridge ? (model ? 'model' : 'mock') : 'off',
+        disclosure: model ? modelDisclosure : mockDisclosure,
       });
       return true;
     }
     if (req.method !== 'POST') return false;
-    if (!bridge || !proposals)
-      throw new ApiError(503, 'S3_DISABLED', 'S3 est désactivé sur ce serveur. La prévisualisation déterministe reste disponible.');
+    if (!selectedBridge || !proposals)
+      throw new ApiError(503, model ? 'S3_MODEL_PREVIEW_DISABLED' : 'S3_DISABLED', model
+        ? 'L’aperçu en mode modèle n’est pas activé sur ce serveur.'
+        : 'S3 est désactivé sur ce serveur. La prévisualisation déterministe reste disponible.');
 
-    const selection = await json(req);
+    const input = await json(req);
+    const selection = model ? readModelSelection(input) : input;
     const startingCourse = await dependencies.courses.get(domainId!, courseId!);
     const startingStructure = await dependencies.courseStructure.snapshot(domainId!, courseId!);
     try {
-      const generated = await bridge.generate(selection);
+      const generated = await selectedBridge.generate(selection);
       const currentCourse = await dependencies.courses.get(domainId!, courseId!);
       if (currentCourse.revision !== startingCourse.revision || currentCourse.level !== startingCourse.level)
-        throw new ApiError(409, 'S3_COURSE_CHANGED', 'Le cours a changé pendant la préparation. La proposition S3 mock n’a pas remplacé l’aperçu courant.');
+        throw new ApiError(409, 'S3_COURSE_CHANGED', 'Le cours a changé pendant la préparation. La proposition S3 n’a pas remplacé l’aperçu courant.');
 
       const currentStructure = await dependencies.courseStructure.snapshot(domainId!, courseId!);
       if (currentStructure.structureRevision !== startingStructure.structureRevision)
-        throw new ApiError(409, 'S3_STRUCTURE_CHANGED', 'La structure du cours a changé pendant la préparation. La proposition S3 mock n’a pas remplacé l’aperçu courant.');
+        throw new ApiError(409, 'S3_STRUCTURE_CHANGED', 'La structure du cours a changé pendant la préparation. La proposition S3 n’a pas remplacé l’aperçu courant.');
 
       const snapshots = new Map<string, PreparedSnapshot>();
       for (const { sourceId, preparedVersion } of generated.sourceVersions) {
@@ -480,20 +506,21 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           };
         });
       });
-      const adoption = registerAdoptionProposal({
+      const adoption = generated.executionMode==='mock' ? registerAdoptionProposal({
         proposals,
         domainId: domainId!,
         course: currentCourse,
         structureRevision: currentStructure.structureRevision,
         generated,
         snapshots,
-      });
+      }) : undefined;
       send(res, 200, {
         proposal: {
           schemaVersion: 1,
-          proposalKind: 's3-mock-preview',
+          proposalKind: model ? 's3-model-preview' : 's3-mock-preview',
           executionMode: generated.executionMode,
-          disclosure: 'S3 mock — pas une IA',
+          disclosure: model ? modelDisclosure : mockDisclosure,
+          ...(model ? {readOnly:true} : {}),
           courseId: currentCourse.id,
           courseRevision: currentCourse.revision,
           targetLevel: generated.result.targetLevel,
@@ -513,12 +540,12 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           })),
           warnings: generated.result.warnings,
           unusableSources: generated.result.unusableSources,
-          adoption,
+          ...(adoption ? {adoption} : {}),
         },
       });
       return true;
     } catch (error) {
-      if (error instanceof S3LearningPlanBridgeError) throw bridgeApiError(error);
+      if (error instanceof S3LearningPlanBridgeError) throw bridgeApiError(error, model);
       throw error;
     }
   };

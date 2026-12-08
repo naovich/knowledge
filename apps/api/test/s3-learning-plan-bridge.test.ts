@@ -4,7 +4,9 @@ import test from 'node:test';
 import type { LearningPlanRequestV1, LearningPlanResultV1 } from '@knowledge/s3-learning-plan-contract';
 
 import {
+  makeAuthorizedLoopbackS3ModelTransport,
   makeLoopbackS3LearningPlanTransport,
+  makeS3ModelLearningPlanBridge,
   makeS3LearningPlanBridge,
   S3LearningPlanBridgeError,
   type PersistedPreparedSourceSnapshot,
@@ -250,4 +252,37 @@ test('loopback transport has no default port and posts mock v1 JSON with redirec
   assert.equal(observedInit?.method, 'POST');
   assert.equal(observedInit?.redirect, 'error');
   assert.equal((observedInit?.headers as Record<string, string>)['x-execution-mode'], 'mock');
+});
+
+
+test('an authorized model transport rejects a successful mock response without fallback', async () => {
+  let calls=0;
+  const transport=makeAuthorizedLoopbackS3ModelTransport({port:4333,fetch:async(url,init)=>{
+    calls++;
+    assert.equal(url,'http://127.0.0.1:4333/learning/contextualize');
+    assert.equal(init?.redirect,'error');
+    const headers=new Headers(init?.headers);
+    assert.equal(headers.get('x-knowledge-s3-mode'),'model');
+    assert.equal(headers.get('x-knowledge-s3-authorize-source-text'),'true');
+    const request=JSON.parse(String(init?.body)) as LearningPlanRequestV1;
+    assert.equal(request.sources[0]?.semanticAnalysis,undefined);
+    return new Response(JSON.stringify(successfulResult(request)),{headers:{'x-knowledge-s3-mode':'mock'}});
+  }});
+  const bridge=makeS3ModelLearningPlanBridge({...dependencies(),transport});
+  await bridgeFailure(bridge.generate({sourceIds:['source-alpha'],targetLevel:'beginner'}),'S3_INVALID_RESPONSE');
+  assert.equal(calls,1);
+});
+
+
+test('an authorized model transport still validates a 200 response against the submitted provenance', async () => {
+  const transport=makeAuthorizedLoopbackS3ModelTransport({port:4333,fetch:async(_url,init)=>{
+    const request=JSON.parse(String(init?.body)) as LearningPlanRequestV1;
+    const result=successfulResult(request);
+    const provenance=result.modules[0]!.blocks[0]!.provenance;
+    assert.equal(provenance.kind,'source');
+    if(provenance.kind==='source')provenance.references[0]!.blockIds=['not-submitted'];
+    return new Response(JSON.stringify(result),{headers:{'x-knowledge-s3-mode':'model'}});
+  }});
+  const bridge=makeS3ModelLearningPlanBridge({...dependencies(),transport});
+  await bridgeFailure(bridge.generate({sourceIds:['source-alpha'],targetLevel:'beginner'}),'S3_INVALID_RESPONSE');
 });

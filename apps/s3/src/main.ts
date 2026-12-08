@@ -11,6 +11,9 @@ function localPort(): number {
 
 // Standalone runtime remains mock-only; revision quizzes need separate explicit opt-in.
 const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
-const app = buildS3Service(quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {});
+const app = buildS3Service({
+  modelModeEnabled:false,
+  ...(quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {}),
+});
 const address = await listenOnLoopback(app, localPort());
 console.log(`Knowledge S3 mock: ${address} (loopback only; not a production generator)`);
