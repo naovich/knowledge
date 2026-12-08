@@ -1,4 +1,5 @@
 import {ContentTags,TagLibrary} from './TagPanels';
+import {LibraryTree} from './LibraryTree';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
 import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,readDomainDraft,rebaseFields,saveDomain,storeDomainDraft } from './domain-model';
 import { CoursePanel } from './CoursePanel';
@@ -271,6 +272,7 @@ export function DomainsPage({focusDomainId,focusCourseId,focusNodeId}:{focusDoma
     {loading&&<p role="status">Chargement des domaines…</p>}
     {error&&<div className="domains-card"><p role="alert" className="domains-error">{error}</p>
       <button type="button" onClick={()=>{setLoading(true);setError('');retry(key=>key+1);}}>Recharger les domaines</button></div>}
+    {!loading&&!error&&<LibraryTree domains={domains}/>}
     {!loading&&!error&&<TagLibrary domains={domains}/>}
     {creating&&<CreateDomain domains={domains} onCreated={add} onCancel={()=>setCreating(false)}/>}
     {notice&&<p role="status">{notice}</p>}

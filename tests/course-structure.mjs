@@ -205,6 +205,31 @@ async function browserChecks(){
     await expect(row('Section 1 : Observation').getByRole('status')).toHaveText('Enregistré.');
     await expect(row('Section 1 : Observation').getByText('Brouillon récupéré, non enregistré.',{exact:true})).toHaveCount(0);
     console.log('Chrome draft recovery: rapid course/view switch preserves the scoped section draft; recovery is idle and explicit discard performs no PATCH.');
+    const treeDomain=await createDomain('Arbre de vérification '+nameSuffix);
+    const treeCourse=await createCourse(treeDomain,'Plan ordonné '+nameSuffix);
+    const treePath=endpoint(treeDomain.id,treeCourse.id);
+    const moduleA=await makeNode(treePath,'module',treeCourse.id,'Alpha');
+    const moduleB=await makeNode(treePath,'module',treeCourse.id,'Beta');
+    await json(treePath+'/order',200,'PATCH',{parentId:treeCourse.id,expectedOrder:[moduleA.id,moduleB.id],order:[moduleB.id,moduleA.id]});
+    const treeChapter=await makeNode(treePath,'chapter',moduleB.id,'Chapitre accessible');
+    const treeSection=await makeNode(treePath,'section',treeChapter.id,'Section accessible');
+    const {notion}=await json(courseRoot(treeDomain.id)+'/'+treeCourse.id+'/sections/'+treeSection.id+'/notions',201,'POST',{name:'Notion de bibliothèque'});
+    await page.goto(web+'/domains');
+    await page.getByText('Arbre de la bibliothèque',{exact:true}).click();
+    const library=page.getByRole('region',{name:'Structure de la bibliothèque'});
+    await library.getByText('Domaine : '+treeDomain.name,{exact:true}).click();
+    await library.getByText('Cours : '+treeCourse.name,{exact:true}).click();
+    const branches=library.locator('summary').filter({hasText:/^Module : (Alpha|Beta)$/});
+    await expect(branches).toHaveText(['Module : Beta','Module : Alpha']);
+    await library.getByText('Module : Beta',{exact:true}).click();
+    await library.getByText('Chapitre : Chapitre accessible',{exact:true}).click();
+    await library.getByText('Section : Section accessible',{exact:true}).click();
+    const notionLink=library.getByRole('link',{name:'Notion : Notion de bibliothèque',exact:true});
+    await expect(notionLink).toHaveAttribute('href','/domains/'+treeDomain.id+'/courses/'+treeCourse.id+'/sections/'+treeSection.id+'/notions/'+notion.id);
+    await notionLink.click();
+    await expect(page.getByRole('heading',{name:'Notion de bibliothèque',exact:true})).toBeVisible();
+    console.log('Chrome E1-US18 : arbre de la bibliothèque, ordre persistant des modules et navigation jusqu’à la notion.');
+
   }finally{await session.close();await browser.close();}
 }
 await apiChecks();
