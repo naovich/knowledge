@@ -1,8 +1,9 @@
-import {useEffect,useId,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {hierarchy,identity,relationGroup,relations,type NotionIdentity,type NotionLink} from './notion-links-model';
 import {RelationCitation} from './RelationCitation';
 import {NotionAssessmentHistory} from './NotionAssessmentHistory';
+import {CreateMapNode} from './CreateMapNode';
 import './notion-relation-map.css';
 
 const route='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId';
@@ -20,9 +21,22 @@ const edgeKind=(link:NotionLink)=>{
 };
 const shorten=(s:string)=>Array.from(s).length>18?Array.from(s).slice(0,17).join('')+'…':s;
 
-export function NotionRelationMap({from,name,links}:{from:NotionIdentity;name:string;links:NotionLink[]}){
+export function NotionRelationMap({from,name,links,allLinkCount,onNodeLinked}:{
+  from:NotionIdentity;name:string;links:NotionLink[];allLinkCount:number;onNodeLinked:(link:NotionLink)=>void;
+}){
   const [open,setOpen]=useState(false),[assessments,setAssessments]=useState(false),[selected,setSelected]=useState<string|null>(null),[page,setPage]=useState(0);
-  const title=useId();
+  const [creating,setCreating]=useState(false);
+  const title=useId(),newButton=useRef<HTMLButtonElement>(null);
+  function closeCreator(){
+    setCreating(false);
+    requestAnimationFrame(()=>newButton.current?.focus());
+  }
+  function showCreated(link:NotionLink){
+    onNodeLinked(link);
+    setPage(Math.floor((allLinkCount-(links.some(item=>item.id===link.id)?1:0))/shown));
+    setSelected(link.id);
+    closeCreator();
+  }
   useEffect(()=>{
     if(selected&&!links.some(link=>link.id===selected))setSelected(null);
   },[selected,links]);
@@ -34,11 +48,13 @@ export function NotionRelationMap({from,name,links}:{from:NotionIdentity;name:st
   const active=nodes.find(node=>node.link.id===selected)?.link??null;
   return <section className="notion-map" aria-labelledby={title}>
     <h4 id={title}>Cartographie relationnelle</h4>
-    <button type="button" className="secondary" aria-expanded={open} aria-controls={title+'map'} onClick={()=>setOpen(!open)}>
+    <button type="button" className="secondary" aria-expanded={open} aria-controls={title+'map'} onClick={()=>{setOpen(!open);if(open)setCreating(false);}}>
       {open?'Masquer la cartographie':'Ouvrir la cartographie'}
     </button>
     {open&&<div id={title+'map'}>
       <p>Carte centrée sur « {name} ». Seuls ses liens directs sont affichés.</p>
+      {!creating?<button type="button" ref={newButton} onClick={()=>setCreating(true)}>Créer un nœud de connaissance</button>:
+        <CreateMapNode from={from} name={name} onLinked={showCreated} onClose={closeCreator}/>}
       {!nodes.length?<p role="status">Aucun lien à représenter pour cette notion.</p>:<>
         <svg className="notion-map-graph" viewBox="0 0 500 290" aria-hidden="true">
           {nodes.map(({link,x,y})=><line key={link.id} x1={center.x} y1={center.y} x2={x} y2={y}

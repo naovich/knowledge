@@ -1664,3 +1664,73 @@ test('Chrome guides first use without writes until choice or explicit domain cre
   await guide.getByRole('button',{name:'Terminer le guide'}).click();
   assert.equal(writes.length,5,'finishing without a domain is allowed and does not issue a write');
 });
+
+test('Chrome creates a notion from the map, then links it without creating a duplicate',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  page.setDefaultTimeout(7500);
+  await page.setViewportSize({width:390,height:844});
+  const base=records.optics.notions.find(item=>item.name==='Loi de la réflexion');
+  const scope='/domains/'+records.domain.id+'/courses/'+records.optics.course.id+'/sections/'+base.sectionId+'/notions';
+  const hub=scope+'/'+base.id;
+  const get=async path=>(await app.inject({method:'GET',url:'/api'+path,headers:localHeaders})).json();
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST')writes.push(new URL(req.url()).pathname);});
+  await page.goto(origin+hub);
+  const map=page.getByRole('region',{name:'Cartographie relationnelle'});
+  await map.getByRole('button',{name:'Ouvrir la cartographie'}).click();
+  const launch=map.getByRole('button',{name:'Créer un nœud de connaissance'});
+  await launch.click();
+  const input=map.getByRole('textbox',{name:'Nom de la nouvelle notion'});
+  await assertFocused(page,input,'opening creation focuses the name');
+  await map.getByRole('button',{name:'Annuler la création'}).click();
+  await assertFocused(page,launch,'cancelling restores focus');
+  assert.deepEqual(writes,[]);
+  await launch.click();
+
+  await input.fill('Réfraction');
+  await map.getByRole('button',{name:'Créer la notion',exact:true}).click();
+  await map.getByRole('alert').filter({hasText:'Une notion porte déjà ce nom'}).waitFor();
+  await input.fill('Angle critique');
+  await map.getByRole('button',{name:'Créer la notion',exact:true}).click();
+  await assertFocused(page,map.getByRole('heading',{name:'Notion créée : Angle critique'}),'successful creation focuses the next step');
+  assert.deepEqual((await get(hub+'/links')).links,[], 'creation does not create an implicit link');
+  const added=(await get(scope)).notions.find(item=>item.name==='Angle critique');
+  assert(added);
+  const openCreated=map.getByRole('link',{name:'Ouvrir la nouvelle notion'});
+  assert.equal(await openCreated.getAttribute('href'),scope+'/'+added.id);
+  await map.getByLabel('Relation depuis la notion centrale').selectOption('prerequisite_for');
+  await map.getByLabel('Justification du lien (facultative)').fill('On étudie d’abord la réflexion.');
+  const link=map.getByRole('button',{name:'Relier à la carte',exact:true});
+  await page.route('**'+hub+'/links',async route=>{
+    if(route.request().method()==='POST')await route.abort('failed');
+    else await route.fallback();
+  },{times:1});
+  await link.click();
+  await map.getByRole('alert').filter({hasText:'le lien n’a pas été confirmé'}).waitFor();
+  assert.equal((await get(scope)).notions.filter(item=>item.name==='Angle critique').length,1);
+  assert.deepEqual((await get(hub+'/links')).links,[]);
+  // Simulate the resubmission succeeding but its response being lost after the real write.
+  await page.route('**'+hub+'/links',async route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    const response=await app.inject({method:'POST',url:'/api'+hub+'/links',
+      headers:{...localHeaders,'content-type':'application/json'},payload:route.request().postDataBuffer()});
+    assert.equal(response.statusCode,201,response.body);
+    await route.abort('failed');
+  },{times:1});
+  await link.click();
+  await map.getByRole('button',{name:/Angle critique.*Prérequis/}).waitFor();
+  assert.equal(await map.getByRole('button',{name:/Angle critique.*Prérequis/}).getAttribute('aria-pressed'),'true');
+  await map.getByText('On étudie d’abord la réflexion.',{exact:false}).waitFor();
+  const openNode=map.getByRole('link',{name:'Ouvrir la notion sélectionnée'});
+  assert.equal(await openNode.getAttribute('href'),scope+'/'+added.id);
+  assert.equal((await get(scope)).notions.filter(item=>item.name==='Angle critique').length,1);
+  const stored=(await get(hub+'/links')).links;
+  assert.equal(stored.length,1);assert.equal(stored[0].relation,'prerequisite_for');
+  await page.reload();
+  await map.getByRole('button',{name:'Ouvrir la cartographie'}).click();
+  await map.getByRole('button',{name:/Angle critique.*Prérequis/}).click();
+  await openNode.click();
+  assert.equal(new URL(page.url()).pathname,scope+'/'+added.id);
+  assert.deepEqual(writes,['/api'+scope,'/api'+scope,'/api'+hub+'/links','/api'+hub+'/links']);
+});

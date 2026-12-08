@@ -52,6 +52,11 @@ export function NotionLinks({scope,notionId,notionName,sources,active=true}:{sco
     setNotice('Lien avec « '+link.target.name+' » créé.');
     cancel();
   }
+  function addFromMap(link:NotionLink){
+    setGroup('');
+    setLinks(current=>[...current.filter(item=>item.id!==link.id),link]);
+    setNotice('Notion « '+link.target.name+' » reliée.');
+  }
   const filtered=links.filter(link=>!group||relationGroup[link.relation]===group);
   return <section className="notion-group notion-links" aria-labelledby={title}>
     <h3 id={title}>Relations directes</h3>
@@ -68,7 +73,7 @@ export function NotionLinks({scope,notionId,notionName,sources,active=true}:{sco
           {groups.map(name=><option key={name}>{name}</option>)}
         </select>
       </div>}
-      <NotionRelationMap key={notionId} from={from} name={notionName} links={filtered}/>
+      <NotionRelationMap key={notionId} from={from} name={notionName} links={filtered} allLinkCount={links.length} onNodeLinked={addFromMap}/>
       {links.length===0&&<p>Aucune relation directe pour cette notion.</p>}
       {links.length>0&&<ul className="domains-list" aria-label="Notions directement liées">
         {links.map(link=><NotionLinkRow key={link.id} from={from} link={link} sources={sources} hidden={!!group&&relationGroup[link.relation]!==group}

@@ -87,6 +87,7 @@ export function normalizeNotion(draft:NotionDraft):{values:NotionFields;issues:R
 const path=(domain:string,course:string,section:string)=>
   '/api/domains/'+encodeURIComponent(domain)+'/courses/'+encodeURIComponent(course)+'/sections/'+encodeURIComponent(section)+'/notions';
 export type NotionScope={domainId:string;courseId:string;sectionId:string};
+export const notionCreatedEvent='knowledge:notion-created';
 const endpoint=({domainId,courseId,sectionId}:NotionScope)=>path(domainId,courseId,sectionId);
 
 export async function listNotions(scope:NotionScope,signal:AbortSignal){

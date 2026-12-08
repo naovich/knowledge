@@ -4,7 +4,7 @@ import { useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent } fr
 import { DomainApiError } from './domain-model';
 import { NotionEditor } from './NotionEditor';
 import { MoveNotion,notionMovedEvent,type NotionMovedDetail } from './MoveNotion';
-import { createNotion,listNotions,notionNameError,type Notion,type NotionScope } from './notion-model';
+import { createNotion,listNotions,notionCreatedEvent,notionNameError,type Notion,type NotionScope } from './notion-model';
 
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les notions. Réessaie.';
 
@@ -37,6 +37,14 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName,courseName}
     window.addEventListener(notionMovedEvent,refresh);
     return ()=>window.removeEventListener(notionMovedEvent,refresh);
   },[sectionId]);
+  useEffect(()=>{
+    const refresh=(event:Event)=>{
+      const detail=(event as CustomEvent<NotionScope>).detail;
+      if(detail?.sectionId===sectionId&&detail.courseId===courseId&&detail.domainId===domainId)setReload(n=>n+1);
+    };
+    window.addEventListener(notionCreatedEvent,refresh);
+    return ()=>window.removeEventListener(notionCreatedEvent,refresh);
+  },[sectionId,courseId,domainId]);
   useEffect(()=>{if(forming)nameInput.current?.focus();},[forming]);
   const updated=useCallback((notion:Notion)=>setNotions(current=>current.map(item=>item.id===notion.id&&item.revision<=notion.revision?notion:item)),[]);
   const nameError=attempted?notionNameError(name):'';
