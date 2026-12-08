@@ -1,3 +1,15 @@
+export type RevisionRecallSignalKind = 'recall-loss' | 'fragile-recall';
+
+export type RevisionRecallSignal = {
+  kind: RevisionRecallSignalKind;
+  previousOutcome: 'remembered';
+  latestOutcome: 'missed' | 'hesitated';
+  previousOccurredOn: string;
+  latestOccurredOn: string;
+  sameDay: boolean;
+  label: string;
+};
+
 export type PlanningReason = {
   kind: 'new-notion' | 'reminder-needed' | 'spaced-after-validated-attempt';
   label: string;
@@ -15,6 +27,7 @@ export type PlanningSuggestion = {
     occurredOn: string;
     outcome: 'remembered' | 'hesitated' | 'missed';
   };
+  recallSignal?: RevisionRecallSignal;
   nextAction: { kind: 'open-review'; label: string };
 };
 

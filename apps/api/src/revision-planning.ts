@@ -47,6 +47,54 @@ export type RevisionResult = {
   outcome: ValidatedRevisionOutcome;
 };
 
+export type RevisionRecallSignalKind = 'recall-loss' | 'fragile-recall';
+
+export type RevisionRecallSignal = {
+  kind: RevisionRecallSignalKind;
+  previousOutcome: 'remembered';
+  latestOutcome: 'missed' | 'hesitated';
+  previousOccurredOn: CivilDate;
+  latestOccurredOn: CivilDate;
+  sameDay: boolean;
+  label: string;
+};
+
+export function deriveRecallSignal(
+  activities: readonly RevisionPlanningActivity[],
+): RevisionRecallSignal | undefined {
+  let latest: Extract<RevisionPlanningActivity, { kind: 'validated-attempt' }> | undefined;
+  let previous: Extract<RevisionPlanningActivity, { kind: 'validated-attempt' }> | undefined;
+
+  for (let index = activities.length - 1; index >= 0; index--) {
+    const activity = activities[index];
+    if (activity?.kind !== 'validated-attempt') continue;
+    if (!latest) {
+      latest = activity;
+    } else {
+      previous = activity;
+      break;
+    }
+  }
+
+  if (!previous || !latest || previous.occurredOn > latest.occurredOn) return undefined;
+  if (previous.outcome !== 'remembered') return undefined;
+  if (latest.outcome !== 'missed' && latest.outcome !== 'hesitated') return undefined;
+
+  const sameDay = previous.occurredOn === latest.occurredOn;
+  return {
+    kind: latest.outcome === 'missed' ? 'recall-loss' : 'fragile-recall',
+    previousOutcome: 'remembered',
+    latestOutcome: latest.outcome,
+    previousOccurredOn: previous.occurredOn,
+    latestOccurredOn: latest.occurredOn,
+    sameDay,
+    label:
+      latest.outcome === 'missed'
+        ? 'Non rappelée au dernier essai, après une réponse rappelée.'
+        : 'Rappel avec hésitation au dernier essai, après une réponse rappelée.',
+  };
+}
+
 export type RevisionSuggestion = {
   kind: 'revision-suggestion';
   notion: { id: string; title: string };
@@ -55,6 +103,7 @@ export type RevisionSuggestion = {
   dueOn: CivilDate;
   reason: RevisionReason;
   result?: RevisionResult;
+  recallSignal?: RevisionRecallSignal;
   nextAction: { kind: 'open-review'; label: string };
 };
 
@@ -239,6 +288,7 @@ export function generateRevisionPlanning(
 
   const suggestions = input.notions.map<RevisionSuggestion>(notion => {
     const planned = schedule(notion);
+    const recallSignal = deriveRecallSignal(notion.activities);
     const timing = planned.dueOn <= clock.today ? 'due' : 'upcoming';
     return {
       kind: 'revision-suggestion',
@@ -248,6 +298,7 @@ export function generateRevisionPlanning(
       dueOn: planned.dueOn,
       reason: planned.reason,
       ...(planned.result ? { result: planned.result } : {}),
+      ...(recallSignal ? { recallSignal } : {}),
       nextAction: { kind: 'open-review', label: 'Ouvrir la révision' },
     };
   });

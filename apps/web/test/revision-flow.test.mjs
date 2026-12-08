@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -442,4 +443,54 @@ test('Chrome filters exam revisions to one course and transfers without starting
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
   await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
   assert.equal(writes.length,2);
+});
+
+test('Chrome prepares a maintenance review without starting a question or mixing courses',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
+  await page.goto(origin+'/revision');
+  const mode=page.getByRole('region',{name:'Entretien long terme'});
+  await mode.getByRole('combobox',{name:'Cours',exact:true}).selectOption(records.mechanics.course.id);
+  await mode.getByText('Vitesse',{exact:true}).waitFor();
+  assert.equal(await mode.getByText('Loi de la réflexion',{exact:true}).count(),0);
+  assert.equal(writes.length,0);
+  await mode.getByRole('button',{name:'Transférer vers la révision'}).click();
+  await mode.getByRole('status').getByText(/Aucune question lancée/i).waitFor();
+  assert.equal(writes.length,0);
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
+  assert.equal(writes.length,2);
+});
+
+test('Chrome shows observed recall changes from two stored flashcard attempts without starting a session',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup,{course,notions}=records.mechanics;
+  const post=async(path,payload)=>{
+    const res=await app.inject({method:'POST',url:path,headers:{...localHeaders,'content-type':'application/json'},payload});
+    assert([200,201].includes(res.statusCode),res.body);
+    return res.json();
+  };
+  const entry='/api/revision/sessions';
+  for(const selfAssessment of ['remembered','missed']){
+    const {session}=await post(entry,{sessionId:randomUUID(),courseId:course.id,notionIds:[notions[0].id],formatPreference:'flashcard'});
+    const root=entry+'/'+session.id;
+    const turn=await post(root+'/start',{expectedRevision:session.revision});
+    await post(root+'/attempts',{expectedRevision:turn.session.revision,exerciseId:turn.exercise.id,submissionId:randomUUID(),selfAssessment});
+  }
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
+  await page.goto(origin+'/revision');
+  const panel=page.getByRole('region',{name:'Signaux de rappel observés'});
+  await panel.getByText('Vitesse',{exact:true}).waitFor();
+  await panel.getByText(/Non rappelée au dernier essai/).waitFor();
+  await panel.getByRole('button',{name:'Rappel fragile',exact:true}).click();
+  await panel.getByRole('status').getByText(/Aucune notion/).waitFor();
+  await panel.getByRole('button',{name:'Perte de rappel',exact:true}).click();
+  await panel.getByRole('button',{name:'Préparer une révision pour Mécanique locale'}).click();
+  assert.equal(writes.length,0);
+  assert.equal(await page.locator('.flashcard, .ordered-exercise, .quiz-exercise').count(),0);
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
 });

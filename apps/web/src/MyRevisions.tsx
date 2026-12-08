@@ -1,5 +1,7 @@
+import { RevisionRecallSignal } from './RevisionRecallSignal';
 import {useEffect,useMemo,useState} from 'react';
 
+import { RevisionMaintenance } from './RevisionMaintenance';
 import {loadRevisionPlanning,type PlanningCourse,type PlanningSuggestion,type RevisionPlanningDashboard} from './revision-planning-api';
 import {buildExamRevisionPlan,EXAM_PLAN_MIN_NOTIONS,toExamSessionSelection,validateExamDate} from './exam-revision';
 
@@ -142,6 +144,14 @@ export function MyRevisions({refreshToken=0,onUseSelection}:{
         </section>}
       </div>}
     </section>}
+    {planning&&planning.courses.length>0&&<RevisionMaintenance planning={planning} onPrepare={chosen=>{
+      const transferred=onUseSelection(chosen);
+      if(transferred){setRecap(false);setExamRecap(false);}
+      return transferred;
+    }}/>}
+    {planning&&<RevisionRecallSignal planning={planning} onPrepare={(courseId,notionIds)=>{
+      if(onUseSelection({courseId,notionIds})){setRecap(false);setExamRecap(false);}
+    }}/>}
     {planning&&planning.courses.map(course=><article className="planning-course" key={course.id}>
       <header><h3>{course.name}</h3><p>{course.domainName}</p></header>
       <div className="planning-columns">

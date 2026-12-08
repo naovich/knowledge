@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   generateRevisionPlanning,
+  deriveRecallSignal,
   type RevisionPlanningActivity,
   type RevisionPlanningNotion,
 } from '../src/revision-planning.ts';
@@ -158,4 +159,23 @@ test('a hesitant answer schedules next day and breaks the confident recall strea
   const next=generateRevisionPlanning({notions:[{...userNotion,activities:[...events,
     {kind:'validated-attempt',occurredOn:'2026-01-31',outcome:'remembered'}]}]},clock).upcomingSuggestions[0]!;
   assert.equal(next.dueOn,'2026-02-01');
+});
+
+test('signals only a changed latest self-assessment after successful recall, without changing its due date',()=>{
+  const remembered={kind:'validated-attempt',occurredOn:'2026-01-29',outcome:'remembered'} as const;
+  const missed={kind:'validated-attempt',occurredOn:'2026-01-31',outcome:'missed'} as const;
+  const hesitation={...missed,outcome:'hesitated'} as const;
+  const ignored={kind:'card-revealed',occurredOn:'2026-01-30'} as const;
+  assert.equal(deriveRecallSignal([missed]),undefined);
+  assert.equal(deriveRecallSignal([remembered,ignored]),undefined);
+  assert.equal(deriveRecallSignal([remembered,missed,missed]),undefined);
+  assert.equal(deriveRecallSignal([remembered,hesitation])?.kind,'fragile-recall');
+  assert.equal(deriveRecallSignal([{...remembered,occurredOn:missed.occurredOn},missed])?.sameDay,true);
+  const plan=generateRevisionPlanning({notions:[notion('signal',[remembered,ignored,missed],{introducedOn:'2026-01-01'})]},clock);
+  const item=plan.upcomingSuggestions[0]!;
+  assert.equal(item.dueOn,'2026-02-01');
+  assert.equal(item.recallSignal?.kind,'recall-loss');
+  assert.equal(item.recallSignal?.previousOccurredOn,'2026-01-29');
+  assert.equal(item.recallSignal?.latestOccurredOn,'2026-01-31');
+  assert.equal('mastery' in item,false);
 });
