@@ -1,4 +1,5 @@
 import type {TargetLevel} from './course-model.ts';
+import {parseTopicPlanPreview,TopicPlanResponseError,type TopicPlanInput,type TopicPlanPreview} from './topic-plan-model.ts';
 
 export type S3MockCoursePlanRef={
   sourceId:string;sourceName:string;blockId:string;preparedVersion:string;page?:number;
@@ -53,6 +54,7 @@ export class S3CoursePlanApiError extends Error{
       S3_STRUCTURE_CHANGED:'La structure du cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
       STALE_COURSE_REVISION:'Le cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
       STALE_STRUCTURE_REVISION:'La structure du cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
+      INVALID_S3_TOPIC_REQUEST:'Le sujet, l’objectif ou le niveau cible est invalide. Corrige-les puis relance l’aperçu.',
     };
     super(labels[code]??(status>=500?'S3 mock local est indisponible. Réessaie sans perdre l’aperçu courant.':serverMessage??'La demande S3 mock n’a pas abouti.'));
   }
@@ -141,6 +143,17 @@ export async function generateS3MockCoursePlan(domainId:string,courseId:string,s
   const body=await request(path(domainId,courseId),signal,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceIds,targetLevel})});
   if(!record(body)||!Object.hasOwn(body,'proposal'))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   return proposal(body.proposal,courseId);
+}
+
+/** Topic-only, read-only S3 mock preview. Sends no source and accepts no source-shaped response. */
+export async function generateS3MockTopicPlan(domainId:string,courseId:string,input:TopicPlanInput,signal:AbortSignal):Promise<TopicPlanPreview>{
+  const body=await request(path(domainId,courseId)+'/topic',signal,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({topic:input.topic,objective:input.objective,targetLevel:input.targetLevel}),
+  });
+  if(!record(body)||Object.keys(body).length!==1||!Object.hasOwn(body,'proposal'))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  try{return parseTopicPlanPreview(body.proposal,{courseId,input});}
+  catch(error){if(error instanceof TopicPlanResponseError)throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');throw error;}
 }
 
 function appliedProposal(value:unknown,proposalId:string,courseId:string):S3MockCoursePlanApplied{

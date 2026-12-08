@@ -3,6 +3,8 @@ import {
   learningPlanLimitsV1,
   LearningPlanValidationError,
   parseLearningPlanRequestV1,
+  parseTopicLearningPlanRequestV2,
+  parseTopicLearningPlanResultV2,
   type LearningPlanGeneratorV1,
   type LearningPlanRequestV1,
 } from '@knowledge/s3-learning-plan-contract';
@@ -13,7 +15,7 @@ import Fastify, {
   type FastifyRequest,
 } from 'fastify';
 
-import { DeterministicMockLearningPlanGenerator } from './mock-generator.ts';
+import { DeterministicMockLearningPlanGenerator, topicOnlyMockPlan } from './mock-generator.ts';
 import {openQuestionMock,readOpenQuestionInput} from './revision-open-question.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
 import {
@@ -373,6 +375,22 @@ export function buildS3Service(
         return reply.status(400).send({ ...errorBody('INVALID_CONCEPT_QUALIFICATION_REQUEST', 'Invalid qualification request.'), issues: error.issues.slice(0, 12) });
       throw error;
     }
+  });
+
+  // Topic-only v2 deliberately never enters the source/model-generation route.
+  app.post('/learning/topic-preview', {bodyLimit: 8192}, async (request, reply) => {
+    if (requestMode(request) !== 'mock')
+      return reply.status(403).send(errorBody('TOPIC_MOCK_ONLY', 'Topic previews are mock-only.'));
+    reply.header(s3ModeHeader, 'mock');
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+      return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    let input;
+    try { input = parseTopicLearningPlanRequestV2(request.body); }
+    catch (error) {
+      if (!(error instanceof LearningPlanValidationError)) throw error;
+      return reply.status(400).send(errorBody('INVALID_TOPIC_PLAN_REQUEST', 'The request does not satisfy the topic-only v2 contract.'));
+    }
+    return parseTopicLearningPlanResultV2(topicOnlyMockPlan(input), input);
   });
 
   app.post('/learning/contextualize', {

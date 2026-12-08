@@ -4,6 +4,11 @@ import test from 'node:test';
 import {
   generateLearningPlanV1,
   learningPlanContractVersion,
+  topicLearningPlanContractVersion,
+  type TopicLearningPlanRequestV2,
+  type TopicLearningPlanResultV2,
+  parseTopicLearningPlanRequestV2,
+  parseTopicLearningPlanResultV2,
   learningPlanLimitsV1,
   LearningPlanValidationError,
   parseLearningPlanRequestV1,
@@ -305,4 +310,65 @@ test('rejects generator output before it crosses the adapter boundary', async ()
     generateLearningPlanV1({ async generate() { return { kind: 'learning_plan', title: 'Incomplete' }; } }, request()),
     LearningPlanValidationError,
   );
+});
+
+test('accepts a sourceless topic-only request whose result is generated without source', () => {
+  const topicRequest: TopicLearningPlanRequestV2 = {
+    contractVersion: topicLearningPlanContractVersion,
+    task: 'learning_plan',
+    targetLevel: 'beginner',
+    topic: 'Synthetic tide cycles',
+    objective: 'Describe a synthetic cycle without external facts.',
+    sources: [],
+  };
+  assert.deepEqual(parseTopicLearningPlanRequestV2(topicRequest).sources, []);
+  const generated: TopicLearningPlanResultV2 = {
+    contractVersion: topicLearningPlanContractVersion,
+    kind: 'learning_plan',
+    targetLevel: 'beginner',
+    title: 'Synthetic topic plan',
+    modules: [{
+      moduleId: 'module-1',
+      title: 'Generated module',
+      blocks: [{
+        blockId: 'block-1',
+        title: 'Generated block',
+        learningObjective: 'An explicitly unsourced synthetic objective.',
+        provenance: { kind: 'generated', disclosure: 'generated_without_source' },
+      }],
+    }],
+    warnings: [{ code: 'OTHER', message: 'Synthetic, source-free warning.' }],
+    unusableSources: [],
+  };
+  assert.equal(parseTopicLearningPlanResultV2(generated, topicRequest).modules[0]!.blocks[0]!.provenance.kind, 'generated');
+
+  assert.throws(() => parseLearningPlanRequestV1({...topicRequest, contractVersion:'1'}), LearningPlanValidationError);
+  assert.throws(() => parseTopicLearningPlanRequestV2({...topicRequest, sources:[{sourceId:'x',blocks:[]}]}), LearningPlanValidationError);
+  assert.throws(() => parseTopicLearningPlanRequestV2({...topicRequest, objective:undefined}), LearningPlanValidationError);
+  assert.throws(() => parseTopicLearningPlanResultV2({...generated, contractVersion:'1'},topicRequest), LearningPlanValidationError);
+
+  const issues = (value: unknown) => {
+    try { parseTopicLearningPlanResultV2(value, topicRequest); }
+    catch (error) { assert.ok(error instanceof LearningPlanValidationError); return error.issues.map(item => item.code); }
+    return assert.fail('topic-only result should have been rejected');
+  };
+  const fabricatedCitation = structuredClone(generated);
+  fabricatedCitation.modules[0]!.blocks[0]!.provenance = { kind: 'source', references: [{ sourceId: 'invented', blockIds: ['b-1'] }] };
+  assert.ok(issues(fabricatedCitation).includes('UNKNOWN_SOURCE'));
+  const fabricatedWarning = structuredClone(generated);
+  fabricatedWarning.warnings = [{ code: 'SOURCE_UNUSED', sourceId: 'invented', message: 'Fabricated source.' }];
+  assert.ok(issues(fabricatedWarning).includes('UNKNOWN_SOURCE'));
+  const fabricatedUnusable = structuredClone(generated);
+  fabricatedUnusable.unusableSources = [{ sourceId: 'invented', reason: 'OTHER', message: 'Fabricated source.' }];
+  assert.ok(issues(fabricatedUnusable).includes('UNKNOWN_SOURCE'));
+  assert.ok(issues({ ...structuredClone(generated), targetLevel: 'expert' }).length > 0);
+});
+
+test('still requires at least one source when no topic is named', () => {
+  for (const candidate of [
+    { contractVersion: '1', task: 'learning_plan', targetLevel: 'beginner', sources: [] },
+    { contractVersion: '1', task: 'learning_plan', targetLevel: 'beginner', objective: 'Only an objective.', sources: [] },
+    { contractVersion: '1', task: 'learning_plan', targetLevel: 'beginner', topic: '', sources: [] },
+    { contractVersion: '1', task: 'learning_plan', targetLevel: 'beginner', topic: ' padded ', sources: [] },
+  ]) assert.throws(() => parseLearningPlanRequestV1(candidate), LearningPlanValidationError);
 });

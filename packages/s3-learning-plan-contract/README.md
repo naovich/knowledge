@@ -15,7 +15,7 @@ Changing a required field, discriminator, meaning, or validation invariant requi
 
 ## Contract shape
 
-A v1 request carries an explicit target level and one to sixteen prepared sources. Source identity is two-dimensional: a block is identified only by the pair `(sourceId, blockId)`. Block IDs therefore do not become global citations by accident.
+A v1 request carries an explicit target level and one to sixteen prepared sources (or none, for a topic-only request; see below). Source identity is two-dimensional: a block is identified only by the pair `(sourceId, blockId)`. Block IDs therefore do not become global citations by accident.
 
 ```ts
 {
@@ -39,6 +39,16 @@ A v1 request carries an explicit target level and one to sixteen prepared source
   }]
 }
 ```
+
+### Topic-only requests (E3-US01)
+
+The v1 source-based contract is unchanged: at least one source is required, even
+if the caller provides a topic. For a read-only local mock topic preview,
+`TopicLearningPlanRequestV2` and `TopicLearningPlanResultV2` identify themselves with
+`contractVersion: "2"` on the separate `/learning/topic-preview` route. Topic and
+objective are required; `sources` must be empty. Result validation rejects source
+provenance, source-scoped warnings, unusable-source entries and version mismatches.
+There is no v2 model mode or course integration.
 
 The optional semantic fields are the deliberately small S2 seam required by the S3 backlog. Their block references must resolve inside the containing source. The package does not call S2 and does not assume that semantic analysis is available for every prepared source.
 

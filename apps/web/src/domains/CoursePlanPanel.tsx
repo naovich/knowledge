@@ -10,6 +10,7 @@ import {
   coursePlanLevelLabels,proposeCoursePlan,readCoursePlanDraft,removeCoursePlanDraft,storeCoursePlanDraft,
   type CoursePlanArtifact,type CoursePlanDraft,
 } from './course-plan-model';
+import {TopicPlanPreview} from './TopicPlanPreview';
 
 const name=(source:Source)=>source.kind==='text'?source.title||'Texte sans titre':source.filename;
 const status:Record<Source['status'],string>={ready:'Prête',partial:'Partielle',empty:'Vide',error:'En erreur'};
@@ -223,6 +224,7 @@ export function CoursePlanPanel({domainId,course}:{domainId:string;course:Course
         </button>
       </section>
     </div>}
+    <TopicPlanPreview domainId={domainId} course={course} capability={s3Capability}/>
     {replaceConfirm&&<aside className="domains-conflict" role="alert">
       <p>Ce brouillon contient des modifications non conservées. Confirme son remplacement par une nouvelle prévisualisation.</p>
       <div className="domains-actions"><button type="button" onClick={()=>void generate(true)}>Remplacer le brouillon non conservé</button>

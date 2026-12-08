@@ -81,6 +81,36 @@ paths:
         '500': { $ref: '#/components/responses/GeneratorFailure' }
         '503': { $ref: '#/components/responses/ModelUnavailable' }
         '504': { $ref: '#/components/responses/ModelTimeout' }
+  /learning/topic-preview:
+    post:
+      operationId: previewTopicLearningPlanV2
+      description: Local mock-only topic preview. This version does not accept prepared sources.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [contractVersion, task, targetLevel, topic, objective, sources]
+              properties:
+                contractVersion: { const: '2' }
+                task: { const: learning_plan }
+                targetLevel: { enum: [beginner, intermediate, advanced, expert] }
+                topic: { type: string, minLength: 1, maxLength: 500 }
+                objective: { type: string, minLength: 1, maxLength: 4000 }
+                sources: { type: array, maxItems: 0 }
+      responses:
+        '200':
+          description: Version 2 read-only preview whose blocks are all generated_without_source.
+        '400':
+          description: Invalid topic preview request.
+        '403':
+          description: Model mode is unavailable.
+        '413':
+          description: Request exceeds the topic preview limit.
+        '415':
+          description: JSON required.
   /internal/revision/quiz:
     post:
       operationId: generateInternalRevisionQuizV1

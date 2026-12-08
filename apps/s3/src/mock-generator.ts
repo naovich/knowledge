@@ -1,5 +1,8 @@
 import {
   learningPlanContractVersion,
+  topicLearningPlanContractVersion,
+  type TopicLearningPlanRequestV2,
+  type TopicLearningPlanResultV2,
   learningPlanLimitsV1,
   type LearningPlanGeneratorV1,
   type LearningPlanRequestV1,
@@ -20,6 +23,46 @@ function limited(value: string, maximum: number): string {
   let prefix = value.slice(0, maximum - 1);
   if (!prefix.isWellFormed()) prefix = prefix.slice(0, -1);
   return prefix.trimEnd() + '…';
+}
+
+const generatedWithoutSource = { kind: 'generated' as const, disclosure: 'generated_without_source' as const };
+
+/**
+ * Topic-only requests carry no source, so every block is declared
+ * generated_without_source. The text is a fixed scaffold that only echoes the
+ * caller's topic, objective and level; it asserts no subject knowledge.
+ */
+export function topicOnlyMockPlan(request: TopicLearningPlanRequestV2): TopicLearningPlanResultV2 {
+  const level = levelNames[request.targetLevel];
+  const topic = request.topic;
+  const objective = ` Stated objective: ${request.objective}`;
+  const steps = [
+    ['Orient', `identify what the learner already knows about "${topic}" and agree on vocabulary.`],
+    ['Explore', `break "${topic}" into a few sub-questions suited to the ${level} level.`],
+    ['Practise', `apply the sub-questions to one worked exercise chosen by the learner.`],
+    ['Review', `check progress against the stated objective and decide what to revisit.`],
+  ] as const;
+  return {
+    contractVersion: topicLearningPlanContractVersion,
+    kind: 'learning_plan',
+    targetLevel: request.targetLevel,
+    title: limited(`Mock ${level} learning plan: ${topic}`, learningPlanLimitsV1.title),
+    modules: [{
+      moduleId: 'mock-topic-module-1',
+      title: limited(`Mock ${level} path for ${topic}`, learningPlanLimitsV1.title),
+      blocks: steps.map(([step, action], index) => ({
+        blockId: `mock-topic-block-${index + 1}`,
+        title: limited(`Mock step ${index + 1} — ${step}`, learningPlanLimitsV1.title),
+        learningObjective: limited(
+          `At ${level} level, ${action}${objective} Deterministic mock scaffold without source, not generated teaching content.`,
+          learningPlanLimitsV1.objective,
+        ),
+        provenance: generatedWithoutSource,
+      })),
+    }],
+    warnings: [],
+    unusableSources: [],
+  };
 }
 
 /**

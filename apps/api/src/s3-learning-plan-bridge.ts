@@ -2,6 +2,11 @@ import { isProxy } from 'node:util/types';
 
 import {
   learningPlanContractVersion,
+  topicLearningPlanContractVersion,
+  parseTopicLearningPlanRequestV2,
+  parseTopicLearningPlanResultV2,
+  type TopicLearningPlanRequestV2,
+  type TopicLearningPlanResultV2,
   learningPlanLimitsV1,
   LearningPlanValidationError,
   parseLearningPlanRequestV1,
@@ -329,6 +334,135 @@ export function makeS3LearningPlanBridge(dependencies: S3LearningPlanBridgeDepen
   };
 }
 
+/**
+ * Knowledge-side bounds for a topic-only request. They are deliberately tighter
+ * than the v1 contract limits (topic 500, objective 4000).
+ */
+export const topicPlanInputLimits = Object.freeze({
+  topicMin: 3,
+  topicMax: 200,
+  objectiveMin: 10,
+  objectiveMax: 1_000,
+});
+
+export type TopicLearningPlanInput = {
+  topic: string;
+  objective: string;
+  targetLevel: LearningPlanTargetLevel;
+};
+
+export type MockTopicLearningPlanProposal = {
+  executionMode: 'mock';
+  disclosure: 'S3 mock — not AI';
+  input: TopicLearningPlanInput;
+  result: TopicLearningPlanResultV2;
+};
+
+export type S3TopicLearningPlanBridgeErrorCode =
+  | 'INVALID_TOPIC_REQUEST'
+  | 'S3_TIMEOUT'
+  | 'S3_UNAVAILABLE'
+  | 'S3_INVALID_RESPONSE';
+
+export class S3TopicLearningPlanBridgeError extends Error {
+  readonly code: S3TopicLearningPlanBridgeErrorCode;
+  readonly cause?: unknown;
+
+  constructor(code: S3TopicLearningPlanBridgeErrorCode, message: string, cause?: unknown) {
+    super(message);
+    this.name = 'S3TopicLearningPlanBridgeError';
+    this.code = code;
+    this.cause = cause;
+  }
+}
+
+function topicError(code: S3TopicLearningPlanBridgeErrorCode, message: string, cause?: unknown): never {
+  throw new S3TopicLearningPlanBridgeError(code, message, cause);
+}
+
+// Code points rather than a regex literal so the line/paragraph separators stay visible ASCII.
+const lineBreakCodePoints = new Set([0x0a, 0x0d, 0x2028, 0x2029]);
+const hasLineBreak = (value: string) => [...value].some(character => lineBreakCodePoints.has(character.codePointAt(0)!));
+
+function topicField(record: Record<string, unknown>, key: string, minimum: number, maximum: number, singleLine: boolean): string {
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  const value = descriptor && descriptor.enumerable && 'value' in descriptor ? descriptor.value : undefined;
+  if (typeof value !== 'string' || value !== value.trim() || value.length < minimum || value.length > maximum ||
+    !value.isWellFormed() || forbiddenCharacters.test(value) || (singleLine && hasLineBreak(value)))
+    topicError('INVALID_TOPIC_REQUEST', `${key} must be trimmed text between ${minimum} and ${maximum} characters.`);
+  return value;
+}
+
+/** Strictly reads the only three fields a client may send for a topic-only plan. */
+export function parseTopicLearningPlanInput(value: unknown): TopicLearningPlanInput {
+  if (!isPlainRecord(value)) topicError('INVALID_TOPIC_REQUEST', 'Expected a plain topic-plan request.');
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== 3 || keys.some(key => typeof key !== 'string' || !['topic', 'objective', 'targetLevel'].includes(key)))
+    topicError('INVALID_TOPIC_REQUEST', 'Only topic, objective and targetLevel are accepted; sources and content are refused.');
+  const descriptor = Object.getOwnPropertyDescriptor(value, 'targetLevel');
+  const targetLevel = descriptor && descriptor.enumerable && 'value' in descriptor ? descriptor.value : undefined;
+  if (!targetLevels.has(targetLevel as LearningPlanTargetLevel))
+    topicError('INVALID_TOPIC_REQUEST', 'Target level must be beginner, intermediate, advanced or expert.');
+  return {
+    topic: topicField(value, 'topic', topicPlanInputLimits.topicMin, topicPlanInputLimits.topicMax, true),
+    objective: topicField(value, 'objective', topicPlanInputLimits.objectiveMin, topicPlanInputLimits.objectiveMax, false),
+    targetLevel: targetLevel as LearningPlanTargetLevel,
+  };
+}
+
+/**
+ * Topic-only S3 preview. It never loads, sends or cites a source: the v1 request
+ * carries an empty corpus, and the validated result may only contain
+ * generated_without_source blocks.
+ */
+export function makeS3TopicLearningPlanBridge(dependencies: { transport: {contextualize(request: TopicLearningPlanRequestV2, signal: AbortSignal): Promise<unknown>}; timeoutMs: number }) {
+  if (!Number.isSafeInteger(dependencies.timeoutMs) || dependencies.timeoutMs < 1 || dependencies.timeoutMs > 120_000)
+    throw new Error('S3 bridge timeout must be between 1 and 120000 milliseconds.');
+
+  return {
+    async generate(inputValue: unknown): Promise<MockTopicLearningPlanProposal> {
+      const input = parseTopicLearningPlanInput(inputValue);
+      let authoritativeRequest: TopicLearningPlanRequestV2;
+      try {
+        authoritativeRequest = parseTopicLearningPlanRequestV2({
+          contractVersion: topicLearningPlanContractVersion,
+          task: 'learning_plan',
+          targetLevel: input.targetLevel,
+          topic: input.topic,
+          objective: input.objective,
+          sources: [],
+        });
+      } catch (error) {
+        topicError('INVALID_TOPIC_REQUEST', 'The topic request violates the S3 topic-only v2 contract.', error);
+      }
+
+      let payload: unknown;
+      try {
+        const transportRequest = parseTopicLearningPlanRequestV2(authoritativeRequest);
+        payload = await withTimeout(dependencies.timeoutMs, signal => dependencies.transport.contextualize(transportRequest, signal));
+      } catch (error) {
+        if (error instanceof S3LearningPlanBridgeError && error.code === 'S3_TIMEOUT')
+          topicError('S3_TIMEOUT', 'The configured S3 mock did not answer before the timeout.', error);
+        if (error instanceof S3TransportInvalidResponseError)
+          topicError('S3_INVALID_RESPONSE', 'The configured S3 mock returned an unreadable response.', error);
+        topicError('S3_UNAVAILABLE', 'The configured S3 mock is unavailable.', error);
+      }
+
+      let result: TopicLearningPlanResultV2;
+      try { result = parseTopicLearningPlanResultV2(payload, authoritativeRequest); }
+      catch (error) {
+        topicError('S3_INVALID_RESPONSE', 'The S3 mock response failed v2 target-level, provenance or bounds validation.', error);
+      }
+      // Redundant with the empty source registry, kept explicit at this boundary.
+      if (result.unusableSources.length || result.warnings.some(warning => warning.sourceId !== undefined) ||
+        result.modules.some(module => module.blocks.some(block => block.provenance.kind !== 'generated')))
+        topicError('S3_INVALID_RESPONSE', 'A topic-only S3 result cannot cite or account for sources.');
+
+      return { executionMode: 'mock', disclosure: 'S3 mock — not AI', input, result };
+    },
+  };
+}
+
 async function boundedResponseJson(response: Response): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new S3TransportInvalidResponseError('S3 response has no body.');
@@ -362,15 +496,15 @@ async function boundedResponseJson(response: Response): Promise<unknown> {
 export function makeLoopbackS3LearningPlanTransport(options: {
   port: number;
   fetch?: typeof globalThis.fetch;
-}): S3LearningPlanTransport {
+}) {
   if (!Number.isSafeInteger(options.port) || options.port < 1 || options.port > 65_535)
     throw new Error('A configured loopback S3 port is required.');
   const fetchImplementation = options.fetch ?? globalThis.fetch;
   return {
-    async contextualize(request, signal) {
+    async contextualize(request: LearningPlanRequestV1|TopicLearningPlanRequestV2, signal: AbortSignal) {
       let response: Response;
       try {
-        response = await fetchImplementation(`http://127.0.0.1:${options.port}/learning/contextualize`, {
+        response = await fetchImplementation(`http://127.0.0.1:${options.port}/learning/${request.contractVersion === topicLearningPlanContractVersion ? 'topic-preview' : 'contextualize'}`, {
           method: 'POST',
           redirect: 'error',
           signal,

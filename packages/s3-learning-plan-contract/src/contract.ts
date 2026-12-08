@@ -116,3 +116,16 @@ export type LearningPlanResultV1 = {
 export type LearningPlanGeneratorV1 = {
   generate(request: LearningPlanRequestV1): Promise<unknown>;
 };
+
+
+/** Separate mock-only wire version for an explicit topic without sources. */
+export const topicLearningPlanContractVersion = '2' as const;
+export type TopicLearningPlanRequestV2 = Omit<LearningPlanRequestV1, 'contractVersion'|'topic'|'objective'|'sources'> & {
+  contractVersion: typeof topicLearningPlanContractVersion;
+  topic: string;
+  objective: string;
+  sources: [];
+};
+export type TopicLearningPlanResultV2 = Omit<LearningPlanResultV1, 'contractVersion'> & {
+  contractVersion: typeof topicLearningPlanContractVersion;
+};

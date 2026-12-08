@@ -4,6 +4,8 @@ import test from 'node:test';
 
 import {
   learningPlanContractVersion,
+  topicLearningPlanContractVersion,
+  type TopicLearningPlanRequestV2,
   learningPlanLimitsV1,
   type LearningPlanRequestV1,
 } from '@knowledge/s3-learning-plan-contract';
@@ -568,4 +570,41 @@ test('rejects non-local HTTP before reading mode and uses the closed mock tag', 
   }
   assert.equal(mockInvoked, false);
   assert.equal(modelInvoked, false);
+});
+
+test('topic-only mock request returns a level-bound plan declared generated without source', async t => {
+  const app = await fixture(t);
+  const topicRequest: TopicLearningPlanRequestV2 = {
+    contractVersion: topicLearningPlanContractVersion,
+    task: 'learning_plan',
+    targetLevel: 'intermediate',
+    topic: 'Synthetic tide cycles',
+    objective: 'Explain a synthetic cycle without external facts.',
+    sources: [],
+  };
+  const first = await app.inject({ method: 'POST', url: '/learning/topic-preview', payload: topicRequest });
+  const second = await app.inject({ method: 'POST', url: '/learning/topic-preview', payload: topicRequest });
+  assert.equal(first.statusCode, 200, first.body);
+  assert.equal(first.headers['x-knowledge-s3-mode'], 'mock');
+  assert.equal(first.body, second.body, 'mock output is deterministic');
+  const result = first.json();
+  assert.equal(result.contractVersion, '2');
+  const denied = await app.inject({method:'POST',url:'/learning/topic-preview',headers:authorizedModelHeaders,payload:topicRequest});
+  assert.equal(denied.statusCode, 403);
+  const old = await app.inject({method:'POST',url:'/learning/contextualize',payload:{...topicRequest,contractVersion:'1'}});
+  assert.equal(old.statusCode, 400, 'v1 still rejects an empty corpus even with a topic');
+  assert.equal(result.targetLevel, 'intermediate');
+  assert.match(result.title, /Synthetic tide cycles/u);
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.unusableSources, []);
+  const blocks = result.modules.flatMap((module: { blocks: unknown[] }) => module.blocks);
+  assert.ok(blocks.length > 0);
+  for (const block of blocks as Array<{ learningObjective: string; provenance: unknown }>) {
+    assert.deepEqual(block.provenance, { kind: 'generated', disclosure: 'generated_without_source' });
+    assert.match(block.learningObjective, /intermediate/u);
+  }
+
+  const { topic: _omitted, ...withoutTopic } = topicRequest;
+  const noTopic = await app.inject({ method: 'POST', url: '/learning/topic-preview', payload: withoutTopic });
+  assert.equal(noTopic.statusCode, 400, 'an empty corpus still needs an explicit topic');
 });

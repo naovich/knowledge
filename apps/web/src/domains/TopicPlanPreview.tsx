@@ -1,0 +1,135 @@
+import {useEffect,useId,useRef,useState} from 'react';
+import type {Course,TargetLevel} from './course-model';
+import {coursePlanLevelLabels} from './course-plan-model';
+import {generateS3MockTopicPlan,S3CoursePlanApiError,type S3Capability} from './s3-course-plan-api';
+import {readTopicPlanInput,topicPlanLimits,type TopicPlanInput,type TopicPlanPreview as Preview} from './topic-plan-model';
+
+/* E3-US01 first slice: read-only S3 mock preview from a topic. Independent from the multi-source workflow. */
+
+const topicErrors:Record<string,string>={
+  S3_DISABLED:'S3 est désactivé sur ce serveur. Aucun aperçu depuis un sujet ne peut être créé.',
+  S3_UNAVAILABLE:'S3 mock local est indisponible. Aucun aperçu n’a été créé ; réessaie plus tard.',
+  S3_TIMEOUT:'S3 mock n’a pas répondu à temps. Aucun aperçu n’a été créé.',
+  S3_INVALID_RESPONSE:'S3 mock a renvoyé une réponse invalide ou inconnue. Aucun aperçu n’a été créé.',
+  S3_COURSE_CHANGED:'Le cours a changé pendant la demande. Aucun aperçu n’a été créé ; relance-la.',
+};
+
+type TopicPlanProps={domainId:string;course:Course;capability:S3Capability|null};
+
+export function TopicPlanPreview(props:TopicPlanProps){
+  // Reset even if a future caller keeps the surrounding panel mounted during navigation.
+  return <ScopedTopicPlanPreview key={JSON.stringify([props.domainId,props.course.id])} {...props}/>;
+}
+
+function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
+  const id=useId();
+  const [topic,setTopic]=useState(''),[objective,setObjective]=useState(''),[level,setLevel]=useState<TargetLevel|''>('');
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [invalidField,setInvalidField]=useState<'topic'|'objective'|'targetLevel'|null>(null);
+  const [preview,setPreview]=useState<Preview|null>(null),[dirty,setDirty]=useState(false);
+  const [pendingReplace,setPendingReplace]=useState<TopicPlanInput|null>(null);
+  const request=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
+  const enabled=capability?.enabled===true;
+
+  async function run(input:TopicPlanInput,confirmed=false){
+    if(request.current)return;
+    if(!enabled){setError(topicErrors.S3_DISABLED!);return;}
+    if(preview&&dirty&&!confirmed){setPendingReplace(input);return;}
+    setPendingReplace(null);setError('');setNotice('');setInvalidField(null);
+    const abort=new AbortController();request.current=abort;setBusy(true);
+    try{
+      const next=await generateS3MockTopicPlan(domainId,course.id,input,abort.signal);
+      if(abort.signal.aborted||request.current!==abort)return;
+      setPreview(next);setDirty(false);
+      setNotice('Aperçu S3 mock reçu. Rien n’a été ajouté au cours et aucune source n’a été utilisée.');
+    }catch(cause){
+      if(abort.signal.aborted||request.current!==abort)return;
+      const code=cause instanceof S3CoursePlanApiError?cause.code:'';
+      setError(topicErrors[code]??(cause instanceof Error?cause.message:'La demande S3 mock n’a pas abouti. Aucun aperçu n’a été créé.'));
+    }finally{if(request.current===abort){request.current=null;setBusy(false);}}
+  }
+  function submit(){
+    const checked=readTopicPlanInput({topic,objective,targetLevel:level});
+    if(!checked.ok){setError(checked.message);setInvalidField(checked.field);return;}
+    void run(checked.input);
+  }
+  function cancel(){
+    request.current?.abort();request.current=null;setBusy(false);
+    setNotice(preview?'Demande annulée. L’aperçu précédent est conservé.':'Demande annulée. Aucun aperçu n’a été créé.');
+  }
+  function remove(){
+    setPreview(null);setDirty(false);setPendingReplace(null);setError('');
+    setNotice('Aperçu depuis le sujet supprimé. Le cours est inchangé.');
+  }
+  function edit(update:(current:Preview)=>Preview){
+    setPreview(current=>current?update(current):current);setDirty(true);
+    setNotice('Modifications locales non conservées : elles disparaissent au rechargement et ne sont jamais intégrées.');
+  }
+  const editItem=(moduleId:string,itemId:string,field:'title'|'description',value:string)=>edit(current=>({...current,
+    modules:current.modules.map(module=>module.id!==moduleId?module:{...module,
+      items:module.items.map(item=>item.id===itemId?{...item,[field]:value}:item)})}));
+
+  return <section className="domains-conflict course-plan-controls" aria-labelledby={id+'heading'}>
+    <h6 id={id+'heading'}>Préparer un plan depuis un sujet</h6>
+    <p><strong>S3 mock — pas une IA.</strong> Simulation locale en lecture seule : seuls le sujet, l’objectif et le niveau cible sont envoyés au service S3 mock local. Aucune source n’est lue, envoyée ni citée, et rien n’est ajouté au cours.</p>
+    <label htmlFor={id+'topic'}><strong>Sujet</strong></label>
+    <input id={id+'topic'} value={topic} maxLength={topicPlanLimits.topicMax} disabled={busy} aria-invalid={invalidField==='topic'}
+      aria-describedby={id+'topic-hint'} onChange={event=>{setTopic(event.currentTarget.value);setInvalidField(null);}}/>
+    <small id={id+'topic-hint'}>{topicPlanLimits.topicMin} à {topicPlanLimits.topicMax} caractères, sur une ligne.</small>
+    <label htmlFor={id+'objective'}><strong>Objectif d’apprentissage</strong></label>
+    <textarea id={id+'objective'} rows={3} value={objective} maxLength={topicPlanLimits.objectiveMax} disabled={busy}
+      aria-invalid={invalidField==='objective'} aria-describedby={id+'objective-hint'}
+      onChange={event=>{setObjective(event.currentTarget.value);setInvalidField(null);}}/>
+    <small id={id+'objective-hint'}>{topicPlanLimits.objectiveMin} à {topicPlanLimits.objectiveMax} caractères.</small>
+    <label htmlFor={id+'level'}><strong>Niveau cible de l’aperçu</strong></label>
+    <select id={id+'level'} value={level} disabled={busy} aria-invalid={invalidField==='targetLevel'}
+      onChange={event=>{setLevel(event.currentTarget.value as TargetLevel|'');setInvalidField(null);}}>
+      <option value="">Choisir explicitement un niveau</option>
+      {Object.entries(coursePlanLevelLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+    </select>
+    <div className="domains-actions">
+      <button type="button" disabled={busy||!enabled} onClick={submit}>
+        {busy?'Appel explicite à S3 mock…':capability===null?'Vérification S3 mock…':enabled?'Prévisualiser depuis ce sujet':'S3 mock désactivé'}
+      </button>
+      {busy&&<button type="button" onClick={cancel}>Annuler la demande</button>}
+    </div>
+    {pendingReplace&&<aside role="alert">
+      <p>L’aperçu depuis le sujet contient des modifications locales. Confirme son remplacement.</p>
+      <div className="domains-actions">
+        <button type="button" onClick={()=>void run(pendingReplace,true)}>Remplacer l’aperçu modifié</button>
+        <button type="button" onClick={()=>setPendingReplace(null)}>Garder l’aperçu actuel</button>
+      </div>
+    </aside>}
+    {error&&<p role="alert" className="domains-error">{error}</p>}
+    {preview&&<section className="course-plan-draft" aria-label="Aperçu S3 mock depuis le sujet">
+      <p className="course-plan-preview-label">{preview.disclosure} · Simulation en lecture seule · Niveau {coursePlanLevelLabels[preview.targetLevel]}</p>
+      {preview.courseRevision<course.revision&&<p role="status">Le cours a changé depuis cet aperçu. Régénère-le pour reprendre avec sa version actuelle.</p>}
+      <p>Sujet : {preview.topic}</p>
+      <p>Objectif : {preview.objective}</p>
+      <p><strong>Origine :</strong> contenu simulé par S3 mock sans aucune source. Aucune référence n’est affichée car aucune n’existe.</p>
+      <label htmlFor={id+'title'}><strong>Titre de l’aperçu</strong></label>
+      <input id={id+'title'} value={preview.title} maxLength={300} disabled={busy}
+        onChange={event=>{const value=event.currentTarget.value;edit(current=>({...current,title:value}));}}/>
+      {preview.modules.map((module,moduleIndex)=><section key={module.id} className="course-plan-module">
+        <label><strong>Module simulé {moduleIndex+1}</strong><input value={module.title} maxLength={300} disabled={busy}
+          onChange={event=>{const value=event.currentTarget.value;edit(current=>({...current,modules:current.modules.map(item=>item.id===module.id?{...item,title:value}:item)}));}}/></label>
+        <ol>{module.items.map((item,itemIndex)=><li key={item.id}>
+          <label><strong>Étape simulée {itemIndex+1}</strong><input value={item.title} maxLength={300} disabled={busy}
+            onChange={event=>editItem(module.id,item.id,'title',event.currentTarget.value)}/></label>
+          <label>Objectif de l’étape<textarea rows={2} value={item.description} maxLength={4000} disabled={busy}
+            onChange={event=>editItem(module.id,item.id,'description',event.currentTarget.value)}/></label>
+          <p className="course-plan-provenance">Origine : générée sans source par S3 mock.</p>
+        </li>)}</ol>
+      </section>)}
+      {preview.warnings.length>0&&<ul className="domains-warning">{preview.warnings.map((warning,index)=><li key={index}>{warning.message}</li>)}</ul>}
+      <p>Intégration au cours non disponible dans cette tranche : l’aperçu n’est ni conservé ni ajouté à la structure.</p>
+      <div className="domains-actions">
+        <button type="button" disabled={busy||!enabled}
+          onClick={()=>void run({topic:preview.topic,objective:preview.objective,targetLevel:preview.targetLevel})}>Régénérer l’aperçu</button>
+        <button type="button" disabled={busy} onClick={remove}>Supprimer l’aperçu</button>
+      </div>
+    </section>}
+    {notice&&<p role="status">{notice}</p>}
+  </section>;
+}

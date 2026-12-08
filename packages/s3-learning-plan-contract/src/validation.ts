@@ -2,6 +2,9 @@ import { isProxy } from 'node:util/types';
 
 import {
   learningPlanContractVersion,
+  topicLearningPlanContractVersion,
+  type TopicLearningPlanRequestV2,
+  type TopicLearningPlanResultV2,
   type LearningPlanBlockV1,
   type LearningPlanGeneratorV1,
   type LearningPlanModuleV1,
@@ -275,14 +278,19 @@ function source(value: unknown, context: Context, path: string): value is Learni
   return valid;
 }
 
-function collectRequest(value: unknown, context: Context): value is LearningPlanRequestV1 {
+function collectRequest(value: unknown, context: Context, version: '1'|'2' = learningPlanContractVersion): boolean {
   if (!record(value, context, '$')) return false;
   let valid = exactKeys(value, ['contractVersion', 'task', 'targetLevel', 'topic', 'objective', 'sources'], context, '$');
-  if (value.contractVersion !== learningPlanContractVersion) valid = issue(context, '$.contractVersion', 'VERSION', `Expected contract version ${learningPlanContractVersion}.`) && valid;
+  if (value.contractVersion !== version) valid = issue(context, '$.contractVersion', 'VERSION', `Expected contract version ${version}.`) && valid;
   if (value.task !== 'learning_plan') valid = issue(context, '$.task', 'DISCRIMINATOR', 'Expected learning_plan.') && valid;
   valid = targetLevel(value.targetLevel, context, '$.targetLevel') && valid;
-  valid = text(value.topic, learningPlanLimitsV1.topic, context, '$.topic', true) && valid;
-  valid = text(value.objective, learningPlanLimitsV1.objective, context, '$.objective', true) && valid;
+  valid = text(value.topic, learningPlanLimitsV1.topic, context, '$.topic', version === '1') && valid;
+  valid = text(value.objective, learningPlanLimitsV1.objective, context, '$.objective', version === '1') && valid;
+  if (version === topicLearningPlanContractVersion) {
+    if (!Array.isArray(value.sources) || value.sources.length !== 0)
+      valid = issue(context, '$.sources', 'SOURCE_ACCOUNTING', 'A topic-only request must have no sources.') && valid;
+    return valid;
+  }
   if (!array(value.sources, learningPlanLimitsV1.sources, context, '$.sources', 1)) return false;
   const sourceIds = new Set<string>();
   for (const [index, raw] of value.sources.entries()) {
@@ -297,7 +305,7 @@ function collectRequest(value: unknown, context: Context): value is LearningPlan
   return valid;
 }
 
-function sourceRegistry(request: LearningPlanRequestV1): Map<string, Set<string>> {
+function sourceRegistry(request: LearningPlanRequestV1|TopicLearningPlanRequestV2): Map<string, Set<string>> {
   return new Map(request.sources.map(sourceValue => [sourceValue.sourceId, new Set(sourceValue.blocks.map(block => block.blockId))]));
 }
 
@@ -396,11 +404,11 @@ function unusableSource(value: unknown, registry: Map<string, Set<string>>, cont
   return valid;
 }
 
-function collectResult(value: unknown, request: LearningPlanRequestV1, context: Context): value is LearningPlanResultV1 {
+function collectResult(value: unknown, request: LearningPlanRequestV1|TopicLearningPlanRequestV2, context: Context): boolean {
   if (!record(value, context, '$')) return false;
   const registry = sourceRegistry(request);
   let valid = exactKeys(value, ['contractVersion', 'kind', 'targetLevel', 'title', 'modules', 'warnings', 'unusableSources'], context, '$');
-  if (value.contractVersion !== learningPlanContractVersion) valid = issue(context, '$.contractVersion', 'VERSION', `Expected contract version ${learningPlanContractVersion}.`) && valid;
+  if (value.contractVersion !== request.contractVersion) valid = issue(context, '$.contractVersion', 'VERSION', `Expected contract version ${request.contractVersion}.`) && valid;
   if (value.kind !== 'learning_plan') valid = issue(context, '$.kind', 'DISCRIMINATOR', 'Expected learning_plan.') && valid;
   valid = targetLevel(value.targetLevel, context, '$.targetLevel') && valid;
   if (value.targetLevel !== request.targetLevel) valid = issue(context, '$.targetLevel', 'TARGET_LEVEL_MISMATCH', 'Result targetLevel must equal the validated request targetLevel.') && valid;
@@ -474,7 +482,7 @@ export function parseLearningPlanRequestV1(value: unknown): LearningPlanRequestV
   const snapshot = jsonSnapshot(value, learningPlanLimitsV1.requestBytes);
   const context: Context = { issues: [] };
   if (!collectRequest(snapshot, context)) throw new LearningPlanValidationError(context.issues);
-  return snapshot;
+  return snapshot as LearningPlanRequestV1;
 }
 
 export function parseLearningPlanResultV1(value: unknown, requestValue: unknown): LearningPlanResultV1 {
@@ -482,7 +490,22 @@ export function parseLearningPlanResultV1(value: unknown, requestValue: unknown)
   const snapshot = jsonSnapshot(value, learningPlanLimitsV1.resultBytes);
   const context: Context = { issues: [] };
   if (!collectResult(snapshot, request, context)) throw new LearningPlanValidationError(context.issues);
-  return snapshot;
+  return snapshot as LearningPlanResultV1;
+}
+
+export function parseTopicLearningPlanRequestV2(value: unknown): TopicLearningPlanRequestV2 {
+  const snapshot = jsonSnapshot(value, 8_192);
+  const context: Context = { issues: [] };
+  if (!collectRequest(snapshot, context, topicLearningPlanContractVersion)) throw new LearningPlanValidationError(context.issues);
+  return snapshot as TopicLearningPlanRequestV2;
+}
+
+export function parseTopicLearningPlanResultV2(value: unknown, requestValue: unknown): TopicLearningPlanResultV2 {
+  const request = parseTopicLearningPlanRequestV2(requestValue);
+  const snapshot = jsonSnapshot(value, learningPlanLimitsV1.resultBytes);
+  const context: Context = { issues: [] };
+  if (!collectResult(snapshot, request, context)) throw new LearningPlanValidationError(context.issues);
+  return snapshot as TopicLearningPlanResultV2;
 }
 
 /** Validates both sides of the boundary around an injected, side-effect-free-from-this-package generator. */

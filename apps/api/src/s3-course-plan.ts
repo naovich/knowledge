@@ -19,7 +19,9 @@ import type { SemanticAnalysisStore } from './semantic-analysis.ts';
 import {
   makeLoopbackS3LearningPlanTransport,
   makeS3LearningPlanBridge,
+  makeS3TopicLearningPlanBridge,
   S3LearningPlanBridgeError,
+  S3TopicLearningPlanBridgeError,
   type PersistedPreparedSourceSnapshot,
   type ValidatedS2MockArtifacts,
 } from './s3-learning-plan-bridge.ts';
@@ -27,6 +29,7 @@ import type { SourceStore } from './storage.ts';
 
 const route = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock$/u;
 const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/apply$/u;
+const topicRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/topic$/u;
 const bodyLimit = 8 * 1024;
 type CourseStructureStore = Awaited<ReturnType<typeof makeCourseStructureStore>>;
 
@@ -83,6 +86,17 @@ function bridgeApiError(error: S3LearningPlanBridgeError): ApiError {
 }
 
 const mockDisclosure = 'S3 mock — pas une IA' as const;
+
+function topicBridgeApiError(error: S3TopicLearningPlanBridgeError): ApiError {
+  const errors: Record<S3TopicLearningPlanBridgeError['code'], [number, string, string]> = {
+    INVALID_TOPIC_REQUEST: [400, 'INVALID_S3_TOPIC_REQUEST', 'Indique un sujet (3 à 200 caractères), un objectif (10 à 1000 caractères) et un niveau cible, sans source ni contenu.'],
+    S3_TIMEOUT: [504, 'S3_TIMEOUT', 'Le service S3 mock local n’a pas répondu à temps. Aucun aperçu n’a été créé.'],
+    S3_UNAVAILABLE: [503, 'S3_UNAVAILABLE', 'Le service S3 mock local est indisponible. Aucun aperçu n’a été créé.'],
+    S3_INVALID_RESPONSE: [502, 'S3_INVALID_RESPONSE', 'Le service S3 mock local a renvoyé une proposition invalide. Aucun aperçu n’a été créé.'],
+  };
+  const [status, code, message] = errors[error.code];
+  return new ApiError(status, code, message);
+}
 
 type S3GeneratedPlan = Awaited<ReturnType<ReturnType<typeof makeS3LearningPlanBridge>['generate']>>;
 type PreparedSnapshot = Awaited<ReturnType<SourceStore['preparedSnapshot']>>;
@@ -234,9 +248,14 @@ function registerAdoptionProposal(input: {
 
 export function makeS3CoursePlanHandler(dependencies: Dependencies) {
   const proposals = dependencies.port === undefined ? null : (dependencies.proposals ?? makeS3CourseProposalRegistry());
-  const bridge = dependencies.port === undefined ? null : makeS3LearningPlanBridge({
+  const transport = dependencies.port === undefined ? null : makeLoopbackS3LearningPlanTransport({ port: dependencies.port });
+  const topicBridge = transport === null ? null : makeS3TopicLearningPlanBridge({
     timeoutMs: dependencies.timeoutMs ?? 30_000,
-    transport: makeLoopbackS3LearningPlanTransport({ port: dependencies.port }),
+    transport,
+  });
+  const bridge = transport === null ? null : makeS3LearningPlanBridge({
+    timeoutMs: dependencies.timeoutMs ?? 30_000,
+    transport,
     async loadSource(sourceId): Promise<PersistedPreparedSourceSnapshot | null> {
       try {
         const snapshot = await dependencies.sources.preparedSnapshot(sourceId);
@@ -288,6 +307,54 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
   });
 
   return async function handleS3CoursePlanRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const topicMatch = topicRoute.exec(req.url ?? '');
+    if (topicMatch) {
+      if (req.method !== 'POST') return false;
+      const [, domainId, courseId] = topicMatch;
+      if (!topicBridge)
+        throw new ApiError(503, 'S3_DISABLED', 'S3 est désactivé sur ce serveur. Aucun aperçu depuis un sujet ne peut être créé.');
+      const input = await json(req);
+      const startingCourse = await dependencies.courses.get(domainId!, courseId!);
+      let generated: Awaited<ReturnType<typeof topicBridge.generate>>;
+      try { generated = await topicBridge.generate(input); }
+      catch (error) {
+        if (error instanceof S3TopicLearningPlanBridgeError) throw topicBridgeApiError(error);
+        throw error;
+      }
+      const currentCourse = await dependencies.courses.get(domainId!, courseId!);
+      if (currentCourse.revision !== startingCourse.revision)
+        throw new ApiError(409, 'S3_COURSE_CHANGED', 'Le cours a changé pendant la préparation. Aucun aperçu depuis le sujet n’a été créé.');
+      // Read-only preview: no registry entry, proposalId, draftId, source or provenance reference.
+      send(res, 200, {
+        proposal: {
+          schemaVersion: 1,
+          proposalKind: 's3-mock-topic-preview',
+          executionMode: generated.executionMode,
+          disclosure: mockDisclosure,
+          readOnly: true,
+          origin: 'generated_without_source',
+          courseId: currentCourse.id,
+          courseRevision: currentCourse.revision,
+          targetLevel: generated.result.targetLevel,
+          topic: generated.input.topic,
+          objective: generated.input.objective,
+          title: generated.result.title,
+          modules: generated.result.modules.map(module => ({
+            id: module.moduleId,
+            title: module.title,
+            items: module.blocks.map(block => ({
+              id: block.blockId,
+              title: block.title,
+              description: block.learningObjective,
+              provenance: 'generated',
+            })),
+          })),
+          warnings: generated.result.warnings.map(({ code, message }) => ({ code, message })),
+        },
+      });
+      return true;
+    }
+
     const applyMatch = applyRoute.exec(req.url ?? '');
     if (applyMatch) {
       if (req.method !== 'POST') return false;
