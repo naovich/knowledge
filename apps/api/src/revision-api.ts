@@ -1,4 +1,4 @@
-import {makeRevisionPostponements} from './revision-postponements.ts';
+import {makeRevisionPostponements,revisionPlanId} from './revision-postponements.ts';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -321,6 +321,22 @@ export async function makeRevisionApi(
   const planning = makeRevisionDashboardPlanningService(stores, sessions, undefined, postponements);
   const readPlanning=makeRevisionDashboardPlanningHandler(planning);
   const handlePlanning=async(req:IncomingMessage,res:ServerResponse)=>{
+    if(req.method==='GET'){
+      let url:URL;
+      try{url=new URL(req.url??'','http://knowledge.local');}catch{return false;}
+      if(url.pathname==='/api/revision/attention'){
+        const allowed=['timeZone','domainId','courseId'];
+        const keys=[...url.searchParams.keys()];
+        const timeZone=url.searchParams.get('timeZone');
+        const domainId=url.searchParams.get('domainId')??undefined;
+        const courseId=url.searchParams.get('courseId')??undefined;
+        if(!timeZone||keys.some(key=>!allowed.includes(key))||new Set(keys).size!==keys.length||
+          (domainId!==undefined&&!revisionPlanId.test(domainId))||(courseId!==undefined&&(!domainId||!revisionPlanId.test(courseId))))
+          throw new ApiError(400,'INVALID_ATTENTION_SCOPE','Le fuseau et le périmètre de la bibliothèque ne sont pas valides.');
+        reply(res,200,await planning.attention(timeZone,{domainId,courseId}));
+        return true;
+      }
+    }
     if(req.method!=='POST'||req.url!=='/api/revision/postponements')return readPlanning(req,res);
     reply(res,200,{postponement:await planning.postpone(await json(req))});
     return true;

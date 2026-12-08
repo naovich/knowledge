@@ -28,6 +28,15 @@ export type RevisionPlanningCourse = {
   upcomingSuggestions: RevisionSuggestion[];
 };
 
+export type RevisionAttentionRow={
+  domainId:string;courseId:string;sectionId:string;notionId:string;
+  title:string;context:[string,string,string,string,string];
+  due:boolean;dueOn:string;reason:string;priority:'high'|'normal';
+  recall:'missed'|'hesitated'|null;recalledOn:string|null;
+};
+type AttentionScope={domainId?:string;courseId?:string;notionId?:string};
+const maxAttentionRows=60;
+
 export type RevisionDashboardPlanning = {
   referenceDate: string;
   generatedAt: string;
@@ -65,7 +74,7 @@ export function makeRevisionDashboardPlanningService(
   clock: () => Date = () => new Date(),
   postponements?: RevisionPostponements,
 ) {
-  async function build(timeZone:string,focus?:{courseId:string;notionId:string}){
+  async function build(timeZone:string,focus?:AttentionScope,includeAttention=false){
 
     if (!validTimeZone(timeZone))
       throw new ApiError(400, 'INVALID_TIME_ZONE', 'Le fuseau horaire du navigateur n’est pas reconnu.');
@@ -73,19 +82,24 @@ export function makeRevisionDashboardPlanningService(
     const today = civilDate(now, timeZone)!;
     const evidence = await sessions.listPlanningEvidence();
     const courses: RevisionPlanningCourse[] = [];
+    const attentionRows:RevisionAttentionRow[]=[];
     let scopedAction: {baseline:string;nextDueOn:string;version:string}|undefined;
     let includedNotionCount = 0;
     let excludedWithoutValidCreatedAt = 0;
     let linkedValidatedAttemptCount = 0;
 
     for (const domain of await stores.domains.list()) {
+      if(focus?.domainId&&domain.id!==focus.domainId)continue;
       for (const course of await stores.courses.list(domain.id)) {
-        if(focus&&course.id!==focus.courseId)continue;
+        if(focus?.courseId&&course.id!==focus.courseId)continue;
         const notions: RevisionPlanningNotion[] = [];
         const latestEvidence=new Map<string,string>();
-        for (const section of (await stores.structure.list(domain.id, course.id)).filter(node => node.kind === 'section')) {
+        const nodes=await stores.structure.list(domain.id,course.id);
+        const contextByNotion=new Map<string,Pick<RevisionAttentionRow,'sectionId'|'context'>>();
+        const nodeById=includeAttention?new Map(nodes.map(node=>[node.id,node])):null;
+        for (const section of nodes.filter(node => node.kind === 'section')) {
           for (const notion of await stores.notions.list(domain.id, course.id, section.id)) {
-            if(focus&&notion.id!==focus.notionId)continue;
+            if(focus?.notionId&&notion.id!==focus.notionId)continue;
             const introducedOn = civilDate(notion.createdAt, timeZone);
             if (!introducedOn || introducedOn > today) { excludedWithoutValidCreatedAt++; continue; }
             const activities = evidence
@@ -99,6 +113,12 @@ export function makeRevisionDashboardPlanningService(
               });
             linkedValidatedAttemptCount += activities.length;
             notions.push({ id: notion.id, title: notion.title.trim() || notion.name, introducedOn, activities });
+            if(nodeById){
+              const chapter=nodeById.get(section.parentId);
+              const module=chapter?.kind==='chapter'?nodeById.get(chapter.parentId):undefined;
+              if(chapter&&module?.kind==='module'&&module.parentId===course.id)
+                contextByNotion.set(notion.id,{sectionId:section.id,context:[domain.name,course.name,module.name,chapter.name,section.name]});
+            }
           }
         }
         if (!notions.length) continue;
@@ -116,7 +136,7 @@ export function makeRevisionDashboardPlanningService(
           const nextDueOn=nextCivilDay(dueOn>today?dueOn:today);
           const version=planVersion(baseline,active?.revision??'',today,timeZone,dueOn);
           const action=nextDueOn?{nextDueOn,version}:undefined;
-          if(focus&&action)scopedAction={baseline,...action};
+          if(focus?.notionId&&action)scopedAction={baseline,...action};
           const timing=dueOn<=today?'due':'upcoming';
           const priority=timing==='due'||suggestion.result?.outcome==='missed'||suggestion.result?.outcome==='hesitated'?'high':'normal';
           rows.push({...suggestion,dueOn,timing,priority,...(action?{postponement:action}:{}),...(active?{
@@ -124,6 +144,15 @@ export function makeRevisionDashboardPlanningService(
           }:{})});
         }
         if(postponements)rows.sort((a,b)=>a.dueOn.localeCompare(b.dueOn));
+        if(includeAttention)for(const row of rows){
+          const context=contextByNotion.get(row.notion.id);
+          const outcome=row.result?.outcome;
+          const recall=outcome==='hesitated'||outcome==='missed'?outcome:null;
+          if(!context||(row.timing!=='due'&&!recall))continue;
+          attentionRows.push({domainId:domain.id,courseId:course.id,notionId:row.notion.id,...context,title:row.notion.title,
+            due:row.timing==='due',dueOn:row.dueOn,reason:row.reason.label,priority:row.priority,
+            recall,recalledOn:recall?row.result?.occurredOn??null:null});
+        }
         courses.push({
           id: course.id, name: course.name, domainName: domain.name,
           dueSuggestions: rows.filter(row=>row.timing==='due'),
@@ -149,10 +178,19 @@ export function makeRevisionDashboardPlanningService(
         ],
       },
     };
-    return {dashboard,scopedAction};
+    return {dashboard,scopedAction,attentionRows};
   }
   async function planning(timeZone:string){return (await build(timeZone)).dashboard;}
-  return Object.assign(planning,{async postpone(input:unknown){
+  return Object.assign(planning,{async attention(timeZone:string,scope:AttentionScope){
+    const {dashboard,attentionRows}=await build(timeZone,scope,true);
+    const order=(a:RevisionAttentionRow,b:RevisionAttentionRow)=>a.dueOn.localeCompare(b.dueOn)||
+      Number(b.priority==='high')-Number(a.priority==='high')||a.context.join(' / ').localeCompare(b.context.join(' / '),'fr')||
+      a.title.localeCompare(b.title,'fr')||a.notionId.localeCompare(b.notionId);
+    const due=attentionRows.filter(row=>row.due).sort(order);
+    const recalls=attentionRows.filter(row=>row.recall).sort((a,b)=>(b.recalledOn??'').localeCompare(a.recalledOn??'')||order(a,b));
+    return {referenceDate:dashboard.referenceDate,due:due.slice(0,maxAttentionRows),recalls:recalls.slice(0,maxAttentionRows),
+      totals:{due:due.length,recalls:recalls.length}};
+  },async postpone(input:unknown){
     if(!postponements||!input||typeof input!=='object'||Array.isArray(input))
       throw new ApiError(400,'INVALID_POSTPONEMENT','Confirme le report d’une notion et sa date proposée.');
     const {courseId,notionId,timeZone,version,nextDueOn}=input as Record<string,unknown>;
