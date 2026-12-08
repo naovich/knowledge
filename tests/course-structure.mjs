@@ -255,7 +255,7 @@ async function browserChecks(){
     await expect(scopedTree.getByText('Domaine : '+domain.name,{exact:true})).toBeVisible();
     console.log('Chrome E1-US19 : centrage des cinq niveaux, retour au parent et à la bibliothèque sans modifier la hiérarchie.');
     const notionPath=courseRoot(treeDomain.id)+'/'+treeCourse.id+'/sections/'+treeSection.id+'/notions/'+notion.id;
-    await json(notionPath,200,'PATCH',{expectedRevision:notion.revision,definition:'Une définition enregistrée, sans génération.',blocks:[
+    await json(notionPath,200,'PATCH',{expectedRevision:notion.revision,definition:'Une définition enregistrée, sans génération.',example:'Un exemple déjà enregistré.',caution:'Un piège déjà enregistré.',blocks:[
       {kind:'list',items:['Lire l’observation','Comparer les faits']},
     ]});
     const emptySection=await makeNode(treePath,'section',treeChapter.id,'Section de lecture vide');
@@ -304,6 +304,22 @@ async function browserChecks(){
     await expect(reader.getByRole('heading',{name:'Section de lecture vide',exact:true})).toBeVisible();
     assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
     console.log('Chrome E4-US07 : arbre du seul cours en lecture, accès à la notion et retour à la section exacte.');
+    await reader.getByRole('link',{name:'Section précédente'}).click();
+    await reader.getByRole('link',{name:'Consulter en mode fiche',exact:true}).click();
+    assert.equal(new URL(page.url()).searchParams.get('mode'),'card');
+    await expect(reader.getByRole('heading',{name:'Points clés',exact:true})).toBeVisible();
+    await expect(reader.getByText('Une définition enregistrée, sans génération.',{exact:true})).toBeVisible();
+    await expect(reader.getByText('Un exemple déjà enregistré.',{exact:true})).toBeVisible();
+    await expect(reader.getByText('Un piège déjà enregistré.',{exact:true})).toBeVisible();
+    await expect(reader.getByRole('link',{name:'Ouvrir la fiche « Notion de bibliothèque »'})).toHaveAttribute('href',notionPath.slice(4));
+    await reader.getByRole('link',{name:'Section suivante'}).click();
+    assert.equal(new URL(page.url()).searchParams.get('mode'),'card');
+    await page.reload();
+    await expect(reader.getByText('Aucune notion n’est enregistrée dans cette section.',{exact:true})).toBeVisible();
+    await reader.getByRole('link',{name:'Revenir à la lecture',exact:true}).click();
+    assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
+    console.log('Chrome E4-US02 : fiche tirée des données enregistrées, points clés, exemple, piège et reprise de la section.');
+
 
     await reader.getByRole('link',{name:'Retour à la bibliothèque'}).click();
     await expect(page.getByRole('heading',{name:'Domaines de la bibliothèque'})).toBeVisible();

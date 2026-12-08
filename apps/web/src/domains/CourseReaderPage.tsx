@@ -39,7 +39,27 @@ function TextBlocks({notion}:{notion:Notion}){
   </>;
 }
 
-function SectionContent({domainId,courseId,item,focusOnOpen}:{domainId:string;courseId:string;item:Section;focusOnOpen:boolean}){
+const excerpt=(text:string,limit=400)=>{
+  const points=Array.from(text.trim());
+  return points.length<=limit?points.join(''):points.slice(0,limit-1).join('').trimEnd()+'…';
+};
+function StudyCard({notion}:{notion:Notion}){
+  const highlights=notion.blocks.flatMap(block=>block.kind==='list'?block.items:[]).filter(point=>point.trim()).slice(0,4);
+  const savedBlock=(kind:'example'|'caution')=>notion.blocks.flatMap(block=>
+    'text' in block&&block.kind===kind&&block.text.trim()?[block.text.trim()]:[])[0];
+  const keyPoint=notion.definition.trim()||notion.explanation.trim(),example=notion.example.trim()||savedBlock('example'),
+    caution=notion.caution.trim()||savedBlock('caution');
+  return <div className="reader-study-card">
+    {keyPoint||highlights.length?<div><h4>Points clés</h4>
+      {keyPoint&&<p className="reader-prose">{excerpt(keyPoint)}</p>}
+      {!!highlights.length&&<ul>{highlights.map((value,i)=><li key={i}>{excerpt(value,220)}</li>)}</ul>}
+    </div>:<p>Aucun point clé enregistré pour cette fiche.</p>}
+    {example&&<div><h4>Exemple</h4><p className="reader-prose">{excerpt(example)}</p></div>}
+    {caution&&<div><h4>Piège à éviter</h4><p className="reader-prose">{excerpt(caution)}</p></div>}
+  </div>;
+}
+
+function SectionContent({domainId,courseId,item,focusOnOpen,cardView}:{domainId:string;courseId:string;item:Section;focusOnOpen:boolean;cardView:boolean}){
   const sectionId=item.section.id;
   const [load,setLoad]=useState<Loaded<Notion[]>>({state:'loading'}),[retry,setRetry]=useState(0);
   const title=useRef<HTMLHeadingElement>(null);
@@ -54,6 +74,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen}:{domainId:string;co
   return <article className="panel lesson-content" aria-labelledby="reader-section">
     <p>{item.module.name} › {item.chapter.name}</p>
     <h2 id="reader-section" ref={title} tabIndex={-1}>{item.section.name}</h2>
+    {cardView&&<p>Fiches : extraits des notions enregistrées, sans génération automatique.</p>}
     {item.section.description&&<p className="reader-prose">{item.section.description}</p>}
     {!!refs.length&&<ul aria-label="Passages sources de la section">{refs.map((ref,i)=><li key={i}>
       <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">
@@ -64,14 +85,14 @@ function SectionContent({domainId,courseId,item,focusOnOpen}:{domainId:string;co
     {load.state==='error'&&<div role="alert"><p>{load.message}</p><button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer</button></div>}
     {load.state==='ready'&&(load.value.length===0?<p>Aucune notion n’est enregistrée dans cette section.</p>:load.value.map(notion=><section key={notion.id} className="reader-notion" aria-label={notion.name}>
       <h3>{notion.title||notion.name}</h3>
-      {![notion.definition,notion.explanation,notion.example,notion.caution].some(text=>text.trim())&&!notion.blocks.length&&<p>Le contenu de cette notion est encore vide.</p>}
-      <TextBlocks notion={notion}/>
+      {!cardView&&![notion.definition,notion.explanation,notion.example,notion.caution].some(text=>text.trim())&&!notion.blocks.length&&<p>Le contenu de cette notion est encore vide.</p>}
+      {cardView?<StudyCard notion={notion}/>:<TextBlocks notion={notion}/>}
       <Link to={notionRoute} params={{domainId,courseId,sectionId,notionId:notion.id}}>Ouvrir la fiche « {notion.name} »</Link>
     </section>))}
   </article>;
 }
 
-export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:string;courseId:string;sectionId?:string;mode?:'focus'|'tree'}){
+export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:string;courseId:string;sectionId?:string;mode?:'focus'|'tree'|'card'}){
   const [load,setLoad]=useState<Loaded<Plan>>({state:'loading'}),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const c=new AbortController();setLoad({state:'loading'});
@@ -90,7 +111,7 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
   const sections=plan?flatten(plan.nodes,courseId):[];
   const active=sectionId?sections.find(item=>item.section.id===sectionId):sections[0];
   const index=active?sections.indexOf(active):-1;
-  const focused=mode==='focus',treeView=mode==='tree',focusSection=active?.section.id??sectionId;
+  const focused=mode==='focus',treeView=mode==='tree',cardView=mode==='card',focusSection=active?.section.id??sectionId;
   const previousMode=useRef<typeof mode>(undefined);
   useEffect(()=>{
     // Both entry and exit replace the main link; move focus to the visible course title.
@@ -98,12 +119,13 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
   },[mode,plan]);
   return <section className={'course-reader'+(focused?' course-reader-focus':'')} aria-labelledby="course-reader-title">
     <div className="revision-actions">
-      {focused||treeView?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>
+      {focused||treeView||cardView?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>
         {focused?'Quitter le mode focus':'Revenir à la lecture'}
       </Link>:<Link to="/domains" search={{domainId,courseId}}>Retour à la bibliothèque</Link>}
       {!focused&&plan&&<Link to="/revision" search={{courseId}}>Réviser ce cours</Link>}
-      {!focused&&!treeView&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'focus'}}>Apprendre en mode focus</Link>}
-      {!focused&&!treeView&&plan&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'tree'}}>Consulter l’arbre de connaissance</Link>}
+      {!focused&&!treeView&&!cardView&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'focus'}}>Apprendre en mode focus</Link>}
+      {!focused&&!treeView&&!cardView&&plan&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'tree'}}>Consulter l’arbre de connaissance</Link>}
+      {!focused&&!treeView&&!cardView&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'card'}}>Consulter en mode fiche</Link>}
     </div>
     <h1 id="course-reader-title" ref={heading} tabIndex={-1}>{plan?.course.name??'Lire un cours'}</h1>
     {load.state==='loading'&&<p role="status">Chargement du cours…</p>}
@@ -121,14 +143,14 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
             {orderedChildren(plan.nodes,module.id).filter(node=>node.kind==='chapter').map(chapter=><div key={chapter.id}>
               <h4>{chapter.name}</h4>
               <ul>{orderedChildren(plan.nodes,chapter.id).filter(node=>node.kind==='section').map(section=><li key={section.id}>
-                <Link to={route} params={{domainId,courseId}} search={{sectionId:section.id}}
+                <Link to={route} params={{domainId,courseId}} search={{sectionId:section.id,mode}}
                   aria-current={section.id===active?.section.id?'location':undefined}>{section.name}</Link>
               </li>)}</ul>
             </div>)}
           </section>)}
         </nav>}
         <div>
-          {active?<SectionContent key={active.section.id} domainId={domainId} courseId={courseId} item={active} focusOnOpen={!!sectionId}/>:
+          {active?<SectionContent key={active.section.id} domainId={domainId} courseId={courseId} item={active} focusOnOpen={!!sectionId} cardView={cardView}/>:
             <div role="alert"><p>Cette section ne se trouve pas dans ce cours.</p><Link to={route} params={{domainId,courseId}} search={{sectionId:undefined,mode}}>Reprendre au début</Link></div>}
           {active&&<nav aria-label="Continuer la lecture" className="revision-actions">
             {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id,mode}}>Section précédente</Link>}
