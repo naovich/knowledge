@@ -241,7 +241,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     );
     if (!node) throw new ApiError(404, 'TAG_TARGET_NOT_FOUND', 'Cet élément n’existe pas dans ce cours.');
     return node;
-  });
+  }, { domains, courses, structure: courseStructure, notions });
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();

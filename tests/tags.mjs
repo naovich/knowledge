@@ -107,6 +107,18 @@ try{
   await expect(inNotion.getByRole('list',{name:'Tags associés'}).getByRole('listitem')).toHaveCount(1);
   assert((await json(binding('course',course.id),200)).tags.some(t=>t.id===scoped.id),'Removing notion association must not alter course');
 
+  const filter=page.getByRole('region',{name:'Contenus par tag'});
+  const selector=filter.getByLabel('Filtrer les contenus par tag');
+  const results=filter.getByRole('list',{name:'Contenus du tag'});
+  await selector.selectOption(global.id);
+  await expect(results.getByRole('link',{name:'Familles',exact:true})).toBeVisible();
+  await expect(results.getByRole('link',{name:courseName,exact:true})).toHaveCount(0);
+  await selector.selectOption(scoped.id);
+  await expect(results.getByRole('link',{name:courseName,exact:true})).toBeVisible();
+  await expect(results.getByRole('link',{name:'Familles',exact:true})).toHaveCount(0);
+  await filter.getByRole('button',{name:'Retirer le filtre'}).click();
+  await expect(results).toHaveCount(0);
+
   await createdItem.getByRole('button',{name:/Modifier/}).click();
   const edit=page.getByRole('form',{name:'Enregistrer le tag'});
   await edit.getByLabel('Libellé du tag').fill('Renommé '+suffix);
@@ -123,5 +135,9 @@ try{
   await expect(updated).toHaveCount(0);
   await expect(inDomain.getByRole('list',{name:'Tags associés'}).getByRole('listitem')).toHaveCount(1);
   assert.equal((await json('/api/domains/'+domain.id,200)).domain.id,domain.id);
+  await card.getByRole('button',{name:'Masquer la structure'}).click();
+  await selector.selectOption(global.id);
+  await results.getByRole('link',{name:'Familles',exact:true}).click();
+  await expect(page.locator('#course-node-'+module.id)).toBeFocused();
   console.log('Tags Chrome: global/domain/course scopes, homonyms, CRUD, exact associations on six content types, remove without content loss, create-and-attach.');
 }finally{await session.close();await browser.close();}

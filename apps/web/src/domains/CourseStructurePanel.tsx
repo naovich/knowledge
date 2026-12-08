@@ -14,7 +14,7 @@ const lower=(kind:StructureKind)=>label(kind).toLocaleLowerCase('fr');
 const indefinite=(kind:StructureKind)=>kind==='section'?'une section':'un '+lower(kind);
 const failure=(error:unknown)=>error instanceof Error?error.message:'La structure est momentanément inaccessible.';
 
-export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:string;courseId:string;courseName:string}){
+export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:{domainId:string;courseId:string;courseName:string;focusNodeId?:string}){
   const id=useId();
   const [nodes,setNodes]=useState<StructureNode[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -31,6 +31,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
     return ()=>abort.abort();
   },[domainId,courseId,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
+  useEffect(()=>{if(!loading&&focusNodeId)document.getElementById('course-node-'+focusNodeId)?.focus();},[loading,focusNodeId]);
   useEffect(()=>{
     const changed=(event:Event)=>{
       const detail=(event as CustomEvent<{domainId?:string;courseId?:string}>).detail;
@@ -122,7 +123,7 @@ export function CourseStructurePanel({domainId,courseId,courseName}:{domainId:st
       {siblings.map((node,index)=>{
         const child=nextStructureKind[node.kind],position=index+1;
         const identity=label(node.kind)+' '+position+' : '+node.name;
-        return <li key={node.id} className="domains-structure-node">
+        return <li key={node.id} id={'course-node-'+node.id} tabIndex={-1} className="domains-structure-node">
           <div className="domains-structure-summary">
             <strong>{identity}</strong>
             <div className="domains-actions">

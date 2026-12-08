@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
+import { resolveTagContents, type TagContentsLimits, type TagLibrary } from './tag-contents.ts';
 
 export type TagScope = {kind:'global'} | {kind:'domain';domainId:string} | {kind:'course';domainId:string;courseId:string};
 export type TagTarget =
@@ -103,7 +104,8 @@ function parseSnapshot(input:unknown):Snapshot{
   return {schemaVersion:1,tags,associations};
 }
 
-export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarget)=>Promise<unknown>){
+export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarget)=>Promise<unknown>,library?:TagLibrary,
+  contentLimits?:TagContentsLimits){
   const dir=join(await realpath(dataDir),'tags');
   await mkdir(dir,{mode:0o700,recursive:true});
   const stat=await lstat(dir);
@@ -213,6 +215,14 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
         return {value:{deleted:true},changed:true};
       });
     },
+    // Read-only: filters the active library by this exact tag ID, never by its label.
+    async contents(id:string){
+      if(!library)throw new ApiError(501,'TAG_CONTENTS_UNAVAILABLE','Le filtrage par tag n’est pas disponible.');
+      const data=await read();
+      const tag=data.tags[index(data,id)]!;
+      const refs=data.associations.filter(a=>a.tagId===tag.id).map(a=>({kind:a.kind,targetId:a.targetId}));
+      return resolveTagContents(library,tag,refs,contentLimits);
+    },
     async forTarget(target:TagTarget){
       await requireTarget(target);
       return targetTags(await read(),target);
@@ -276,6 +286,12 @@ export async function handleTagRequest(req:IncomingMessage,res:ServerResponse,st
         throw invalid('Indique la révision du tag à supprimer.');
       send(res,200,await store.delete(tag[1]!,Number(expectedRevision)));return true;
     }
+  }
+  const contents=/^\/api\/tags\/([a-f0-9-]+)\/contents$/.exec(path??'');
+  if(contents&&req.method==='GET'){
+    if(rawQuery!==undefined)throw invalid('Le filtre par tag n’accepte aucun paramètre.');
+    emptyBody(req);
+    send(res,200,await store.contents(contents[1]!));return true;
   }
   const assoc=/^\/api\/tag-associations\/([a-z]+)\/([a-f0-9-]+)(?:\/([a-f0-9-]+))?$/.exec(path??'');
   if(assoc){

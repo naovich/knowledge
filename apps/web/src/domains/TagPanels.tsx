@@ -1,5 +1,6 @@
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {listCourses,type Course} from './course-model';
+import {TagContents} from './TagContents';
 import {DomainApiError,type Domain} from './domain-model';
 import {
   associationPath,availableScopes,changeAssociation,createTag,deleteTag,listAssociations,listTags,normalizedTag,tagDescription,updateTag,
@@ -130,6 +131,7 @@ export function TagLibrary({domains}:{domains:Domain[]}){
       {error&&!creating&&!selected&&!confirm&&<p role="alert" className="domains-error">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
       {tags?.length===0&&<p>Aucun tag pour le moment.</p>}
+      {!!tags?.length&&<TagContents tags={tags} names={names} reload={reload}/>}
       {!!tags?.length&&<ul className="domains-list" aria-label="Tags existants">{tags.map(tag=><li key={tag.id} className="tag-library-item">
         <TagName tag={tag} names={names}/>
         <div className="domains-actions">
@@ -203,6 +205,7 @@ export function ContentTags({target,names}:{target:TagTarget;names?:ScopeNames})
       const result=await changeAssociation(target,tag,attach,c.signal);
       if(c.signal.aborted)return;
       setRows(result);pick('');form(false);setNotice(attach?'Tag associé.':'Tag retiré de ce contenu.');
+      window.dispatchEvent(new Event('knowledge-tag-association-changed'));
     }catch(cause){
       if(!c.signal.aborted){
         if(made){form(false);setError('Le tag a été créé mais pas associé. Sélectionne-le pour réessayer. '+fail(cause));}

@@ -232,3 +232,23 @@ persistance du dernier renommage après une coupure de courant. Si une section
 est signalée illisible, conserver une copie du répertoire avant toute
 intervention : le pilote n’écarte pas et ne réécrit pas silencieusement les
 notions qu’il ne peut plus lire.
+
+## Filtrer les contenus par tag (E1-US11)
+
+`GET /api/tags/:tagId/contents`, sans paramètre ni corps, répond
+`{tag, items:[{target, name, context}], total, complete, limitation}`.
+Le filtre porte sur l’identifiant exact du tag, jamais sur son libellé : deux
+tags homonymes donnent des résultats distincts. `target` reprend le `TagTarget`
+existant avec les identifiants exacts nécessaires pour ouvrir le contenu ;
+`context` liste les ancêtres `{kind,id,name}` du domaine au parent direct (vide
+pour un domaine). Les associations ne stockant que `kind` et `targetId`, la
+hiérarchie est résolue à chaque appel depuis les stores domaines, cours,
+structure et notions ; seule une correspondance exacte type + identifiant est
+retenue et un élément absent de la bibliothèque active est simplement omis.
+La lecture s’arrête dès que tous les identifiants sont trouvés. Elle est bornée
+(500 contenus, 2 000 lectures de stores) : si une borne est atteinte,
+`complete` vaut `false` et `limitation` donne le code et le message, au lieu
+d’une troncature silencieuse. `total` compte les éléments renvoyés. Aucun état
+de maîtrise n’est exposé, aucune donnée n’est écrite et aucun fournisseur
+externe n’est appelé. Un tag inconnu ou supprimé répond `404 TAG_NOT_FOUND` ;
+un tag sans contenu répond `items: []`, `total: 0`.

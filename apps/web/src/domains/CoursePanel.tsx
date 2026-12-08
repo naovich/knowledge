@@ -12,9 +12,10 @@ import { courseErrors,createCourse,listCourses,targetLevels,type Course,type Cou
 const empty:CourseFields={name:'',level:'',description:'',goal:''};
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les cours. Réessaie.';
 
-export function CoursePanel({domainId,domainName,focusCourseId}:{domainId:string;domainName:string;focusCourseId?:string}){
+export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{domainId:string;domainName:string;focusCourseId?:string;focusNodeId?:string}){
   const id=useId();
-  const [structure,setStructure]=useState<string|null>(null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set());
+  const [structure,setStructure]=useState<string|null>(focusNodeId?focusCourseId??null:null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set(focusNodeId&&focusCourseId?[focusCourseId]:[]));
+  useEffect(()=>{if(focusCourseId&&focusNodeId){setVisited(current=>new Set([...current,focusCourseId]));setStructure(focusCourseId);}},[focusCourseId,focusNodeId]);
   const [planning,setPlanning]=useState<string|null>(focusCourseId??null),[planned,setPlanned]=useState<ReadonlySet<string>>(()=>new Set(focusCourseId?[focusCourseId]:[]));
   const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<ReadonlySet<string>>(()=>new Set());
   const [courses,setCourses]=useState<Course[]>([]),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
@@ -93,7 +94,7 @@ export function CoursePanel({domainId,domainName,focusCourseId}:{domainId:string
             {structure===course.id?'Masquer la structure':'Ouvrir la structure du cours'}
           </button>
           <div id={id+'structure-'+course.id} hidden={structure!==course.id}>
-            {visited.has(course.id)&&<CourseStructurePanel key={course.id} domainId={domainId} courseId={course.id} courseName={course.name}/>}
+            {visited.has(course.id)&&<CourseStructurePanel key={course.id} domainId={domainId} courseId={course.id} courseName={course.name} focusNodeId={focusCourseId===course.id&&structure===course.id?focusNodeId:undefined}/>}
           </div>
           <Link to="/sources" search={{context:domainName+' · '+course.name,domainId,courseId:course.id}} className="text-button">
             Importer une source pour ce cours

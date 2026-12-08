@@ -89,11 +89,12 @@ function CreateDomain({domains,onCreated,onCancel}:{
 
 type SavePhase='saved'|'pending'|'saving'|'error'|'conflict'|'duplicate'|'recovered';
 
-function DomainCard({domain,onUpdated,initialOpen=false,focusCourseId}:{
-  domain:Domain;onUpdated:(domain:Domain)=>void;initialOpen?:boolean;focusCourseId?:string;
+function DomainCard({domain,onUpdated,initialOpen=false,focusCourseId,focusNodeId}:{
+  domain:Domain;onUpdated:(domain:Domain)=>void;initialOpen?:boolean;focusCourseId?:string;focusNodeId?:string;
 }){
   const [recovered]=useState(()=>readDomainDraft(domain));
   const [open,setOpen]=useState(initialOpen||Boolean(recovered)),[visited,setVisited]=useState(initialOpen||Boolean(recovered));
+  useEffect(()=>{if(initialOpen){setVisited(true);setOpen(true);}},[initialOpen,focusCourseId,focusNodeId]);
   const [saved,setSaved]=useState(recovered?.baseline??domain);
   const [draft,setDraft]=useState<DomainFields>(()=>recovered?.draft??fieldsOf(domain));
   const [lastName,setLastName]=useState(recovered?.lastName??domain.name);
@@ -234,13 +235,13 @@ function DomainCard({domain,onUpdated,initialOpen=false,focusCourseId}:{
         </>}
       </div>}
       </div>
-      {visited&&<CoursePanel domainId={domain.id} domainName={lastName} focusCourseId={focusCourseId}/>}
+      {visited&&<CoursePanel domainId={domain.id} domainName={lastName} focusCourseId={focusCourseId} focusNodeId={focusNodeId}/>}
     </div>
     <ContentTags target={{kind:'domain',id:domain.id,label:lastName}} names={{domains:{[domain.id]:lastName}}}/>
   </article>;
 }
 
-export function DomainsPage({focusDomainId,focusCourseId}:{focusDomainId?:string;focusCourseId?:string}={}){
+export function DomainsPage({focusDomainId,focusCourseId,focusNodeId}:{focusDomainId?:string;focusCourseId?:string;focusNodeId?:string}={}){
   const [domains,setDomains]=useState<Domain[]>([]),[loadKey,retry]=useState(0);
   const [loading,setLoading]=useState(true),[error,setError]=useState('');
   const [creating,setCreating]=useState(false),[created,setCreated]=useState<string|null>(null);
@@ -276,7 +277,7 @@ export function DomainsPage({focusDomainId,focusCourseId}:{focusDomainId?:string
     {!loading&&!error&&domains.length===0&&!creating&&<p>Aucun domaine pour le moment.</p>}
     {domains.length>0&&<ul className="domains-list" aria-label="Liste des domaines">
       {domains.map(domain=><li key={domain.id}><DomainCard domain={domain} onUpdated={updated}
-        initialOpen={created===domain.id||focusDomainId===domain.id} focusCourseId={focusDomainId===domain.id?focusCourseId:undefined}/></li>)}
+        initialOpen={created===domain.id||focusDomainId===domain.id} focusCourseId={focusDomainId===domain.id?focusCourseId:undefined} focusNodeId={focusDomainId===domain.id?focusNodeId:undefined}/></li>)}
     </ul>}
   </section>;
 }
