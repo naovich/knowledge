@@ -579,6 +579,15 @@ export async function makeRevisionSessionStore(
       return publicSession(session);
     },
 
+    async assertOpenQuestionForOcr(sessionId:string,exerciseId:string,revision:number) {
+      const expected=expectedRevision(revision);
+      const {session}=findOpen(await read(),sessionId);
+      if(session.revision!==expected)throw stale();
+      const exercise=session.exercises[session.nextExerciseIndex];
+      if(session.status!=='active'||exercise?.kind!=='open_question'||exercise.id!==exerciseId)
+        throw new ApiError(409,'VISUAL_OCR_QUESTION_CHANGED','La question ouverte n’est plus active.');
+    },
+
     async listOpen() {
       return (await read()).openSessions.map(publicSession);
     },

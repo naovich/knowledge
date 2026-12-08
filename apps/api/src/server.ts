@@ -28,6 +28,7 @@ import { isDocxContainer } from './docx.ts';
 import { makeKnowledgePersistence, type PersistenceConfig } from './persistence.ts';
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 import { makeRevisionApi } from './revision-api.ts';
+import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
 import type { S2ExecutionMode } from './s2.ts';
@@ -164,6 +165,7 @@ export type ApiConfig = {
   s3TimeoutMs?: number;
   s3QuizMockEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
+  revisionPhotoOcrEnabled?: boolean;
   persistence?: PersistenceConfig;
 };
 
@@ -229,6 +231,11 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     {transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000})};
   const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions,
     ...(quiz?{quiz}:{}),...(openQuestion?{openQuestion}:{}) });
+  const revisionVisualOcr=makeRevisionVisualOcr({
+    enabled:config.revisionPhotoOcrEnabled===true,port:config.s1Port,
+    assertOpenQuestion:(sessionId,exerciseId,revisionNumber)=>revision.sessions.assertOpenQuestionForOcr(sessionId,exerciseId,revisionNumber),
+    readBody:(req,limit)=>bodyBuffer(req,limit,()=>new ApiError(413,'VISUAL_OCR_IMAGE_TOO_LARGE','La copie dépasse 8 Mio.')),
+  });
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
   async function requireAttachmentTarget(target: AttachmentTarget) {
     if (target.kind === 'course') {
@@ -369,6 +376,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res,200,{book:await bookStudy.update(id,input)});
         return;
       }
+      const visualDraft=await revisionVisualOcr(req,res);
+      if(visualDraft){sendJson(res,200,visualDraft);return;}
       if (await revision.handle(req, res)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       if (await handleTagRequest(req, res, tags, async request => {
