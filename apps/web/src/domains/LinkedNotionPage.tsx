@@ -9,7 +9,7 @@ import {getNotion,type Notion} from './notion-model';
 import type {NotionIdentity} from './notion-links-model';
 import './domains.css';
 
-export function LinkedNotionPage({identity}:{identity:NotionIdentity}){
+export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionIdentity;fromMindMap?:boolean}){
   const {domainId,courseId,sectionId,notionId}=identity;
   const scope=useMemo(()=>({domainId,courseId,sectionId}),[domainId,courseId,sectionId]);
   const [notion,setNotion]=useState<Notion|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
@@ -28,6 +28,7 @@ export function LinkedNotionPage({identity}:{identity:NotionIdentity}){
   useEffect(()=>{if(loaded)title.current?.focus();},[loaded]);
   return <section className="domains-page panel linked-notion" aria-labelledby="linked-notion-title">
     <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Retour aux domaines</Link>
+    {fromMindMap&&<Link to="/domains/$domainId/courses/$courseId" params={{domainId,courseId}} search={{sectionId,mode:'mind-map'}}>Retour à la carte mentale</Link>}
     <h1 id="linked-notion-title" ref={title} tabIndex={-1}>{notion?.name??'Notion liée'}</h1>
     {error?<><p role="alert" className="domains-error">{error}</p><button type="button" onClick={()=>setRevision(value=>value+1)}>Réessayer</button></>
       :notion?<><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>

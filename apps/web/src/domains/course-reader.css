@@ -10,3 +10,12 @@
 
 .reader-study-card { display: grid; gap: .55rem; }
 .reader-study-card h4 { margin-block: .35rem; }
+
+.reader-mind-map { min-width: 0; }
+.reader-mind-center { max-width: 36rem; margin-inline: auto; padding: 1rem; text-align: center; border: 2px solid currentColor; border-radius: 1rem; }
+.reader-mind-center h2 { margin-block: .3rem; }
+.reader-mind-center p { margin-block: .25rem; }
+.reader-mind-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .85rem; padding: 0; list-style: none; }
+.reader-mind-branches > li { border: 1px solid currentColor; border-block-start-width: 3px; border-radius: .65rem; min-width: 0; padding: .8rem; }
+.reader-mind-branches h3, .reader-mind-branches p { margin-block: .25rem; }
+.reader-mind-branches ul { padding-inline-start: 1.15rem; }

@@ -6,6 +6,7 @@ import {listCourses,targetLevels,type Course} from './course-model';
 import {listStructure,orderedChildren,type StructureNode} from './structure-model';
 import {listNotions,safeSourceUrl,sourceLabels,type Notion} from './notion-model';
 import {LibraryTree} from './LibraryTree';
+import {SectionMindMap} from './SectionMindMap';
 import {sourceOriginal} from '../api';
 import './course-reader.css';
 
@@ -94,7 +95,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen,cardView}:{domainId:
   </article>;
 }
 
-export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:string;courseId:string;sectionId?:string;mode?:'focus'|'tree'|'card'}){
+export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:string;courseId:string;sectionId?:string;mode?:'focus'|'tree'|'card'|'mind-map'}){
   const [load,setLoad]=useState<Loaded<Plan>>({state:'loading'}),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const c=new AbortController();setLoad({state:'loading'});
@@ -113,7 +114,7 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
   const sections=plan?flatten(plan.nodes,courseId):[];
   const active=sectionId?sections.find(item=>item.section.id===sectionId):sections[0];
   const index=active?sections.indexOf(active):-1;
-  const focused=mode==='focus',treeView=mode==='tree',cardView=mode==='card',focusSection=active?.section.id??sectionId;
+  const focused=mode==='focus',treeView=mode==='tree',cardView=mode==='card',mindMap=mode==='mind-map',focusSection=active?.section.id??sectionId;
   const previousMode=useRef<typeof mode>(undefined);
   useEffect(()=>{
     // Both entry and exit replace the main link; move focus to the visible course title.
@@ -121,13 +122,14 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
   },[mode,plan]);
   return <section className={'course-reader'+(focused?' course-reader-focus':'')} aria-labelledby="course-reader-title">
     <div className="revision-actions">
-      {focused||treeView||cardView?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>
+      {focused||treeView||cardView||mindMap?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>
         {focused?'Quitter le mode focus':'Revenir à la lecture'}
       </Link>:<Link to="/domains" search={{domainId,courseId}}>Retour à la bibliothèque</Link>}
       {!focused&&plan&&<Link to="/revision" search={{courseId}}>Réviser ce cours</Link>}
-      {!focused&&!treeView&&!cardView&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'focus'}}>Apprendre en mode focus</Link>}
-      {!focused&&!treeView&&!cardView&&plan&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'tree'}}>Consulter l’arbre de connaissance</Link>}
-      {!focused&&!treeView&&!cardView&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'card'}}>Consulter en mode fiche</Link>}
+      {!focused&&!treeView&&!cardView&&!mindMap&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'focus'}}>Apprendre en mode focus</Link>}
+      {!focused&&!treeView&&!cardView&&!mindMap&&plan&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'tree'}}>Consulter l’arbre de connaissance</Link>}
+      {!focused&&!treeView&&!cardView&&!mindMap&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'card'}}>Consulter en mode fiche</Link>}
+      {!focused&&!treeView&&!cardView&&!mindMap&&plan&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'mind-map'}}>Consulter la carte mentale</Link>}
     </div>
     <h1 id="course-reader-title" ref={heading} tabIndex={-1}>{plan?.course.name??'Lire un cours'}</h1>
     {load.state==='loading'&&<p role="status">Chargement du cours…</p>}
@@ -138,7 +140,7 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
       {!focused&&!treeView&&plan.course.goal&&<p><strong>Objectif :</strong> {plan.course.goal}</p>}
       {!focused&&!treeView&&<LearningNotePanel scope={{domainId,courseId}} title={plan.course.name} label="Note personnelle du cours"/>}
       {treeView?<LibraryTree domains={[plan.domain]} courseRoot={{domain:plan.domain,course:plan.course}}/>:
-      !sections.length?<p role="status">Ce cours ne contient encore aucune section à lire.</p>:<div className={focused?'reader-focus-content':'reader-columns'}>
+      !sections.length?<p role="status">{mindMap?'Aucune section de ce cours à représenter sur la carte mentale.':'Ce cours ne contient encore aucune section à lire.'}</p>:<div className={focused?'reader-focus-content':'reader-columns'}>
         {!focused&&<nav className="panel reader-plan" aria-label="Plan du cours">
           <h2>Plan du cours</h2>
           {orderedChildren(plan.nodes,courseId).filter(node=>node.kind==='module').map(module=><section key={module.id}>
@@ -153,7 +155,9 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
           </section>)}
         </nav>}
         <div>
-          {active?<SectionContent key={active.section.id} domainId={domainId} courseId={courseId} item={active} focusOnOpen={!!sectionId} cardView={cardView}/>:
+          {active?(mindMap?<SectionMindMap key={JSON.stringify([domainId,courseId,active.section.id])}
+            domainId={domainId} courseId={courseId} courseName={plan.course.name} moduleName={active.module.name} chapterName={active.chapter.name} section={active.section} focusOnOpen={!!sectionId}/>:
+            <SectionContent key={active.section.id} domainId={domainId} courseId={courseId} item={active} focusOnOpen={!!sectionId} cardView={cardView}/>):
             <div role="alert"><p>Cette section ne se trouve pas dans ce cours.</p><Link to={route} params={{domainId,courseId}} search={{sectionId:undefined,mode}}>Reprendre au début</Link></div>}
           {active&&<nav aria-label="Continuer la lecture" className="revision-actions">
             {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id,mode}}>Section précédente</Link>}

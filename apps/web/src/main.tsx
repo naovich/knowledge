@@ -103,14 +103,15 @@ function Domains(){
   const {domainId,courseId,nodeId}=domainsRoute.useSearch();
   return <DomainsPage focusDomainId={domainId} focusCourseId={courseId} focusNodeId={nodeId}/>;
 }
-const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',component:LinkedNotion});
+const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',
+  validateSearch:(raw:Record<string,unknown>):{from?:'mind-map'}=>({from:raw.from==='mind-map'?'mind-map':undefined}),component:LinkedNotion});
 function LinkedNotion(){
-  const params=linkedNotionRoute.useParams();
-  return <LinkedNotionPage key={JSON.stringify([params.domainId,params.courseId,params.sectionId,params.notionId])} identity={params}/>;
+  const params=linkedNotionRoute.useParams(),{from}=linkedNotionRoute.useSearch();
+  return <LinkedNotionPage key={JSON.stringify([params.domainId,params.courseId,params.sectionId,params.notionId])} identity={params} fromMindMap={from==='mind-map'}/>;
 }
 const courseReaderRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId',
-  validateSearch:(raw:Record<string,unknown>):{sectionId?:string;mode?:'focus'|'tree'|'card'}=>({
-    sectionId:readPortalId(raw.sectionId),mode:raw.mode==='focus'||raw.mode==='tree'||raw.mode==='card'?raw.mode:undefined,
+  validateSearch:(raw:Record<string,unknown>):{sectionId?:string;mode?:'focus'|'tree'|'card'|'mind-map'}=>({
+    sectionId:readPortalId(raw.sectionId),mode:raw.mode==='focus'||raw.mode==='tree'||raw.mode==='card'||raw.mode==='mind-map'?raw.mode:undefined,
   }),component:CourseReader});
 function CourseReader(){
   const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId,mode}=courseReaderRoute.useSearch();
