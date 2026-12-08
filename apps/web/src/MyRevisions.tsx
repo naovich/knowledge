@@ -1,3 +1,4 @@
+import type {RevisionSession} from './revision-api';
 import { RevisionRecallSignal } from './RevisionRecallSignal';
 import {useEffect,useMemo,useState} from 'react';
 
@@ -25,7 +26,7 @@ function SuggestionList({course,suggestions,selected,selectionCourseId,onToggle}
     const anotherCourseSelected=Boolean(selectionCourseId&&selectionCourseId!==course.id);
     return <li key={suggestion.notion.id}>
       <div><h4>{suggestion.notion.title}</h4>
-        <p><time dateTime={suggestion.dueOn}>{civilDate(suggestion.dueOn)}</time> · {suggestion.reason.label}</p>
+        <p><time dateTime={suggestion.dueOn}>{civilDate(suggestion.dueOn)}</time> · {suggestion.reason.label}{suggestion.timing==='upcoming'&&suggestion.priority==='high'&&<> · <strong>À revoir en priorité</strong></>}</p>
         {suggestion.result&&<p className="planning-evidence">Dernière autoévaluation reliée : {suggestion.result.outcome==='remembered'?'rappelée':suggestion.result.outcome==='hesitated'?'avec hésitation':'à revoir'}, le {civilDate(suggestion.result.occurredOn)}.</p>}
       </div>
       <button type="button" className="secondary" aria-pressed={selectedNow} disabled={anotherCourseSelected} onClick={()=>onToggle(course,suggestion)}>
@@ -35,10 +36,12 @@ function SuggestionList({course,suggestions,selected,selectionCourseId,onToggle}
   })}</ul>;
 }
 
-export function MyRevisions({refreshToken=0,onUseSelection}:{
+export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
   refreshToken?:number;
+  completedRecall?:RevisionSession|null;
   onUseSelection:(selection:{courseId:string;notionIds:string[]})=>boolean;
 }) {
+  const [refreshing,setRefreshing]=useState(true);
   const [planning,setPlanning]=useState<RevisionPlanningDashboard|null>(null);
   const [selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
   const [recap,setRecap]=useState(false);
@@ -49,13 +52,17 @@ export function MyRevisions({refreshToken=0,onUseSelection}:{
   const [examRecap,setExamRecap]=useState(false);
 
   useEffect(()=>{
-    const controller=new AbortController();setError('');
+    const controller=new AbortController();setError('');setRefreshing(true);
     void loadRevisionPlanning(controller.signal).then(result=>{if(!controller.signal.aborted)setPlanning(result);}).catch(cause=>{
       if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'Le planning de révision est indisponible.');
-    });
+    }).finally(()=>{if(!controller.signal.aborted)setRefreshing(false);});
     return()=>controller.abort();
   },[reload,refreshToken]);
 
+  const completedCourse=completedRecall?planning?.courses.find(course=>course.id===completedRecall.course.id):undefined;
+  const completedNotions=new Set(completedRecall?.notions.map(notion=>notion.id));
+  const currentDates=completedCourse?[...completedCourse.dueSuggestions,...completedCourse.upcomingSuggestions]
+    .filter(suggestion=>completedNotions.has(suggestion.notion.id)&&suggestion.result):[];
   const selection=useMemo(()=>planning?.courses.flatMap(course=>
     [...course.dueSuggestions,...course.upcomingSuggestions]
       .filter(suggestion=>selected.has(key(course.id,suggestion.notion.id)))
@@ -86,11 +93,20 @@ export function MyRevisions({refreshToken=0,onUseSelection}:{
     if(onUseSelection(payload))setExamRecap(false);
   }
 
-  return <section className="panel my-revisions" aria-labelledby="mes-revisions" aria-busy={!planning&&!error}>
+  return <section className="panel my-revisions" aria-labelledby="mes-revisions" aria-busy={refreshing}>
     <div className="split"><div><p className="section-kicker">Planning de révision</p><h2 id="mes-revisions">Mes révisions</h2></div>
       {planning&&<time className="planning-today" dateTime={planning.referenceDate}>Aujourd’hui : {civilDate(planning.referenceDate)}</time>}
     </div>
-    <button type="button" className="secondary" onClick={()=>setReload(value=>value+1)}>Recalculer le planning</button>
+    {completedRecall&&<section aria-labelledby="updated-review-dates" className="planning-course">
+      <h3 id="updated-review-dates">Prochaines révisions de cette séance</h3>
+      <p>{completedRecall.course.name} · Dates actuelles pour les notions de cette séance, à partir de leurs dernières flashcards autoévaluées. Aucun score de maîtrise.</p>
+      {refreshing?<p role="status">Recalcul des dates…</p>:error?<p>Dates indisponibles. Relance le calcul ci-dessous.</p>:
+        currentDates.length?<ul>{currentDates.map(suggestion=><li key={suggestion.notion.id}>
+          <strong>{suggestion.notion.title}</strong> · <time dateTime={suggestion.dueOn}>{civilDate(suggestion.dueOn)}</time> · {suggestion.reason.label}
+        </li>)}</ul>:<p>Aucune prochaine date fondée sur une autoévaluation n’est disponible pour ces notions.</p>}
+      <p>Pour préparer une autre séance, sélectionne les notions dans le planning ci-dessous. Rien ne démarre automatiquement.</p>
+    </section>}
+    <button type="button" className="secondary" disabled={refreshing} onClick={()=>setReload(value=>value+1)}>Recalculer le planning</button>
     <p>Consulte les notions dues ou à venir. Rien ne démarre tant que tu parcours ou sélectionnes ce planning.</p>
     {selectionCourse&&<p className="notice" role="status">Sélection en cours pour {selectionCourse.name}. Efface-la pour choisir des notions d’un autre cours.</p>}
     {!planning&&!error&&<p className="notice" role="status"><span className="spinner" aria-hidden="true"/>Chargement du planning…</p>}

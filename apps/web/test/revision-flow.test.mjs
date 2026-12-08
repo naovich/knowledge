@@ -276,6 +276,13 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await page.getByRole('button',{name:'Retourner la carte'}).click();
   await page.getByRole('button',{name:'À revoir',exact:true}).click();
   await page.getByText('Session terminée. Elle apparaît maintenant dans l’historique.').waitFor();
+  const nextDates=page.getByRole('region',{name:'Prochaines révisions de cette séance'});
+  await nextDates.getByText(/Aucun score de maîtrise/).waitFor();
+  const nextNotion=nextDates.getByRole('listitem').filter({hasText:second});
+  await nextNotion.getByText(/Rappel rapproché/).waitFor();
+  assert.match(await nextNotion.locator('time').getAttribute('datetime'),/^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(await nextDates.getByRole('listitem').filter({hasText:'Mécanique locale'}).count(),0);
+
   const refreshedSuggestion=opticsPlanning.locator('.planning-suggestions li')
     .filter({has:page.getByRole('heading',{name:second,exact:true})});
   await refreshedSuggestion.getByText(/Dernière autoévaluation reliée : à revoir/).waitFor();
@@ -412,7 +419,10 @@ test('Chrome saves hesitant recall after reveal and offers to revisit the exact 
   assert.match(await link.getAttribute('href'),new RegExp('/notions/'+records.optics.notions[0].id+'$'));
   await flash.getByRole('button',{name:'Avec hésitation'}).click();
   const planning=page.getByRole('region',{name:'Mes révisions'});
-  await planning.getByText(/Rappel dès le lendemain après une réponse avec hésitation/).waitFor({timeout:8000});
+  await planning.getByRole('region',{name:'Prochaines révisions de cette séance'})
+    .getByText(/Rappel dès le lendemain après une réponse avec hésitation/).waitFor({timeout:8000});
+  await planning.locator('.planning-suggestions li').filter({hasText:'Loi de la réflexion'})
+    .getByText('À revoir en priorité',{exact:true}).waitFor();
   const past=page.locator('.revision-session').filter({hasText:'Optique locale'}).first();
   await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
   await past.getByRole('listitem').filter({hasText:/Flashcard · Avec hésitation/}).waitFor();

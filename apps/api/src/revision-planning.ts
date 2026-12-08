@@ -206,14 +206,20 @@ function latestValidatedAttempt(activities: readonly RevisionPlanningActivity[])
 }
 
 function rememberedStreak(activities: readonly RevisionPlanningActivity[]) {
-  let count = 0;
+  let count = 0, lastCountedDay: CivilDate | undefined;
   for (let index = activities.length - 1; index >= 0; index--) {
     const activity = activities[index];
     if (activity?.kind !== 'validated-attempt') continue;
     if (activity.outcome !== 'remembered') break;
+    if (activity.occurredOn === lastCountedDay) continue;
+    lastCountedDay = activity.occurredOn;
     count++;
   }
   return count;
+}
+
+function needsSoonerRecall(result: RevisionResult | undefined) {
+  return result?.outcome === 'missed' || result?.outcome === 'hesitated';
 }
 
 function schedule(notion: RevisionPlanningNotion) {
@@ -256,7 +262,7 @@ function schedule(notion: RevisionPlanningNotion) {
 /**
  * Politique courte : une nouvelle notion est proposée à sa date d'introduction, un besoin de rappel
  * explicite fixe sa date, puis seule une tentative validée espace le rappel (1, 3, 7, 14 puis 30
- * jours après des rappels successifs, 1 jour après un oubli). Terminer ou mettre en pause une
+ * jours après des rappels réussis sur des jours distincts, 1 jour après un oubli). Terminer ou mettre en pause une
  * session, ou retourner une carte, ne constitue ni un résultat ni une preuve de maîtrise. Ouvrir le
  * planning ne démarre donc aucune question : il ne fait que proposer l'action de préparer/ouvrir une
  * révision. Tous les calculs utilisent la date civile et l'horloge fournies par l'appelant.
@@ -294,7 +300,7 @@ export function generateRevisionPlanning(
       kind: 'revision-suggestion',
       notion: { id: notion.id, title: notion.title },
       timing,
-      priority: timing === 'due' ? 'high' : 'normal',
+      priority: timing === 'due' || needsSoonerRecall(planned.result) ? 'high' : 'normal',
       dueOn: planned.dueOn,
       reason: planned.reason,
       ...(planned.result ? { result: planned.result } : {}),
@@ -302,7 +308,8 @@ export function generateRevisionPlanning(
       nextAction: { kind: 'open-review', label: 'Ouvrir la révision' },
     };
   });
-  suggestions.sort((left, right) => left.dueOn.localeCompare(right.dueOn) || left.notion.id.localeCompare(right.notion.id));
+  const urgency = (item: RevisionSuggestion) => item.result?.outcome === 'missed' ? 0 : item.result?.outcome === 'hesitated' ? 1 : 2;
+  suggestions.sort((left, right) => left.dueOn.localeCompare(right.dueOn) || urgency(left) - urgency(right) || left.notion.id.localeCompare(right.notion.id));
 
   let userInitiatedReview: UserInitiatedReview | undefined;
   if (input.userInitiatedReview) {

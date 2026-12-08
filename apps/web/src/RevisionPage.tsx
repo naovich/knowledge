@@ -28,6 +28,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const [quizReview,setQuizReview]=useState<SubmissionResult|null>(null);
   const [openReview,setOpenReview]=useState<SubmissionResult|null>(null),[openDraft,setOpenDraft]=useState('');
   const [orderAnnouncement,setOrderAnnouncement]=useState('');
+  const [completedRecall,setCompletedRecall]=useState<RevisionSession|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
   const routeCourse=useRef(initialCourseId),focusTarget=useRef<FocusTarget|null>(null),drafts=useRef(new Map<string,RevisionDraft>());
@@ -36,7 +37,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
 
   function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
-    request.current?.abort();request.current=null;drafts.current.clear();setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
+    request.current?.abort();request.current=null;drafts.current.clear();setCompletedRecall(null);setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
   useEffect(()=>{
     const changed=routeCourse.current!==initialCourseId;
@@ -103,6 +104,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setBusy(false);}}
   }
   function showTurn(next:ExerciseTurn){
+    setCompletedRecall(null);
     focusTarget.current=next.exercise.kind==='quiz_single_choice'?null:'prompt';setTurn(next);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');
     setOrderAnnouncement('');
     setOrderedStepIds(next.exercise.kind==='ordered_steps'?next.exercise.steps.map(step=>step.id):[]);
@@ -110,6 +112,10 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   }
   function leaveTurn(nextNotice:string){
     focusTarget.current='landing';setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice(nextNotice);refresh();
+  }
+  function completeSession(session:RevisionSession,messageText='Session terminée. Elle apparaît maintenant dans l’historique.'){
+    setCompletedRecall(session.attempts.some(attempt=>'selfAssessment' in attempt)?session:null);
+    leaveTurn(messageText);
   }
   async function recoverAfterFailure(sessionId:string,cause:unknown,signal:AbortSignal){
     try{
@@ -145,7 +151,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     void run(async signal=>{
       try{
         const result=await submitRevision(turn.session,turn.exercise.id,submissionId.current,value,signal);
-        if(result.session.status==='completed')leaveTurn('Session terminée. Elle apparaît maintenant dans l’historique.');
+        if(result.session.status==='completed')completeSession(result.session);
         else if(result.nextExercise)showTurn({session:result.session,exercise:result.nextExercise});
       }catch(cause){await recoverAfterFailure(turn.session.id,cause,signal);}
     });
@@ -172,7 +178,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   }
   function continueAfterOrder(){
     if(!orderedReview)return;
-    if(orderedReview.session.status==='completed')leaveTurn('Session terminée. Elle apparaît maintenant dans l’historique.');
+    if(orderedReview.session.status==='completed')completeSession(orderedReview.session);
     else if(orderedReview.nextExercise)showTurn({session:orderedReview.session,exercise:orderedReview.nextExercise});
   }
   function submitQuiz(selectedChoiceId:string){
@@ -182,14 +188,14 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       try{
         const result=await submitQuizRevision(turn.session,turn.exercise.id,submissionId.current,selectedChoiceId,signal);
         if(result.quizFeedback)setQuizReview(result);
-        else if(result.session.status==='completed')leaveTurn('Session terminée. Elle apparaît maintenant dans l’historique.');
+        else if(result.session.status==='completed')completeSession(result.session);
         else if(result.nextExercise)showTurn({session:result.session,exercise:result.nextExercise});
       }catch(cause){await recoverAfterFailure(turn.session.id,cause,signal);}
     });
   }
   function continueAfterQuiz(){
     if(!quizReview)return;
-    if(quizReview.session.status==='completed')leaveTurn('Session terminée. Elle apparaît maintenant dans l’historique.');
+    if(quizReview.session.status==='completed')completeSession(quizReview.session);
     else if(quizReview.nextExercise)showTurn({session:quizReview.session,exercise:quizReview.nextExercise});
   }
   function submitOpen(){
@@ -205,7 +211,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   }
   function finishOpen(){
     if(!openReview)return;
-    if(openReview.session.status==='completed')leaveTurn('Session terminée. La réponse est enregistrée, sans score.');
+    if(openReview.session.status==='completed')completeSession(openReview.session,'Session terminée. La réponse est enregistrée, sans score.');
     else if(openReview.nextExercise)showTurn({session:openReview.session,exercise:openReview.nextExercise});
   }
   function pause(){
@@ -294,8 +300,8 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
 
   return <section className="revision-page" aria-busy={loading||busy}>
     <header className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Mémoire durable</p><h1 ref={landingHeading} tabIndex={-1}>Révision</h1><p>Choisis des notions existantes, puis démarre quand tu es prêt.</p></div></header>
-    <MyRevisions refreshToken={reload} onUseSelection={usePlanningSelection}/>
     {notice&&<p className="notice" role="status">{notice}</p>}
+    <MyRevisions refreshToken={reload} onUseSelection={usePlanningSelection} completedRecall={completedRecall}/>
     {unavailable&&<p className="notice notice-error" role="alert">Le cours demandé n’est pas disponible pour la révision. Il ne contient peut-être plus de notion utilisable. Choisis un autre cours ci-dessous.</p>}
     {error&&<p className="notice notice-error" role="alert">{error} <button type="button" className="secondary" onClick={refresh}>Recharger</button></p>}
     {loading&&<p className="notice" role="status"><span className="spinner" aria-hidden="true"/>Chargement des révisions…</p>}

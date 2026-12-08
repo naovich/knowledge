@@ -179,3 +179,19 @@ test('signals only a changed latest self-assessment after successful recall, wit
   assert.equal(item.recallSignal?.latestOccurredOn,'2026-01-31');
   assert.equal('mastery' in item,false);
 });
+
+test('same-day repeats do not extend recall spacing or override a short-interval weak result elsewhere',()=>{
+  const recalled={kind:'validated-attempt',occurredOn:'2026-01-31',outcome:'remembered'} as const;
+  const outcomes=generateRevisionPlanning({notions:[
+    notion('a-confident',[recalled,recalled,recalled],{introducedOn:'2026-01-01'}),
+    notion('b-hesitant',[{...recalled,outcome:'hesitated'}],{introducedOn:'2026-01-01'}),
+    notion('c-missed',[{...recalled,outcome:'missed'}],{introducedOn:'2026-01-01'}),
+  ]},clock).upcomingSuggestions;
+  assert.deepEqual(outcomes.map(({notion,dueOn,priority})=>[notion.id,dueOn,priority]),[
+    ['c-missed','2026-02-01','high'],['b-hesitant','2026-02-01','high'],['a-confident','2026-02-01','normal'],
+  ]);
+  const next=generateRevisionPlanning({notions:[notion('another-day',[
+    {...recalled,occurredOn:'2026-01-28'},{...recalled,occurredOn:'2026-01-28'},recalled,recalled,
+  ],{introducedOn:'2026-01-01'})]},clock).upcomingSuggestions[0]!;
+  assert.equal(next.dueOn,'2026-02-03');
+});

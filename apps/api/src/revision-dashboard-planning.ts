@@ -114,7 +114,7 @@ export function makeRevisionDashboardPlanningService(
         includedNotionCount,
         excludedWithoutValidCreatedAt,
         linkedValidatedAttemptCount,
-        policy: 'Dates civiles du fuseau utilisateur ; première révision à la création, puis espacement uniquement après une flashcard autoévaluée reliée sans ambiguïté.',
+        policy: 'Dates civiles du fuseau utilisateur ; première révision à la création, puis espacement après une flashcard autoévaluée reliée sans ambiguïté. Répéter une notion le même jour ne rend pas l’intervalle plus long.',
         notCovered: [
           'Aucun score ni niveau de maîtrise n’est calculé.',
           'Ouvrir le planning, sélectionner des notions ou afficher le récapitulatif ne crée pas de session et ne démarre aucune question.',
