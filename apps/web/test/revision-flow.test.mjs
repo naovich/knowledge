@@ -624,3 +624,35 @@ test('Chrome links to exact library notions and separates due dates from self-re
   const wrongScope=await app.inject({method:'GET',url:'/api/revision/attention?timeZone=Europe%2FParis&courseId='+mechanics.course.id,headers:localHeaders});
   assert.equal(wrongScope.statusCode,400);
 });
+
+test('Chrome saves the chosen starting level and only uses it in a course after opt-in',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/domains?domainId='+records.domain.id);
+  const preference=page.getByRole('region',{name:'Mes préférences'});
+  await page.getByText('Préférences d’apprentissage',{exact:true}).click();
+  const level=preference.getByLabel('Niveau de départ',{exact:true});
+  await level.waitFor();
+  assert.equal(await level.inputValue(),'');
+  await level.selectOption('intermediate');
+  await preference.getByText('Niveau de départ enregistré.',{exact:true}).waitFor();
+  await page.reload();
+  await page.getByText('Préférences d’apprentissage',{exact:true}).click();
+  await level.waitFor();
+  assert.equal(await level.inputValue(),'intermediate');
+  await page.getByRole('button',{name:'Nouveau cours',exact:true}).click();
+  const form=page.getByRole('form',{name:'Créer un cours'});
+  const target=form.getByLabel(/^Niveau cible/);
+  const suggestion=form.getByRole('button',{name:'Utiliser mon niveau de départ : Intermédiaire',exact:true});
+  await suggestion.waitFor();
+  assert.equal(await target.inputValue(),'');
+  await suggestion.click();
+  assert.equal(await target.inputValue(),'intermediate');
+  await target.selectOption('advanced');
+  assert.equal(await target.inputValue(),'advanced');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  const response=await app.inject({method:'GET',url:'/api/domains/'+records.domain.id+'/courses',headers:localHeaders});
+  assert.equal(response.statusCode,200);
+  assert(response.json().courses.every(course=>course.level==='beginner'),'changing preference never changes any existing course');
+});

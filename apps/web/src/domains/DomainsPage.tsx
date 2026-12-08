@@ -1,4 +1,5 @@
 import {ContentTags,TagLibrary} from './TagPanels';
+import {LearningPreferences} from './LearningPreferences';
 import {LibraryReviewAttention} from './LibraryReviewAttention';
 import {LibraryTree} from './LibraryTree';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
@@ -273,6 +274,7 @@ export function DomainsPage({focusDomainId,focusCourseId,focusNodeId}:{focusDoma
     {loading&&<p role="status">Chargement des domaines…</p>}
     {error&&<div className="domains-card"><p role="alert" className="domains-error">{error}</p>
       <button type="button" onClick={()=>{setLoading(true);setError('');retry(key=>key+1);}}>Recharger les domaines</button></div>}
+    {!loading&&!error&&<LearningPreferences/>}
     {!loading&&!error&&<LibraryReviewAttention key={(focusDomainId??'')+':'+(focusCourseId??'')}
       domainId={focusDomainId} courseId={focusCourseId}/>}
     {!loading&&!error&&<LibraryTree domains={domains}/>}

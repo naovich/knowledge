@@ -7,6 +7,7 @@ import {TargetSourceAttachments} from '../SourceAttachments';
 import { CourseStructurePanel } from './CourseStructurePanel';
 import { CoursePlanPanel } from './CoursePlanPanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
+import {readLearningPreferences,type StartingLevel} from './learning-preferences-model';
 import { courseErrors,createCourse,listCourses,targetLevels,type Course,type CourseFields } from './course-model';
 
 const empty:CourseFields={name:'',level:'',description:'',goal:''};
@@ -20,6 +21,7 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
   const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<ReadonlySet<string>>(()=>new Set());
   const [courses,setCourses]=useState<Course[]>([]),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState('');
   const [reload,setReload]=useState(0),[forming,setForming]=useState(false),[busy,setBusy]=useState(false);
+  const [startingLevel,setStartingLevel]=useState<StartingLevel|null>(null);
   const [draft,setDraft]=useState<CourseFields>(empty),[attempted,setAttempted]=useState(false);
   const [error,setError]=useState(''),[duplicate,setDuplicate]=useState(false),[notice,setNotice]=useState('');
   const request=useRef<AbortController|null>(null);
@@ -31,6 +33,15 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
     return ()=>abort.abort();
   },[domainId,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
+  useEffect(()=>{
+    if(!forming)return;
+    const c=new AbortController();
+    setStartingLevel(null);
+    void readLearningPreferences(c.signal).then(pref=>{if(!c.signal.aborted)setStartingLevel(pref.startingLevel);})
+      .catch(()=>{/* The course form remains usable without the optional preference. */});
+    return ()=>c.abort();
+  },[forming]);
+
   const updateCourse=useCallback((value:EditableElement)=>{if('level' in value)setCourses(items=>items.map(course=>course.id===value.id&&course.revision<=value.revision?value:course));},[]);
   const validation=courseErrors(draft),nameError=duplicate?'Un cours porte déjà ce nom dans ce domaine.':attempted?validation.name:'';
   const levelError=attempted?validation.level:'';
@@ -129,6 +140,11 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
           {Object.entries(targetLevels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
         <p id={id+'level-hint'}>La profondeur que tu vises dans le cours, pas ton niveau actuel.</p>
+        {startingLevel&&draft.level!==startingLevel&&<div className="domains-actions">
+          <button type="button" disabled={busy} onClick={()=>change('level',startingLevel)}>
+            Utiliser mon niveau de départ : {targetLevels[startingLevel]}
+          </button>
+        </div>}
         {levelError&&<p id={id+'level-error'} className="domains-error" role="alert">{levelError}</p>}
         <label htmlFor={id+'description'}>Description du cours <span>(facultative)</span></label>
         <textarea id={id+'description'} value={draft.description} maxLength={maxDomainText} rows={3} disabled={busy}

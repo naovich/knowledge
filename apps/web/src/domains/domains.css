@@ -82,3 +82,4 @@
 .domains-page .notion-links label { overflow-wrap: anywhere; }
 .domains-page .notion-prerequisites > summary { cursor: pointer; font-weight: 700; }
 .domains-page .notion-prerequisite { min-width: 0; overflow-wrap: anywhere; }
+.domains-page .learning-preferences > summary { cursor: pointer; font-weight: 700; }

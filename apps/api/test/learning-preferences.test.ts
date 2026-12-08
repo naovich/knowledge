@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {mkdtemp,readdir,rm,stat} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {makeLearningPreferences} from '../src/learning-preferences.ts';
+
+test('local preference starts unset, supports all levels, and guards concurrent edits',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'knowledge-preference-test-'));
+  try{
+    const prefs=await makeLearningPreferences(root);
+    assert.deepEqual(await prefs.get(),{startingLevel:null,updatedAt:null,revision:0});
+    assert.deepEqual(await readdir(join(root,'learning-preferences')),[]);
+    await assert.rejects(prefs.patch({startingLevel:'not-a-level',expectedRevision:0}),{code:'INVALID_PREFERENCES'});
+    const saved=await prefs.patch({startingLevel:'expert',expectedRevision:0});
+    assert.equal(saved.startingLevel,'expert');
+    assert.equal(saved.revision,1);
+    assert.equal((await stat(join(root,'learning-preferences','preferences.json'))).mode&0o777,0o600);
+    const reopened=await makeLearningPreferences(root);
+    assert.deepEqual(await reopened.get(),saved);
+    const competing=await Promise.allSettled([prefs.patch({startingLevel:'advanced',expectedRevision:1}),
+      reopened.patch({startingLevel:'intermediate',expectedRevision:1})]);
+    assert.deepEqual(competing.map(item=>item.status).toSorted(),['fulfilled','rejected']);
+    const latest=await reopened.get();
+    assert.equal(latest.revision,2);
+    assert.equal((await prefs.patch({startingLevel:null,expectedRevision:2})).startingLevel,null);
+    assert.equal((await prefs.get()).revision,3);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
