@@ -1,4 +1,4 @@
-import {useEffect,useId,useState,type ReactNode} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Link} from '@tanstack/react-router';
 import {listCourses} from './course-model';
 import {type Domain} from './domain-model';
@@ -6,7 +6,13 @@ import {listNotions} from './notion-model';
 import {listStructure,orderedChildren,type StructureNode} from './structure-model';
 import './library-tree.css';
 
-const kinds={module:'Module',chapter:'Chapitre',section:'Section'};
+const kinds={domain:'Domaine',course:'Cours',module:'Module',chapter:'Chapitre',section:'Section'};
+type Step={kind:keyof typeof kinds;id:string;name:string};
+type Center=(path:Step[])=>void;
+function CenterButton({path,center}:{path:Step[];center:Center}){
+  const step=path.at(-1)!;
+  return <button type="button" className="text-button" onClick={()=>center(path)}>Centrer sur {kinds[step.kind].toLowerCase()} : {step.name}</button>;
+}
 
 function Branch({label,link,children}:{label:string;link?:ReactNode;children:()=>ReactNode}){
   const [open,setOpen]=useState(false);
@@ -32,20 +38,26 @@ function Items<T>({id,load,empty,render}:{id:string;load:(signal:AbortSignal)=>P
     :!state.items.length?<p>{empty}</p>:<ul>{render(state.items)}</ul>;
 }
 
-function StructureBranch({node,domainId,courseId,nodes}:{node:StructureNode;domainId:string;courseId:string;nodes:StructureNode[]}){
-  const {id,kind,name}=node;
+function NotionLeaves({domainId,courseId,sectionId}:{domainId:string;courseId:string;sectionId:string}){
+  const scope={domainId,courseId,sectionId};
+  return <Items id={sectionId} load={signal=>listNotions(scope,signal)} empty="Aucune notion dans cette section." render={notions=>notions.map(n=><li key={n.id}>
+    <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId" params={{...scope,notionId:n.id}}>Notion : {n.name}</Link>
+  </li>)}/>;
+}
+function StructureBranch({node,domainId,courseId,nodes,path,center}:{node:StructureNode;domainId:string;courseId:string;nodes:StructureNode[];path:Step[];center:Center}){
+  const {id,kind,name}=node,branch=[...path,{id,kind,name}];
   const children=orderedChildren(nodes,id);
-  const scope={domainId,courseId,sectionId:id};
-  return <Branch label={kinds[kind]+' : '+name} link={<Link to="/domains" search={{domainId,courseId,nodeId:id}}>Ouvrir {name}</Link>}>
+  return <Branch label={kinds[kind]+' : '+name} link={<>
+    <Link to="/domains" search={{domainId,courseId,nodeId:id}}>Ouvrir {name}</Link>{' '}
+    <CenterButton path={branch} center={center}/>
+  </>}>
     {()=>kind==='section'
-      ?<Items id={id} load={signal=>listNotions(scope,signal)} empty="Aucune notion dans cette section." render={notions=>notions.map(n=><li key={n.id}>
-        <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId" params={{...scope,notionId:n.id}}>Notion : {n.name}</Link>
-      </li>)}/>
-      :children.length?<ul>{children.map(child=><StructureBranch key={child.id} node={child} domainId={domainId} courseId={courseId} nodes={nodes}/>)}</ul>
+      ?<NotionLeaves domainId={domainId} courseId={courseId} sectionId={id}/>
+      :children.length?<ul>{children.map(child=><StructureBranch key={child.id} node={child} domainId={domainId} courseId={courseId} nodes={nodes} path={branch} center={center}/>)}</ul>
       :<p>Aucun élément dans cette branche.</p>}
   </Branch>;
 }
-function CourseTree({domainId,courseId}:{domainId:string;courseId:string}){
+function CourseTree({domainId,courseId,path,center}:{domainId:string;courseId:string;path:Step[];center:Center}){
   const [state,setState]=useState<{nodes?:StructureNode[];error?:string}>({}),[retry,setRetry]=useState(0);
   useEffect(()=>{
     const c=new AbortController();setState({});
@@ -55,28 +67,56 @@ function CourseTree({domainId,courseId}:{domainId:string;courseId:string}){
   },[domainId,courseId,retry]);
   if(state.error)return <div role="alert"><p>{state.error}</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Réessayer</button></div>;
   if(!state.nodes)return <p role="status">Chargement du plan…</p>;
-  const roots=orderedChildren(state.nodes,courseId),nodes=state.nodes;
-  return roots.length?<ul>{roots.map(node=><StructureBranch key={node.id} node={node} nodes={nodes} domainId={domainId} courseId={courseId}/>)}</ul>
-    :<p>Aucun module dans ce cours.</p>;
+  const nodes=state.nodes, root=path.at(-1)!;
+  if(root.kind!=='course'&&!nodes.some(node=>node.id===root.id&&node.kind===root.kind))
+    return <p role="status">Cette branche n’existe plus dans ce cours.</p>;
+  if(root.kind==='section')return <NotionLeaves domainId={domainId} courseId={courseId} sectionId={root.id}/>;
+  const children=orderedChildren(nodes,root.id);
+  return children.length?<ul>{children.map(node=><StructureBranch key={node.id} node={node} nodes={nodes} domainId={domainId} courseId={courseId}
+    path={path} center={center}/>)}</ul>:<p>{root.kind==='course'?'Aucun module dans ce cours.':'Aucun élément dans cette branche.'}</p>;
 }
-
+function DomainTree({domain,path,center}:{domain:Domain;path:Step[];center:Center}){
+  return <Items id={domain.id} load={signal=>listCourses(domain.id,signal)} empty="Aucun cours dans ce domaine." render={courses=>courses.map(course=>{
+    const branch:Step[]=[...path,{kind:'course',id:course.id,name:course.name}];
+    return <Branch key={course.id} label={'Cours : '+course.name} link={<>
+      <Link to="/domains" search={{domainId:domain.id,courseId:course.id}}>Ouvrir {course.name}</Link>{' '}
+      <CenterButton path={branch} center={center}/>
+    </>}>
+      {()=> <CourseTree domainId={domain.id} courseId={course.id} path={branch} center={center}/>}
+    </Branch>;
+  })}/>;
+}
 export function LibraryTree({domains}:{domains:Domain[]}){
-  const [open,setOpen]=useState(false);
-  const title=useId();
+  const [open,setOpen]=useState(false),[path,setPath]=useState<Step[]>([]);
+  const title=useId(),heading=useRef<HTMLHeadingElement>(null),focus=useRef(false);
+  const scope=path.at(-1),selectedDomain=domains.find(domain=>domain.id===path[0]?.id),selectedCourse=path[1];
+  function center(value:Step[]){focus.current=true;setPath(value);}
+  useEffect(()=>{if(focus.current){focus.current=false;heading.current?.focus();}},[path]);
   return <details className="domains-card library-tree" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Arbre de la bibliothèque</summary>
     {open&&<section aria-labelledby={title}>
-      <h2 id={title}>Structure de la bibliothèque</h2>
+      <h2 id={title} tabIndex={-1} ref={heading}>{scope?'Arbre centré : '+scope.name:'Structure de la bibliothèque'}</h2>
+      {scope?<><nav aria-label="Chemin dans la bibliothèque" className="library-tree-crumbs">
+        <button type="button" onClick={()=>center([])}>Bibliothèque</button>
+        {path.map((step,i)=>i===path.length-1?<span key={step.id} aria-current="location">{kinds[step.kind]} : {step.name}</span>:
+          <button type="button" key={step.id} onClick={()=>center(path.slice(0,i+1))}>{kinds[step.kind]} : {step.name}</button>)}
+      </nav>
+      <button type="button" className="secondary" onClick={()=>center(path.slice(0,-1))}>Revenir au niveau parent</button>
+      {!selectedDomain?<p role="status">Ce domaine n’existe plus.</p>:
+        scope.kind==='domain'?<DomainTree key={scope.id} domain={selectedDomain} path={path} center={center}/>:
+        selectedCourse?<CourseTree key={scope.id} domainId={selectedDomain.id} courseId={selectedCourse.id} path={path} center={center}/>:null}
+      </>:<>
       <p>Déplie un domaine ou un cours pour parcourir ses notions. La navigation ne dépend pas d’un score de maîtrise.</p>
       {!domains.length?<p>Aucun domaine dans la bibliothèque.</p>:<ul>
-        {domains.map(domain=><Branch key={domain.id} label={'Domaine : '+domain.name}
-          link={<Link to="/domains" search={{domainId:domain.id}}>Ouvrir {domain.name}</Link>}>
-          {()=> <Items id={domain.id} load={signal=>listCourses(domain.id,signal)} empty="Aucun cours dans ce domaine." render={courses=>courses.map(course=>
-            <Branch key={course.id} label={'Cours : '+course.name} link={<Link to="/domains" search={{domainId:domain.id,courseId:course.id}}>Ouvrir {course.name}</Link>}>
-              {()=> <CourseTree domainId={domain.id} courseId={course.id}/>}
-            </Branch>)}/>}
-        </Branch>)}
+        {domains.map(domain=>{
+          const branch:Step[]=[{kind:'domain',id:domain.id,name:domain.name}];
+          return <Branch key={domain.id} label={'Domaine : '+domain.name}
+            link={<><Link to="/domains" search={{domainId:domain.id}}>Ouvrir {domain.name}</Link>{' '}<CenterButton path={branch} center={center}/></>}>
+            {()=> <DomainTree domain={domain} path={branch} center={center}/>}
+          </Branch>;
+        })}
       </ul>}
+      </>}
     </section>}
   </details>;
 }

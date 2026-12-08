@@ -229,6 +229,32 @@ async function browserChecks(){
     await notionLink.click();
     await expect(page.getByRole('heading',{name:'Notion de bibliothèque',exact:true})).toBeVisible();
     console.log('Chrome E1-US18 : arbre de la bibliothèque, ordre persistant des modules et navigation jusqu’à la notion.');
+    await page.goto(web+'/domains');
+    await page.getByText('Arbre de la bibliothèque',{exact:true}).click();
+    const scopedTree=page.locator('.library-tree');
+    await scopedTree.getByText('Domaine : '+treeDomain.name,{exact:true}).click();
+    const center=async(kind,name)=>{
+      await scopedTree.getByRole('button',{name:'Centrer sur '+kind+' : '+name,exact:true}).click();
+      await expect(scopedTree.getByRole('heading',{name:'Arbre centré : '+name,exact:true})).toBeFocused();
+    };
+    await center('domaine',treeDomain.name);
+    await scopedTree.getByText('Cours : '+treeCourse.name,{exact:true}).click();
+    await center('cours',treeCourse.name);
+    await scopedTree.getByText('Module : Beta',{exact:true}).click();
+    await center('module','Beta');
+    await expect(scopedTree.getByText('Module : Alpha',{exact:true})).toHaveCount(0);
+    await scopedTree.getByText('Chapitre : Chapitre accessible',{exact:true}).click();
+    await center('chapitre','Chapitre accessible');
+    await scopedTree.getByText('Section : Section accessible',{exact:true}).click();
+    await center('section','Section accessible');
+    await expect(scopedTree.getByRole('link',{name:'Notion : Notion de bibliothèque'})).toBeVisible();
+    await scopedTree.getByRole('button',{name:'Revenir au niveau parent',exact:true}).click();
+    await expect(scopedTree.getByRole('heading',{name:'Arbre centré : Chapitre accessible',exact:true})).toBeFocused();
+    await scopedTree.getByRole('button',{name:'Bibliothèque',exact:true}).click();
+    await expect(scopedTree.getByRole('heading',{name:'Structure de la bibliothèque',exact:true})).toBeFocused();
+    await expect(scopedTree.getByText('Domaine : '+domain.name,{exact:true})).toBeVisible();
+    console.log('Chrome E1-US19 : centrage des cinq niveaux, retour au parent et à la bibliothèque sans modifier la hiérarchie.');
+
 
   }finally{await session.close();await browser.close();}
 }
