@@ -17,6 +17,7 @@ import Fastify, {
 
 import { DeterministicMockLearningPlanGenerator, topicOnlyMockPlan } from './mock-generator.ts';
 import {openQuestionMock,readOpenQuestionInput} from './revision-open-question.ts';
+import { registerVisualFeedback, type VisualFeedbackEvaluator } from './revision-visual-feedback.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
 import {
   generateRevisionQuizQuestionV1,
@@ -61,6 +62,8 @@ export type S3ServiceOptions = Readonly<{
   revisionQuizGenerator?: S3RevisionQuizGenerator;
   /** Hard upper bound for one revision-quiz generation attempt. */
   revisionQuizTimeoutMs?: number;
+  /** A test seam only. Normal S3 startup never supplies an evaluator. */
+  visualFeedbackEvaluator?: VisualFeedbackEvaluator;
 }>;
 
 type ErrorBody = {
@@ -354,6 +357,7 @@ export function buildS3Service(
   });
 
   app.get('/health', { exposeHeadRoute: false }, async () => ({ status: 'ok' }));
+  if (options.visualFeedbackEvaluator) registerVisualFeedback(app, options.visualFeedbackEvaluator, hasBrowserFetchMetadata);
 
   app.post('/revision/open-question', {bodyLimit: 100 * 1024}, async (request, reply) => {
     if(request.headers[s3ModeHeader]!=='mock')
