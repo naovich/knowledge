@@ -7,6 +7,7 @@ import openapiGlue from 'fastify-openapi-glue';
 
 import { ApiError, docxMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
+import {makeBookStudy} from './book-study.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
 import {makeLearningPreferences} from './learning-preferences.ts';
 import { learningNoteScope, makeLearningNoteStore } from './learning-notes.ts';
@@ -212,6 +213,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   });
   const learningNotes = await makeLearningNoteStore(config.dataDir);
   const learningPreferences = await makeLearningPreferences(config.dataDir);
+  const bookStudy=await makeBookStudy(config.dataDir,store);
   const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
@@ -297,6 +299,19 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
         catch{throw new ApiError(400,'INVALID_PREFERENCES','Le JSON des préférences est invalide.');}
         sendJson(res,200,{preferences:await learningPreferences.patch(input)});
+        return;
+      }
+      const bookMatch=/^\/api\/sources\/([a-f0-9-]{36})\/book-study$/u.exec(req.url??'');
+      if(bookMatch&&(req.method==='GET'||req.method==='PATCH')){
+        const id=bookMatch[1]!;
+        if(req.method==='GET'){sendJson(res,200,{book:await bookStudy.read(id)});return;}
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie les données de lecture au format JSON.');
+        const bytes=await bodyBuffer(req,4096,()=>new ApiError(413,'BOOK_STUDY_COMMAND_TOO_LARGE','La commande de lecture est trop longue.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_BOOK_STUDY','Le JSON de lecture est invalide.');}
+        sendJson(res,200,{book:await bookStudy.update(id,input)});
         return;
       }
       if (await revision.handle(req, res)) return;

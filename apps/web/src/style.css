@@ -156,3 +156,5 @@ button.reference{background:none;border:0;padding:0;cursor:pointer}
 .outline-entry>span{display:grid;min-width:0}
 .outline-entry small{color:var(--muted)}
 .outline-entry .reference{flex-shrink:0}
+.book-study > summary { cursor:pointer; font-weight:700; }
+.book-study-row { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .8rem; overflow-wrap:anywhere; }

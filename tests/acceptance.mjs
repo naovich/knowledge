@@ -139,6 +139,20 @@ async function nativeChecks(browser){
     await page.getByRole('button',{name:'Revoir la structure'}).click();
     await expect(page.getByRole('heading',{name:'Structure détectée'})).toBeFocused({timeout});
     assert.equal(additionalPreparation,0,'A stored outline is reopened without sending the original to S1 again');
+    await page.setViewportSize({width:390,height:844});
+    await page.getByText('Étudier comme un livre',{exact:true}).click();
+    const study=page.getByRole('region',{name:'Parcours du livre'});
+    const chapter=study.getByRole('checkbox').first();
+    await expect(chapter).toBeVisible({timeout});
+    await expect(study.getByRole('status').filter({hasText:/^0\/\d+ repères étudiés/})).toBeVisible({timeout});
+    const pageLink=study.getByRole('link',{name:/^Page \d+$/}).first();
+    await expect(pageLink).toHaveAttribute('href',new RegExp('/api/sources/'+first.id+'/original#page=\\d+$'));
+    await chapter.click();
+    await expect(chapter).toBeChecked({timeout});
+    await expect(study.getByText('Progression du livre enregistrée.',{exact:true})).toBeVisible({timeout});
+    await expect(study.getByRole('status').filter({hasText:/^1\/\d+ repères étudiés/})).toBeVisible({timeout});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    assert.equal(additionalPreparation,0,'Book progress does not rerun S1');
     const detailUrl=new URL(page.url());
     assert.equal(detailUrl.pathname,'/sources/'+encodeURIComponent(first.id));
     const returned=await sourceById(first.id);
@@ -146,9 +160,15 @@ async function nativeChecks(browser){
     const listing=await listSources();
     assert(listing.some(s=>s.id===first.id&&s.context===contextName),'Uploaded source missing from persisted list');
     const reloaded=await secondSession.newPage();
+    await reloaded.setViewportSize({width:390,height:844});
     await reloaded.goto(detailUrl.href);
     await expect(reloaded.getByRole('heading',{name:first.filename,exact:true})).toBeVisible({timeout});
     await assertReady(reloaded,await sourceById(first.id));
+    await reloaded.getByText('Étudier comme un livre',{exact:true}).click();
+    await expect(reloaded.getByRole('region',{name:'Parcours du livre'}).getByRole('checkbox').first()).toBeChecked({timeout});
+    assert.equal(await reloaded.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Chrome E11-US02 à 390 px : parcours livre fondé sur les repères S1, lien original et progression après rechargement sans renvoyer le document.');
+
     await importFromBrowser(page,'autre-contexte-'+runId+'.pdf','Autre cours '+runId);
     await reloaded.goto(web+'/sources?context='+encodeURIComponent(contextName));
     await expect(reloaded.getByText(first.filename,{exact:true})).toBeVisible({timeout});
@@ -185,6 +205,17 @@ async function edgeChecks(browser){
     assert.equal(ready.id,failed.id,'Retry must not create another source');
     await assertReady(page,ready);
     assert.equal((await sourceById(failed.id)).status,'ready');
+    await page.setViewportSize({width:390,height:844});
+    await page.getByText('Étudier comme un livre',{exact:true}).click();
+    const study=page.getByRole('region',{name:'Parcours du livre'});
+    await expect(study.getByRole('status').filter({hasText:/^0\/\d+ repères étudiés/})).toBeVisible({timeout});
+    await study.getByRole('checkbox').first().click();
+    await expect(study.getByRole('checkbox').first()).toBeChecked({timeout});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    await page.reload();
+    await page.getByText('Étudier comme un livre',{exact:true}).click();
+    await expect(study.getByRole('checkbox').first()).toBeChecked({timeout});
+    console.log('Chrome E11-US02 à 390 px : progression persistée avec un résultat S1 simulé.');
     console.log('Edge cases: originals survive empty, partial and transient S1 success/failure; partial content shown and same source can be retried.');
   }finally{await session.close();}
 }
