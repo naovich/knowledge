@@ -115,7 +115,16 @@ async function wordChecks(browser){
     await page.reload();
     await expect(page.getByRole('heading',{name:'Blocs et références'})).toBeVisible({timeout});
     assert.deepEqual((await sourceById(source.id)).prepared,source.prepared);
-    console.log('Native: Word uploaded via Chrome, original unchanged including after reload, stable S1 blocks.');
+    await page.setViewportSize({width:390,height:844});
+    await page.getByText('Étudier comme un livre',{exact:true}).click();
+    const study=page.getByRole('region',{name:'Parcours du livre'});
+    const blockRow=study.getByRole('listitem').filter({has:page.getByRole('button',{name:'Consulter le bloc',exact:true})}).first();
+    await blockRow.getByRole('button',{name:/Garder comme point de reprise/}).click();
+    const resume=study.getByRole('region',{name:'Point de reprise'});
+    await resume.getByRole('button',{name:'Reprendre à ce bloc',exact:true}).click();
+    assert.match(await page.evaluate(()=>document.activeElement?.id??''),/^source-block-/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Native: Word uploaded via Chrome, original unchanged including after reload, stable S1 blocks and exact bookmark.');
   }finally{await session.close();}
 }
 
@@ -145,8 +154,13 @@ async function nativeChecks(browser){
     const chapter=study.getByRole('checkbox').first();
     await expect(chapter).toBeVisible({timeout});
     await expect(study.getByRole('status').filter({hasText:/^0\/\d+ repères étudiés/})).toBeVisible({timeout});
+    const resume=study.getByRole('region',{name:'Point de reprise'});
+    await expect(resume.getByText(/^Aucun point de reprise/)).toBeVisible({timeout});
     const pageLink=study.getByRole('link',{name:/^Page \d+$/}).first();
     await expect(pageLink).toHaveAttribute('href',new RegExp('/api/sources/'+first.id+'/original#page=\\d+$'));
+    await study.getByRole('button',{name:/Garder comme point de reprise/}).first().click();
+    await expect(resume.getByRole('link',{name:/Reprendre à la page/})).toHaveAttribute('href',await pageLink.getAttribute('href'));
+    await expect(study.getByRole('status').filter({hasText:/^0\/\d+ repères étudiés/})).toBeVisible({timeout});
     await chapter.click();
     await expect(chapter).toBeChecked({timeout});
     await expect(study.getByText('Progression du livre enregistrée.',{exact:true})).toBeVisible({timeout});
@@ -165,8 +179,15 @@ async function nativeChecks(browser){
     await expect(reloaded.getByRole('heading',{name:first.filename,exact:true})).toBeVisible({timeout});
     await assertReady(reloaded,await sourceById(first.id));
     await reloaded.getByText('Étudier comme un livre',{exact:true}).click();
-    await expect(reloaded.getByRole('region',{name:'Parcours du livre'}).getByRole('checkbox').first()).toBeChecked({timeout});
+    const reloadedStudy=reloaded.getByRole('region',{name:'Parcours du livre'});
+    await expect(reloadedStudy.getByRole('checkbox').first()).toBeChecked({timeout});
+    const reloadedResume=reloadedStudy.getByRole('region',{name:'Point de reprise'});
+    await expect(reloadedResume.getByRole('link',{name:/Reprendre à la page/})).toHaveAttribute('href',await pageLink.getAttribute('href'));
+    await reloadedResume.getByRole('button',{name:'Effacer le point de reprise',exact:true}).click();
+    await expect(reloadedResume.getByText(/^Aucun point de reprise/)).toBeVisible({timeout});
+    await expect(reloadedStudy.getByRole('checkbox').first()).toBeChecked({timeout});
     assert.equal(await reloaded.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Chrome E11-US09 : point de reprise exact et indépendant des repères étudiés, conservé après rechargement.');
     console.log('Chrome E11-US02 à 390 px : parcours livre fondé sur les repères S1, lien original et progression après rechargement sans renvoyer le document.');
 
     await importFromBrowser(page,'autre-contexte-'+runId+'.pdf','Autre cours '+runId);
@@ -208,6 +229,9 @@ async function edgeChecks(browser){
     await page.setViewportSize({width:390,height:844});
     await page.getByText('Étudier comme un livre',{exact:true}).click();
     const study=page.getByRole('region',{name:'Parcours du livre'});
+    await expect(study.getByRole('status').filter({hasText:/^0\/\d+ repères étudiés/})).toBeVisible({timeout});
+    await study.getByRole('button',{name:/Garder comme point de reprise/}).first().click();
+    await expect(study.getByText('Point de reprise enregistré.',{exact:true})).toBeVisible({timeout});
     await expect(study.getByRole('status').filter({hasText:/^0\/\d+ repères étudiés/})).toBeVisible({timeout});
     await study.getByRole('checkbox').first().click();
     await expect(study.getByRole('checkbox').first()).toBeChecked({timeout});

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {bookParts,makeBookStudy} from '../src/book-study.ts';
@@ -43,5 +44,60 @@ test('book progress uses the exact source and prepared version, persists, and pr
     await assert.rejects(reopened.update(id,{...fields,expectedRevision:1}),{code:'BOOK_STUDY_CHANGED'});
     version='a'.repeat(64);
     assert.deepEqual((await reopened.read(id)).completedIds,['outline-1']);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('bookmark tracks resume separately from completed passages and uses the same revision guard',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'knowledge-book-resume-test-'));
+  const id='00000000-0000-0000-0000-000000000001';
+  const preparedVersion='c'.repeat(64);
+  const sources={preparedSnapshot:async()=>({source:{id,filename:'repères.pdf',kind:'pdf' as const,context:'Livre',
+    createdAt:'2026-03-01T10:00:00.000Z',status:'ready' as const},prepared:outline,preparedVersion})};
+  try{
+    const study=await makeBookStudy(root,sources);
+    const initial=await study.read(id);
+    const partId=initial.parts[0]!.id;
+    assert.equal(initial.resumePartId,null);
+    const keep=await study.update(id,{preparedVersion,partId,expectedRevision:0,bookmark:true});
+    assert.equal(keep.resumePartId,partId);
+    assert.deepEqual(keep.completedIds,[]);
+    const checked=await study.update(id,{preparedVersion,partId,expectedRevision:1,completed:true});
+    assert.equal(checked.resumePartId,partId);
+    assert.deepEqual(checked.completedIds,[partId]);
+    const reopened=await makeBookStudy(root,sources);
+    assert.equal((await reopened.read(id)).resumePartId,partId);
+    await assert.rejects(reopened.update(id,{preparedVersion,partId,expectedRevision:1,bookmark:false}),{code:'BOOK_STUDY_CHANGED'});
+    const cleared=await reopened.update(id,{preparedVersion,partId,expectedRevision:2,bookmark:false});
+    assert.equal(cleared.resumePartId,null);
+    assert.deepEqual(cleared.completedIds,[partId]);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+
+test('legacy progress is retained, invalid bookmark IDs are refused, and moving the bookmark is independent',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'knowledge-book-resume-legacy-'));
+  const id='00000000-0000-0000-0000-000000000001',preparedVersion='d'.repeat(64);
+  const prepared={...outline,tableOfContents:[...outline.tableOfContents!,{kind:'chapter_title',title:'Deuxième chapitre',sourceRef:{page:12}}]};
+  const sources={preparedSnapshot:async()=>({source:{id,filename:'ancien.pdf',kind:'pdf' as const,context:'Livre',
+    createdAt:'2026-03-01T10:00:00.000Z',status:'ready' as const},prepared,preparedVersion})};
+  try{
+    const study=await makeBookStudy(root,sources);
+    const initial=await study.read(id);
+    const [first,second]=initial.parts;
+    const path=join(root,'book-study',createHash('sha256').update(JSON.stringify([id,preparedVersion])).digest('hex')+'.json');
+    await writeFile(path,JSON.stringify({sourceId:id,preparedVersion,revision:1,completedIds:[first!.id]}),{mode:0o600});
+    const legacy=await study.read(id);
+    assert.equal(legacy.resumePartId,null);
+    assert.deepEqual(legacy.completedIds,[first!.id]);
+    await assert.rejects(study.update(id,{preparedVersion,expectedRevision:1,partId:'introuvable',bookmark:true}),{code:'INVALID_BOOK_STUDY'});
+    await assert.rejects(study.update(id,{preparedVersion,expectedRevision:1,partId:first!.id,completed:true,bookmark:true}),{code:'INVALID_BOOK_STUDY'});
+    await assert.rejects(study.update(id,{preparedVersion,expectedRevision:1,partId:first!.id,unknown:true}),{code:'INVALID_BOOK_STUDY'});
+    const firstBookmark=await study.update(id,{preparedVersion,expectedRevision:1,partId:first!.id,bookmark:true});
+    assert.equal(firstBookmark.resumePartId,first!.id);
+    const moved=await study.update(id,{preparedVersion,expectedRevision:2,partId:second!.id,bookmark:true});
+    assert.equal(moved.resumePartId,second!.id);
+    assert.deepEqual(moved.completedIds,[first!.id]);
+    assert.deepEqual(await study.update(id,{preparedVersion,expectedRevision:3,partId:first!.id,bookmark:false}),moved);
+    assert.deepEqual(await study.read(id),moved);
   }finally{await rm(root,{recursive:true,force:true});}
 });
