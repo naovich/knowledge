@@ -1,6 +1,7 @@
 import {useEffect,useId,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {hierarchy,identity,relationGroup,relations,type NotionIdentity,type NotionLink} from './notion-links-model';
+import {RelationCitation} from './RelationCitation';
 import './notion-relation-map.css';
 
 const route='/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId';
@@ -65,6 +66,7 @@ export function NotionRelationMap({from,name,links}:{from:NotionIdentity;name:st
           </p>}
         </div>
         {active?.note.trim()&&<p className="notion-map-selection"><strong>Pourquoi ce lien :</strong> {active.note}</p>}
+        {active&&<RelationCitation citation={active.citation}/>}
         {active&&<Link to={route} params={identity(active.target)}>Ouvrir la notion sélectionnée</Link>}
         {!active&&<Link to={route} params={from}>Ouvrir la notion centrale</Link>}
         {maxPage>0&&<div className="domains-actions" role="group" aria-label="Pages de liens directs">

@@ -8,7 +8,8 @@ import type { CourseStructureStore, StructureNode } from './course-structure.ts'
 import type { Course, CourseStore } from './courses.ts';
 import type { Domain, DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
-import type { Notion, NotionSource, NotionStore } from './notions.ts';
+import { readSources, type Notion, type NotionSource, type NotionStore } from './notions.ts';
+import { isDeepStrictEqual } from 'node:util';
 
 export type NotionRef = { domainId: string; courseId: string; sectionId: string; notionId: string };
 export type NotionTarget = NotionRef & {
@@ -24,7 +25,7 @@ export type NotionLinkRelation=keyof typeof reversedRelation;
 const relationOkay=(value:unknown):value is NotionLinkRelation=>typeof value==='string'&&Object.hasOwn(reversedRelation,value);
 
 type LinkFields = {
-  id: string; note: string; revision: number; createdAt: string; updatedAt: string;
+  id: string; note: string; revision: number; createdAt: string; updatedAt: string; citation?:NotionSource;
 };
 type RecordLink = LinkFields & { a: NotionRef; b: NotionRef; relation?:NotionLinkRelation };
 export type NotionLink = LinkFields & { target: NotionTarget; relation:NotionLinkRelation };
@@ -54,10 +55,27 @@ function isRef(value: unknown): value is NotionRef {
 const refKey = (ref: NotionRef) => [ref.domainId, ref.courseId, ref.sectionId, ref.notionId].join('/');
 const pairKey = (link: RecordLink) => refKey(link.a) + ':' + refKey(link.b);
 
+function checkedCitation(raw:unknown):NotionSource {
+  try{
+    const source=readSources([raw])[0]!;
+    if(!Object.values(source).every(value=>value.isWellFormed()))throw Error();
+    return source;
+  }catch{throw invalid('Choisis une référence enregistrée parmi les sources des deux notions.');}
+}
+function validStoredCitation(value:unknown){
+  try{return isDeepStrictEqual(value,checkedCitation(value));}
+  catch{return false;}
+}
+function declaredCitation(input:unknown,a:NotionTarget,b:NotionTarget):NotionSource{
+  const candidate=checkedCitation(input);
+  if(![...a.sources,...b.sources].some(source=>isDeepStrictEqual(source,candidate)))
+    throw new ApiError(409,'RELATION_SOURCE_CHANGED','Cette source n’est plus associée aux notions de ce lien. Actualise les sources.');
+  return candidate;
+}
 function isStoredLink(value: unknown): value is RecordLink {
-  return record(value) && keys(value, ['id', 'a', 'b', 'note', 'revision', 'createdAt', 'updatedAt', 'relation']) &&
+  return record(value) && keys(value, ['id', 'a', 'b', 'note', 'revision', 'createdAt', 'updatedAt', 'relation', 'citation']) &&
     uuid(value.id) && isRef(value.a) && isRef(value.b) && refKey(value.a) < refKey(value.b) &&
-    (value.relation===undefined||relationOkay(value.relation)) && isNote(value.note) && integer(value.revision) && instant(value.createdAt) && instant(value.updatedAt);
+    (value.relation===undefined||relationOkay(value.relation)) && (value.citation===undefined||validStoredCitation(value.citation)) && isNote(value.note) && integer(value.revision) && instant(value.createdAt) && instant(value.updatedAt);
 }
 
 async function ensurePrivateDir(directory: string) {
@@ -165,7 +183,7 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
 
   function view(link: RecordLink, current:NotionRef, target: NotionTarget): NotionLink {
     return { id: link.id, note: link.note, revision: link.revision, createdAt: link.createdAt, updatedAt: link.updatedAt,
-      relation:fromPerspective(link,current),target };
+      relation:fromPerspective(link,current),target,...(link.citation?{citation:link.citation}:{}) };
   }
 
   function find(links: RecordLink[], current: NotionRef, id: string) {
@@ -207,7 +225,7 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
       return visible;
     },
     async create(current: NotionRef, input: unknown) {
-      if (!record(input) || !keys(input, ['target', 'note', 'relation']) || !isRef(input.target) ||
+      if (!record(input) || !keys(input, ['target', 'note', 'relation', 'citation']) || !isRef(input.target) ||
         (input.note !== undefined && !isNote(input.note)) || (input.relation!==undefined&&!relationOkay(input.relation)))
         throw invalid('Choisis une autre notion, un type de lien valide et une note libre de 4 000 caractères maximum.');
       const linkedRef = input.target;
@@ -215,34 +233,37 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
       const relation=input.relation??'related';
       if (refKey(linkedRef) === refKey(current)) throw new ApiError(400, 'SELF_NOTION_LINK', 'Une notion ne peut pas être liée à elle-même.');
       return await write(async links => {
-        await resolve(current);
+        const source = await resolve(current);
         const destination = await resolve(linkedRef);
+        const citation=input.citation===undefined?undefined:declaredCitation(input.citation,source,destination);
         const currentFirst=refKey(current)<refKey(linkedRef);
         const [a,b]=currentFirst?[current,linkedRef]:[linkedRef,current];
         if (links.some(link => pairKey(link) === refKey(a) + ':' + refKey(b)))
           throw new ApiError(409, 'DUPLICATE_NOTION_LINK', 'Ces deux notions sont déjà liées.');
         const now = new Date().toISOString();
-        const link = { id: randomUUID(), a, b, note, relation:currentFirst?relation:reversedRelation[relation], revision: 1, createdAt: now, updatedAt: now };
+        const link = { id: randomUUID(), a, b, note, ...(citation?{citation}:{}), relation:currentFirst?relation:reversedRelation[relation], revision: 1, createdAt: now, updatedAt: now };
         links.unshift(link);
         return { value: view(link,current,destination), changed: true };
       });
     },
     async update(current: NotionRef, id: string, input: unknown) {
-      if (!record(input) || !keys(input, ['note', 'relation','expectedRevision']) || !integer(input.expectedRevision)||
-        (input.note===undefined&&input.relation===undefined)||(input.note!==undefined&&!isNote(input.note))||
+      if (!record(input) || !keys(input, ['note', 'relation','citation','expectedRevision']) || !integer(input.expectedRevision)||
+        (input.note===undefined&&input.relation===undefined&&input.citation===undefined)||(input.note!==undefined&&!isNote(input.note))||
         (input.relation!==undefined&&!relationOkay(input.relation)))
-        throw invalid('Renseigne la révision actuelle et modifie la note ou le type du lien.');
-      const { note, relation, expectedRevision } = input;
+        throw invalid('Renseigne la révision actuelle et modifie la note, le type ou la source du lien.');
+      const { note, relation, citation, expectedRevision } = input;
       return await write(async links => {
-        await resolve(current);
+        const source = await resolve(current);
         const { link, index, linkedRef } = find(links, current, id);
         if (link.revision !== expectedRevision) throw stale();
         const destination = await resolve(linkedRef);
         const nextNote=note??link.note;
         const nextRelation=relation??fromPerspective(link,current);
-        if(link.note===nextNote&&fromPerspective(link,current)===nextRelation)return {value:view(link,current,destination),changed:false};
+        const nextCitation=citation===undefined?link.citation:citation===null?undefined:declaredCitation(citation,source,destination);
+        if(link.note===nextNote&&fromPerspective(link,current)===nextRelation&&isDeepStrictEqual(link.citation,nextCitation))return {value:view(link,current,destination),changed:false};
         const revised={...link,note:nextNote,relation:refKey(link.a)===refKey(current)?nextRelation:reversedRelation[nextRelation],
           revision:link.revision+1,updatedAt:new Date().toISOString()};
+        if(nextCitation)revised.citation=nextCitation;else delete revised.citation;
         links[index]=revised;
         return {value:view(revised,current,destination),changed:true};
       });

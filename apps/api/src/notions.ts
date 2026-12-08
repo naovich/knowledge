@@ -81,7 +81,7 @@ function sourceUrl(value: unknown) {
   return url.href;
 }
 
-function readSources(value: unknown): NotionSource[] {
+export function readSources(value: unknown): NotionSource[] {
   if (!Array.isArray(value) || value.length > 30)
     throw invalid('Ajoute au plus 30 sources à la notion.');
   return value.map(source => {

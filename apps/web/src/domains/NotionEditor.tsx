@@ -195,7 +195,7 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
       }}>Ajouter une source</button>
     </fieldset>
     <NotionPreview blocks={result.values.blocks} sources={result.values.sources}/>
-    <NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} active={active}/>
+    <NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} sources={saved.sources} active={active}/>
     {phase==='error'&&<div className="domains-conflict">
       <p className="domains-error" role="alert">{error}</p>
       <p>Tes modifications sont toujours dans l’éditeur. Réessaie sans avoir à ressaisir le contenu.</p>

@@ -1146,3 +1146,62 @@ test('Chrome reads only section content with an on-device French voice and stops
   await page.getByRole('link',{name:'Retour à la bibliothèque'}).click();
   await page.waitForFunction(()=>window.audioTest.trace.filter(x=>x==='stop').length===4);
 });
+
+test('Chrome shows the explicitly declared relation citation in the map, never inferring it from a notion',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  await page.setViewportSize({width:390,height:844});
+  const [a,b]=records.optics.notions;
+  const base='/domains/'+records.domain.id+'/courses/'+records.optics.course.id+'/sections/'+a.sectionId+'/notions/';
+  const sourced=await app.inject({method:'PATCH',url:'/api'+base+b.id,headers:{...localHeaders,'content-type':'application/json'},
+    payload:{expectedRevision:b.revision,sources:[{kind:'document',label:'Manuel fictif',locator:'page 8',url:'https://example.test/optique#page=8'}]}});
+  assert.equal(sourced.statusCode,200,sourced.body);
+  await page.goto(origin+base+a.id);
+  const links=page.getByRole('region',{name:'Relations directes'});
+  await links.getByRole('button',{name:'Ajouter un lien'}).click();
+  const form=page.getByRole('form',{name:'Créer un lien entre notions'});
+  await form.getByLabel('Notion à relier').selectOption(b.id);
+  await form.getByRole('button',{name:'Créer le lien'}).click();
+  await links.getByRole('button',{name:'Ouvrir la cartographie'}).click();
+  const map=links.getByRole('region',{name:'Cartographie relationnelle'});
+  await map.getByRole('button',{name:/Réfraction/}).click();
+  await map.getByText('Aucune source déclarée pour ce lien.').waitFor();
+  assert.equal(await map.getByRole('link',{name:'Manuel fictif'}).count(),0);
+  const sourcePicker=links.getByLabel('Source du lien avec Réfraction');
+  await sourcePicker.selectOption({label:'Document : Manuel fictif · page 8 · https://example.test/optique#page=8'});
+  await links.getByRole('button',{name:'Enregistrer la source du lien'}).click();
+  const sourceLink=map.getByRole('link',{name:'Manuel fictif'});
+  await sourceLink.waitFor();
+  assert.equal(await sourceLink.getAttribute('href'),'https://example.test/optique#page=8');
+  assert.equal(await sourceLink.getAttribute('target'),'_blank');
+  await map.getByText('page 8',{exact:false}).waitFor();
+  await page.reload();
+  await links.getByRole('button',{name:'Ouvrir la cartographie'}).click();
+  await map.getByRole('button',{name:/Réfraction/}).click();
+  await sourceLink.waitFor();
+  await sourcePicker.selectOption('');
+  const endpoint='/api'+base+a.id+'/links';
+  const [{id,revision}]=(await app.inject({method:'GET',url:endpoint,headers:localHeaders})).json().links;
+  const remote=await app.inject({method:'PATCH',url:endpoint+'/'+id,headers:{...localHeaders,'content-type':'application/json'},
+    payload:{expectedRevision:revision,note:'Justification ajoutée dans une autre session'}});
+  assert.equal(remote.statusCode,200,remote.body);
+  const save=links.getByRole('button',{name:'Enregistrer la source du lien'});
+  await save.click();
+  await links.getByRole('button',{name:'Voir la version enregistrée'}).click();
+  await links.getByRole('button',{name:'Garder mes choix sans enregistrer la source'}).click();
+  await links.getByText('Choix de source non enregistré.').waitFor();
+  await sourceLink.waitFor();
+  await save.click();
+  await map.getByText('Aucune source déclarée pour ce lien.').waitFor();
+  await map.getByText(/Justification ajoutée dans une autre session/).waitFor();
+  await sourcePicker.selectOption({label:'Document : Manuel fictif · page 8 · https://example.test/optique#page=8'});
+  const removeSource=await app.inject({method:'PATCH',url:'/api'+base+b.id,headers:{...localHeaders,'content-type':'application/json'},
+    payload:{expectedRevision:sourced.json().notion.revision,sources:[]}});
+  assert.equal(removeSource.statusCode,200,removeSource.body);
+  await save.click();
+  await links.getByRole('button',{name:'Actualiser les sources de ce lien'}).click();
+  await links.getByText('Source choisie indisponible. Choisis une autre référence ou retire la sélection.').waitFor();
+  assert.equal(await save.isEnabled(),false);
+  await map.getByRole('link',{name:'Ouvrir la notion sélectionnée'}).click();
+  await page.waitForURL('**/notions/'+b.id);
+});

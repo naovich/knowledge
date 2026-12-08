@@ -212,3 +212,39 @@ test('typed links are inverted by viewer and update without changing the note or
     assert.equal((await f.list(b))[0]?.relation,'basis_of');
   }finally{await f.dispose();}
 });
+
+test('declares a citation only from a linked notion and preserves its reciprocal snapshot independently of note edits',async()=>{
+  const f=await fixture();
+  try{
+    const doc={kind:'document',label:'Manuel de test',url:'https://example.test/manuel#page=8',locator:'page 8, paragraphe 2'} as const;
+    const ai={kind:'ai',label:'Exemple généré, non vérifié'} as const;
+    const a=await f.createNotion('Source A',[doc]);
+    const b=await f.createNotion('Source B',[ai]);
+    const c=await f.createNotion('Ancien dossier',[{...doc,label:'Pas lié'}]);
+    assert(c.notionId);
+    await error(await f.request('POST',linksPath(a),{target:b,citation:{...doc,label:'Pas lié'}}),409,'RELATION_SOURCE_CHANGED');
+    assert.equal((await f.list(a)).length,0);
+    const first=await f.request('POST',linksPath(a),{target:b,relation:'based_on',citation:doc});
+    assert.equal(first.status,201);
+    const link=await relation(first);
+    assert.deepEqual(link.citation,doc);
+    const reverse=(await f.list(b))[0]!;
+    assert.equal(reverse.relation,'basis_of');
+    assert.deepEqual(reverse.citation,doc);
+    await f.restart();
+    const update=await f.request('PATCH',linksPath(b)+'/'+link.id,{expectedRevision:link.revision,citation:ai,note:'À vérifier'});
+    assert.equal(update.status,200);
+    const changed=await relation(update);
+    assert.deepEqual(changed.citation,ai);
+    await error(await f.request('PATCH',linksPath(a)+'/'+link.id,{expectedRevision:link.revision,citation:null}),409,'STALE_REVISION');
+    const before=(await f.list(a))[0]!;
+    assert.deepEqual(before.citation,ai);
+    const noteOnly=await f.request('PATCH',linksPath(a)+'/'+link.id,{expectedRevision:before.revision,note:'Note corrigée'});
+    assert.deepEqual((await relation(noteOnly)).citation,ai);
+    const after=(await f.list(a))[0]!;
+    const clear=await f.request('PATCH',linksPath(a)+'/'+link.id,{expectedRevision:after.revision,citation:null});
+    assert.equal(clear.status,200);
+    assert.equal((await f.list(b))[0]?.citation,undefined);
+    assert.deepEqual((await f.list(a))[0]?.target.sources,[ai]);
+  }finally{await f.dispose();}
+});
