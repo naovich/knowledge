@@ -14,17 +14,32 @@ import Fastify, {
 } from 'fastify';
 
 import { DeterministicMockLearningPlanGenerator } from './mock-generator.ts';
+import {
+  generateRevisionQuizQuestionV1,
+  parseRevisionQuizRequestV1,
+  revisionQuizLimitsV1,
+  RevisionQuizValidationError,
+  type RevisionQuizGeneratorV1,
+  type RevisionQuizRequestV1,
+} from './revision-quiz.ts';
 
 export const s3LoopbackHost = '127.0.0.1' as const;
+export const s3RevisionQuizRoute = '/internal/revision/quiz' as const;
 export const s3ModeHeader = 'x-knowledge-s3-mode' as const;
 export const s3SourceAuthorizationHeader = 'x-knowledge-s3-authorize-source-text' as const;
+export const s3RevisionQuizAuthorizationHeader = 'x-knowledge-s3-authorize-revision-quiz' as const;
 export const defaultS3ModelTimeoutMs = 10_000;
 export const maximumS3ModelTimeoutMs = 30_000;
+export const defaultS3RevisionQuizTimeoutMs = 10_000;
+export const maximumS3RevisionQuizTimeoutMs = 30_000;
 
 export type S3GenerationMode = 'mock' | 'model';
 export type S3ModelGenerationContext = Readonly<{ signal: AbortSignal }>;
 export type S3ModelGenerator = {
   generate(request: LearningPlanRequestV1, context?: S3ModelGenerationContext): Promise<unknown>;
+};
+export type S3RevisionQuizGenerator = {
+  generate(request: RevisionQuizRequestV1, context: S3ModelGenerationContext): Promise<unknown>;
 };
 
 export type S3ServiceOptions = Readonly<{
@@ -36,6 +51,12 @@ export type S3ServiceOptions = Readonly<{
   modelModeEnabled?: boolean;
   /** Hard upper bound for one model-mode generation attempt. */
   modelTimeoutMs?: number;
+  /** Registers the internal revision-quiz route. Defaults to false. */
+  revisionQuizEnabled?: boolean;
+  /** Provider-neutral revision-quiz capability. No implementation is bundled. */
+  revisionQuizGenerator?: S3RevisionQuizGenerator;
+  /** Hard upper bound for one revision-quiz generation attempt. */
+  revisionQuizTimeoutMs?: number;
 }>;
 
 type ErrorBody = {
@@ -48,19 +69,133 @@ type ErrorBody = {
 
 class ModelGenerationTimeoutError extends Error {}
 class ModelGenerationCancelledError extends Error {}
+class RevisionQuizGenerationTimeoutError extends Error {}
+class RevisionQuizGenerationCancelledError extends Error {}
 
 function errorBody(code: string, message: string, issues?: ErrorBody['error']['issues']): ErrorBody {
   return { error: { code, message, ...(issues === undefined ? {} : { issues }) } };
+}
+
+type RevisionQuizPathShape = Readonly<{
+  fields?: Readonly<Record<string, RevisionQuizPathShape>>;
+  items?: RevisionQuizPathShape;
+  maxItems?: number;
+}>;
+
+const revisionQuizPathLeaf: RevisionQuizPathShape = Object.freeze({});
+
+/** Mirrors RevisionQuizRequestV1. Only these server-owned names may appear in a public issue path. */
+const revisionQuizRequestPathShape: RevisionQuizPathShape = Object.freeze({
+  fields: Object.freeze({
+    contractVersion: revisionQuizPathLeaf,
+    task: revisionQuizPathLeaf,
+    target: Object.freeze({
+      fields: Object.freeze({ notionId: revisionQuizPathLeaf, label: revisionQuizPathLeaf }),
+    }),
+    support: Object.freeze({
+      maxItems: revisionQuizLimitsV1.sources,
+      items: Object.freeze({
+        fields: Object.freeze({
+          sourceId: revisionQuizPathLeaf,
+          blocks: Object.freeze({
+            maxItems: revisionQuizLimitsV1.blocksPerSource,
+            items: Object.freeze({
+              fields: Object.freeze({ blockId: revisionQuizPathLeaf, text: revisionQuizPathLeaf }),
+            }),
+          }),
+        }),
+      }),
+    }),
+  }),
+});
+
+const revisionQuizPathProperty = /\.([A-Za-z_$][A-Za-z0-9_$]*)/uy;
+const revisionQuizPathIndex = /\[(0|[1-9][0-9]{0,3})\]/uy;
+
+/**
+ * Rebuilds an issue path from the contract shape instead of trusting validator output.
+ * The result is the longest prefix made only of declared field names and in-bound indexes;
+ * any client-chosen key (unknown, nested, quoted, accessor, proxy or other non-data
+ * position) is cut off, so `$.privateValue` becomes `$` and `$.target.x` becomes `$.target`.
+ */
+function revisionQuizPublicPath(rawPath: string): string {
+  if (typeof rawPath !== 'string' || !rawPath.startsWith('$')) return '$';
+  let shape: RevisionQuizPathShape = revisionQuizRequestPathShape;
+  let safe = '$';
+  let offset = 1;
+  while (offset < rawPath.length) {
+    revisionQuizPathProperty.lastIndex = offset;
+    const property = revisionQuizPathProperty.exec(rawPath);
+    if (property !== null) {
+      const name = property[1]!;
+      const next = shape.fields !== undefined && Object.hasOwn(shape.fields, name) ? shape.fields[name] : undefined;
+      if (next === undefined) break;
+      safe += `.${name}`;
+      shape = next;
+      offset = revisionQuizPathProperty.lastIndex;
+      continue;
+    }
+    revisionQuizPathIndex.lastIndex = offset;
+    const index = revisionQuizPathIndex.exec(rawPath);
+    if (index !== null) {
+      const position = Number(index[1]);
+      if (shape.items === undefined || shape.maxItems === undefined || position >= shape.maxItems) break;
+      safe += `[${position}]`;
+      shape = shape.items;
+      offset = revisionQuizPathIndex.lastIndex;
+      continue;
+    }
+    break;
+  }
+  return safe;
+}
+
+/**
+ * Public, value-free projection of revision-quiz request issues. Codes are kept verbatim
+ * (they are server constants); paths are rebuilt by revisionQuizPublicPath; identical
+ * projected issues are merged so the number of unapproved keys is not disclosed either.
+ */
+export function revisionQuizPublicIssues(
+  issues: readonly Readonly<{ path: string; code: string }>[],
+): Array<{ path: string; code: string; message: string }> {
+  const seen = new Set<string>();
+  const result: Array<{ path: string; code: string; message: string }> = [];
+  for (const issue of issues) {
+    const path = revisionQuizPublicPath(issue.path);
+    const key = `${path}\u0000${issue.code}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ path, code: issue.code, message: 'A request field does not satisfy the v1 contract.' });
+    if (result.length === 12) break;
+  }
+  return result;
+}
+
+function hasBrowserFetchMetadata(request: Pick<FastifyRequest, 'headers'>): boolean {
+  return request.headers['sec-fetch-site'] !== undefined ||
+    request.headers['sec-fetch-mode'] !== undefined ||
+    request.headers['sec-fetch-dest'] !== undefined;
 }
 
 function isFastifyError(error: unknown): error is FastifyError {
   return Boolean(error && typeof error === 'object' && typeof (error as { code?: unknown }).code === 'string');
 }
 
+function isRevisionQuizRequest(request: Pick<FastifyRequest, 'url'>): boolean {
+  return request.url.split('?', 1)[0] === s3RevisionQuizRoute;
+}
+
 function modelTimeout(value: number | undefined): number {
   const timeout = value ?? defaultS3ModelTimeoutMs;
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > maximumS3ModelTimeoutMs)
     throw new RangeError(`modelTimeoutMs must be an integer from 1 to ${maximumS3ModelTimeoutMs}.`);
+  return timeout;
+}
+
+function revisionQuizTimeout(value: number | undefined): number {
+  const timeout = value ?? defaultS3RevisionQuizTimeoutMs;
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > maximumS3RevisionQuizTimeoutMs)
+    throw new RangeError(`revisionQuizTimeoutMs must be an integer from 1 to ${maximumS3RevisionQuizTimeoutMs}.`);
   return timeout;
 }
 
@@ -125,6 +260,53 @@ async function generateModelWithDeadline(
   }
 }
 
+async function generateRevisionQuizWithDeadline(
+  generator: S3RevisionQuizGenerator,
+  candidate: RevisionQuizRequestV1,
+  reply: FastifyReply,
+  timeoutMs: number,
+): Promise<unknown> {
+  if (reply.raw.destroyed && !reply.raw.writableFinished)
+    throw new RevisionQuizGenerationCancelledError();
+
+  const controller = new AbortController();
+  let timeout: NodeJS.Timeout | undefined;
+  let stoppedBy: 'deadline' | 'client' | undefined;
+  let rejectCancellation: ((error: Error) => void) | undefined;
+  const cancellation = new Promise<never>((_resolve, reject) => { rejectCancellation = reject; });
+  const stop = (reason: 'deadline' | 'client') => {
+    if (stoppedBy !== undefined) return;
+    stoppedBy = reason;
+    controller.abort();
+    rejectCancellation?.(reason === 'deadline'
+      ? new RevisionQuizGenerationTimeoutError()
+      : new RevisionQuizGenerationCancelledError());
+  };
+  const cancelClosedResponse = () => {
+    if (!reply.raw.writableFinished) stop('client');
+  };
+  reply.raw.once('close', cancelClosedResponse);
+  timeout = setTimeout(() => { stop('deadline'); }, timeoutMs);
+  if (reply.raw.destroyed && !reply.raw.writableFinished) stop('client');
+
+  try {
+    if (stoppedBy === 'client') return await cancellation;
+    try {
+      return await Promise.race([
+        generator.generate(candidate, Object.freeze({ signal: controller.signal })),
+        cancellation,
+      ]);
+    } catch (error) {
+      if (stoppedBy === 'deadline') throw new RevisionQuizGenerationTimeoutError();
+      if (stoppedBy === 'client') throw new RevisionQuizGenerationCancelledError();
+      throw error;
+    }
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+    reply.raw.off('close', cancelClosedResponse);
+  }
+}
+
 function serviceOptions(value: S3ServiceOptions | LearningPlanGeneratorV1 | undefined): S3ServiceOptions {
   if (value !== undefined && 'generate' in value) return { mockGenerator: value };
   return value ?? {};
@@ -140,6 +322,7 @@ export function buildS3Service(
   const options = serviceOptions(value);
   const mockGenerator = options.mockGenerator ?? new DeterministicMockLearningPlanGenerator();
   const timeoutMs = modelTimeout(options.modelTimeoutMs);
+  const revisionTimeoutMs = revisionQuizTimeout(options.revisionQuizTimeoutMs);
   const app = Fastify({
     logger: false,
     bodyLimit: learningPlanLimitsV1.requestBytes,
@@ -149,7 +332,7 @@ export function buildS3Service(
   app.addHook('onRequest', async (request, reply) => {
     // Host/Origin is deliberately checked before trusting the requested mode.
     // Rejections therefore remain tagged with the closed default (`mock`).
-    reply.header(s3ModeHeader, 'mock');
+    if (!isRevisionQuizRequest(request)) reply.header(s3ModeHeader, 'mock');
     const host = request.headers.host;
     if (typeof host !== 'string' || !/^(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?$/iu.test(host) ||
         request.headers.origin !== undefined) {
@@ -157,11 +340,12 @@ export function buildS3Service(
     }
   });
 
-  app.addHook('onSend', async (_request, reply, payload) => {
+  app.addHook('onSend', async (request, reply, payload) => {
     reply.header('cache-control', 'no-store');
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
-    if (!reply.hasHeader(s3ModeHeader)) reply.header(s3ModeHeader, 'mock');
+    if (!isRevisionQuizRequest(request) && !reply.hasHeader(s3ModeHeader))
+      reply.header(s3ModeHeader, 'mock');
     return payload;
   });
 
@@ -245,16 +429,89 @@ export function buildS3Service(
     }
   });
 
+  if (options.revisionQuizEnabled === true) app.post(s3RevisionQuizRoute, {
+    bodyLimit: revisionQuizLimitsV1.requestBytes,
+    config: {
+      description: 'Internal server-to-server revision_quiz v1 generation. The response contains the answer key.',
+    },
+    onRequest: async (request, reply) => {
+      // The response carries the answer key: additionally refuse anything that
+      // identifies itself as a browser fetch, even without an Origin header.
+      if (hasBrowserFetchMetadata(request))
+        return reply.status(403).send(errorBody('LOCAL_SERVER_REQUIRED', 'Use a local server-to-server request.'));
+      if (request.headers[s3RevisionQuizAuthorizationHeader] !== 'true')
+        return reply.status(403).send(errorBody(
+          'REVISION_QUIZ_AUTHORIZATION_REQUIRED',
+          'Revision quiz generation requires explicit authorization on every request.',
+        ));
+      if (options.revisionQuizGenerator === undefined)
+        return reply.status(503).send(errorBody(
+          'REVISION_QUIZ_GENERATOR_UNAVAILABLE',
+          'No revision quiz generator is injected into this service.',
+        ));
+      if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+        return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    },
+  }, async (request, reply) => {
+    let candidate: RevisionQuizRequestV1;
+    try {
+      // generateRevisionQuizQuestionV1 repeats this validation before invoking
+      // the port; validating here gives request failures their stable 400 map.
+      candidate = parseRevisionQuizRequestV1(request.body);
+    } catch (error) {
+      if (error instanceof RevisionQuizValidationError)
+        return reply.status(400).send(errorBody(
+          'INVALID_REVISION_QUIZ_REQUEST',
+          'The request does not satisfy the revision_quiz v1 contract.',
+          revisionQuizPublicIssues(error.issues),
+        ));
+      throw error;
+    }
+
+    const generator: RevisionQuizGeneratorV1 = {
+      generate: value => generateRevisionQuizWithDeadline(
+        options.revisionQuizGenerator!, value, reply, revisionTimeoutMs,
+      ),
+    };
+    try {
+      // Deliberately returns the server-only prepared object, including its
+      // correction key. A browser-safe prompt must be projected elsewhere.
+      return await generateRevisionQuizQuestionV1(generator, candidate);
+    } catch (error) {
+      if (error instanceof RevisionQuizGenerationTimeoutError)
+        return reply.status(504).send(errorBody(
+          'REVISION_QUIZ_GENERATION_TIMEOUT',
+          'The revision quiz generation deadline was exceeded.',
+        ));
+      if (error instanceof RevisionQuizGenerationCancelledError)
+        return reply.status(503).send(errorBody(
+          'REVISION_QUIZ_GENERATION_CANCELLED',
+          'The revision quiz generation attempt was cancelled.',
+        ));
+      if (error instanceof RevisionQuizValidationError)
+        return reply.status(500).send(errorBody(
+          'INVALID_REVISION_QUIZ_GENERATOR_RESULT',
+          'The injected generator returned an invalid revision_quiz v1 result.',
+        ));
+      return reply.status(500).send(errorBody(
+        'REVISION_QUIZ_GENERATION_FAILED',
+        'The injected generator could not produce a revision quiz.',
+      ));
+    }
+  });
+
   app.setNotFoundHandler(async (_request, reply) =>
     reply.status(404).send(errorBody('NOT_FOUND', 'No S3 route matches this request.')));
 
-  app.setErrorHandler(async (error, _request, reply) => {
+  app.setErrorHandler(async (error, request, reply) => {
     if (isFastifyError(error) && error.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE')
       return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
     if (isFastifyError(error) && error.code === 'FST_ERR_CTP_BODY_TOO_LARGE')
       return reply.status(413).send(errorBody(
         'REQUEST_TOO_LARGE',
-        `The JSON request exceeds ${learningPlanLimitsV1.requestBytes} bytes.`,
+        `The JSON request exceeds ${isRevisionQuizRequest(request)
+          ? revisionQuizLimitsV1.requestBytes
+          : learningPlanLimitsV1.requestBytes} bytes.`,
       ));
     if (isFastifyError(error) &&
       (error.code === 'FST_ERR_CTP_INVALID_JSON_BODY' || error.code === 'FST_ERR_CTP_EMPTY_JSON_BODY'))

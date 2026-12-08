@@ -3,6 +3,8 @@
 This is a narrow standalone Fastify boundary around
 `@knowledge/s3-learning-plan-contract`. It exposes `GET /health` and the v1
 `POST /learning/contextualize` operation documented in [openapi.yaml](./openapi.yaml).
+An internal revision-quiz generation route can be registered explicitly by an
+embedding server; it is absent from the standalone runtime.
 
 The process always binds to `127.0.0.1` (port `4333`, or
 `KNOWLEDGE_S3_PORT`). Its default and only bundled generator is
@@ -68,6 +70,47 @@ generator and model port, and aborts it on timeout or when the real HTTP respons
 socket closes before completion (including after the JSON body has been read).
 Request and result byte, field, and cardinality bounds remain those of the v1
 contract.
+
+## Optional internal revision-quiz route
+
+`buildS3Service` can register `POST /internal/revision/quiz` only when an
+embedding composition root passes `revisionQuizEnabled: true`. Registration is
+not enough to generate anything: the caller must inject a
+`revisionQuizGenerator`, and every request must send the exact header
+`X-Knowledge-S3-Authorize-Revision-Quiz: true`. There is no bundled quiz mock,
+provider adapter, environment activation, credential lookup, or fallback. A
+missing condition yields an error or an absent route, never a fabricated QCM.
+
+The body is the bounded `RevisionQuizRequestV1` assembled from a cited notion
+and its prepared support. It is limited to 128 KiB at the HTTP route and then
+validated by the strict contract before generator invocation. A `400` keeps the
+stable issue codes, but each issue `path` is rebuilt from the contract shape: it
+is cut back to the longest prefix of declared field names and in-bound indexes,
+so an unknown, nested, quoted or non-data key (accessor, proxy, class instance,
+`__proto__`) is reported as its approved parent (for example `$` or `$.target`)
+and is never echoed. Identical projected issues are merged. Requests carrying
+browser `Sec-Fetch-*` metadata are refused with `LOCAL_SERVER_REQUIRED` before
+authorization, in addition to the shared loopback-Host/no-Origin guard. The injected port
+receives an `AbortSignal`; generation has a 10-second default deadline, a
+validated 1–30 second configuration range, and is cancelled when the response
+socket closes before completion. Invalid output and generator failures are
+mapped to value-free errors, with no alternate generator or learning-plan mock
+fallback.
+
+This route and its response are strictly server-to-server. The prepared response
+intentionally contains `correctChoiceId`, per-choice explanations, improvement
+guidance, and cited references so a trusted server can correct a later attempt.
+It must never be forwarded to a browser. A future product integration must keep
+that prepared object in approved server-side storage and send only the
+`createRevisionQuizPromptV1` projection to the browser. The browser submission
+would then return to a server, which would retrieve the prepared object and call
+`correctRevisionQuizSubmissionV1`. No storage choice is made in this slice, so
+the route remains internal and stateless; generation and a later correction
+cannot yet be safely joined across requests.
+
+The standalone `src/main.ts` passes neither quiz opt-in nor a quiz generator, so
+the route is not registered. The existing `/learning/contextualize` behavior,
+Knowledge API, and UI remain unchanged.
 
 ## Evidence and remaining work
 

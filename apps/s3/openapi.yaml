@@ -81,6 +81,39 @@ paths:
         '500': { $ref: '#/components/responses/GeneratorFailure' }
         '503': { $ref: '#/components/responses/ModelUnavailable' }
         '504': { $ref: '#/components/responses/ModelTimeout' }
+  /internal/revision/quiz:
+    post:
+      operationId: generateInternalRevisionQuizV1
+      summary: Generate one cited single-choice QCM through an injected server port.
+      description: >-
+        Optional server-to-server route, registered only by revisionQuizEnabled. It has no bundled generator,
+        mock, provider, persistence, or fallback. Every request needs the exact authorization header below.
+        The response contains the answer key and correction material and MUST NOT be exposed to a browser.
+        A future server integration must persist it under an approved policy and expose only a prompt projection.
+      parameters:
+        - in: header
+          name: X-Knowledge-S3-Authorize-Revision-Quiz
+          required: true
+          description: Exact per-request opt-in for cited QCM generation.
+          schema: { const: 'true' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RevisionQuizRequestV1' }
+      responses:
+        '200':
+          description: Server-only prepared QCM including correction material. Never forward this representation to a browser.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PreparedRevisionQuizQuestionV1' }
+        '400': { $ref: '#/components/responses/InternalQuizInvalidRequest' }
+        '403': { $ref: '#/components/responses/InternalQuizForbidden' }
+        '413': { $ref: '#/components/responses/InternalQuizTooLarge' }
+        '415': { $ref: '#/components/responses/InternalQuizJsonRequired' }
+        '500': { $ref: '#/components/responses/InternalQuizGeneratorFailure' }
+        '503': { $ref: '#/components/responses/InternalQuizUnavailable' }
+        '504': { $ref: '#/components/responses/InternalQuizTimeout' }
 components:
   headers:
     SelectedMode:
@@ -252,6 +285,94 @@ components:
           type: array
           maxItems: 16
           items: { $ref: '#/components/schemas/UnusableSource' }
+    RevisionQuizSource:
+      type: object
+      additionalProperties: false
+      required: [sourceId, blocks]
+      properties:
+        sourceId: { $ref: '#/components/schemas/Id' }
+        blocks:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [blockId, text]
+            properties:
+              blockId: { $ref: '#/components/schemas/Id' }
+              text: { type: string, minLength: 1, maxLength: 8000 }
+    RevisionQuizRequestV1:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, task, target, support]
+      properties:
+        contractVersion: { const: '1.0' }
+        task: { const: revision_quiz_single_choice }
+        target:
+          type: object
+          additionalProperties: false
+          required: [notionId, label]
+          properties:
+            notionId: { $ref: '#/components/schemas/Id' }
+            label: { type: string, minLength: 1, maxLength: 200 }
+        support:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: { $ref: '#/components/schemas/RevisionQuizSource' }
+    RevisionQuizChoice:
+      type: object
+      additionalProperties: false
+      required: [choiceId, text]
+      properties:
+        choiceId: { $ref: '#/components/schemas/Id' }
+        text: { type: string, minLength: 1, maxLength: 500 }
+    RevisionQuizReference:
+      type: object
+      additionalProperties: false
+      required: [sourceId, blockIds]
+      properties:
+        sourceId: { $ref: '#/components/schemas/Id' }
+        blockIds:
+          type: array
+          minItems: 1
+          maxItems: 64
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+    PreparedRevisionQuizQuestionV1:
+      type: object
+      additionalProperties: false
+      required: [contractVersion, kind, questionId, targetNotionId, stem, choices, correctChoiceId, choiceExplanations, improvementHint, references]
+      properties:
+        contractVersion: { const: '1.0' }
+        kind: { const: revision_quiz_single_choice }
+        questionId: { $ref: '#/components/schemas/Id' }
+        targetNotionId: { $ref: '#/components/schemas/Id' }
+        stem: { type: string, minLength: 1, maxLength: 1000 }
+        choices:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items: { $ref: '#/components/schemas/RevisionQuizChoice' }
+        correctChoiceId: { $ref: '#/components/schemas/Id' }
+        choiceExplanations:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [choiceId, explanation]
+            properties:
+              choiceId: { $ref: '#/components/schemas/Id' }
+              explanation: { type: string, minLength: 1, maxLength: 2000 }
+        improvementHint: { type: string, minLength: 1, maxLength: 1000 }
+        references:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: { $ref: '#/components/schemas/RevisionQuizReference' }
     Error:
       type: object
       additionalProperties: false
@@ -331,6 +452,46 @@ components:
       headers:
         X-Knowledge-S3-Mode:
           $ref: '#/components/headers/SelectedMode'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalQuizInvalidRequest:
+      description: >-
+        Malformed JSON or a body outside the bounded revision_quiz v1 contract. Issue codes are stable; each issue
+        path is rebuilt from the contract shape and truncated to its longest approved prefix (declared field names and
+        in-bound indexes only), so client-chosen keys are never echoed. Identical projected issues are merged.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalQuizForbidden:
+      description: >-
+        Local-only/no-browser guard failed (non-loopback Host, any Origin, or any Sec-Fetch-Site/Mode/Dest header)
+        or exact per-request quiz authorization is absent.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalQuizTooLarge:
+      description: Request exceeds the 128-KiB route and contract limit.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalQuizJsonRequired:
+      description: Content-Type is not application/json.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalQuizGeneratorFailure:
+      description: Injected generator failure or invalid output; details and generated values are not exposed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalQuizUnavailable:
+      description: No generator is injected or the client cancelled generation. No fallback occurs.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalQuizTimeout:
+      description: Injected generation exceeded its bounded deadline and was aborted. No fallback occurs.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
