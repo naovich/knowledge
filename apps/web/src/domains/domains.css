@@ -83,3 +83,4 @@
 .domains-page .notion-prerequisites > summary { cursor: pointer; font-weight: 700; }
 .domains-page .notion-prerequisite { min-width: 0; overflow-wrap: anywhere; }
 .domains-page .learning-preferences > summary { cursor: pointer; font-weight: 700; }
+.domains-page .learning-preferences fieldset { display: grid; gap: .35rem; min-width: 0; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtemp,readdir,rm,stat} from 'node:fs/promises';
+import {mkdtemp,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {makeLearningPreferences} from '../src/learning-preferences.ts';
@@ -9,7 +9,7 @@ test('local preference starts unset, supports all levels, and guards concurrent 
   const root=await mkdtemp(join(tmpdir(),'knowledge-preference-test-'));
   try{
     const prefs=await makeLearningPreferences(root);
-    assert.deepEqual(await prefs.get(),{startingLevel:null,updatedAt:null,revision:0});
+    assert.deepEqual(await prefs.get(),{startingLevel:null,goals:[],updatedAt:null,revision:0});
     assert.deepEqual(await readdir(join(root,'learning-preferences')),[]);
     await assert.rejects(prefs.patch({startingLevel:'not-a-level',expectedRevision:0}),{code:'INVALID_PREFERENCES'});
     const saved=await prefs.patch({startingLevel:'expert',expectedRevision:0});
@@ -25,5 +25,27 @@ test('local preference starts unset, supports all levels, and guards concurrent 
     assert.equal(latest.revision,2);
     assert.equal((await prefs.patch({startingLevel:null,expectedRevision:2})).startingLevel,null);
     assert.equal((await prefs.get()).revision,3);
+  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('goals migrate from level-only preferences and preserve the other field',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'knowledge-goals-test-'));
+  try{
+    const prefs=await makeLearningPreferences(root);
+    const path=join(root,'learning-preferences','preferences.json');
+    await writeFile(path,JSON.stringify({startingLevel:'advanced',revision:4,updatedAt:'2026-03-01T12:00:00.000Z'}),{mode:0o600});
+    assert.deepEqual((await prefs.get()).goals,[]);
+    await assert.rejects(prefs.patch({goals:['exam','exam'],expectedRevision:4}),{code:'INVALID_PREFERENCES'});
+    await assert.rejects(prefs.patch({goals:['unknown'],expectedRevision:4}),{code:'INVALID_PREFERENCES'});
+    const chosen=await prefs.patch({goals:['maintenance','exam'],expectedRevision:4});
+    assert.deepEqual(chosen.goals,['exam','maintenance']);
+    assert.equal(chosen.startingLevel,'advanced');
+    assert.equal(chosen.revision,5);
+    assert.deepEqual(await prefs.patch({goals:['maintenance','exam'],expectedRevision:5}),chosen);
+    const changedLevel=await prefs.patch({startingLevel:'intermediate',expectedRevision:5});
+    assert.deepEqual(changedLevel.goals,['exam','maintenance']);
+    const reopened=await makeLearningPreferences(root);
+    assert.deepEqual(await reopened.get(),changedLevel);
+    assert.deepEqual((await prefs.patch({goals:[],expectedRevision:6})).goals,[]);
   }finally{await rm(root,{recursive:true,force:true});}
 });

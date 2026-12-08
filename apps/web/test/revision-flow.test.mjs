@@ -656,3 +656,50 @@ test('Chrome saves the chosen starting level and only uses it in a course after 
   assert.equal(response.statusCode,200);
   assert(response.json().courses.every(course=>course.level==='beginner'),'changing preference never changes any existing course');
 });
+
+test('Chrome saves multiple goals and updates the next actions without starting a session',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin}=setup;
+  await page.setViewportSize({width:390,height:844});
+  const writes=[];
+  page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(new URL(req.url()).pathname);});
+  await page.goto(origin+'/domains');
+  await page.getByText('Préférences d’apprentissage',{exact:true}).click();
+  const preferences=page.getByRole('region',{name:'Mes préférences'});
+  const objectives=preferences.getByRole('group',{name:'Objectifs d’apprentissage'});
+  const exam=objectives.getByRole('checkbox',{name:'Préparer un examen'});
+  const maintenance=objectives.getByRole('checkbox',{name:'Entretenir mes connaissances'});
+  await objectives.getByText('Aucun objectif renseigné.',{exact:true}).waitFor();
+  await exam.check();
+  const examAction=preferences.getByRole('link',{name:'Préparer une révision avant examen'});
+  await examAction.waitFor();
+  assert.equal(await examAction.getAttribute('href'),'/revision#plan-examen');
+  await maintenance.check();
+  const reviewAction=preferences.getByRole('link',{name:'Consulter les prochaines révisions'});
+  await reviewAction.waitFor();
+  await page.reload();
+  await page.getByText('Préférences d’apprentissage',{exact:true}).click();
+  await reviewAction.waitFor();
+  assert(await exam.isChecked());
+  assert(await maintenance.isChecked());
+  await exam.uncheck();
+  await examAction.waitFor({state:'hidden'});
+  assert.equal(await objectives.getByRole('checkbox',{checked:true}).count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  const stored=await app.inject({method:'GET',url:'/api/learning-preferences',headers:localHeaders});
+  assert.deepEqual(stored.json().preferences.goals,['maintenance']);
+  assert.deepEqual(writes,['/api/learning-preferences','/api/learning-preferences','/api/learning-preferences']);
+  const external=await app.inject({method:'PATCH',url:'/api/learning-preferences',
+    headers:{...localHeaders,'content-type':'application/json'},
+    payload:{goals:['work'],expectedRevision:stored.json().preferences.revision}});
+  assert.equal(external.statusCode,200);
+  await exam.check();
+  const conflict=preferences.getByRole('alert');
+  await conflict.getByText(/Les préférences ont changé dans un autre onglet/).waitFor();
+  assert(await exam.isDisabled());
+  await conflict.getByRole('button',{name:'Relire les préférences'}).click();
+  await preferences.getByRole('link',{name:'Choisir un domaine lié à mon travail'}).waitFor();
+  assert(await objectives.getByRole('checkbox',{name:'Progresser au travail'}).isChecked());
+  assert.equal(await exam.isChecked(),false);
+  assert(writes.every(path=>path==='/api/learning-preferences'));
+});
