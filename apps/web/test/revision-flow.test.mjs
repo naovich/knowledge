@@ -249,6 +249,13 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await page.getByText('Exercices enregistrés : 2',{exact:true}).waitFor();
   await page.getByText('Flashcards retenues : 1',{exact:true}).waitFor();
   await page.getByText('Flashcards à revoir : 1',{exact:true}).waitFor();
+  const completedOptics=page.locator('.revision-session').filter({hasText:'Flashcards à revoir : 1'});
+  const writesBeforeHistory=writes.length;
+  await completedOptics.getByText('Voir les réponses enregistrées',{exact:true}).click();
+  await completedOptics.getByText(/Flashcard · À revoir/).waitFor();
+  await completedOptics.getByText(/Flashcard · Retenue/).waitFor();
+  assert.equal(writes.length,writesBeforeHistory,'reading attempt history must not restart or modify the session');
+
 
   assert.equal(await page.locator('#revision-course').inputValue(),records.mechanics.course.id,
     'resuming an Optique session must not be confused with the course still selected in the draft form');

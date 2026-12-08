@@ -81,3 +81,10 @@ export function submitOrderedRevision(session:RevisionSession,exerciseId:string,
     submissionId,exerciseId,orderedStepIds,expectedRevision:session.revision,
   });
 }
+
+export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps';
+  submittedAt:string;outcome:'remembered'|'missed'|'correct'|'incorrect'};
+export type RevisionSessionHistory={sessionId:string;status:RevisionStatus;entries:RevisionHistoryEntry[]};
+export function readRevisionHistory(sessionId:string,signal:AbortSignal){
+  return request<RevisionSessionHistory>(sessionPath(sessionId)+'/history',signal);
+}

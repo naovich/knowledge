@@ -158,6 +158,15 @@ test('selects ordering only from explicit numbered steps, persists the filter an
   const retry = await call('POST', `/api/revision/sessions/${adaptiveId}/attempts`, orderingSubmission);
   assert.equal(retry.json().replayed, true);
   assert.deepEqual(retry.json().feedback, submitted.json().feedback);
+  const history=await call('GET', `/api/revision/sessions/${adaptiveId}/history`);
+  assert.equal(history.statusCode,200);
+  assert.deepEqual(history.json(),{sessionId:adaptiveId,status:'active',entries:[{
+    attemptId:submitted.json().attempt.id, notionId:ordered.id, notionName:ordered.name, format:'ordered_steps',
+    submittedAt:submitted.json().attempt.submittedAt,outcome:'incorrect',
+  }]});
+  assert.equal((await call('GET', `/api/revision/sessions/${randomUUID()}/history`)).statusCode,404);
+  assert.equal((await call('POST', `/api/revision/sessions/${adaptiveId}/history`, {})).statusCode,404);
+
   const changedRetry = await call('POST', `/api/revision/sessions/${adaptiveId}/attempts`, {
     ...orderingSubmission,
     orderedStepIds: [...orderingSubmission.orderedStepIds].reverse(),

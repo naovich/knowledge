@@ -77,6 +77,21 @@ export type RevisionSubmissionResult = {
   replayed: boolean;
 };
 
+export type RevisionReviewOutcome = 'remembered' | 'missed' | 'correct' | 'incorrect';
+export type RevisionReviewHistoryEntry = {
+  attemptId: string;
+  notionId: string;
+  notionName: string;
+  format: 'flashcard' | 'ordered_steps';
+  submittedAt: string;
+  outcome: RevisionReviewOutcome;
+};
+export type RevisionSessionHistory = {
+  sessionId: string;
+  status: RevisionSessionStatus;
+  entries: RevisionReviewHistoryEntry[];
+};
+
 type StoredSession = RevisionSession & { exercises: StoredRevisionExercise[] };
 type Snapshot = { openSessions: StoredSession[]; completedSessions: StoredSession[] };
 
@@ -96,6 +111,38 @@ export function collectPlanningEvidence(
       outcome: attempt.selfAssessment,
     }];
   }));
+}
+
+function collectSessionHistory(
+  session: Pick<StoredSession, 'id' | 'status' | 'notions' | 'exercises' | 'attempts'>,
+): RevisionSessionHistory {
+  const seenAttemptIds = new Set<string>();
+  const entries = session.attempts.flatMap<RevisionReviewHistoryEntry>(attempt => {
+    if (seenAttemptIds.has(attempt.id)) return [];
+    const expectedKind = 'kind' in attempt ? 'ordered_steps' : 'flashcard';
+    const matches = session.exercises.filter(exercise =>
+      exercise.kind === expectedKind && exercise.id === attempt.exerciseId,
+    );
+    if (matches.length !== 1) return [];
+    const notion = session.notions.find(candidate => candidate.id === matches[0]!.notionId);
+    if (!notion) return [];
+    seenAttemptIds.add(attempt.id);
+    return [{
+      attemptId: attempt.id,
+      notionId: notion.id,
+      notionName: notion.name,
+      format: expectedKind,
+      submittedAt: attempt.submittedAt,
+      outcome: 'kind' in attempt
+        ? (attempt.correct ? 'correct' : 'incorrect')
+        : attempt.selfAssessment,
+    }];
+  });
+  return {
+    sessionId: session.id,
+    status: session.status,
+    entries,
+  };
 }
 
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -388,6 +435,14 @@ export async function makeRevisionSessionStore(
     async listPlanningEvidence() {
       const snapshot = await read();
       return collectPlanningEvidence([...snapshot.openSessions, ...snapshot.completedSessions]);
+    },
+
+    async history(sessionId: string): Promise<RevisionSessionHistory> {
+      if (!uuid(sessionId)) throw missing();
+      const snapshot = await read();
+      const session = [...snapshot.openSessions, ...snapshot.completedSessions].find(candidate => candidate.id === sessionId);
+      if (!session) throw missing();
+      return collectSessionHistory(session);
     },
 
     async start(sessionId: string, revision: unknown): Promise<RevisionExerciseTurn> {

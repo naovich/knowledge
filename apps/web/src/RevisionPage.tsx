@@ -1,3 +1,4 @@
+import {readRevisionHistory,type RevisionSessionHistory} from './revision-api';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 
 import {
@@ -252,6 +253,31 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   </section>;
 }
 
+const attemptLabels={remembered:'Retenue',missed:'À revoir',correct:'Ordre correct',incorrect:'Ordre à revoir'} as const;
+
+function AnswerHistory({session}:{session:RevisionSession}){
+  const [open,setOpen]=useState(false),[reload,setReload]=useState(0);
+  const [history,setHistory]=useState<RevisionSessionHistory|null>(null),[error,setError]=useState('');
+  useEffect(()=>{
+    if(!open)return;
+    const abort=new AbortController();
+    setHistory(null);setError('');
+    void readRevisionHistory(session.id,abort.signal).then(result=>{
+      if(!abort.signal.aborted)setHistory(result);
+    }).catch(()=>{if(!abort.signal.aborted)setError('Impossible de charger les réponses enregistrées.');});
+    return ()=>abort.abort();
+  },[open,reload,session.id,session.revision]);
+  return <details onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>Voir les réponses enregistrées</summary>
+    {open&&error&&<p role="alert">{error} <button type="button" className="secondary" onClick={()=>setReload(value=>value+1)}>Réessayer</button></p>}
+    {open&&!error&&!history&&<p role="status">Chargement des réponses…</p>}
+    {open&&history&&(history.entries.length?<ul>
+      {history.entries.map(entry=><li key={entry.attemptId}><strong>{entry.notionName}</strong> · {entry.format==='flashcard'?'Flashcard':'Mise en ordre'} · {attemptLabels[entry.outcome]} · <time dateTime={entry.submittedAt}>{dateFormat.format(new Date(entry.submittedAt))}</time></li>)}
+    </ul>:<p>Aucune réponse enregistrée pour cette session.</p>)}
+    {open&&history&&<p>{history.status==='completed'?'Pour revoir des notions, prépare une nouvelle session.':'Tu peux reprendre cette session sans refaire les réponses déjà enregistrées.'}</p>}
+  </details>;
+}
+
 function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:string;sessions:RevisionSession[];onContinue?:(session:RevisionSession)=>void;busy:boolean}){
   return <section className="panel revision-stack"><h2>{title}</h2>{sessions.length===0?<p className="revision-muted">{empty}</p>:<ul className="revision-list">
     {sessions.map(session=>{const action=session.status==='preparation'?'Démarrer':'Reprendre';const created=dateFormat.format(new Date(session.createdAt));return <li className="revision-session" key={session.id}><h3>{session.course.name}</h3>
@@ -264,6 +290,7 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
         {session.attempts.some(attempt=>'kind' in attempt)&&<><p>Mises en ordre correctes : {session.attempts.filter(attempt=>'kind' in attempt&&attempt.correct).length}</p>
           <p>Mises en ordre à revoir : {session.attempts.filter(attempt=>'kind' in attempt&&!attempt.correct).length}</p></>}
       </details>}
+      {session.attempts.length>0&&<AnswerHistory session={session}/>}
       {onContinue&&<button type="button" className="secondary" aria-label={`${action} la session « ${session.course.name} », créée ${created}, référence ${session.id.slice(0,8)}`} disabled={busy} onClick={()=>onContinue(session)}>{action}</button>}
     </li>;})}
   </ul>}</section>;

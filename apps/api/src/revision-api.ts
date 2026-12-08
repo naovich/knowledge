@@ -269,11 +269,16 @@ export function makeRevisionRequestHandler(
       reply(res, 201, { session: await sessions.prepare(await json(req)) });
       return true;
     }
-    const match = /^\/api\/revision\/sessions\/([a-f0-9-]+)(?:\/(start|resume|pause|attempts))?$/.exec(target);
+    const match = /^\/api\/revision\/sessions\/([a-f0-9-]+)(?:\/(start|resume|pause|attempts|history))?$/.exec(target);
     if (!match || !uuidPattern.test(match[1]!)) return false;
     const [, sessionId, action] = match;
     if (!action && req.method === 'GET') {
       reply(res, 200, { session: await sessions.get(sessionId!) });
+      return true;
+    }
+    if (action === 'history') {
+      if (req.method !== 'GET') return false;
+      reply(res, 200, await sessions.history(sessionId!));
       return true;
     }
     if (req.method !== 'POST') return false;
