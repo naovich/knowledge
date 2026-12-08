@@ -1,3 +1,4 @@
+import {makeLocalActivity} from './local-activity.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -226,6 +227,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     {transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000})};
   const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions,
     ...(quiz?{quiz}:{}),...(openQuestion?{openQuestion}:{}) });
+  const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
   async function requireAttachmentTarget(target: AttachmentTarget) {
     if (target.kind === 'course') {
       const course = (await courses.list(target.domainId)).find(item => item.id === target.id);
@@ -320,6 +322,16 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       // unfinished move affecting them cannot be replayed (see notion-moves.ts). Other routes are not gated.
       if(isSectionKeyedRequest(req.url??''))release=await notionMoves.admit(req.url??'');
 
+      if(req.method==='GET'&&req.url==='/api/local-activity/courses'){sendJson(res,200,{courses:await activity.catalog()});return;}
+      if(req.method==='GET'&&(req.url==='/api/local-activity'||req.url?.startsWith('/api/local-activity?'))){
+        const params=new URLSearchParams(req.url.split('?',2)[1]??'');
+        const domainId=params.get('domainId'),courseId=params.get('courseId');
+        const keys=[...params.keys()];
+        if(keys.length!==0&&(keys.length!==2||!domainId||!courseId))
+          throw new ApiError(400,'INVALID_ACTIVITY_SCOPE','Choisis un seul cours de ta bibliothèque.');
+        sendJson(res,200,await activity.read(domainId&&courseId?{domainId,courseId}:null));
+        return;
+      }
       if(req.url==='/api/local-workspace'&&(req.method==='GET'||req.method==='PATCH')){
         if(req.method==='GET'){sendJson(res,200,{workspace:await localWorkspace.get(),defaultName:defaultWorkspaceName});return;}
         if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))

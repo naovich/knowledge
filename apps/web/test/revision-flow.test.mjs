@@ -1262,3 +1262,56 @@ test('Chrome filters real saved attempts by notion and format from the relation 
   await page.waitForURL('**/revision?courseId='+course.id);
   assert.equal(await page.locator('.flashcard, .ordered-exercise, .quiz-exercise').count(),0);
 });
+
+test('Chrome shows recorded imports, reading, saved notes, exercises and revisions without leaking note text',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records,dataDir}=setup,{course,notions}=records.optics;
+  const domainId=records.domain.id;
+  const {sectionId,id}=notions[0];
+  const base='/api/domains/'+domainId+'/courses/'+course.id+'/sections/'+sectionId+'/notions/'+id;
+  const write=async(method,url,payload)=>{
+    const res=await app.inject({method,url,headers:{...localHeaders,'content-type':'application/json'},payload});
+    assert([200,201].includes(res.statusCode),res.body);
+    return res.json();
+  };
+  const doc=await (await makeSourceStore(dataDir)).create('journal-fictif.txt','',Buffer.from('Donnée de test'),{kind:'text',title:'Texte importé fictif'});
+  await write('PATCH',base+'/reading-mark',{read:true,expectedRevision:0});
+  await write('PATCH',base+'/learning-note',{text:'TEXTE DE NOTE NON EXPOSÉ',expectedRevision:0});
+  const entry='/api/revision/sessions';
+  const {session}=await write('POST',entry,{sessionId:randomUUID(),courseId:course.id,notionIds:[id],formatPreference:'flashcard'});
+  const turn=await write('POST',entry+'/'+session.id+'/start',{expectedRevision:session.revision});
+  await write('POST',entry+'/'+session.id+'/attempts',{expectedRevision:turn.session.revision,exerciseId:turn.exercise.id,
+    submissionId:randomUUID(),selfAssessment:'hesitated'});
+  const scope=new URLSearchParams({domainId,courseId:course.id}).toString();
+  const api=await app.inject({method:'GET',url:'/api/local-activity?'+scope,headers:localHeaders});
+  assert.equal(api.statusCode,200,api.body);
+  assert(!api.body.includes('TEXTE DE NOTE NON EXPOSÉ'));
+  assert(!api.body.includes('hesitated'));
+  assert.deepEqual(new Set(api.json().entries.map(x=>x.kind)),new Set(['reading','note','exercise','revision']));
+  assert.equal((await app.inject({method:'GET',url:'/api/local-activity?domainId='+domainId,headers:localHeaders})).statusCode,400);
+  const writes=[];
+  page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(req.url());});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/espace');
+  await page.getByText('Historique d’activité',{exact:true}).click();
+  const view=page.getByRole('region',{name:'Mes activités récentes'});
+  const imports=view.getByRole('link',{name:'Texte importé fictif'});
+  await imports.waitFor();
+  assert.equal((await imports.getAttribute('href'))?.split('?')[0],'/sources/'+doc.id);
+  const selector=view.getByLabel('Activité à consulter');
+  await selector.selectOption(domainId+':'+course.id);
+  const recorded=view.getByRole('list',{name:'Activités enregistrées'});
+  await recorded.getByText(/Marquage lu déclaré/).waitFor();
+  await recorded.getByText(/Dernier enregistrement de la note/).waitFor();
+  await recorded.getByText(/Flashcard, rappel déclaré/).waitFor();
+  await recorded.getByText(/Séance terminée/).waitFor();
+  assert.equal(await recorded.getByText(/TEXTE DE NOTE NON EXPOSÉ/).count(),0);
+  await view.getByLabel('Type d’activité').selectOption('note');
+  assert.equal(await recorded.getByRole('listitem').count(),1);
+  const target=recorded.getByRole('link',{name:'Loi de la réflexion'});
+  assert.equal((await target.getAttribute('href'))?.split('?')[0],base.slice(4));
+  await selector.selectOption(domainId+':'+records.empty.course.id);
+  await view.getByText('Aucune activité à afficher ici.',{exact:false}).waitFor();
+  assert.deepEqual(writes,[]);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+});

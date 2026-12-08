@@ -593,6 +593,17 @@ export async function makeRevisionSessionStore(
       return collectPlanningEvidence([...snapshot.openSessions, ...snapshot.completedSessions]);
     },
 
+    async courseActivityHistory(courseId:string){
+      const snapshot=await read();
+      const completed=snapshot.completedSessions.filter(session=>session.course.id===courseId);
+      const matching=[...snapshot.openSessions.filter(session=>session.course.id===courseId),...completed];
+      return {
+        exercises:matching.flatMap(session=>collectSessionHistory(session).entries)
+          .map(({attemptId,notionId,format,submittedAt})=>({attemptId,notionId,format,submittedAt})),
+        completed:completed.flatMap(({id,completedAt})=>completedAt?[{id,completedAt}]:[]),
+      };
+    },
+
     /** Read-only assessment evidence for a single verified notion. No prompts, answers, scores or material are returned. */
     async notionAssessmentHistory(courseId:string,notionId:string) {
       const modeByFormat={flashcard:'self-reported',ordered_steps:'recorded-order',quiz_single_choice:'simulated',open_question:'simulated'} as const satisfies Record<RevisionReviewHistoryEntry['format'],string>;

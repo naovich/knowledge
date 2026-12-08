@@ -107,10 +107,17 @@ const notionPath = /^\/api\/domains\/([^/?]+)\/courses\/([^/?]+)\/sections\/[^/?
 const linkPath = /\/notions\/[^/?]+\/(?:links|link-candidates)(?:\/|$)/u;
 const attachmentPath = /^\/api\/source-attachments(?:[/?]|$)/u;
 
+function activityScope(url:string){
+  const [path,query]=url.split('?',2);
+  if(path!=='/api/local-activity'||!query)return null;
+  const params=new URLSearchParams(query),domainId=params.get('domainId'),courseId=params.get('courseId');
+  return domainId&&courseId?{domainId,courseId}:null;
+}
+
 /** Requests that read or write data keyed by a notion's section: they pass the move gate, reads included. */
 export function isSectionKeyedRequest(url: string) {
   const path = url.split('?', 1)[0]!;
-  return notionPath.test(path) || attachmentPath.test(path);
+  return notionPath.test(path) || attachmentPath.test(path) || activityScope(url)!==null;
 }
 
 /**
@@ -122,6 +129,8 @@ export function isAffectedByPendingMove(pending: NotionMoveJournal | 'unknown' |
   if (!pending) return false;
   const path = url.split('?', 1)[0]!;
   if (attachmentPath.test(path) || (notionPath.test(path) && linkPath.test(path))) return true;
+  const activity=activityScope(url);
+  if(activity)return pending==='unknown'||(pending.domainId===activity.domainId&&pending.courseId===activity.courseId);
   const match = notionPath.exec(path);
   if (!match) return false;
   return pending === 'unknown' || (match[1] === pending.domainId && match[2] === pending.courseId);
