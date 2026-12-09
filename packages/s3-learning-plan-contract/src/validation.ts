@@ -38,6 +38,8 @@ export const learningPlanLimitsV1 = Object.freeze({
   blockIdsPerReference: 64,
   warnings: 64,
   message: 2_000,
+  notionsPerBlock: 16,
+  notionsPerPlan: 256,
 });
 
 export type LearningPlanValidationIssue = {
@@ -352,17 +354,109 @@ function provenance(value: unknown, registry: Map<string, Set<string>>, context:
   return issue(context, path + '.kind', 'DISCRIMINATOR', 'Expected source or generated provenance.');
 }
 
-function planBlock(value: unknown, registry: Map<string, Set<string>>, context: Context, path: string): value is LearningPlanBlockV1 {
+type NotionState = { notionIds: Set<string>; count: number };
+
+function comparableLabel(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+}
+
+/** Validates the optional, source-bound notions of a plan block. */
+function blockNotions(
+  value: unknown,
+  blockProvenance: unknown,
+  titles: readonly unknown[],
+  registry: Map<string, Set<string>>,
+  notionState: NotionState,
+  context: Context,
+  path: string,
+): boolean {
+  if (!array(value, learningPlanLimitsV1.notionsPerBlock, context, path, 1)) return false;
+  notionState.count += value.length;
+  let valid = true;
+  if (notionState.count > learningPlanLimitsV1.notionsPerPlan)
+    valid = issue(context, path, 'ARRAY_SIZE', `A plan may propose at most ${learningPlanLimitsV1.notionsPerPlan} notions.`) && valid;
+
+  // Notions are only trustworthy when the enclosing block itself cites exact source blocks.
+  const provenanceRecord = blockProvenance && typeof blockProvenance === 'object' ? blockProvenance as RecordValue : undefined;
+  if (provenanceRecord?.kind !== 'source')
+    return issue(context, path, 'NOTION_WITHOUT_SOURCE', 'Notions are only allowed on blocks with source provenance.');
+  const blockCitations = new Map<string, Set<string>>();
+  if (Array.isArray(provenanceRecord.references)) for (const rawReference of provenanceRecord.references) {
+    if (!rawReference || typeof rawReference !== 'object') continue;
+    const { sourceId, blockIds } = rawReference as RecordValue;
+    if (typeof sourceId !== 'string' || !Array.isArray(blockIds)) continue;
+    const cited = blockCitations.get(sourceId) ?? new Set<string>();
+    for (const blockId of blockIds) if (typeof blockId === 'string') cited.add(blockId);
+    blockCitations.set(sourceId, cited);
+  }
+  const forbiddenLabels = new Set(titles.filter((title): title is string => typeof title === 'string').map(comparableLabel));
+  const labels = new Set<string>();
+
+  for (const [index, raw] of value.entries()) {
+    const notionPath = `${path}[${index}]`;
+    if (!record(raw, context, notionPath)) { valid = false; continue; }
+    valid = exactKeys(raw, ['notionId', 'label', 'definition', 'references'], context, notionPath) && valid;
+    const validId = id(raw.notionId, context, notionPath + '.notionId');
+    valid = validId && valid;
+    if (validId && notionState.notionIds.has(raw.notionId as string))
+      valid = issue(context, notionPath + '.notionId', 'DUPLICATE_ID', 'Notion IDs must be globally unique.') && valid;
+    if (validId) notionState.notionIds.add(raw.notionId as string);
+    const validLabel = text(raw.label, learningPlanLimitsV1.title, context, notionPath + '.label');
+    valid = validLabel && valid;
+    if (validLabel) {
+      const comparable = comparableLabel(raw.label as string);
+      if (forbiddenLabels.has(comparable))
+        valid = issue(context, notionPath + '.label', 'NOTION_LABEL_IS_TITLE', 'A notion label must not merely repeat the block or module title.') && valid;
+      if (labels.has(comparable))
+        valid = issue(context, notionPath + '.label', 'DUPLICATE_NOTION', 'Notion labels must be unique within a block.') && valid;
+      labels.add(comparable);
+    }
+    valid = text(raw.definition, learningPlanLimitsV1.semanticText, context, notionPath + '.definition', true) && valid;
+    if (!array(raw.references, learningPlanLimitsV1.referencesPerBlock, context, notionPath + '.references', 1)) { valid = false; continue; }
+    const sourceIds = new Set<string>();
+    for (const [referenceIndex, rawReference] of raw.references.entries()) {
+      const referencePath = `${notionPath}.references[${referenceIndex}]`;
+      const validReference = sourceReference(rawReference, registry, context, referencePath);
+      valid = validReference && valid;
+      if (!validReference) continue;
+      if (sourceIds.has(rawReference.sourceId)) valid = issue(context, referencePath + '.sourceId', 'DUPLICATE_ID', 'Use one reference group per source.') && valid;
+      sourceIds.add(rawReference.sourceId);
+      const cited = blockCitations.get(rawReference.sourceId);
+      for (const [blockIndex, blockId] of rawReference.blockIds.entries())
+        if (!cited?.has(blockId))
+          valid = issue(context, `${referencePath}.blockIds[${blockIndex}]`, 'NOTION_REFERENCE_OUTSIDE_BLOCK', 'A notion may only cite source blocks already cited by its plan block.') && valid;
+    }
+  }
+  return valid;
+}
+
+function planBlock(
+  value: unknown,
+  registry: Map<string, Set<string>>,
+  context: Context,
+  path: string,
+  moduleTitle: unknown,
+  notionState: NotionState,
+): value is LearningPlanBlockV1 {
   if (!record(value, context, path)) return false;
-  let valid = exactKeys(value, ['blockId', 'title', 'learningObjective', 'provenance'], context, path);
+  let valid = exactKeys(value, ['blockId', 'title', 'learningObjective', 'provenance', 'notions'], context, path);
   valid = id(value.blockId, context, path + '.blockId') && valid;
   valid = text(value.title, learningPlanLimitsV1.title, context, path + '.title') && valid;
   valid = text(value.learningObjective, learningPlanLimitsV1.objective, context, path + '.learningObjective') && valid;
   valid = provenance(value.provenance, registry, context, path + '.provenance') && valid;
+  if (value.notions !== undefined)
+    valid = blockNotions(value.notions, value.provenance, [value.title, moduleTitle], registry, notionState, context, path + '.notions') && valid;
   return valid;
 }
 
-function module(value: unknown, registry: Map<string, Set<string>>, context: Context, path: string, planBlockIds: Set<string>): value is LearningPlanModuleV1 {
+function module(
+  value: unknown,
+  registry: Map<string, Set<string>>,
+  context: Context,
+  path: string,
+  planBlockIds: Set<string>,
+  notionState: NotionState,
+): value is LearningPlanModuleV1 {
   if (!record(value, context, path)) return false;
   let valid = exactKeys(value, ['moduleId', 'title', 'blocks'], context, path);
   valid = id(value.moduleId, context, path + '.moduleId') && valid;
@@ -370,7 +464,7 @@ function module(value: unknown, registry: Map<string, Set<string>>, context: Con
   if (!array(value.blocks, learningPlanLimitsV1.blocksPerModule, context, path + '.blocks', 1)) return false;
   for (const [index, raw] of value.blocks.entries()) {
     const blockPath = `${path}.blocks[${index}]`;
-    const validBlock = planBlock(raw, registry, context, blockPath);
+    const validBlock = planBlock(raw, registry, context, blockPath, value.title, notionState);
     valid = validBlock && valid;
     if (validBlock && planBlockIds.has(raw.blockId)) valid = issue(context, blockPath + '.blockId', 'DUPLICATE_ID', 'Plan block IDs must be globally unique.') && valid;
     if (validBlock) planBlockIds.add(raw.blockId);
@@ -416,9 +510,10 @@ function collectResult(value: unknown, request: LearningPlanRequestV1|TopicLearn
   if (!array(value.modules, learningPlanLimitsV1.modules, context, '$.modules', 1)) return false;
   const moduleIds = new Set<string>();
   const planBlockIds = new Set<string>();
+  const notionState: NotionState = { notionIds: new Set<string>(), count: 0 };
   for (const [index, raw] of value.modules.entries()) {
     const modulePath = `$.modules[${index}]`;
-    const validModule = module(raw, registry, context, modulePath, planBlockIds);
+    const validModule = module(raw, registry, context, modulePath, planBlockIds, notionState);
     valid = validModule && valid;
     if (validModule && moduleIds.has(raw.moduleId)) valid = issue(context, modulePath + '.moduleId', 'DUPLICATE_ID', 'Module IDs must be unique.') && valid;
     if (validModule) moduleIds.add(raw.moduleId);

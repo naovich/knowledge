@@ -79,6 +79,45 @@ An empty prepared source must be reported as unusable. A cited source cannot sim
 `unusableSources`, and `SOURCE_UNUSED` only for the unused classification. A source may
 have at most one `SOURCE_UNUSED` warning.
 
+### Optional generated notions (E3-US03, additive)
+
+A plan block may carry an optional `notions` array. This is an **additive, backward-compatible
+change to wire version `1`**: every payload without the field keeps its meaning and stays valid,
+and no existing field, discriminator or invariant changed. Consumers that ignore the field are
+unaffected.
+
+```ts
+type GeneratedNotion = {
+  notionId: string;            // opaque ID, unique across the whole plan
+  label: string;               // 1..title-limit characters
+  definition?: string;         // 1..semanticText-limit characters
+  references: [{ sourceId: string, blockIds: string[] }]; // at least one
+};
+```
+
+Validation enforces, in addition to the usual ID, string and unknown-field rules:
+
+- `notions` is either absent or holds 1 to `notionsPerBlock` entries; a plan holds at most `notionsPerPlan`;
+- notions are allowed only on blocks with `source` provenance (`NOTION_WITHOUT_SOURCE`), so the
+  sourceless topic-only contract (`2`) can never carry them;
+- every notion reference must resolve in the validated request (`UNKNOWN_SOURCE`, `UNKNOWN_BLOCK`)
+  **and** every cited `(sourceId, blockId)` must already be cited by the enclosing block's
+  provenance (`NOTION_REFERENCE_OUTSIDE_BLOCK`). Notions therefore never change source accounting;
+- a label may not merely repeat the block or module title after Unicode/case/whitespace folding
+  (`NOTION_LABEL_IS_TITLE`), and labels are unique within a block (`DUPLICATE_NOTION`).
+
+These rules make a notion a source-bound proposal, never a title-derived placeholder. The contract
+still does not persist anything: adopting a notion into a course is a separate, explicitly
+confirmed integration step (the Knowledge API's S3 apply route does **not** create notions).
+
+Current read-only use (first E3-US03 slice): the S3 model adapter's strict output schema offers
+`notions` only on the source-provenance block variant, and the result is still validated here. The
+authenticated model preview API exposes them as `suggestedNotions` (label, optional definition and
+the exact cited passages resolved through trusted prepared snapshots); the web preview shows them
+labelled "Notions suggérées (non adoptées)" and includes them in its text export. Preview reports
+keep only their label and definition (no references or source text) inside the fingerprinted content.
+The mock preview and the mock apply path never show or create notions.
+
 ## Runtime guarantees
 
 Validation rejects:
@@ -120,7 +159,9 @@ After validation, a future Knowledge integration may map the proposal into its r
 - implement and configure a generator behind the injected interface;
 - define authorization, privacy/consent, quotas, observability, timeout and retry behavior;
 - build proposal rendering that resolves validated IDs through trusted Knowledge data;
-- design user review/edit/retry and E3-US03 integration of modules, chapters, sections, notions, tags and links;
+- design user review/edit/retry and E3-US03 integration of modules, chapters, sections, tags and links;
+- wire explicit, confirmed adoption of the optional source-bound `notions` (validated here and shown
+  read-only in the model preview, but not adopted or persisted by any API path);
 - add adapter-level contract and acceptance tests without replacing these pure synthetic tests.
 
 No live source, user data, environment variable, secret, external provider, application route, workflow or UI is used by this package or its tests.

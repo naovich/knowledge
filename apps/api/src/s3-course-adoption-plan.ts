@@ -323,7 +323,9 @@ export function buildS3CourseAdoptionCandidate(
     message: 'Aucune section n’est inventée : seules les références résolues vers un bloc section_title deviennent des sections.',
   });
   notices.push(
-    { code: 'NO_NOTIONS_PROPOSED', message: 'Le contrat S3 v1 ne propose pas de notions adoptables.' },
+    // S3 v1 may now carry optional, source-bound notions on blocks (validated by the contract), but this
+    // apply path never creates notions: the structure store applies modules, chapters and sections only.
+    { code: 'NO_NOTIONS_PROPOSED', message: 'Cette proposition S3 n’ajoute aucune notion au cours ; les notions éventuelles ne sont pas intégrées par cette application.' },
     { code: 'NO_TAGS_PROPOSED', message: 'Aucun tag n’est créé ou réutilisé sans correspondance sémantique explicite.' },
     { code: 'NO_LINKS_PROPOSED', message: 'Le contrat S3 v1 ne propose pas de liens simples adoptables.' },
   );

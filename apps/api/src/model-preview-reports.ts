@@ -14,7 +14,9 @@ const conflict=()=>new ApiError(409,'MODEL_REPORT_ALREADY_SAVED','Cet aperçu a 
 const full=()=>new ApiError(503,'MODEL_REPORT_STORE_FULL','Le stockage local des signalements est plein. Aucun signalement précédent n’a été effacé.');
 const maxBytes=256*1024;
 type Scope={domainId:string;courseId:string};
-type Preview={title:string;targetLevel:string;modules:Array<{title:string;items:Array<{title:string;description:string;provenance:string}>}>};
+type ReportedNotion={label:string;definition?:string};
+type Preview={title:string;targetLevel:string;modules:Array<{title:string;items:Array<{title:string;description:string;provenance:string;
+  suggestedNotions?:ReadonlyArray<ReportedNotion&{refs?:unknown}>}>}>};
 type Receipt=Scope&{content:Preview;digest:string;expires:number};
 
 export async function makeModelPreviewReports(dataDir:string){
@@ -30,8 +32,14 @@ export async function makeModelPreviewReports(dataDir:string){
   return {
     register(scope:Scope,rendered:Preview){
       // Record only the model-produced outline, not the uploaded source texts, prompts or original bytes.
+      // Suggested notions shown in the preview are model output too: keep their label and definition so the
+      // report does not omit displayed content, but never their source references or passages.
+      // Without notions the recorded content (and digest) is byte-identical to the earlier format.
       const content:Preview={title:rendered.title,targetLevel:rendered.targetLevel,modules:rendered.modules.map(module=>({
-        title:module.title,items:module.items.map(item=>({title:item.title,description:item.description,provenance:item.provenance})),
+        title:module.title,items:module.items.map(item=>({title:item.title,description:item.description,provenance:item.provenance,
+          ...(item.suggestedNotions?.length?{suggestedNotions:item.suggestedNotions.map(notion=>({label:notion.label,
+            ...(notion.definition===undefined?{}:{definition:notion.definition})}))}:{}),
+        })),
       }))};
       const serialized=JSON.stringify(content);
       if(Buffer.byteLength(serialized)>maxBytes-8192)return undefined;

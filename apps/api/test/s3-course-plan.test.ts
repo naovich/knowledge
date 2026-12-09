@@ -199,6 +199,7 @@ test('model preview is off by default, requires per-request consent and makes no
   const modelInputs: Array<{ sourceId: string; blocks: { blockId: string; text: string }[]; semanticAnalysis?: unknown }[]> = [];
   let mockCalls = 0;
   let invalidReference = false;
+  let withNotions = false;
   const s3 = buildS3Service({
     modelModeEnabled:true,
     mockGenerator:{async generate(request){mockCalls++;return generator.generate(request);}},
@@ -211,6 +212,16 @@ test('model preview is off by default, requires per-request consent and makes no
         const provenance = result.modules[0]!.blocks[0]!.provenance;
         assert.equal(provenance.kind, 'source');
         if (provenance.kind === 'source') provenance.references[0]!.blockIds = ['untrusted-block'];
+      }
+      if (withNotions) {
+        const block = result.modules[0]!.blocks[0]!;
+        assert.equal(block.provenance.kind, 'source');
+        if (block.provenance.kind === 'source') block.notions = [{
+          notionId: 'notion-synthetique-1',
+          label: 'Notion synthétique',
+          definition: 'Définition synthétique tirée du bloc cité.',
+          references: [{ sourceId: block.provenance.references[0]!.sourceId, blockIds: [block.provenance.references[0]!.blockIds[0]!] }],
+        }];
       }
       return result;
     }},
@@ -285,4 +296,26 @@ test('model preview is off by default, requires per-request consent and makes no
   assert.equal(simulated.json().proposal.executionMode,'mock');
   assert.equal(mockCalls,1);
   assert.equal(modelInputs.length,2);
+  assert(simulated.json().proposal.modules.every((module: { items: object[] }) =>
+    module.items.every(item => !Object.hasOwn(item,'suggestedNotions'))),'the mock preview never shows notions');
+  assert(proposal.modules.every((module: { items: object[] }) =>
+    module.items.every(item => !Object.hasOwn(item,'suggestedNotions'))),'no notions are invented when the model proposes none');
+
+  invalidReference=false;
+  withNotions=true;
+  const beforeNotions = await trial.snapshot();
+  const suggested = await trial.post(trial.model,{...selection,authorizeSourceText:true});
+  assert.equal(suggested.statusCode,200,suggested.body);
+  const notionProposal = suggested.json().proposal;
+  assert.equal(notionProposal.readOnly,true);
+  assert(!Object.hasOwn(notionProposal,'adoption'));
+  assert.deepEqual(notionProposal.modules[0].items[0].suggestedNotions,[{
+    id:'notion-synthetique-1',
+    label:'Notion synthétique',
+    definition:'Définition synthétique tirée du bloc cité.',
+    refs:[{ sourceId:trial.sourceId, sourceName:'Source synthétique S3', blockId:'b0001',
+      preparedVersion:notionProposal.sourceVersions[0].preparedVersion, page:3 }],
+  }]);
+  assert.match(notionProposal.reportReceipt,/^[a-f0-9-]{36}$/u,'the report fingerprint covers the displayed notions');
+  assert.deepEqual(await trial.snapshot(),beforeNotions,'suggested notions are never adopted or persisted');
 });

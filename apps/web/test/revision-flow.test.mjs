@@ -103,10 +103,19 @@ async function seedQuiz(app,dataDir,withTrueFalse=false){
 async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false,singleCitation=false,s2Port){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
+  // Synthetic only: when set, the fake model attaches one source-bound notion to the first source block.
+  const modelOptions={notions:false};
   const s3=withQuiz?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator,
     ...(withModelPreview?{modelModeEnabled:true,modelGenerator:{async generate(request){
       modelInputs.push(structuredClone(request));
-      return {...await new DeterministicMockLearningPlanGenerator().generate(request),title:'Plan fictif de validation navigateur'};
+      const result={...await new DeterministicMockLearningPlanGenerator().generate(request),title:'Plan fictif de validation navigateur'};
+      const block=result.modules.flatMap(module=>module.blocks).find(candidate=>candidate.provenance.kind==='source');
+      if(modelOptions.notions&&block){
+        const [reference]=block.provenance.references;
+        block.notions=[{notionId:'notion-fictive-1',label:'Gradient de pression fictif',
+          definition:'Définition fictive tirée du passage cité.',references:[{sourceId:reference.sourceId,blockIds:[reference.blockIds[0]]}]}];
+      }
+      return result;
     }}}:{}),
   }):null;
   const trueFalseService={calls:0,quizCalls:0,unavailable:false};
@@ -157,7 +166,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
     if(!asset.startsWith(dist))throw new Error('Invalid asset path.');
     await route.fulfill({status:200,contentType:mime(asset),body:await readFile(asset)});
   });
-  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs,trueFalseService};
+  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs,modelOptions,trueFalseService};
 }
 
 test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, route resets and accessible focus',async t=>{
@@ -1765,6 +1774,70 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   await pilot.getByRole('heading',{name:'Aperçu S3 en mode modèle'}).waitFor();
   assert.equal(await output.count(),0,'a reload does not retain the preview');
   assert.equal(await confirm.count(),0);
+});
+
+test('Chrome S3 model pilot shows source-bound notions as read-only suggestions, exported and reported',async t=>{
+  const setup=await fixture(t,true,1,true);if(!setup)return;
+  const {app,page,origin,quiz,dataDir,modelInputs,modelOptions}=setup;
+  modelOptions.notions=true;
+  const course=quiz.course;
+  const structure='/api/domains/'+course.domainId+'/courses/'+course.id+'/structure';
+  const snapshot=async()=> (await app.inject({method:'GET',url:structure,headers:localHeaders})).json();
+  const before=await snapshot();
+  const panel=await openModelPlanPanel(page,origin,course);
+  const pilot=panel.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  await panel.getByRole('checkbox',{name:/Manuel fictif : Optique/}).check();
+  await panel.getByLabel('Niveau cible de la proposition').selectOption('beginner');
+  await pilot.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
+  await pilot.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'}).click();
+  await pilot.getByRole('heading',{name:'Plan fictif de validation navigateur'}).waitFor();
+  assert.equal(modelInputs.length,1);
+
+  const notions=pilot.getByRole('region',{name:'Notions suggérées (non adoptées)'});
+  await notions.waitFor();
+  await notions.getByText('Elles ne sont pas ajoutées au cours.',{exact:false}).waitFor();
+  await notions.getByText('Gradient de pression fictif',{exact:true}).waitFor();
+  await notions.getByText('Définition fictive tirée du passage cité.',{exact:false}).waitFor();
+  const cited=notions.getByRole('list',{name:'Passages cités pour la notion Gradient de pression fictif'});
+  assert.match(await cited.getByRole('link',{name:/Manuel fictif : Optique · bloc b0001/}).getAttribute('href'),/block=b0001/);
+  assert.equal(await pilot.getByRole('button',{name:/Intégrer|Adopter/}).count(),0,'no adoption action is offered');
+  assert.deepEqual(await snapshot(),before,'showing notions writes nothing to the course');
+
+  const download=page.waitForEvent('download');
+  await pilot.getByRole('button',{name:'Télécharger l’aperçu en texte'}).click();
+  const exported=await readFile(await (await download).path(),'utf8');
+  assert.match(exported,/Notions suggérées \(non adoptées, non ajoutées au cours\)/);
+  assert.match(exported,/- Gradient de pression fictif : Définition fictive tirée du passage cité\./);
+  assert.match(exported,/Passage cité : Manuel fictif : Optique · bloc b0001/);
+
+  await pilot.getByRole('button',{name:'Signaler cet aperçu',exact:true}).click();
+  await pilot.getByLabel('Motif du signalement').selectOption('inaccurate');
+  const reporting=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/s3-model/report'));
+  await pilot.getByRole('button',{name:'Enregistrer le signalement'}).click();
+  const saved=await reporting;
+  assert.equal(saved.status(),201,await saved.text());
+  const report=await readFile(join(dataDir,'model-preview-reports',(await saved.json()).reportId+'.json'),'utf8');
+  const parsed=JSON.parse(report);
+  assert.deepEqual(parsed.content.modules.flatMap(module=>module.items).flatMap(item=>item.suggestedNotions??[]),
+    [{label:'Gradient de pression fictif',definition:'Définition fictive tirée du passage cité.'}]);
+  assert(!report.includes('b0001')&&!report.includes('notion-fictive-1')&&!report.includes('La lumière'),
+    'the report stores no notion references, ids or source text');
+  assert.equal(modelInputs.length,1,'export and report do not contact the model');
+  assert.deepEqual(await snapshot(),before);
+
+  await page.route('**/plan-proposals/s3-model',async route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    const response=await app.inject({method:'POST',url:new URL(route.request().url()).pathname,
+      headers:{...localHeaders,'content-type':'application/json'},payload:route.request().postDataBuffer()});
+    const {proposal}=response.json();
+    const item=proposal.modules.flatMap(module=>module.items).find(candidate=>candidate.suggestedNotions);
+    item.suggestedNotions[0].refs[0].blockId='b9999';
+    await route.fulfill({status:response.statusCode,json:{proposal}});
+  },{times:1});
+  await pilot.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
+  await pilot.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'}).click();
+  await pilot.getByRole('alert').filter({hasText:'La réponse ne correspond pas à la demande'}).waitFor();
+  assert.deepEqual(await snapshot(),before);
 });
 
 test('Chrome invalidates plan adoption consent after changing the selected scope',async t=>{

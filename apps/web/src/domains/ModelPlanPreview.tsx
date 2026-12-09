@@ -7,6 +7,9 @@ import type {TargetLevel} from './course-model';
 import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,type S3ModelCoursePlanProposal} from './s3-course-plan-api';
 
 type SourceChoice={id:string;name:string};
+type PlanRef=S3ModelCoursePlanProposal['modules'][number]['items'][number]['refs'][number];
+const refKey=(ref:PlanRef)=>JSON.stringify([ref.sourceId,ref.blockId]);
+const refText=(ref:PlanRef)=>`${ref.sourceName} · bloc ${ref.blockId}${ref.page?` · page ${ref.page}`:''}`;
 type Selection={key:string;sources:SourceChoice[];targetLevel:TargetLevel};
 const messages:Record<string,string>={
   S3_MODEL_PREVIEW_DISABLED:'Le pilote en mode modèle est désactivé.',
@@ -80,8 +83,14 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       for(const [itemIndex,item] of module.items.entries()){
         lines.push(`  ${index+1}.${itemIndex+1} ${item.title}`,`  ${item.description}`);
         if(item.provenance==='generated')lines.push('  Contenu proposé sans référence source.');
-        else for(const ref of item.refs)
-          lines.push(`  Source : ${ref.sourceName} · bloc ${ref.blockId}${ref.page?` · page ${ref.page}`:''}`);
+        else for(const ref of item.refs)lines.push(`  Source : ${refText(ref)}`);
+        if(item.suggestedNotions?.length){
+          lines.push('  Notions suggérées (non adoptées, non ajoutées au cours) :');
+          for(const notion of item.suggestedNotions){
+            lines.push(`  - ${notion.label}${notion.definition?` : ${notion.definition}`:''}`);
+            for(const ref of notion.refs)lines.push(`    Passage cité : ${refText(ref)}`);
+          }
+        }
       }
       lines.push('');
     }
@@ -93,6 +102,12 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
     link.href=url;link.download='knowledge-apercu-plan.txt';link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),30_000);
   }
+
+  const refLink=(ref:PlanRef)=>ref.page?
+    <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">{ref.sourceName} · page {ref.page}</a>:
+    <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>
+      {ref.sourceName} · bloc {ref.blockId}
+    </Link>;
 
   if(!enabled)return null;
   return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
@@ -124,12 +139,15 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
         <ol>{module.items.map(item=><li key={item.id}>
           <p><strong>{item.title}</strong> : {item.description}</p>
           {item.provenance==='generated'?<p>Contenu proposé sans référence source.</p>:
-            <ul aria-label="Passages cités">{item.refs.map(ref=><li key={JSON.stringify([ref.sourceId,ref.blockId])}>
-              {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">{ref.sourceName} · page {ref.page}</a>:
-                <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>
-                  {ref.sourceName} · bloc {ref.blockId}
-                </Link>}
-            </li>)}</ul>}
+            <ul aria-label="Passages cités">{item.refs.map(ref=><li key={refKey(ref)}>{refLink(ref)}</li>)}</ul>}
+          {!!item.suggestedNotions?.length&&<section className="course-plan-suggested-notions" aria-labelledby={id+'notions-'+module.id+'-'+item.id}>
+            <p id={id+'notions-'+module.id+'-'+item.id}><strong>Notions suggérées (non adoptées)</strong></p>
+            <p>Suggestions du modèle, liées aux passages cités. Elles ne sont pas ajoutées au cours.</p>
+            <ul>{item.suggestedNotions.map(notion=><li key={notion.id}>
+              <p><strong>{notion.label}</strong>{notion.definition?<> : {notion.definition}</>:null}</p>
+              <ul aria-label={'Passages cités pour la notion '+notion.label}>{notion.refs.map(ref=><li key={refKey(ref)}>{refLink(ref)}</li>)}</ul>
+            </li>)}</ul>
+          </section>}
         </li>)}</ol>
       </section>)}
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}

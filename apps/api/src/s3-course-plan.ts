@@ -548,6 +548,17 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
               description: block.learningObjective,
               provenance: block.provenance.kind,
               refs: block.provenance.kind === 'source' ? refs(block.provenance.references) : [],
+              // E3-US03: read-only model suggestions. Already validated by the shared
+              // contract (source-bound, within this block's citations, not a title).
+              // Never adopted or persisted here; the mock preview stays unchanged.
+              ...(model && block.provenance.kind === 'source' && block.notions?.length ? {
+                suggestedNotions: block.notions.map(notion => ({
+                  id: notion.notionId,
+                  label: notion.label,
+                  ...(notion.definition === undefined ? {} : { definition: notion.definition }),
+                  refs: refs(notion.references),
+                })),
+              } : {}),
             })),
           })),
           warnings: generated.result.warnings,

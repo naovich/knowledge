@@ -222,4 +222,72 @@ test('requests only generated provenance when no source has a citable block', as
   assert.doesNotMatch(schemaText, /"oneOf":\[\]/u);
   assert.doesNotMatch(schemaText, /"const":"source"/u);
   assert.match(schemaText, /"const":"generated"/u);
+  assert.doesNotMatch(schemaText, /"notions"/u);
+});
+
+function resultWithNotions(): LearningPlanResultV1 {
+  const result = validResult();
+  const block = result.modules[0]!.blocks[0]!;
+  block.provenance = { kind: 'source', references: [{ sourceId: 'source-alpha', blockIds: ['shared-id', 'alpha-2'] }] };
+  block.notions = [
+    {
+      notionId: 'notion-1',
+      label: 'Synthetic premise',
+      definition: 'A synthetic statement the alpha source asserts.',
+      references: [{ sourceId: 'source-alpha', blockIds: ['shared-id'] }],
+    },
+    { notionId: 'notion-2', label: 'Synthetic consequence', references: [{ sourceId: 'source-alpha', blockIds: ['alpha-2'] }] },
+  ];
+  return result;
+}
+
+test('offers optional source-bound notions only on the source-provenance block variant', async () => {
+  const model = new SyntheticModel(validResult());
+  await new ModelLearningPlanGenerator(model).generate(request());
+  const modelRequest = model.requests[0]!;
+  assert.match(modelRequest.instructions, /optionally list "notions"/u);
+  assert.match(modelRequest.instructions, /must not merely repeat the block or module title/u);
+  assert.match(modelRequest.instructions, /"generated" never carry notions/u);
+
+  const blockVariants = (modelRequest.output.jsonSchema as {
+    properties: { modules: { items: { properties: { blocks: { items: { oneOf: Array<{
+      required: string[];
+      properties: Record<string, { const?: string; properties?: { kind?: { const: string } }; maxItems?: number;
+        items?: { required: string[]; properties: Record<string, unknown> } }>;
+    }> } } } } } };
+  }).properties.modules.items.properties.blocks.items.oneOf;
+  const sourceVariant = blockVariants.find(variant => variant.properties.provenance?.properties?.kind?.const === 'source')!;
+  const generatedVariant = blockVariants.find(variant => variant.properties.provenance?.properties?.kind?.const === 'generated')!;
+  assert.ok(sourceVariant && generatedVariant);
+  assert.equal(sourceVariant.required.includes('notions'), false, 'notions stay optional');
+  assert.equal(sourceVariant.properties.notions?.maxItems, learningPlanLimitsV1.notionsPerBlock);
+  assert.deepEqual(sourceVariant.properties.notions?.items?.required, ['notionId', 'label', 'references']);
+  assert.equal('notions' in generatedVariant.properties, false);
+});
+
+test('preserves validated notions with their exact cited references', async () => {
+  const result = await new ModelLearningPlanGenerator(new SyntheticModel(resultWithNotions())).generate(request());
+  assert.deepEqual(result, resultWithNotions());
+  assert.deepEqual(result.modules[0]!.blocks[0]!.notions!.map(notion => notion.references), [
+    [{ sourceId: 'source-alpha', blockIds: ['shared-id'] }],
+    [{ sourceId: 'source-alpha', blockIds: ['alpha-2'] }],
+  ]);
+});
+
+test('rejects model notions through the shared contract validator', async t => {
+  const rejectsWith = async (mutate: (result: LearningPlanResultV1) => void, code: string) => {
+    const invalid = resultWithNotions();
+    mutate(invalid);
+    await assert.rejects(() => new ModelLearningPlanGenerator(new SyntheticModel(invalid)).generate(request()),
+      (error: unknown) => error instanceof LearningPlanValidationError && error.issues.some(issue => issue.code === code));
+  };
+  await t.test('notion on a generated block', () => rejectsWith(result => {
+    result.modules[0]!.blocks[1]!.notions = [{ notionId: 'notion-g', label: 'Invented idea', references: [{ sourceId: 'source-alpha', blockIds: ['shared-id'] }] }];
+  }, 'NOTION_WITHOUT_SOURCE'));
+  await t.test('notion citing a block its plan block does not cite', () => rejectsWith(result => {
+    result.modules[0]!.blocks[0]!.provenance = { kind: 'source', references: [{ sourceId: 'source-alpha', blockIds: ['shared-id'] }] };
+  }, 'NOTION_REFERENCE_OUTSIDE_BLOCK'));
+  await t.test('notion label repeating the block title', () => rejectsWith(result => {
+    result.modules[0]!.blocks[0]!.notions![0]!.label = 'Inspect the alpha premise';
+  }, 'NOTION_LABEL_IS_TITLE'));
 });

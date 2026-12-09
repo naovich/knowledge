@@ -94,6 +94,19 @@ test('never promotes ordinary cited blocks to sections or invents notions and ta
   assert(candidate.notices.some(notice => notice.code === 'NO_TAGS_PROPOSED'));
 });
 
+test('does not adopt optional S3 notions, even source-bound ones, into the apply candidate', () => {
+  const input = result();
+  input.modules[0]!.blocks[0]!.notions = [{
+    notionId: 'notion-1', label: 'Trajectoire synthétique', definition: 'Définition synthétique.',
+    references: [{ sourceId, blockIds: ['b0002'] }],
+  }];
+  const withNotions = buildS3CourseAdoptionCandidate(input, context());
+  const baseline = buildS3CourseAdoptionCandidate(result(), context());
+  assert.deepEqual(withNotions.notions, []);
+  assert(withNotions.notices.some(notice => notice.code === 'NO_NOTIONS_PROPOSED'));
+  assert.deepEqual(withNotions, baseline, 'notions neither create nodes nor alter sections, refs or notices');
+});
+
 test('rejects missing, stale or incomplete server-side source evidence', () => {
   const base = context();
   assert.throws(() => buildS3CourseAdoptionCandidate(result(), { ...base, sourceVersions: [], trustedSources: [] }),

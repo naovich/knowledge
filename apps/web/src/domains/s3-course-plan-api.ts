@@ -4,6 +4,8 @@ import {parseTopicPlanPreview,TopicPlanResponseError,type TopicPlanInput,type To
 export type S3MockCoursePlanRef={
   sourceId:string;sourceName:string;blockId:string;preparedVersion:string;page?:number;
 };
+/** E3-US03: a notion the model suggests for a source-backed item. Read-only: never adopted by the preview. */
+export type S3SuggestedNotion={id:string;label:string;definition?:string;refs:S3MockCoursePlanRef[]};
 export type S3MockCoursePlanAdoption=
   |{eligible:true;status:'eligible';proposalId:string;expiresAt:string;disclosure:'S3 mock — pas une IA'}
   |{eligible:false;status:'unusable';reasonCode:'ADOPTION_PLAN_UNUSABLE';reason:string;disclosure:'S3 mock — pas une IA'};
@@ -13,6 +15,8 @@ export type S3MockCoursePlanProposal={
   sourceVersions:Array<{sourceId:string;preparedVersion:string}>;
   modules:Array<{id:string;title:string;items:Array<{
     id:string;title:string;description:string;provenance:'source'|'generated';refs:S3MockCoursePlanRef[];
+    /** Model preview only (rejected on the mock preview). */
+    suggestedNotions?:S3SuggestedNotion[];
   }>}>;
   warnings:Array<{code:string;message:string;sourceId?:string}>;
   unusableSources:Array<{sourceId:string;reason:string;message:string}>;
@@ -104,7 +108,28 @@ function adoption(value:unknown):S3MockCoursePlanAdoption|undefined{
   throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
 }
 
-function validatePlanContent(value:unknown,courseId:string):asserts value is PlanContent&Record<string,unknown>{
+function validRef(ref:unknown,versions:ReadonlyMap<string,string>){
+  return record(ref)&&typeof ref.sourceId==='string'&&typeof ref.blockId==='string'&&id.test(ref.blockId)&&
+    text(ref.sourceName,240)&&typeof ref.preparedVersion==='string'&&versions.get(ref.sourceId)===ref.preparedVersion&&
+    (ref.page===undefined||(Number.isSafeInteger(ref.page)&&Number(ref.page)>=1));
+}
+
+/** Suggested notions must stay within the passages their own item already cites. */
+function validateSuggestedNotions(value:unknown,item:Record<string,unknown>&{refs:unknown[]},versions:ReadonlyMap<string,string>){
+  if(!Array.isArray(value)||value.length<1||value.length>16||item.provenance!=='source')throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  const cited=new Set(item.refs.map(ref=>record(ref)?ref.sourceId+'\u0000'+ref.blockId:''));
+  const ids=new Set<string>();
+  for(const notion of value){
+    if(!record(notion)||Object.keys(notion).some(key=>!['id','label','definition','refs'].includes(key))||
+      !text(notion.id,128)||!id.test(notion.id)||ids.has(notion.id)||!text(notion.label,300)||
+      (notion.definition!==undefined&&!text(notion.definition,4000))||!Array.isArray(notion.refs)||notion.refs.length<1||
+      notion.refs.some(ref=>!validRef(ref,versions)||!cited.has((ref as {sourceId:string}).sourceId+'\u0000'+(ref as {blockId:string}).blockId)))
+      throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+    ids.add(notion.id);
+  }
+}
+
+function validatePlanContent(value:unknown,courseId:string,allowNotions=false):asserts value is PlanContent&Record<string,unknown>{
   if(!record(value)||value.schemaVersion!==1||value.courseId!==courseId||!Number.isSafeInteger(value.courseRevision)||Number(value.courseRevision)<1||
     !levels.has(value.targetLevel as TargetLevel)||!text(value.title,240)||!Array.isArray(value.sourceIds)||!Array.isArray(value.sourceVersions)||
     !Array.isArray(value.modules)||!Array.isArray(value.warnings)||!Array.isArray(value.unusableSources))
@@ -124,10 +149,10 @@ function validatePlanContent(value:unknown,courseId:string):asserts value is Pla
       if(!record(item)||!text(item.id,128)||!text(item.title,240)||!text(item.description,4000)||
         (item.provenance!=='source'&&item.provenance!=='generated')||!Array.isArray(item.refs)||
         (item.provenance==='source')!==Boolean(item.refs.length))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
-      for(const ref of item.refs){
-        if(!record(ref)||typeof ref.sourceId!=='string'||typeof ref.blockId!=='string'||!id.test(ref.blockId)||
-          !text(ref.sourceName,240)||typeof ref.preparedVersion!=='string'||versions.get(ref.sourceId)!==ref.preparedVersion||
-          (ref.page!==undefined&&(!Number.isSafeInteger(ref.page)||Number(ref.page)<1)))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+      for(const ref of item.refs)if(!validRef(ref,versions))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+      if(Object.hasOwn(item,'suggestedNotions')){
+        if(!allowNotions)throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+        validateSuggestedNotions(item.suggestedNotions,item as Record<string,unknown>&{refs:unknown[]},versions);
       }
     }
   }
@@ -158,7 +183,7 @@ export async function generateS3ModelCoursePlan(domainId:string,courseId:string,
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceIds,targetLevel,authorizeSourceText}),
   });
   const result=record(body)?body.proposal:undefined;
-  validatePlanContent(result,courseId);
+  validatePlanContent(result,courseId,true);
   if(result.proposalKind!=='s3-model-preview'||result.executionMode!=='model'||result.disclosure!==modelDisclosure||result.readOnly!==true||
     Object.hasOwn(result,'adoption')||Object.hasOwn(result,'draftId')||Object.hasOwn(result,'proposalId')||
     (Object.hasOwn(result,'reportReceipt')&&(typeof result.reportReceipt!=='string'||!reportIdPattern.test(result.reportReceipt)))||

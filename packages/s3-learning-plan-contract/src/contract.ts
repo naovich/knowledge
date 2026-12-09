@@ -63,11 +63,28 @@ export type LearningPlanProvenanceV1 =
   | LearningPlanSourceProvenanceV1
   | LearningPlanGeneratedProvenanceV1;
 
+/**
+ * Optional, additive (backward-compatible) structured notion proposed for a plan block.
+ *
+ * A notion is never derived from a title: it must cite exact source blocks, and every
+ * cited (sourceId, blockId) must also be cited by the enclosing block's `source`
+ * provenance. Blocks with `generated` provenance cannot carry notions. The label may
+ * not merely repeat the block or module title. Absence of `notions` is the v1 baseline.
+ */
+export type LearningPlanGeneratedNotionV1 = {
+  notionId: string;
+  label: string;
+  definition?: string;
+  references: LearningPlanSourceReferenceV1[];
+};
+
 export type LearningPlanBlockV1 = {
   blockId: string;
   title: string;
   learningObjective: string;
   provenance: LearningPlanProvenanceV1;
+  /** Optional. Omit when no source-backed notion is proposed; an empty array is rejected. */
+  notions?: LearningPlanGeneratedNotionV1[];
 };
 
 export type LearningPlanModuleV1 = {
