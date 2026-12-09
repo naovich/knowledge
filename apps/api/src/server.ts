@@ -32,6 +32,7 @@ import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 import { makeLoopbackTrueFalseTransport } from './s3-revision-true-false-transport.ts';
 import { makeRevisionApi } from './revision-api.ts';
 import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
+import { makeRevisionVisualFeedback } from './revision-visual-feedback.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
 import type { S2ExecutionMode } from './s2.ts';
@@ -171,6 +172,8 @@ export type ApiConfig = {
   s3TrueFalseMockEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
+  /** Integration-test pilot only: the production entrypoint never enables simulated grading. */
+  revisionVisualFeedbackMockEnabled?: boolean;
   persistence?: PersistenceConfig;
 };
 
@@ -249,6 +252,11 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     enabled:config.revisionPhotoOcrEnabled===true,port:config.s1Port,
     assertActiveWrittenExercise:(sessionId,exerciseId,revisionNumber)=>revision.sessions.assertWrittenExerciseForOcr(sessionId,exerciseId,revisionNumber),
     readBody:(req,limit)=>bodyBuffer(req,limit,()=>new ApiError(413,'VISUAL_OCR_IMAGE_TOO_LARGE','La copie dépasse 8 Mio.')),
+  });
+  const revisionVisualFeedback=makeRevisionVisualFeedback({
+    port:config.revisionVisualFeedbackMockEnabled===true?config.s3Port:undefined,
+    readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'VISUAL_FEEDBACK_COMMAND_TOO_LARGE','La confirmation dépasse la limite.')),
+    readSubmittedCase:(sessionId,attemptId)=>revision.sessions.readSubmittedCaseForVisualFeedback(sessionId,attemptId),
   });
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
   async function requireAttachmentTarget(target: AttachmentTarget) {
@@ -392,6 +400,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       }
       const visualDraft=await revisionVisualOcr(req,res);
       if(visualDraft){sendJson(res,200,visualDraft);return;}
+      const visualFeedback=await revisionVisualFeedback(req,res);
+      if(visualFeedback){sendJson(res,200,visualFeedback);return;}
       if (await revision.handle(req, res)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       if (await handleTagRequest(req, res, tags, async request => {

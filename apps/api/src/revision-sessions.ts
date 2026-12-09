@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { correctMockTrueFalse } from '../../s3/src/revision-true-false-mock.ts';
 import { verifyStoredTrueFalse } from './s3-revision-true-false-transport.ts';
 import { ApiError } from './model.ts';
+import type { VisualCorrectionInput } from './s3-visual-feedback-contract.ts';
 import { practicalCasePrompt, readPracticalCaseMaterial, type PracticalCaseMaterial } from './revision-practical-case.ts';
 import {
   correctRevisionQuizSubmissionV1,
@@ -666,6 +667,18 @@ export async function makeRevisionSessionStore(
       const exercise=session.exercises[session.nextExerciseIndex];
       if(session.status!=='active'||(exercise?.kind!=='open_question'&&exercise?.kind!=='practical_case')||exercise.id!==exerciseId)
         throw new ApiError(409,'VISUAL_OCR_QUESTION_CHANGED','L’exercice à réponse écrite n’est plus actif.');
+    },
+
+    async readSubmittedCaseForVisualFeedback(sessionId:string,attemptId:string):Promise<VisualCorrectionInput> {
+      const snapshot=await read();
+      const session=[...snapshot.openSessions,...snapshot.completedSessions]
+        .find(item=>uuid(sessionId)&&item.id===sessionId);
+      const attempt=session?.attempts.find(item=>uuid(attemptId)&&item.id===attemptId);
+      const exercise=session?.exercises.find(item=>item.id===attempt?.exerciseId);
+      if(!attempt||!('kind' in attempt)||attempt.kind!=='practical_case'||exercise?.kind!=='practical_case')
+        throw new ApiError(404,'VISUAL_FEEDBACK_ATTEMPT_NOT_FOUND','Aucune réponse à un cas pratique n’a été enregistrée pour cet exercice.');
+      return {schemaVersion:1,exerciseId:exercise.id,verifiedTranscription:attempt.responseText,
+        criteria:exercise.material.criteria.map((description,index)=>({id:'criterion-'+(index+1),description}))};
     },
 
     async listOpen() {

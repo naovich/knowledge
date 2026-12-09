@@ -1,3 +1,6 @@
+import type {VisualCorrectionFinding,VisualCorrectionInput,VisualCorrectionResult} from './visual-feedback-types.mts';
+export type {VisualCorrectionInput,VisualCorrectionResult} from './visual-feedback-types.mts';
+
 const forbiddenControls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 function isCorrectionText(value: unknown, maximum: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= maximum &&
@@ -8,34 +11,6 @@ export const visualFeedbackRoute = '/internal/revision/visual-feedback';
 export const visualFeedbackPermissionHeader = 'x-knowledge-s3-authorize-visual-feedback';
 export const visualFeedbackRequestBytes = 80 * 1024;
 export const visualFeedbackResponseBytes = 96 * 1024;
-
-/** Pedagogical text-only handoff. No image, owner identity, score or storage fields. */
-export type VisualCorrectionInput = Readonly<{
-  schemaVersion: 1;
-  exerciseId: string;
-  verifiedTranscription: string;
-  criteria: ReadonlyArray<Readonly<{ id: string; description: string }>>;
-}>;
-
-type Finding = Readonly<{
-  criterionId: string;
-  verdict: 'met' | 'needs_work' | 'missing';
-  answerExcerpt: string | null;
-  explanation: string;
-}>;
-
-export type VisualCorrectionResult = Readonly<{
-  schemaVersion: 1;
-  exerciseId: string;
-  status: 'feedback';
-  findings: ReadonlyArray<Finding>;
-  nextStep: string;
-}> | Readonly<{
-  schemaVersion: 1;
-  exerciseId: string;
-  status: 'uncertain';
-  clarification: string;
-}>;
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const criterionId = /^[a-z0-9][a-z0-9_-]{0,47}$/u;
@@ -72,7 +47,7 @@ export function parseVisualCorrectionResult(value: unknown, input: VisualCorrect
       !isCorrectionText(candidate.nextStep, 1_000) || !Array.isArray(candidate.findings) ||
       candidate.findings.length !== input.criteria.length) return null;
 
-  const findings = new Map<string, Finding>();
+  const findings = new Map<string, VisualCorrectionFinding>();
   const expected = new Set(input.criteria.map(criterion => criterion.id));
   for (const finding of candidate.findings) {
     if (!shape(finding, ['criterionId', 'verdict', 'answerExcerpt', 'explanation']) || typeof finding.criterionId !== 'string' ||

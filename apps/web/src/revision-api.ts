@@ -1,3 +1,6 @@
+import type {VisualCorrectionResult} from '../../../packages/revision-photo/visual-feedback-types.mts';
+
+export type VisualFeedback=VisualCorrectionResult;
 export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
 export type RevisionQuizPick={sourceId:string;blockId:string;sourceName:string};
 export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false'>;quizPicks?:RevisionQuizPick[];openQuestionPicks?:RevisionQuizPick[];adaptiveSourcedFormat?:'true_false'|'quiz_single_choice'|'open_question'};
@@ -66,6 +69,14 @@ async function request<T>(path:string,signal:AbortSignal|undefined,method='GET',
 }
 
 const sessionPath=(id:string)=>'/api/revision/sessions/'+encodeURIComponent(id);
+export function readVisualFeedbackEnabled(signal:AbortSignal){
+  return request<{enabled:boolean}>('/api/revision/visual-feedback',signal).then(response=>response.enabled===true);
+}
+export function requestVisualFeedback(sessionId:string,attemptId:string,signal:AbortSignal){
+  return request<{mode:'simulated';feedback:VisualFeedback}>(
+    sessionPath(sessionId)+'/attempts/'+encodeURIComponent(attemptId)+'/visual-feedback',signal,'POST',{confirmedTranscription:true});
+}
+
 export async function loadRevisionHome(signal:AbortSignal){
   const [materials,dashboard]=await Promise.all([
     request<{courses:RevisionCatalogCourse[]}>('/api/revision/materials',signal),

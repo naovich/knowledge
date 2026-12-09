@@ -101,12 +101,19 @@ async function seedQuiz(app,dataDir,withTrueFalse=false){
   assert.equal(updated.statusCode,200,updated.body);
   return {course,notion,text,notionEndpoint,sourceId:stored.id};
 }
-async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false,singleCitation=false,s2Port){
+async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false,singleCitation=false,s2Port,withVisualFeedback=false){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
   // Synthetic only: when set, the fake model attaches one source-bound notion to the first source block.
   const modelOptions={notions:false,links:false,tags:false};
-  const s3=withQuiz?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator,
+  const visualFeedbackInputs=[];
+  const s3=withQuiz||withVisualFeedback?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:withQuiz,revisionQuizGenerator:revisionQuizMockGenerator,
+    ...(withVisualFeedback?{visualFeedbackEvaluator:{async evaluate(input){
+      visualFeedbackInputs.push(structuredClone(input));
+      return {schemaVersion:1,exerciseId:input.exerciseId,status:'feedback',
+        findings:[{criterionId:'criterion-1',verdict:'met',answerExcerpt:'2x - 3',explanation:'Le signe moins est présent.'}],
+        nextStep:'Écris ensuite le résultat.'};
+    }}}:{}),
     ...(withModelPreview?{modelModeEnabled:true,modelGenerator:{async generate(request){
       modelInputs.push(structuredClone(request));
       const result={...await new DeterministicMockLearningPlanGenerator().generate(request),title:'Plan fictif de validation navigateur'};
@@ -135,7 +142,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   });
   const s3Port=s3?Number(new URL(await s3.listen({host:'127.0.0.1',port:0})).port):undefined;
   if(s3)t.after(()=>s3.close());
-  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:s2Port?'mock':'off',s2Port,s3Port,s3QuizMockEnabled:withQuiz,s3TrueFalseMockEnabled:withTrueFalse,s3ModelPreviewEnabled:withModelPreview,revisionPhotoOcrEnabled:withPhotoOcr});
+  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:s2Port?'mock':'off',s2Port,s3Port,s3QuizMockEnabled:withQuiz,s3TrueFalseMockEnabled:withTrueFalse,s3ModelPreviewEnabled:withModelPreview,revisionPhotoOcrEnabled:withPhotoOcr,revisionVisualFeedbackMockEnabled:withVisualFeedback});
   await app.ready();
   const records=await seed(app);
   const quiz=withQuiz?await seedQuiz(app,dataDir,withTrueFalse&&!singleCitation):null;
@@ -174,7 +181,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
     if(!asset.startsWith(dist))throw new Error('Invalid asset path.');
     await route.fulfill({status:200,contentType:mime(asset),body:await readFile(asset)});
   });
-  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs,modelOptions,trueFalseService};
+  return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs,modelOptions,trueFalseService,visualFeedbackInputs};
 }
 
 test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, route resets and accessible focus',async t=>{
@@ -2883,10 +2890,10 @@ test('Chrome previews a copy photo locally and sends only the separately typed a
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
 });
 
-for(const mode of ['simulated','native'])test(
+for(const mode of ['simulated','native','simulated after manual edit'])test(
   'Chrome uses a locally transcribed photo in a practical case only after verification (S1 '+mode+')',
   {skip:mode==='native'&&!nativeS1Port},async t=>{
-  const native=mode==='native';
+  const native=mode==='native',edited=mode==='simulated after manual edit';
   const received=[];
   const s1=native?null:createServer((req,res)=>{
     received.push(req.headers['x-execution-mode']);req.resume();
@@ -2898,8 +2905,8 @@ for(const mode of ['simulated','native'])test(
     await new Promise((resolve,reject)=>{s1.once('error',reject);s1.listen(0,'127.0.0.1',resolve);});
     t.after(()=>new Promise(resolve=>s1.close(resolve)));
   }
-  const setup=await fixture(t,false,s1?s1.address().port:nativeS1Port,false,true);if(!setup)return;
-  const {app,page,origin,records}=setup,{domain,mechanics:{course,notions}}=records;
+  const setup=await fixture(t,false,s1?s1.address().port:nativeS1Port,false,true,false,false,undefined,!native);if(!setup)return;
+  const {app,page,origin,records,visualFeedbackInputs}=setup,{domain,mechanics:{course,notions}}=records;
   const material={context:'La copie contient une expression manuscrite.',
     instruction:'Justifie le signe devant le nombre trois.',criteria:['Vérifier le signe sur la copie'],
     referenceAnswer:'La soustraction est bien marquée par le signe moins.'};
@@ -2965,6 +2972,7 @@ for(const mode of ['simulated','native'])test(
   await panel.getByRole('checkbox',{name:'J’ai vérifié le texte et les signes'}).check();
   await replace.click();
   assert.equal(await answer.inputValue(),'2x - 3');
+  if(edited){await answer.fill('2x + 3');await answer.fill('2x - 3');}
   if(s1)assert.deepEqual(received,['native']);
   assert.equal(writes.length,1);assert.match(writes[0],/\/visual-transcription$/);
   const submitted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
@@ -2977,6 +2985,25 @@ for(const mode of ['simulated','native'])test(
   assert.equal(Object.hasOwn(outcome.attempt,'correct'),false);
   await page.getByText(material.referenceAnswer,{exact:true}).waitFor();
   assert.equal(await panel.count(),0);
+  if(!native&&!edited){
+    const feedback=page.getByRole('region',{name:'Retour sur ta transcription (simulation)'});
+    await feedback.waitFor();
+    assert.deepEqual(visualFeedbackInputs,[]);
+    const returned=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/visual-feedback'));
+    await feedback.getByRole('button',{name:'Demander un retour simulé sur le texte vérifié'}).click();
+    const result=await returned;
+    assert.equal(result.status(),200,await result.text());
+    assert.deepEqual(result.request().postDataJSON(),{confirmedTranscription:true});
+    await feedback.getByText('Le signe moins est présent.',{exact:true}).waitFor();
+    await feedback.getByText('Écris ensuite le résultat.',{exact:false}).waitFor();
+    assert.deepEqual(visualFeedbackInputs,[{schemaVersion:1,exerciseId:turn.exercise.id,
+      verifiedTranscription:'2x - 3',criteria:[{id:'criterion-1',description:material.criteria[0]}]}]);
+    assert.deepEqual(writes.slice(-2).map(p=>p.split('/').at(-1)),['attempts','visual-feedback']);
+  }else if(edited){
+    assert.equal(await page.getByRole('region',{name:'Retour sur ta transcription (simulation)'}).count(),0);
+    assert.deepEqual(visualFeedbackInputs,[]);
+  }
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
 });
 
 test('Chrome OCR pilot requires separate upload and verification before replacing answer text',async t=>{

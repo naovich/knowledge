@@ -11,6 +11,7 @@ import {MyRevisions} from './MyRevisions';
 import {RevisionQuizTurn} from './RevisionQuizTurn';
 import {sourceOriginal} from './api';
 import {RevisionAnswerPhoto} from './RevisionAnswerPhoto';
+import {RevisionVisualFeedback} from './RevisionVisualFeedback';
 import {readLearningPreferences,studyLabels,type StudyPreferences} from './domains/learning-preferences-model';
 import './revision.css';
 
@@ -37,12 +38,14 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const [completedRecall,setCompletedRecall]=useState<RevisionSession|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
+  const verifiedPhoto=useRef<{sessionId:string;exerciseId:string;text:string}|null>(null);
   const routeCourse=useRef(initialCourseId),focusTarget=useRef<FocusTarget|null>(null),drafts=useRef(new Map<string,RevisionDraft>());
   const landingHeading=useRef<HTMLHeadingElement>(null),promptHeading=useRef<HTMLHeadingElement>(null),answerHeading=useRef<HTMLHeadingElement>(null),recapHeading=useRef<HTMLHeadingElement>(null);
   const moveFocus=useRef<{id:string;direction:-1|1}|null>(null),moveButtons=useRef(new Map<string,HTMLButtonElement>());
 
   function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
+    verifiedPhoto.current=null;
     request.current?.abort();request.current=null;drafts.current.clear();setCompletedRecall(null);setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
   useEffect(()=>{
@@ -135,6 +138,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setBusy(false);}}
   }
   function showTurn(next:ExerciseTurn){
+    verifiedPhoto.current=null;
     setCompletedRecall(null);
     focusTarget.current=next.exercise.kind==='quiz_single_choice'?null:'prompt';setTurn(next);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);
     setOrderAnnouncement('');
@@ -142,6 +146,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     submissionId.current=crypto.randomUUID();
   }
   function leaveTurn(nextNotice:string){
+    verifiedPhoto.current=null;
     focusTarget.current='landing';setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice(nextNotice);refresh();
   }
   function completeSession(session:RevisionSession,messageText='Session terminée. Elle apparaît maintenant dans l’historique.'){
@@ -343,11 +348,14 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       </>:<p>{turn.exercise.reviewReason}</p>}
       {!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
         disabled={busy} scope={{sessionId:turn.session.id,exerciseId:turn.exercise.id,revision:turn.session.revision}}
-        answer={openDraft} onUseVerifiedText={text=>{setOpenDraft(text);document.getElementById('open-question-answer')?.focus();}}/>}
+        answer={openDraft} onUseVerifiedText={text=>{
+          verifiedPhoto.current={sessionId:turn.session.id,exerciseId:turn.exercise.id,text};
+          setOpenDraft(text);document.getElementById('open-question-answer')?.focus();
+        }}/>}
       {!openReview?<form className="revision-open-response" onSubmit={event=>{event.preventDefault();submitOpen();}}>
         <label htmlFor="open-question-answer">Ta réponse</label>
         <textarea id="open-question-answer" value={openDraft} maxLength={3000} rows={6} disabled={busy}
-          onChange={event=>setOpenDraft(event.currentTarget.value)}/>
+          onChange={event=>{verifiedPhoto.current=null;setOpenDraft(event.currentTarget.value);}}/>
         <p>Ton texte est enregistré localement uniquement après envoi. Un brouillon non envoyé n’est pas repris après une pause.</p>
         <button type="submit" className="primary" disabled={busy||!openDraft.trim()}>Enregistrer ma réponse</button>
       </form>:<div className="flashcard-answer">
@@ -359,6 +367,11 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
         </Link>}
         <p>{openReview.openQuestionFeedback?.nextAction}</p>
         <p>Compare ta réponse à la notion. Aucun score de maîtrise n’est attribué.</p>
+        {turn.exercise.kind==='practical_case'&&'kind' in openReview.attempt&&openReview.attempt.kind==='practical_case'&&
+          verifiedPhoto.current?.sessionId===openReview.session.id&&verifiedPhoto.current.exerciseId===openReview.attempt.exerciseId&&
+          verifiedPhoto.current.text===openReview.attempt.responseText&&
+          <RevisionVisualFeedback key={openReview.session.id+':'+openReview.attempt.id} sessionId={openReview.session.id}
+            attemptId={openReview.attempt.id} criteria={turn.exercise.criteria}/>}
         {currentNotionUrl&&<a href={currentNotionUrl} target="_blank" rel="noopener noreferrer">Ouvrir la notion</a>}
         <button type="button" className="primary" disabled={busy} onClick={finishOpen}>{openReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
       </div>}
