@@ -102,8 +102,14 @@ const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',val
   return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined};
 },component:Domains});
 const localDashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/espace',component:LocalDashboard});
-const revisionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/revision',validateSearch:(raw:Record<string,unknown>)=>({courseId:readPortalId(raw.courseId)}),component:Revision});
-function Revision(){return <RevisionPage initialCourseId={revisionRoute.useSearch().courseId}/>;}
+const revisionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/revision',validateSearch:(raw:Record<string,unknown>):{courseId?:string;notionId?:string}=>{
+  const courseId=readPortalId(raw.courseId);
+  return {courseId,notionId:courseId?readPortalId(raw.notionId):undefined};
+},component:Revision});
+function Revision(){
+  const {courseId,notionId}=revisionRoute.useSearch();
+  return <RevisionPage initialCourseId={courseId} initialNotionId={notionId}/>;
+}
 function Domains(){
   const {domainId,courseId,nodeId}=domainsRoute.useSearch();
   return <DomainsPage focusDomainId={domainId} focusCourseId={courseId} focusNodeId={nodeId}/>;

@@ -23,7 +23,7 @@ const dateFormat=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'
 const message=(error:unknown)=>error instanceof Error?error.message:'La révision n’a pas pu continuer. Réessaie.';
 const validCourse=(id:string|undefined,courses:RevisionCatalogCourse[])=>courses.some(course=>course.id===id)?id!:'';
 
-export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
+export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?:string;initialNotionId?:string}){
   const [home,setHome]=useState<Home|null>(null),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [study,setStudy]=useState<StudyPreferences|null>(null);
   const [courseId,setCourseId]=useState(''),[selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
@@ -39,7 +39,8 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
   const verifiedPhoto=useRef<{sessionId:string;exerciseId:string;text:string}|null>(null);
-  const routeCourse=useRef(initialCourseId),focusTarget=useRef<FocusTarget|null>(null),drafts=useRef(new Map<string,RevisionDraft>());
+  const routeKey=JSON.stringify([initialCourseId,initialNotionId]);
+  const previousRoute=useRef(routeKey),prefilledRoute=useRef<string|null>(null),focusTarget=useRef<FocusTarget|null>(null),drafts=useRef(new Map<string,RevisionDraft>());
   const landingHeading=useRef<HTMLHeadingElement>(null),promptHeading=useRef<HTMLHeadingElement>(null),answerHeading=useRef<HTMLHeadingElement>(null),recapHeading=useRef<HTMLHeadingElement>(null);
   const moveFocus=useRef<{id:string;direction:-1|1}|null>(null),moveButtons=useRef(new Map<string,HTMLButtonElement>());
 
@@ -49,9 +50,9 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     request.current?.abort();request.current=null;drafts.current.clear();setCompletedRecall(null);setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
   useEffect(()=>{
-    const changed=routeCourse.current!==initialCourseId;
-    routeCourse.current=initialCourseId;
-    if(changed)resetForRoute();
+    const changed=previousRoute.current!==routeKey;
+    previousRoute.current=routeKey;
+    if(changed){prefilledRoute.current=null;resetForRoute();}
     const abort=new AbortController();setLoading(true);setError('');
     void loadRevisionHome(abort.signal).then(result=>{
       if(abort.signal.aborted)return;
@@ -59,9 +60,15 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       setCourseId(current=>initialCourseId!==undefined
         ?validCourse(initialCourseId,result.courses)
         :changed?result.courses[0]?.id||'':validCourse(current,result.courses)||result.courses[0]?.id||'');
+      if(initialCourseId&&initialNotionId&&prefilledRoute.current!==routeKey){
+        prefilledRoute.current=routeKey;
+        const matchingCourse=result.courses.find(item=>item.id===initialCourseId);
+        if(matchingCourse?.notions.some(notion=>notion.id===initialNotionId))
+          setSelected(new Set([initialNotionId]));
+      }
     }).catch(cause=>{if(!abort.signal.aborted){setError(message(cause));setLoading(false);}});
     return()=>abort.abort();
-  },[initialCourseId,reload]);
+  },[initialCourseId,initialNotionId,routeKey,reload]);
   useEffect(()=>()=>request.current?.abort(),[]);
   useEffect(()=>{
     const abort=new AbortController();
@@ -109,6 +116,8 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       (recommendedFormat==='open_question'&&selectedNotions.length===1&&selectedNotions[0]?.formats.includes('open_question'))||
       (recommendedFormat==='quiz_single_choice'&&selectedNotions.length===1&&!!selectedNotions[0]?.quizPicks?.length));
   const unavailable=Boolean(home&&initialCourseId&&!validCourse(initialCourseId,home.courses)&&!courseId);
+  const requestedNotion=course&&course.id===initialCourseId&&initialNotionId?
+    course.notions.find(item=>item.id===initialNotionId):undefined;
 
   function chooseCourse(id:string){
     if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
@@ -399,6 +408,9 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       <div className="revision-stack">
         <section className="panel revision-form" aria-labelledby="nouvelle-revision">
           <div><p className="section-kicker">Nouvelle session</p><h2 id="nouvelle-revision">Choisir les notions</h2></div>
+          {!loading&&initialCourseId&&initialNotionId&&courseId===initialCourseId&&
+            (requestedNotion?<p>Depuis la fiche « {requestedNotion.name} ». Vérifie la sélection et choisis le format avant de démarrer.</p>:
+              <p role="status">Cette notion n’est pas disponible pour la révision de ce cours. Tu peux choisir une autre notion.</p>)}
           {home.courses.length===0?<p className="revision-muted">Aucune carte utilisable. Complète d’abord le contenu d’une notion dans un cours.</p>:<>
             <label htmlFor="revision-course"><strong>Cours</strong></label>
             <select id="revision-course" value={courseId} disabled={busy} onChange={event=>chooseCourse(event.currentTarget.value)}>

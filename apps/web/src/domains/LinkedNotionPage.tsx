@@ -31,7 +31,8 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
     {fromMindMap&&<Link to="/domains/$domainId/courses/$courseId" params={{domainId,courseId}} search={{sectionId,mode:'mind-map'}}>Retour à la carte mentale</Link>}
     <h1 id="linked-notion-title" ref={title} tabIndex={-1}>{notion?.name??'Notion liée'}</h1>
     {error?<><p role="alert" className="domains-error">{error}</p><button type="button" onClick={()=>setRevision(value=>value+1)}>Réessayer</button></>
-      :notion?<><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
+      :notion?<><Link className="secondary" to="/revision" search={{courseId,notionId}}>Réviser cette notion</Link>
+        <ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
         <TargetSourceAttachments target={{kind:'notion',id:notionId,domainId,courseId,sectionId}} label={notion.name} defaultOpen/>
         {notion.detectionOrigin&&<section aria-label="Origine de la notion">
           <p>Détection S2 {notion.detectionOrigin.mode==='mock'?'simulée':'par modèle'} · ajout confirmé.</p>
