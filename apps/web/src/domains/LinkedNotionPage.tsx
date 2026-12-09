@@ -33,6 +33,13 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
     {error?<><p role="alert" className="domains-error">{error}</p><button type="button" onClick={()=>setRevision(value=>value+1)}>Réessayer</button></>
       :notion?<><ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
         <TargetSourceAttachments target={{kind:'notion',id:notionId,domainId,courseId,sectionId}} label={notion.name} defaultOpen/>
+        {notion.detectionOrigin&&<section aria-label="Origine de la notion">
+          <p>Détection S2 {notion.detectionOrigin.mode==='mock'?'simulée':'par modèle'} · ajout confirmé.</p>
+          <ul aria-label="Passages d’origine">{notion.detectionOrigin.blockIds.map(block=><li key={block}>
+            <Link to="/sources/$sourceId" params={{sourceId:notion.detectionOrigin!.sourceId}}
+              search={{domainId,courseId,block,version:notion.detectionOrigin!.preparedVersion}}>Bloc {block}</Link>
+          </li>)}</ul>
+        </section>}
         <LearningEvidence identity={identity} canMark/>
         <LearningNotePanel scope={identity} title={notion.name} label="Note personnelle de la notion"/>
         <NotionEditor notion={notion} scope={scope} onUpdated={setNotion}/></>

@@ -19,7 +19,16 @@ type NotionContent = {
   name: string; title: string; definition: string; explanation: string; example: string; caution: string;
   blocks: NotionBlock[]; sources: NotionSource[];
 };
+export type NotionDetectionOrigin = {
+  kind: 's2-detection';
+  mode: 'mock' | 'llm';
+  sourceId: string;
+  preparedVersion: string;
+  candidateKey: string;
+  blockIds: string[];
+};
 export type Notion = NotionContent & {
+  detectionOrigin?: NotionDetectionOrigin;
   id: string; sectionId: string; revision: number; createdAt: string; updatedAt: string;
 };
 
@@ -118,10 +127,21 @@ function readFields(input: unknown, patch: boolean) {
   return { fields, expectedRevision: input.expectedRevision };
 }
 
+const hexKey = (value:unknown):value is string => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
+function validDetectionOrigin(value: unknown):value is NotionDetectionOrigin {
+  return record(value) && Object.keys(value).length === 6 && value.kind === 's2-detection' &&
+    (value.mode === 'mock' || value.mode === 'llm') && uuid(value.sourceId) &&
+    hexKey(value.preparedVersion) && hexKey(value.candidateKey) &&
+    Array.isArray(value.blockIds) && value.blockIds.length > 0 && value.blockIds.length <= 8 &&
+    value.blockIds.every(id=>typeof id==='string' && id.length>0 && id.length<=160 && !/[\u0000-\u001f\u007f]/u.test(id)) &&
+    new Set(value.blockIds).size===value.blockIds.length;
+}
+
 function decodeNotion(data: unknown, sectionId: string): data is Notion {
   if (!record(data) || !uuid(data.id) || data.sectionId !== sectionId || !Number.isSafeInteger(data.revision) ||
     Number(data.revision) < 1 || typeof data.createdAt !== 'string' || typeof data.updatedAt !== 'string')
     return false;
+  if (data.detectionOrigin !== undefined && !validDetectionOrigin(data.detectionOrigin)) return false;
   try {
     const content = Object.fromEntries([...Object.keys(textFields), 'blocks', 'sources'].map(key => [key, data[key]]));
     const { fields } = readFields(content, false);
@@ -216,6 +236,28 @@ export async function makeNotionStore(
     return { notion, index };
   };
 
+  async function create(domainId:string,courseId:string,sectionId:string,input:unknown,detectionOrigin?:NotionDetectionOrigin){
+    const { fields } = readFields(input, false);
+    const name = fields.name!;
+    if (detectionOrigin && !validDetectionOrigin(detectionOrigin)) throw invalid('Origine de détection invalide.');
+    return await write<{notion:Notion;replayed:boolean}>(domainId,courseId,sectionId,notions=>{
+      if (detectionOrigin) {
+        const previous=notions.find(n=>n.detectionOrigin?.candidateKey===detectionOrigin.candidateKey);
+        if(previous)return {value:{notion:previous,replayed:true},changed:false};
+      }
+      if(notions.some(other=>nameKey(other.name)===nameKey(name)))throw duplicate();
+      const now=new Date().toISOString();
+      const notion:Notion={id:randomUUID(),sectionId,name,
+        title:fields.title??'',definition:fields.definition??'',explanation:fields.explanation??'',
+        example:fields.example??'',caution:fields.caution??'',blocks:fields.blocks??[],
+        sources:fields.sources??[],revision:1,createdAt:now,updatedAt:now,
+        ...(detectionOrigin?{detectionOrigin}:{}),
+      };
+      notions.unshift(notion);
+      return {value:{notion,replayed:false},changed:true};
+    });
+  }
+
   return {
     async list(domainId: string, courseId: string, sectionId: string) {
       return await read(await scope(domainId, courseId, sectionId), sectionId);
@@ -223,19 +265,11 @@ export async function makeNotionStore(
     async get(domainId: string, courseId: string, sectionId: string, id: string) {
       return find(await read(await scope(domainId, courseId, sectionId), sectionId), id).notion;
     },
-    async create(domainId: string, courseId: string, sectionId: string, input: unknown) {
-      const { fields } = readFields(input, false);
-      const name = fields.name!;
-      return await write(domainId, courseId, sectionId, notions => {
-        if (notions.some(other => nameKey(other.name) === nameKey(name))) throw duplicate();
-        const now = new Date().toISOString();
-        const value: Notion = { id: randomUUID(), sectionId, name,
-          title: fields.title ?? '', definition: fields.definition ?? '', explanation: fields.explanation ?? '',
-          example: fields.example ?? '', caution: fields.caution ?? '', blocks: fields.blocks ?? [],
-          sources: fields.sources ?? [], revision: 1, createdAt: now, updatedAt: now };
-        notions.unshift(value);
-        return { value, changed: true };
-      });
+    async create(domainId:string,courseId:string,sectionId:string,input:unknown){
+      return (await create(domainId,courseId,sectionId,input)).notion;
+    },
+    createFromDetection(domainId:string,courseId:string,sectionId:string,input:unknown,origin:NotionDetectionOrigin){
+      return create(domainId,courseId,sectionId,input,origin);
     },
     async update(domainId: string, courseId: string, sectionId: string, id: string, input: unknown) {
       const { fields, expectedRevision } = readFields(input, true);

@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { ApiError } from './model.ts';
 import type { ConceptAnalysis } from './semantic-analysis.ts';
-import type { Notion } from './notions.ts';
+import type { Notion, NotionStore } from './notions.ts';
 import type { StructureNode } from './course-structure.ts';
 
 const endpoint = '/concepts/qualify';
@@ -100,11 +101,46 @@ export function makeQualifiedNotions(deps:Dependencies){
       });
       const expected= !notionRows.length?'unqualified':matches[0]?.matchKind==='exact_folded'?'already_present':matches.length?'close_to_existing':'new_to_course';
       if(row.noveltyStatus!==expected)throw invalid();
-      return {title:candidate.title,description:candidate.description||candidate.title,status:expected,matches,
+      const candidateKey=createHash('sha256').update(JSON.stringify([domainId,courseId,sourceId,refs.preparedVersion,analysis.executionMode,candidate])).digest('hex');
+      return {candidateKey,title:candidate.title,description:candidate.description||candidate.title,status:expected,matches,
+        adopted: freshNotions.filter(n=>n.detectionOrigin?.candidateKey===candidateKey).map(n=>({id:n.id,sectionId:n.sectionId})),
         placements:expected==='already_present'?[]:findSourcedSectionHints(freshContext.nodes,sourceId,refs.preparedVersion,candidate.blockIds),
         references:candidate.blockIds.map(blockId=>({blockId,page:blocks.get(blockId)?.sourceRef?.page}))};
     });
-    return {mode:'mock',sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,notions:qualified,
+    return {mode:'mock',detectionMode:analysis.executionMode,sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,notions:[...new Map(qualified.map(row=>[row.candidateKey,row])).values()],
       partial:analysis.status==='partial'};
+  };
+}
+
+
+// Explicit single adoption in an attested section. No provider call or source text transmission.
+export function makeAdoptDetectedNotion(qualify:ReturnType<typeof makeQualifiedNotions>,store:Pick<NotionStore,'get'|'createFromDetection'>){
+  const active=new Set<string>();
+  return async (sourceId:string,input:unknown)=>{
+    if(!record(input)||Object.keys(input).length!==5||typeof input.domainId!=='string'||!id.test(input.domainId)||
+      typeof input.courseId!=='string'||!id.test(input.courseId)||typeof input.sectionId!=='string'||!id.test(input.sectionId)||
+      typeof input.candidateKey!=='string'||!/^[a-f0-9]{64}$/u.test(input.candidateKey)||input.confirm!==true)
+      throw new ApiError(400,'INVALID_DETECTION_ADOPTION','Confirme la notion et sa section dans le cours.');
+    const {domainId,courseId,sectionId,candidateKey}=input;
+    const scope=domainId+':'+courseId;
+    if(active.has(scope))throw new ApiError(409,'DETECTION_ADOPTION_BUSY','Une intégration est en cours. Réessaie dans un instant.');
+    active.add(scope);
+    try{
+      const latest=await qualify(sourceId,{domainId,courseId});
+      const item=latest.notions.find(n=>n.candidateKey===candidateKey);
+      if(!item)throw stale();
+      const previous=item.adopted.find(n=>n.sectionId===sectionId);
+      if(previous)return {notion:await store.get(domainId,courseId,sectionId,previous.id),replayed:true};
+      if(item.adopted.length||item.status==='already_present')
+        throw new ApiError(409,'DETECTION_ALREADY_PRESENT','Une notion correspondante existe déjà dans le cours.');
+      if(!item.placements.some(p=>p.sectionId===sectionId))
+        throw new ApiError(409,'DETECTION_PLACEMENT_CHANGED','Le passage commun ne permet plus de proposer cette section. Relance le rapprochement.');
+      return await store.createFromDetection(domainId,courseId,sectionId,{
+        name:item.title,title:item.title,...(item.description!==item.title?{definition:item.description}:{}),
+      },{
+        kind:'s2-detection',mode:latest.detectionMode,sourceId,preparedVersion:latest.preparedVersion,candidateKey,
+        blockIds:item.references.map(r=>r.blockId),
+      });
+    }finally{active.delete(scope);}
   };
 }

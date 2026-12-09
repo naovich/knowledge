@@ -1802,7 +1802,7 @@ test('Chrome invalidates plan adoption consent after changing the selected scope
   assert.match(await passage.textContent(),/Passage cité.*La lumière change de direction/);
 });
 
-test('Chrome opens a suggested section without creating a notion',async t=>{
+test('Chrome suggests a section and creates one sourced notion only after confirmation',async t=>{
   const s2=createServer(async(req,res)=>{
     const chunks=[];
     for await(const chunk of req)chunks.push(chunk);
@@ -1847,6 +1847,46 @@ test('Chrome opens a suggested section without creating a notion',async t=>{
   assert.equal(await page.locator('#reader-section').textContent(),section.name);
   assert.deepEqual(writes,[]);
   assert.deepEqual(await snapshot(),before);
+
+  const command={domainId,courseId,sectionId,candidateKey:payload.notions[0].candidateKey,confirm:true};
+  const adoptPath=sourcePath+'/qualified-notions/adopt';
+  const post=fields=>app.inject({method:'POST',url:adoptPath,headers:{...localHeaders,'content-type':'application/json'},payload:fields});
+  assert.equal((await post({...command,confirm:false})).statusCode,400);
+  assert.equal((await post({...command,candidateKey:'f'.repeat(64)})).statusCode,409);
+  assert.equal((await post({...command,sectionId:randomUUID()})).statusCode,409);
+  assert.deepEqual(await snapshot(),before);
+  await page.goBack();
+  await page.getByRole('button',{name:'Choisir un cours à comparer'}).click();
+  await page.getByLabel('Domaine de comparaison').selectOption(domainId);
+  await page.getByLabel('Cours de comparaison').selectOption(courseId);
+  await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
+  const prepare=page.getByRole('button',{name:'Préparer l’ajout dans cette section'});
+  await prepare.click();
+  const confirm=page.getByRole('button',{name:'Confirmer l’ajout'});
+  await assertFocused(page,confirm,'creation requires a separate confirmation');
+  assert.deepEqual(await snapshot(),before);
+  await page.getByRole('button',{name:'Annuler l’ajout'}).click();
+  assert.equal(await confirm.count(),0);
+  await prepare.click();
+  const creation=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(adoptPath));
+  await confirm.click();
+  const created=await creation;
+  const receipt=await created.json();
+  assert.equal(created.status(),201,JSON.stringify(receipt));
+  assert.equal(receipt.notion.detectionOrigin.preparedVersion,payload.preparedVersion);
+  assert.deepEqual(receipt.notion.detectionOrigin.blockIds,['b0001']);
+  const replay=await post(command);
+  assert.equal(replay.statusCode,200,replay.body);
+  assert.equal(replay.json().notion.id,receipt.notion.id);
+  const after=await snapshot();
+  assert.deepEqual(after[0],before[0]);
+  assert.equal(after[1].notions.length,before[1].notions.length+1);
+  await page.getByRole('link',{name:'Ouvrir la notion ajoutée'}).click();
+  await page.getByRole('heading',{name:'Changement de milieu',exact:true}).waitFor();
+  const cite=page.getByRole('list',{name:'Passages d’origine'}).getByRole('link',{name:'Bloc b0001'});
+  assert.equal(new URL(await cite.getAttribute('href'),origin).searchParams.get('version'),payload.preparedVersion);
+  await cite.click();
+  await assertFocused(page,page.locator('#source-block-b0001'),'origin leads to the exact block');
 });
 
 test('Chrome saves study preferences and suggests, but never silently chooses, a review format',async t=>{
