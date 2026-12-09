@@ -25,8 +25,9 @@ export type S3MockCoursePlanProposal={
 const modelDisclosure='Aperçu produit en mode modèle S3, sans intégration automatique.' as const;
 export type S3ModelCoursePlanProposal=Omit<S3MockCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'adoption'>&{
   proposalKind:'s3-model-preview';executionMode:'model';disclosure:typeof modelDisclosure;readOnly:true;reportReceipt?:string;
+  notionReceipt?:{id:string;expiresAt:number};
 };
-type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'>;
+type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'|'notionReceipt'>;
 export type S3MockCoursePlanApplied={
   proposalId:string;courseId:string;courseRevision:number;structureRevision:number;
   replayed:boolean;createdCount:number;firstSectionId?:string;disclosure:'S3 mock — pas une IA';
@@ -186,10 +187,26 @@ export async function generateS3ModelCoursePlan(domainId:string,courseId:string,
   validatePlanContent(result,courseId,true);
   if(result.proposalKind!=='s3-model-preview'||result.executionMode!=='model'||result.disclosure!==modelDisclosure||result.readOnly!==true||
     Object.hasOwn(result,'adoption')||Object.hasOwn(result,'draftId')||Object.hasOwn(result,'proposalId')||
+    (Object.hasOwn(result,'notionReceipt')&&(!record(result.notionReceipt)||Object.keys(result.notionReceipt).length!==2||
+      typeof result.notionReceipt.id!=='string'||!proposalIdPattern.test(result.notionReceipt.id)||
+      !Number.isSafeInteger(result.notionReceipt.expiresAt)||Number(result.notionReceipt.expiresAt)<1))||
     (Object.hasOwn(result,'reportReceipt')&&(typeof result.reportReceipt!=='string'||!reportIdPattern.test(result.reportReceipt)))||
     result.targetLevel!==targetLevel||result.sourceIds.length!==sourceIds.length||!result.sourceIds.every(sourceId=>sourceIds.includes(sourceId)))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   return result as S3ModelCoursePlanProposal;
+}
+
+export async function adoptS3ModelNotion(domainId:string,courseId:string,sectionId:string,
+  input:{receipt:string;notionId:string;confirm:true},signal:AbortSignal){
+  const href='/api/domains/'+encodeURIComponent(domainId)+'/courses/'+encodeURIComponent(courseId)+
+    '/sections/'+encodeURIComponent(sectionId)+'/notions/from-s3-model';
+  const body=await request(href,signal,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),
+  });
+  if(!record(body)||body.sectionId!==sectionId||typeof body.notionId!=='string'||
+    !reportIdPattern.test(body.notionId)||typeof body.replayed!=='boolean')
+    throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  return {sectionId,notionId:body.notionId,replayed:body.replayed};
 }
 
 const reportIdPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;

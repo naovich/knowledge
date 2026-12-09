@@ -303,6 +303,15 @@ test('model preview is off by default, requires per-request consent and makes no
 
   invalidReference=false;
   withNotions=true;
+  const makeNode=async(kind:string,parentId:string,name:string)=>{
+    const created=await trial.post(trial.root+'/structure',{kind,parentId,name});
+    assert.equal(created.statusCode,201,created.body);
+    return created.json().node.id as string;
+  };
+  const moduleId=await makeNode('module',trial.course.id,'Optique');
+  const chapterId=await makeNode('chapter',moduleId,'Définitions');
+  const sectionId=await makeNode('section',chapterId,'Première section');
+  const otherId=await makeNode('section',chapterId,'Autre section');
   const beforeNotions = await trial.snapshot();
   const suggested = await trial.post(trial.model,{...selection,authorizeSourceText:true});
   assert.equal(suggested.statusCode,200,suggested.body);
@@ -318,4 +327,36 @@ test('model preview is off by default, requires per-request consent and makes no
   }]);
   assert.match(notionProposal.reportReceipt,/^[a-f0-9-]{36}$/u,'the report fingerprint covers the displayed notions');
   assert.deepEqual(await trial.snapshot(),beforeNotions,'suggested notions are never adopted or persisted');
+  const payload={receipt:notionProposal.notionReceipt.id,notionId:'notion-synthetique-1',confirm:true};
+  const adoptionPath=trial.root+'/sections/'+sectionId+'/notions/from-s3-model';
+  const listNotions=async()=>await trial.app.inject({method:'GET',url:trial.root+'/sections/'+sectionId+'/notions',headers});
+  assert.deepEqual((await listNotions()).json().notions,[]);
+  for(const body of [{...payload,confirm:false},{...payload,label:'forgé'}])
+    assert.equal((await trial.post(adoptionPath,body)).statusCode,400);
+  assert.equal((await trial.post(adoptionPath,{...payload,notionId:'autre-notion'})).statusCode,409);
+  const disabledAdoption=await disabled.post(disabled.root+'/sections/'+sectionId+'/notions/from-s3-model',payload);
+  assert.equal(disabledAdoption.statusCode,503,disabledAdoption.body);
+  assert.deepEqual((await listNotions()).json().notions,[]);
+  const calls=modelInputs.length;
+  const applied=await trial.post(adoptionPath,payload);
+  assert.equal(applied.statusCode,201,applied.body);
+  const added=(await listNotions()).json().notions;
+  assert.equal(added.length,1);
+  assert.equal(added[0].id,applied.json().notionId);
+  assert.equal(added[0].definition,'Définition synthétique tirée du bloc cité.');
+  assert.deepEqual(added[0].planOrigin.refs,[{sourceId:trial.sourceId,blockId:'b0001',
+    preparedVersion:notionProposal.sourceVersions[0].preparedVersion}]);
+  const replay=await trial.post(adoptionPath,payload);
+  assert.equal(replay.statusCode,200,replay.body);
+  assert.deepEqual(replay.json(),{notionId:added[0].id,sectionId,replayed:true});
+  const elsewhere=await trial.post(trial.root+'/sections/'+otherId+'/notions/from-s3-model',payload);
+  assert.equal(elsewhere.statusCode,409,elsewhere.body);
+  assert.equal(elsewhere.json().error.code,'S3_PLAN_NOTION_ALREADY_ADDED');
+  await makeNode('section',chapterId,'Plus récente');
+  const stale=await trial.post(adoptionPath,payload);
+  assert.equal(stale.statusCode,409,stale.body);
+  assert.equal(stale.json().error.code,'S3_PLAN_NOTION_CHANGED');
+  assert.equal(modelInputs.length,calls,'adoption never calls the model');
+  assert.deepEqual((await listNotions()).json().notions,added);
+
 });

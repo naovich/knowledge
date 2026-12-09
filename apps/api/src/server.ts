@@ -191,9 +191,15 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     return blocks.map(block => ({ sourceId: source.id, sourceName, blockId: block.blockId, preparedVersion,
       ...(block.sourceRef?.page === undefined ? {} : { page: block.sourceRef.page }) }));
   });
+  const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId) => {
+    const section = (await courseStructure.list(domainId, courseId)).find(item => item.id === sectionId && item.kind === 'section');
+    if (!section) throw new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
+    return section;
+  });
   const s3Proposals = config.s3Port === undefined ? undefined : makeS3CourseProposalRegistry();
   const handleS3CoursePlanRequest = makeS3CoursePlanHandler({
     courses,
+    notions,
     sources: store,
     semanticAnalysis,
     courseStructure,
@@ -202,11 +208,6 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     timeoutMs: config.s3TimeoutMs,
     modelPreviewEnabled: config.s3ModelPreviewEnabled,
     ...(config.s3ModelPreviewEnabled&&config.s3Port!==undefined ? {modelPreviewReports:await makeModelPreviewReports(config.dataDir)} : {}),
-  });
-  const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId) => {
-    const section = (await courseStructure.list(domainId, courseId)).find(item => item.id === sectionId && item.kind === 'section');
-    if (!section) throw new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
-    return section;
   });
   const detectionDecisions = await makeDetectionDecisionStore(config.dataDir);
   const qualifiedNotions = makeQualifiedNotions({

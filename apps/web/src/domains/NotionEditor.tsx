@@ -1,3 +1,4 @@
+import {Link} from '@tanstack/react-router';
 import { useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
 import { NotionLinks } from './NotionLinks';
 import { DomainApiError } from './domain-model';
@@ -127,6 +128,15 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
 
   return <div className="notion-editor">
     <p role="status">{status}</p>
+    {saved.planOrigin?.kind==='s3-model-plan'&&<section aria-label="Passages cités lors de l’ajout">
+      <p>Notion proposée par l’IA, ajoutée après confirmation. Voici les passages qu’elle citait :</p>
+      <ul>{saved.planOrigin.refs.map(ref=><li key={JSON.stringify([ref.sourceId,ref.blockId])}>
+        <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
+          search={{domainId:scope.domainId,courseId:scope.courseId,block:ref.blockId,version:ref.preparedVersion}}>
+          Ouvrir le passage {ref.blockId}
+        </Link>
+      </li>)}</ul>
+    </section>}
     <p>Les modifications valides sont enregistrées automatiquement. Les blocs organisent cette notion, sans créer de niveaux dans le cours.</p>
     {invalid&&<p className="domains-error" role="alert">Tant qu’un champ est invalide, aucune nouvelle modification de cette notion n’est enregistrée, même dans les autres champs. Corrige les champs signalés pour reprendre l’enregistrement.</p>}
     {(Object.keys(fields) as NotionTextKey[]).map(field=>{

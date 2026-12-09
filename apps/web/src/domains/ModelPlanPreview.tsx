@@ -1,10 +1,11 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {sourceOriginal} from '../api';
+import {ModelPlanNotionAdoption} from './ModelPlanNotionAdoption';
 import {ModelPreviewReport} from './ModelPreviewReport';
 import {coursePlanLevelLabels} from './course-plan-model';
 import type {TargetLevel} from './course-model';
-import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,type S3ModelCoursePlanProposal} from './s3-course-plan-api';
+import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,type S3ModelCoursePlanProposal,type S3SuggestedNotion} from './s3-course-plan-api';
 
 type SourceChoice={id:string;name:string};
 type PlanRef=S3ModelCoursePlanProposal['modules'][number]['items'][number]['refs'][number];
@@ -30,6 +31,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   const [enabled,setEnabled]=useState(false),[confirmed,setConfirmed]=useState<Selection|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [result,setResult]=useState<{plan:S3ModelCoursePlanProposal;selection:Selection}|null>(null);
+  const [adopting,setAdopting]=useState<S3SuggestedNotion|null>(null);
   const selectionKey=JSON.stringify([targetLevel,sources.map(source=>[source.id,source.name])]);
   const active=confirmed?.key===selectionKey?confirmed:null;
   useEffect(()=>{
@@ -39,7 +41,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       .catch(()=>{if(!abort.signal.aborted)setEnabled(false);});
     return ()=>{abort.abort();request.current?.abort();request.current=null;};
   },[domainId,courseId]);
-  useEffect(()=>{setConfirmed(null);},[selectionKey]);
+  useEffect(()=>{setConfirmed(null);setAdopting(null);},[selectionKey]);
   useEffect(()=>{if(active)review.current?.focus();},[active]);
   useEffect(()=>{if(result)resultHeading.current?.focus();},[result]);
 
@@ -51,7 +53,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   async function send(){
     if(!enabled||locked||!active||request.current)return;
     const selection=active;
-    setConfirmed(null);setBusy(true);setError('');setNotice('');
+    setConfirmed(null);setAdopting(null);setBusy(true);setError('');setNotice('');
     const abort=new AbortController();request.current=abort;
     try{
       const plan=await generateS3ModelCoursePlan(domainId,courseId,{
@@ -112,7 +114,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   if(!enabled)return null;
   return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
     <h6 id={id+'pilot'}>Aperçu S3 en mode modèle</h6>
-    <p>Pilote en lecture seule. La demande peut transmettre au modèle le texte préparé des seules sources sélectionnées. Rien n’est ajouté au cours.</p>
+    <p>Pilote en lecture seule. La demande peut transmettre au modèle le texte préparé des seules sources sélectionnées. L’aperçu seul n’ajoute rien au cours.</p>
     <button ref={prepareButton} type="button" disabled={locked||busy||!targetLevel||!sources.length||!!active} onClick={prepare}>Vérifier l’envoi des sources</button>
     {active&&<aside aria-labelledby={id+'review'}>
       <h6 id={id+'review'} tabIndex={-1} ref={review}>Vérifier les sources avant envoi</h6>
@@ -142,10 +144,17 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
             <ul aria-label="Passages cités">{item.refs.map(ref=><li key={refKey(ref)}>{refLink(ref)}</li>)}</ul>}
           {!!item.suggestedNotions?.length&&<section className="course-plan-suggested-notions" aria-labelledby={id+'notions-'+module.id+'-'+item.id}>
             <p id={id+'notions-'+module.id+'-'+item.id}><strong>Notions suggérées (non adoptées)</strong></p>
-            <p>Suggestions du modèle, liées aux passages cités. Elles ne sont pas ajoutées au cours.</p>
+            <p>Suggestions du modèle, liées aux passages cités. Elles ne sont pas ajoutées au cours. Tu peux choisir une notion et confirmer son ajout.</p>
             <ul>{item.suggestedNotions.map(notion=><li key={notion.id}>
               <p><strong>{notion.label}</strong>{notion.definition?<> : {notion.definition}</>:null}</p>
               <ul aria-label={'Passages cités pour la notion '+notion.label}>{notion.refs.map(ref=><li key={refKey(ref)}>{refLink(ref)}</li>)}</ul>
+              {result.plan.notionReceipt&&result.selection.key===selectionKey&&notion.label.length<=160&&notion.refs.length<=30&&
+                !/[\r\n\t]/u.test(notion.label)&&<button type="button" disabled={locked||busy||adopting!==null}
+                  onClick={()=>setAdopting(notion)}>Préparer l’ajout de « {notion.label} »</button>}
+              {adopting?.id===notion.id&&result.plan.notionReceipt&&result.selection.key===selectionKey&&
+                <ModelPlanNotionAdoption key={result.plan.notionReceipt.id+':'+notion.id} domainId={domainId} courseId={courseId}
+                  notion={notion} receipt={result.plan.notionReceipt.id} locked={locked||busy} onCancel={()=>setAdopting(null)}/>}
+
             </li>)}</ul>
           </section>}
         </li>)}</ol>
@@ -155,7 +164,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
         result.selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')}.</p>}
       <div className="domains-actions">
         <button type="button" disabled={result.selection.key!==selectionKey} onClick={downloadPreview}>Télécharger l’aperçu en texte</button>
-        <button type="button" onClick={()=>setResult(null)}>Fermer l’aperçu en mode modèle</button>
+        <button type="button" onClick={()=>{setAdopting(null);setResult(null);}}>Fermer l’aperçu en mode modèle</button>
       </div>
       {result.plan.reportReceipt&&<ModelPreviewReport key={result.plan.reportReceipt} domainId={domainId} courseId={courseId} receipt={result.plan.reportReceipt}/>}
     </section>}

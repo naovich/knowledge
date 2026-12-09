@@ -1825,6 +1825,29 @@ test('Chrome S3 model pilot shows source-bound notions as read-only suggestions,
   assert.equal(modelInputs.length,1,'export and report do not contact the model');
   assert.deepEqual(await snapshot(),before);
 
+  const notionRows=async()=> (await app.inject({method:'GET',url:quiz.notionEndpoint,headers:localHeaders})).json().notions;
+  const previous=await notionRows();
+  const prepare=notions.getByRole('button',{name:'Préparer l’ajout de « Gradient de pression fictif »'});
+  await prepare.click();
+  const adoption=notions.getByRole('complementary',{name:'Préparer l’ajout de « Gradient de pression fictif »'});
+  const confirm=adoption.getByRole('button',{name:'Confirmer l’ajout de cette notion'});
+  assert.equal(await confirm.isDisabled(),true);
+  await adoption.getByLabel('Section de destination').selectOption(quiz.notion.sectionId);
+  assert.deepEqual(await notionRows(),previous,'selecting a destination alone writes nothing');
+  const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/notions/from-s3-model'));
+  await confirm.click();
+  const adoptionResult=await response;
+  assert.equal(adoptionResult.status(),201,await adoptionResult.text());
+  const open=adoption.getByRole('link',{name:'Ouvrir la notion'});
+  await open.waitFor();
+  const adopted=(await notionRows()).find(item=>item.name==='Gradient de pression fictif');
+  assert(adopted?.planOrigin?.refs.some(ref=>ref.sourceId===quiz.sourceId&&ref.blockId==='b0001'));
+  assert.match(await open.getAttribute('href'),new RegExp(adopted.id));
+  assert.equal((await notionRows()).length,previous.length+1);
+  assert.equal(modelInputs.length,1,'confirming a notion never invokes the model');
+  assert.deepEqual(await snapshot(),before,'one notion does not modify the structure');
+  await adoption.getByRole('button',{name:'Fermer le résultat'}).click();
+
   await page.route('**/plan-proposals/s3-model',async route=>{
     if(route.request().method()!=='POST')return route.fallback();
     const response=await app.inject({method:'POST',url:new URL(route.request().url()).pathname,

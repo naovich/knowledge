@@ -27,8 +27,14 @@ export type NotionDetectionOrigin = {
   candidateKey: string;
   blockIds: string[];
 };
+export type NotionPlanOrigin = Readonly<{
+  kind: 's3-model-plan';
+  adoptionKey: string;
+  refs: readonly Readonly<{sourceId: string; blockId: string; preparedVersion: string}>[];
+}>;
 export type Notion = NotionContent & {
   detectionOrigin?: NotionDetectionOrigin;
+  planOrigin?: NotionPlanOrigin;
   id: string; sectionId: string; revision: number; createdAt: string; updatedAt: string;
 };
 
@@ -137,11 +143,31 @@ function validDetectionOrigin(value: unknown):value is NotionDetectionOrigin {
     new Set(value.blockIds).size===value.blockIds.length;
 }
 
+function readPlanOrigin(value: unknown): NotionPlanOrigin | undefined {
+  if (!record(value) || Object.keys(value).length !== 3 || value.kind !== 's3-model-plan' ||
+    !hexKey(value.adoptionKey) || !Array.isArray(value.refs) || !value.refs.length || value.refs.length > 30) return;
+  const refs: NotionPlanOrigin['refs'][number][] = [];
+  const seen = new Set<string>();
+  const versions = new Map<string,string>();
+  for (const ref of value.refs) {
+    if (!record(ref) || Object.keys(ref).length !== 3 || !uuid(ref.sourceId) ||
+      typeof ref.blockId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(ref.blockId) ||
+      !hexKey(ref.preparedVersion)) return;
+    const key = ref.sourceId + ':' + ref.blockId;
+    if (seen.has(key) || (versions.has(ref.sourceId) && versions.get(ref.sourceId) !== ref.preparedVersion)) return;
+    seen.add(key);
+    versions.set(ref.sourceId,ref.preparedVersion);
+    refs.push(Object.freeze({sourceId:ref.sourceId,blockId:ref.blockId,preparedVersion:ref.preparedVersion}));
+  }
+  return Object.freeze({kind:'s3-model-plan',adoptionKey:value.adoptionKey,refs:Object.freeze(refs)});
+}
+
 function decodeNotion(data: unknown, sectionId: string): data is Notion {
   if (!record(data) || !uuid(data.id) || data.sectionId !== sectionId || !Number.isSafeInteger(data.revision) ||
     Number(data.revision) < 1 || typeof data.createdAt !== 'string' || typeof data.updatedAt !== 'string')
     return false;
   if (data.detectionOrigin !== undefined && !validDetectionOrigin(data.detectionOrigin)) return false;
+  if (data.planOrigin !== undefined && (data.detectionOrigin !== undefined || !readPlanOrigin(data.planOrigin))) return false;
   try {
     const content = Object.fromEntries([...Object.keys(textFields), 'blocks', 'sources'].map(key => [key, data[key]]));
     const { fields } = readFields(content, false);
@@ -203,13 +229,13 @@ export async function makeNotionStore(
   }
 
   async function write<T>(domainId: string, courseId: string, sectionId: string,
-    mutate: (notions: Notion[]) => { value: T; changed: boolean },
+    mutate: (notions: Notion[]) => { value: T; changed: boolean } | Promise<{ value: T; changed: boolean }>,
   ): Promise<T> {
     const snapshot = await scope(domainId, courseId, sectionId);
     // Compare revisions and replace the snapshot in the same slot of this single-process pilot's queue.
     const pending = (writes.get(snapshot) ?? Promise.resolve()).then(async () => {
       const notions = await read(snapshot, sectionId);
-      const { value, changed } = mutate(notions);
+      const { value, changed } = await mutate(notions);
       if (changed) await persist(snapshot, notions);
       return value;
     });
@@ -270,6 +296,30 @@ export async function makeNotionStore(
     },
     createFromDetection(domainId:string,courseId:string,sectionId:string,input:unknown,origin:NotionDetectionOrigin){
       return create(domainId,courseId,sectionId,input,origin);
+    },
+    /** Internal only. The guard checks current authoritative scope and passages inside the section write queue. */
+    async createFromModelPlan(domainId: string, courseId: string, sectionId: string,
+      input: unknown, origin: NotionPlanOrigin, beforeWrite: () => Promise<void>) {
+      const planOrigin = readPlanOrigin(origin);
+      if (!planOrigin) throw invalid('Origine du plan IA invalide.');
+      const {fields}=readFields(input,false);
+      const name=fields.name!;
+      return await write<{notion:Notion;replayed:boolean}>(domainId,courseId,sectionId,async notions=>{
+        await beforeWrite();
+        const previous=notions.find(n=>n.planOrigin?.adoptionKey===planOrigin.adoptionKey);
+        if(previous){
+          if(JSON.stringify(previous.planOrigin)!==JSON.stringify(planOrigin))
+            throw new ApiError(409,'PLAN_NOTION_CHANGED','La proposition de notion a changé.');
+          return {value:{notion:previous,replayed:true},changed:false};
+        }
+        if(notions.some(n=>nameKey(n.name)===nameKey(name)))throw duplicate();
+        const now=new Date().toISOString();
+        const notion:Notion={id:randomUUID(),sectionId,name,title:fields.title??'',definition:fields.definition??'',
+          explanation:fields.explanation??'',example:fields.example??'',caution:fields.caution??'',
+          blocks:fields.blocks??[],sources:fields.sources??[],revision:1,createdAt:now,updatedAt:now,planOrigin};
+        notions.unshift(notion);
+        return {value:{notion,replayed:false},changed:true};
+      });
     },
     async update(domainId: string, courseId: string, sectionId: string, id: string, input: unknown) {
       const { fields, expectedRevision } = readFields(input, true);

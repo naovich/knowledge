@@ -169,3 +169,30 @@ test('serves collection and item endpoints, rejecting stale and oversized bodies
     await cleanup();
   }
 });
+
+test('model-plan notions retain exact server provenance and replay without overwriting existing work',async()=>{
+  const {root,scope,store,requireSection,cleanup}=await fixture();
+  try {
+    const origin={kind:'s3-model-plan' as const,adoptionKey:'a'.repeat(64),refs:[
+      {sourceId:'00000000-0000-0000-0000-000000000001',blockId:'b0001',preparedVersion:'b'.repeat(64)}]};
+    const input={name:'Gradient',title:'Gradient',definition:'Définition proposée'};
+    const abort=async()=>{throw new ApiError(409,'PLAN_NOTION_CHANGED','Les références ont changé.');};
+    await assert.rejects(store.createFromModelPlan(...scope,input,origin,abort),expectError(409,'PLAN_NOTION_CHANGED'));
+    assert.deepEqual(await store.list(...scope),[]);
+    await assert.rejects(store.create(...scope,{...input,planOrigin:origin}),expectError(400,'INVALID_NOTION_FIELDS'));
+    const guard=async()=>{};
+    const results=await Promise.all([store.createFromModelPlan(...scope,input,origin,guard),
+      store.createFromModelPlan(...scope,input,origin,guard)]);
+    assert.equal(results.filter(x=>x.replayed).length,1);
+    const id=results[0]!.notion.id;
+    assert.equal(results[1]!.notion.id,id);
+    assert.deepEqual(results[0]!.notion.planOrigin,origin);
+    const manual=await store.update(...scope,id,{expectedRevision:1,definition:'Définition relue'});
+    const restored=await makeNotionStore(root,requireSection);
+    const replay=await restored.createFromModelPlan(...scope,input,origin,guard);
+    assert.deepEqual(replay,{notion:manual,replayed:true});
+    await assert.rejects(restored.createFromModelPlan(...scope,input,{...origin,adoptionKey:'c'.repeat(64)},guard),
+      expectError(409,'DUPLICATE_NOTION'));
+    assert.deepEqual(await restored.list(...scope),[manual]);
+  } finally { await cleanup(); }
+});
