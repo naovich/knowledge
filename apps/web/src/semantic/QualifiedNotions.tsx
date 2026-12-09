@@ -9,6 +9,7 @@ type Result = {
     title:string;description:string;status:'already_present'|'close_to_existing'|'new_to_course'|'unqualified';
     matches:Array<{id:string;sectionId:string;name:string;matchKind:'exact_folded'|'token_overlap'}>;
     references:Array<{blockId:string;page?:number}>;
+    placements:Array<{sectionId:string;sectionName:string;chapterName:string;moduleName:string;matchedBlockIds:string[]}>;
   }>;
 };
 const statusLabel:Record<Result['notions'][number]['status'],string>={
@@ -97,6 +98,15 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
               params={{domainId,courseId,sectionId:match.sectionId,notionId:match.id}}>{match.name}</Link>
             {' · '}{match.matchKind==='exact_folded'?'Même intitulé':'Termes en commun'}
           </li>)}</ul>}
+          {!!item.placements?.length&&<>
+            <p className="assist-note">Sections avec un passage commun vérifié. Ce repère ne confirme pas que la notion y a sa place.</p>
+            <ul aria-label="Sections avec un passage commun">{item.placements.map(place=><li key={place.sectionId}>
+              <Link to="/domains/$domainId/courses/$courseId"
+                params={{domainId,courseId}} search={{sectionId:place.sectionId}}>
+                {place.moduleName} › {place.chapterName} › {place.sectionName}
+              </Link>{' · Bloc(s) '+place.matchedBlockIds.join(', ')}
+            </li>)}</ul>
+          </>}
           {!!item.references.length&&<ul aria-label="Passages conservés">{item.references.map(ref=><li key={ref.blockId}>
             <a href={sourceOriginal(sourceId,ref.page)} target="_blank" rel="noopener noreferrer">
               {ref.page!==undefined?'Page '+ref.page+' · ':''}Bloc {ref.blockId}

@@ -100,7 +100,7 @@ async function seedQuiz(app,dataDir,withTrueFalse=false){
   assert.equal(updated.statusCode,200,updated.body);
   return {course,notion,text,notionEndpoint,sourceId:stored.id};
 }
-async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false,singleCitation=false){
+async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhotoOcr=false,withTrueFalse=false,singleCitation=false,s2Port){
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
   const s3=withQuiz?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator,
@@ -118,7 +118,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   });
   const s3Port=s3?Number(new URL(await s3.listen({host:'127.0.0.1',port:0})).port):undefined;
   if(s3)t.after(()=>s3.close());
-  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:'off',s3Port,s3QuizMockEnabled:withQuiz,s3TrueFalseMockEnabled:withTrueFalse,s3ModelPreviewEnabled:withModelPreview,revisionPhotoOcrEnabled:withPhotoOcr});
+  const app=await buildApi({dataDir,s1Port,webPort:5173,s2Mode:s2Port?'mock':'off',s2Port,s3Port,s3QuizMockEnabled:withQuiz,s3TrueFalseMockEnabled:withTrueFalse,s3ModelPreviewEnabled:withModelPreview,revisionPhotoOcrEnabled:withPhotoOcr});
   await app.ready();
   const records=await seed(app);
   const quiz=withQuiz?await seedQuiz(app,dataDir,withTrueFalse&&!singleCitation):null;
@@ -1800,6 +1800,53 @@ test('Chrome invalidates plan adoption consent after changing the selected scope
   const passage=page.locator('#source-block-b0001');
   await assertFocused(page,passage,'the exact cited block receives focus from the reader');
   assert.match(await passage.textContent(),/Passage cité.*La lumière change de direction/);
+});
+
+test('Chrome opens a suggested section without creating a notion',async t=>{
+  const s2=createServer(async(req,res)=>{
+    const chunks=[];
+    for await(const chunk of req)chunks.push(chunk);
+    const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    assert.equal(req.method,'POST');
+    res.writeHead(200,{'content-type':'application/json'});
+    res.end(JSON.stringify({documentId:input.document.documentId,conceptCandidates:[
+      {label:'Changement de milieu',definition:'Passage d’un milieu à un autre.',sourceBlockIds:['b0001']},
+    ]}));
+  });
+  await new Promise((ok,fail)=>{s2.once('error',fail);s2.listen(0,'127.0.0.1',ok);});
+  t.after(()=>new Promise((ok,fail)=>s2.close(err=>err?fail(err):ok())));
+  const setup=await fixture(t,true,1,false,false,false,false,s2.address().port);if(!setup)return;
+  const {app,page,origin,quiz}=setup;
+  page.setDefaultTimeout(5000);
+  const domainId=quiz.course.domainId,courseId=quiz.course.id,sectionId=quiz.notion.sectionId;
+  const sourceId=quiz.sourceId,sourcePath='/api/sources/'+sourceId;
+  const analysis=await app.inject({method:'POST',url:sourcePath+'/concept-candidates',
+    headers:{...localHeaders,'content-type':'application/json'},payload:'{}'});
+  assert.equal(analysis.statusCode,200,analysis.body);
+  const structure='/api/domains/'+domainId+'/courses/'+courseId+'/structure';
+  const snapshot=async()=>Promise.all([structure,quiz.notionEndpoint].map(async url=>
+    (await app.inject({method:'GET',url,headers:localHeaders})).json()));
+  const before=await snapshot(),section=before[0].nodes.find(n=>n.id===sectionId);
+  assert(section);
+  const writes=[];
+  page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname!==sourcePath+'/qualified-notions')writes.push(req.url());});
+  await page.goto(origin+'/sources/'+sourceId);
+  await page.getByRole('button',{name:'Choisir un cours à comparer'}).click();
+  await page.getByLabel('Domaine de comparaison').selectOption(domainId);
+  await page.getByLabel('Cours de comparaison').selectOption(courseId);
+  const compared=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/qualified-notions'));
+  await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
+  const response=await compared;
+  const payload=await response.json();
+  assert.equal(response.status(),200,JSON.stringify(payload));
+  assert.deepEqual(payload.notions[0].placements.map(place=>[place.sectionId,place.matchedBlockIds]),[[sectionId,['b0001']]]);
+  const hint=page.getByRole('list',{name:'Sections avec un passage commun'}).getByRole('link');
+  assert.equal(new URL(await hint.getAttribute('href'),origin).searchParams.get('sectionId'),sectionId);
+  await hint.click();
+  await assertFocused(page,page.locator('#reader-section'),'the suggested section receives focus');
+  assert.equal(await page.locator('#reader-section').textContent(),section.name);
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(await snapshot(),before);
 });
 
 test('Chrome saves study preferences and suggests, but never silently chooses, a review format',async t=>{

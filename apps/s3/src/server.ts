@@ -379,7 +379,9 @@ export function buildS3Service(
     if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
       return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
     try {
-      return qualifyConceptsMock(parseConceptQualificationRequestV1(request.body, request.headers[s3ModeHeader]));
+      const qualification = qualifyConceptsMock(parseConceptQualificationRequestV1(request.body, request.headers[s3ModeHeader]));
+      reply.header(s3ModeHeader, 'mock');
+      return qualification;
     } catch (error) {
       if (error instanceof ConceptQualificationValidationError)
         return reply.status(400).send({ ...errorBody('INVALID_CONCEPT_QUALIFICATION_REQUEST', 'Invalid qualification request.'), issues: error.issues.slice(0, 12) });

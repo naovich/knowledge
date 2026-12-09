@@ -1,6 +1,7 @@
 import { ApiError } from './model.ts';
 import type { ConceptAnalysis } from './semantic-analysis.ts';
 import type { Notion } from './notions.ts';
+import type { StructureNode } from './course-structure.ts';
 
 const endpoint = '/concepts/qualify';
 const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
@@ -11,9 +12,25 @@ const maxBytes=160*1024;
 type Dependencies={
   port?:number;
   readAnalysis:(sourceId:string)=>Promise<{analysis?:ConceptAnalysis|null}>;
-  readNotions:(domainId:string,courseId:string)=>Promise<Notion[]>;
+  readCourseContext:(domainId:string,courseId:string)=>Promise<{notions:Notion[];nodes:StructureNode[]}>;
   readReferences:(sourceId:string,ids:string[])=>Promise<{preparedVersion:string;blocks:ReadonlyArray<{blockId:string;sourceRef?:{page?:number}}> }>;
 };
+// A placement hint requires a shared, current passage, not a title or a model claim.
+export function findSourcedSectionHints(nodes:readonly StructureNode[], sourceId:string, preparedVersion:string, blockIds:readonly string[]){
+  const wanted=new Set(blockIds);
+  const items=new Map(nodes.map(node=>[node.id,node]));
+  const hints=nodes.flatMap(section=>{
+    if(section.kind!=='section'||section.origin?.kind!=='s3-learning-plan'||section.origin.provenanceKind!=='source')return [];
+    const chapter=items.get(section.parentId);
+    const module=chapter&&items.get(chapter.parentId);
+    if(chapter?.kind!=='chapter'||module?.kind!=='module')return [];
+    const matched=[...new Set(section.origin.refs.filter(ref=>ref.sourceId===sourceId&&
+      ref.preparedVersion===preparedVersion&&wanted.has(ref.blockId)).map(ref=>ref.blockId))].sort();
+    return matched.length?[{sectionId:section.id,sectionName:section.name,chapterName:chapter.name,moduleName:module.name,matchedBlockIds:matched}]:[];
+  });
+  return hints.sort((a,b)=>b.matchedBlockIds.length-a.matchedBlockIds.length||a.sectionId.localeCompare(b.sectionId)).slice(0,5);
+}
+
 async function readJson(response:Response) {
   const reader=response.body?.getReader();
   if(!reader) throw invalid();
@@ -39,7 +56,8 @@ export function makeQualifiedNotions(deps:Dependencies){
     if(!port||!Number.isSafeInteger(port)||port<1||port>65535)throw new ApiError(503,'S3_QUALIFICATION_DISABLED','Le rapprochement local S3 est indisponible.');
     const {analysis}=await deps.readAnalysis(sourceId);
     if(!analysis)throw new ApiError(409,'S2_CONCEPTS_REQUIRED','Détecte d’abord les notions candidates avec S2.');
-    const notionRows=await deps.readNotions(domainId,courseId);
+    const context=await deps.readCourseContext(domainId,courseId);
+    const notionRows=context.notions;
     if(notionRows.length>200||analysis.candidates.length>50)throw new ApiError(413,'QUALIFICATION_TOO_LARGE','Ce cours ou cette analyse dépasse la taille du pilote local.');
     const notions=new Map(notionRows.map(n=>[n.id,n]));
     const candidates=analysis.candidates.map(c=>({title:c.title.slice(0,160).trim(),...(c.description?{description:c.description.slice(0,600).trim()}:{}),
@@ -59,9 +77,10 @@ export function makeQualifiedNotions(deps:Dependencies){
     }catch(error){if(error instanceof ApiError)throw error;throw invalid();}
     const fresh=await deps.readAnalysis(sourceId);
     const freshRefs=await deps.readReferences(sourceId,[]);
-    const freshNotions=await deps.readNotions(domainId,courseId);
+    const freshContext=await deps.readCourseContext(domainId,courseId);
+    const freshNotions=freshContext.notions;
     if(JSON.stringify(fresh.analysis)!==JSON.stringify(analysis)||freshRefs.preparedVersion!==refs.preparedVersion||
-      JSON.stringify(freshNotions.map(n=>[n.id,n.revision,n.name]))!==JSON.stringify(notionRows.map(n=>[n.id,n.revision,n.name])))throw stale();
+      JSON.stringify(freshNotions.map(n=>[n.id,n.sectionId,n.revision,n.name]))!==JSON.stringify(notionRows.map(n=>[n.id,n.sectionId,n.revision,n.name])))throw stale();
     if(!record(result)||result.contract!=='concept_qualification.v1'||result.executionMode!=='mock'||result.sourceId!==sourceId||
       result.courseId!==courseId||result.status!==(candidates.length?'ready':'empty')||!Array.isArray(result.notions)||
       result.notions.length!==candidates.length)throw invalid();
@@ -82,6 +101,7 @@ export function makeQualifiedNotions(deps:Dependencies){
       const expected= !notionRows.length?'unqualified':matches[0]?.matchKind==='exact_folded'?'already_present':matches.length?'close_to_existing':'new_to_course';
       if(row.noveltyStatus!==expected)throw invalid();
       return {title:candidate.title,description:candidate.description||candidate.title,status:expected,matches,
+        placements:expected==='already_present'?[]:findSourcedSectionHints(freshContext.nodes,sourceId,refs.preparedVersion,candidate.blockIds),
         references:candidate.blockIds.map(blockId=>({blockId,page:blocks.get(blockId)?.sourceRef?.page}))};
     });
     return {mode:'mock',sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,notions:qualified,
