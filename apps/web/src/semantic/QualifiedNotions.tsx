@@ -22,6 +22,92 @@ const statusLabel:Record<Result['notions'][number]['status'],string>={
   uncertain:'Intitulé identique, contexte à vérifier',
   new_to_course:'Aucun intitulé proche trouvé', unqualified:'Aucune notion existante à comparer',
 };
+type ComparedCourse=Result&{sourceId:string;domainId:string;courseId:string};
+
+function CourseAlternatives({sourceId,domainId,courseId,courseName,domains}:{
+  sourceId:string;domainId:string;courseId:string;courseName:string;domains:Domain[];
+}){
+  const [open,setOpen]=useState(false),[otherDomain,setOtherDomain]=useState(''),[otherCourse,setOtherCourse]=useState('');
+  const [courses,setCourses]=useState<Course[]>([]),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false);
+  const [error,setError]=useState(''),[rows,setRows]=useState<ComparedCourse[]>([]);
+  const listId=useId(),courseSelect=useId();
+  const running=useRef<AbortController|null>(null);
+  useEffect(()=>{
+    if(!otherDomain)return;
+    const c=new AbortController();
+    setLoading(true);
+    listCourses(otherDomain,c.signal)
+      .then(items=>{if(!c.signal.aborted)setCourses(items.filter(item=>item.id!==courseId));})
+      .catch(cause=>{if(!c.signal.aborted)setError(message(cause));})
+      .finally(()=>{if(!c.signal.aborted)setLoading(false);});
+    return ()=>c.abort();
+  },[otherDomain,courseId]);
+  useEffect(()=>()=>{running.current?.abort();},[]);
+  const otherName=courses.find(item=>item.id===otherCourse)?.name;
+  async function compare(){
+    if(!otherDomain||!otherCourse||otherCourse===courseId||running.current)return;
+    const c=new AbortController();running.current=c;setBusy(true);setError('');setRows([]);
+    const scopes=[{domainId,courseId},{domainId:otherDomain,courseId:otherCourse}];
+    try{
+      const response=await fetch('/api/sources/'+encodeURIComponent(sourceId)+'/qualified-notions/compare',{method:'POST',
+        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({courses:scopes})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data?.error?.message??'La comparaison est indisponible.');
+      if(data?.mode!=='mock'||data?.sourceId!==sourceId||!Array.isArray(data.results)||data.results.length!==2||
+        !scopes.every((scope,i)=>data.results[i]?.mode==='mock'&&data.results[i]?.sourceId===sourceId&&
+          data.results[i]?.domainId===scope.domainId&&data.results[i]?.courseId===scope.courseId&&Array.isArray(data.results[i]?.notions)))
+        throw new Error('Résultats de comparaison invalides.');
+      if(!c.signal.aborted)setRows(data.results as ComparedCourse[]);
+    }catch(cause){if(!c.signal.aborted)setError(message(cause));}
+    finally{if(running.current===c)running.current=null;if(!c.signal.aborted)setBusy(false);}
+  }
+  if(!open)return <button type="button" className="secondary" onClick={()=>setOpen(true)}>Comparer avec un autre cours</button>;
+  return <section aria-label="Comparer deux cours" aria-busy={loading||busy} className="semantic-output">
+    <h5>Comparer deux cours</h5>
+    <p>Premier cours : {courseName}. Compare les résultats avant de choisir où rattacher une notion. Aucun contenu n’est modifié.</p>
+    <div className="field">
+      <label htmlFor={listId}>Domaine du second cours</label>
+      <select id={listId} value={otherDomain} disabled={busy} onChange={event=>{
+        setOtherDomain(event.currentTarget.value);setOtherCourse('');setCourses([]);setLoading(false);setRows([]);setError('');
+      }}>
+        <option value="">Choisir un domaine…</option>
+        {domains.map(domain=><option key={domain.id} value={domain.id}>{domain.name}</option>)}
+      </select>
+    </div>
+    {otherDomain&&<div className="field">
+      <label htmlFor={courseSelect}>Second cours à comparer</label>
+      <select id={courseSelect} value={otherCourse} disabled={busy||loading||!courses.length} onChange={event=>{
+        setOtherCourse(event.currentTarget.value);setRows([]);setError('');
+      }}>
+        <option value="">Choisir un cours…</option>
+        {courses.map(course=><option key={course.id} value={course.id}>{course.name}</option>)}
+      </select>
+      {!loading&&!courses.length&&!error&&<p>Aucun autre cours dans ce domaine.</p>}
+    </div>}
+    <button type="button" className="secondary" disabled={busy||loading||!otherCourse} onClick={()=>void compare()}>
+      {busy?'Comparaison en cours…':'Comparer ces deux cours'}
+    </button>
+    {error&&<p role="alert">{error}</p>}
+    {!!rows.length&&<p role="status">Deux cours comparés. Aucun contenu modifié.</p>}
+    {rows.map((row,i)=><div key={row.courseId}>
+      <h6>{i===0?courseName:otherName}</h6>
+      {!row.notions.length?<p>Aucune notion candidate.</p>:<ul>
+        {row.notions.map(item=><li key={item.candidateKey}>
+          <strong>{item.title}</strong>{' : '}{statusLabel[item.status]}
+          {!!item.matches.length&&<ul>{item.matches.map(match=><li key={match.id}>
+            <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
+              params={{domainId:row.domainId,courseId:row.courseId,sectionId:match.sectionId,notionId:match.id}}>{match.name}</Link>
+          </li>)}</ul>}
+          {!!item.placements.length&&<ul>{item.placements.map(place=><li key={place.sectionId}>
+            <Link to="/domains/$domainId/courses/$courseId" params={{domainId:row.domainId,courseId:row.courseId}}
+              search={{sectionId:place.sectionId}}>{sectionPath(place)}</Link>{' · Bloc(s) '+place.matchedBlockIds.join(', ')}
+          </li>)}</ul>}
+        </li>)}
+      </ul>}
+    </div>)}
+  </section>;
+}
+
 function message(error:unknown){return error instanceof Error?error.message:'Impossible de comparer les notions.';}
 
 export function QualifiedNotions({sourceId}:{sourceId:string}){
@@ -135,6 +221,9 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
       <button type="button" className="secondary" disabled={!courseId||pendingList||busy||adopting} onClick={()=>void compare()}>
         {busy?'Comparaison en cours…':'Comparer les intitulés (simulation S3)'}
       </button>
+      {courseId&&<CourseAlternatives key={sourceId+':'+domainId+':'+courseId} sourceId={sourceId} domainId={domainId}
+        courseId={courseId} courseName={courses.find(course=>course.id===courseId)?.name??'Cours sélectionné'} domains={domains}/>}
+
       {error&&<div role="alert" className="notice notice-error"><p>{error}</p>
         <button type="button" onClick={()=>{setError('');setReload(x=>x+1);}}>Recharger les choix</button></div>}
     </>}

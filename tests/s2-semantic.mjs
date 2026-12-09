@@ -144,6 +144,32 @@ try{
   await expect(qualification.getByText('Intitulé identique, contexte à vérifier',{exact:true})).toBeVisible();
   await expect(qualification.getByText('Homonyme possible',{exact:false})).toBeVisible();
   assert.deepEqual(await (await fetch(api+notionPath)).json(),beforeHomonym);
+  const otherCourse=await create(coursePath,{name:'Histoire synthétique',level:'beginner'},'course');
+  const compareCourses=input=>fetch(api+'/api/sources/'+source.id+'/qualified-notions/compare',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input),
+  });
+  const firstScope={domainId:domain.id,courseId:course.id};
+  const multi=await compareCourses({courses:[firstScope,{domainId:domain.id,courseId:otherCourse.id}]});
+  assert.equal(multi.status,200);
+  const scopes=(await multi.json()).results;
+  assert.deepEqual(scopes.map(scope=>scope.courseId),[course.id,otherCourse.id]);
+  assert.equal(scopes[0].notions.find(row=>row.title==='Orbite planétaire').status,'uncertain');
+  assert.ok(scopes[1].notions.every(row=>row.status==='unqualified'&&!row.matches.length));
+  assert.equal((await compareCourses({courses:[firstScope,firstScope]})).status,400);
+  assert.deepEqual(await (await fetch(api+notionPath)).json(),beforeHomonym);
+  await qualification.getByRole('button',{name:'Comparer avec un autre cours'}).click();
+  const alternatives=qualification.getByRole('region',{name:'Comparer deux cours'});
+  await alternatives.getByLabel('Domaine du second cours').selectOption(domain.id);
+  const scopeSelect=alternatives.getByLabel('Second cours à comparer');
+  await expect(scopeSelect.locator('option[value="'+course.id+'"]')).toHaveCount(0);
+  await scopeSelect.selectOption(otherCourse.id);
+  await alternatives.getByRole('button',{name:'Comparer ces deux cours'}).click();
+  await expect(alternatives.getByRole('status')).toHaveText('Deux cours comparés. Aucun contenu modifié.');
+  await expect(alternatives.getByRole('heading',{name:course.name,exact:true})).toBeVisible();
+  await expect(alternatives.getByRole('heading',{name:otherCourse.name,exact:true})).toBeVisible();
+  await expect(alternatives.getByRole('link',{name:'Orbite planétaire',exact:true})).toHaveAttribute('href',notionPath.slice(4)+'/'+otherMeaning.id);
+  await expect(alternatives.getByText('Aucune notion existante à comparer',{exact:false}).first()).toBeVisible();
+  assert.deepEqual(await (await fetch(api+notionPath)).json(),beforeHomonym);
   console.log('Chrome E2-US05 : rapprochement S3 simulé et références vérifiées ; le cours est resté intact.');
 
 

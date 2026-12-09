@@ -57,6 +57,9 @@ async function readJson(response:Response) {
     return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))) as unknown;
   }finally{await reader.cancel().catch(()=>{});}
 }
+export function qualificationAnalysisRevision(analysis:ConceptAnalysis){
+  return createHash('sha256').update(JSON.stringify(analysis)).digest('hex');
+}
 export function makeQualifiedNotions(deps:Dependencies){
   return async (sourceId:string,input:unknown)=>{
     if(!record(input)||Object.keys(input).length!==2||typeof input.domainId!=='string'||!id.test(input.domainId)||
@@ -123,7 +126,8 @@ export function makeQualifiedNotions(deps:Dependencies){
         references:candidate.blockIds.map(blockId=>({blockId,page:blocks.get(blockId)?.sourceRef?.page}))};
     });
     const unique=[...new Map(qualified.map(row=>[row.candidateKey,row])).values()];
-    return {mode:'mock',detectionMode:analysis.executionMode,sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,
+    return {mode:'mock' as const,detectionMode:analysis.executionMode,sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,
+      analysisRevision:qualificationAnalysisRevision(analysis),
       structureRevision:freshContext.structureRevision,destinations:courseDestinations(freshContext.nodes).map(row=>row.destination),
       notions:await Promise.all(unique.map(async row=>({...row,decision:await deps.decisions.read(row.candidateKey)}))),
       partial:analysis.status==='partial'};

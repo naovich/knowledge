@@ -14,7 +14,8 @@ import { makeReadingMarkStore } from './reading-marks.ts';
 import {makeLearningPreferences} from './learning-preferences.ts';
 import { defaultWorkspaceName, makeLocalWorkspace } from './local-workspace.ts';
 import { learningNoteScope, makeLearningNoteStore } from './learning-notes.ts';
-import { makeDetectedNotionActions, makeQualifiedNotions } from './s3-qualified-notions.ts';
+import { makeDetectedNotionActions, makeQualifiedNotions, qualificationAnalysisRevision } from './s3-qualified-notions.ts';
+import { compareSelectedCourses } from './s3-comparison-courses.ts';
 import { makeDetectionDecisionStore } from './detection-decisions.ts';
 import { makeSourceAttachmentStore, parseAttachmentTarget, type AttachmentTarget } from './source-attachments.ts';
 import { handleDomainRequest } from './domains.ts';
@@ -514,7 +515,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         }
         return;
       }
-      const qualificationMatch = /^\/api\/sources\/([a-f0-9-]{36})\/qualified-notions(?:\/(adopt|decision))?$/.exec(target);
+      const qualificationMatch = /^\/api\/sources\/([a-f0-9-]{36})\/qualified-notions(?:\/(adopt|decision|compare))?$/.exec(target);
       if (req.method === 'POST' && qualificationMatch) {
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
           throw new ApiError(415, 'JSON_REQUIRED', 'Envoie le cours au format JSON.');
@@ -528,6 +529,14 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           sendJson(res, result.replayed ? 200 : 201, result);
         } else if (qualificationMatch[2] === 'decision') {
           sendJson(res, 200, await detectedNotionActions.decide(qualificationMatch[1]!, input));
+        } else if (qualificationMatch[2] === 'compare') {
+          const result = await compareSelectedCourses(qualificationMatch[1]!, input, qualifiedNotions, async sourceId => {
+            const { analysis } = await semanticAnalysis.readConcepts(sourceId);
+            if (!analysis) return undefined;
+            const { preparedVersion } = await store.preparedReferences(sourceId, []);
+            return { analysisRevision: qualificationAnalysisRevision(analysis), preparedVersion };
+          });
+          sendJson(res, 200, result);
         } else sendJson(res, 200, await qualifiedNotions(qualificationMatch[1]!, input));
         return;
       }
