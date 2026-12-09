@@ -1776,6 +1776,58 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.equal(await confirm.count(),0);
 });
 
+test('Chrome adds the model plan structure only on confirmation and keeps exact citations',async t=>{
+  const setup=await fixture(t,true,1,true);if(!setup)return;
+  const {app,page,origin,quiz,modelInputs,modelOptions}=setup;
+  modelOptions.notions=true;
+  const course=quiz.course;
+  const url='/api/domains/'+course.domainId+'/courses/'+course.id+'/structure';
+  const snapshot=async()=> (await app.inject({method:'GET',url,headers:localHeaders})).json();
+  const before=await snapshot(),applyRequests=[];
+  page.on('request',req=>{
+    if(req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/s3-model/apply'))applyRequests.push(req.postDataJSON());
+  });
+  const panel=await openModelPlanPanel(page,origin,course);
+  const pilot=panel.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  await panel.getByRole('checkbox',{name:/Manuel fictif : Optique/}).check();
+  const level=panel.getByLabel('Niveau cible de la proposition');
+  const generate=async()=>{
+    await pilot.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
+    await pilot.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'}).click();
+  };
+  await level.selectOption('beginner');
+  await generate();
+  const prepare=pilot.getByRole('button',{name:'Préparer l’ajout de la structure'});
+  const confirm=pilot.getByRole('button',{name:'Confirmer l’ajout de la structure'});
+  await prepare.click();
+  await assertFocused(page,pilot.getByRole('heading',{name:'Vérifier la structure à ajouter'}),'move focus to explicit confirmation');
+  assert.equal(applyRequests.length,0);
+  assert.deepEqual(await snapshot(),before);
+  await level.selectOption('intermediate');
+  assert.equal(await confirm.count(),0,'a changed selection cannot apply a previous preview');
+  await generate();
+  await prepare.click();
+  await pilot.getByRole('button',{name:'Annuler l’ajout de la structure'}).click();
+  assert.equal(applyRequests.length,0);
+  await prepare.click();
+  await confirm.click();
+  await pilot.getByRole('status').filter({hasText:'Structure ajoutée au cours'}).waitFor();
+  assert.equal(applyRequests.length,1);
+  assert.deepEqual(Object.keys(applyRequests[0]).sort(),['confirm','proposalId']);
+  assert.equal(applyRequests[0].confirm,true);
+  assert.equal(modelInputs.length,2,'confirmation does not contact the model');
+  const {nodes}=await snapshot();
+  const added=nodes.filter(node=>!before.nodes.some(previous=>previous.id===node.id));
+  const section=added.find(node=>node.kind==='section');
+  assert(section,'only a real source heading creates a section');
+  assert.equal(section.origin.disclosure,'Plan proposé par IA (S3)');
+  assert.deepEqual(section.origin.refs.map(ref=>[ref.sourceId,ref.blockId]),[[quiz.sourceId,'b0001']]);
+  const notions=await app.inject({method:'GET',url:url.replace('/structure','/sections/'+section.id+'/notions'),headers:localHeaders});
+  assert.equal(notions.statusCode,200,notions.body);
+  assert.deepEqual(notions.json().notions,[]);
+  assert.equal(await confirm.count(),0,'the consumed proposal cannot be submitted again');
+});
+
 test('Chrome S3 model pilot shows source-bound notions as read-only suggestions, exported and reported',async t=>{
   const setup=await fixture(t,true,1,true);if(!setup)return;
   const {app,page,origin,quiz,dataDir,modelInputs,modelOptions}=setup;

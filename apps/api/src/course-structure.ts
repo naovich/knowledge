@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
-import type { S3CourseAdoptionCandidate } from './s3-course-adoption-plan.ts';
+import { s3StructurePreview, type S3StructurePreview, type S3CourseAdoptionCandidate } from './s3-course-adoption-plan.ts';
 
 export type StructureKind = 'module' | 'chapter' | 'section';
 export type StructureOriginRef = { sourceId: string; sourceName: string; blockId: string; preparedVersion?: string; page?: number };
@@ -19,11 +19,8 @@ export type DraftStructureOrigin = {
   basis: 's2-mock' | 'deterministic' | 's1-outline' | 's1-block';
   refs: StructureOriginRef[];
 };
-export type S3StructureOrigin = {
+export type S3StructureOrigin = S3StructurePreview & {
   kind: 's3-learning-plan';
-  proposalKind: 's3-mock-preview';
-  executionMode: 'mock';
-  disclosure: 'S3 mock — pas une IA';
   targetLevel: 'beginner' | 'intermediate' | 'advanced' | 'expert';
   planModuleId: string;
   planBlockId?: string;
@@ -199,13 +196,18 @@ function readApplication(input: unknown) {
   return { ...normalized, requestHash: createHash('sha256').update(JSON.stringify(normalized)).digest('hex') };
 }
 
+function readS3StructurePreview(value:unknown):S3StructurePreview|undefined{
+  if(!record(value)||(value.executionMode!=='mock'&&value.executionMode!=='model'))return;
+  const preview=s3StructurePreview[value.executionMode];
+  if(value.proposalKind===preview.proposalKind&&value.disclosure===preview.disclosure)return preview;
+}
+
 function readS3Candidate(input: unknown): { candidate: S3CourseAdoptionCandidate; payloadHash: string } {
   const topKeys = ['schemaVersion', 'candidateKind', 'automatic', 'requiresExplicitApplication', 'preview', 'course', 'title',
     'corpusSourceIds', 'sourceVersions', 'citedSourceIds', 'modules', 'notions', 'tags', 'links', 'notices'];
   if (!record(input) || !exact(input, topKeys) || input.schemaVersion !== 1 || input.candidateKind !== 's3-course-adoption' ||
     input.automatic !== false || input.requiresExplicitApplication !== true || !record(input.preview) ||
-    !exact(input.preview, ['proposalKind', 'executionMode', 'disclosure']) || input.preview.proposalKind !== 's3-mock-preview' ||
-    input.preview.executionMode !== 'mock' || input.preview.disclosure !== 'S3 mock — pas une IA' || !record(input.course) ||
+    !exact(input.preview, ['proposalKind', 'executionMode', 'disclosure']) || !record(input.course) ||
     !exact(input.course, ['id', 'expectedRevision', 'expectedStructureRevision', 'currentLevel', 'targetLevel', 'levelAction']) ||
     !uuid(input.course.id) || !Number.isSafeInteger(input.course.expectedRevision) || Number(input.course.expectedRevision) < 1 ||
     !Number.isSafeInteger(input.course.expectedStructureRevision) || Number(input.course.expectedStructureRevision) < 0 ||
@@ -214,6 +216,8 @@ function readS3Candidate(input: unknown): { candidate: S3CourseAdoptionCandidate
     !Array.isArray(input.links) || input.links.length !== 0)
     throw invalid('La proposition S3 ne correspond pas au contrat d’adoption version 1.');
 
+  const preview=readS3StructurePreview(input.preview);
+  if(!preview)throw invalid('Le mode de la proposition S3 est incohérent.');
   const title = text(input.title, 'name');
   if (!Array.isArray(input.corpusSourceIds) || input.corpusSourceIds.length < 1 || input.corpusSourceIds.length > 64 ||
     !input.corpusSourceIds.every(uuid) || new Set(input.corpusSourceIds).size !== input.corpusSourceIds.length)
@@ -242,11 +246,10 @@ function readS3Candidate(input: unknown): { candidate: S3CourseAdoptionCandidate
   };
 
   const baseOrigin = (value: unknown) => {
-    if (!record(value) || value.kind !== 's3-learning-plan' || value.proposalKind !== 's3-mock-preview' || value.executionMode !== 'mock' ||
-      value.disclosure !== 'S3 mock — pas une IA' || value.targetLevel !== course.targetLevel || !identifier(value.planModuleId))
+    if (!record(value) || value.kind !== 's3-learning-plan' || readS3StructurePreview(value)!==preview ||
+      value.targetLevel !== course.targetLevel || !identifier(value.planModuleId))
       throw invalid('Une origine S3 est invalide.');
-    return { kind: 's3-learning-plan' as const, proposalKind: 's3-mock-preview' as const, executionMode: 'mock' as const,
-      disclosure: 'S3 mock — pas une IA' as const, targetLevel: course.targetLevel, planModuleId: value.planModuleId };
+    return { kind: 's3-learning-plan' as const,...preview,targetLevel: course.targetLevel, planModuleId: value.planModuleId };
   };
   const readRefs = (value: unknown): TrustedStructureOriginRef[] => {
     if (!Array.isArray(value) || value.length < 1 || value.length > 64) throw invalid('Une attestation S3 est invalide.');
@@ -345,7 +348,7 @@ function readS3Candidate(input: unknown): { candidate: S3CourseAdoptionCandidate
   });
   const candidate = {
     schemaVersion: 1 as const, candidateKind: 's3-course-adoption' as const, automatic: false as const, requiresExplicitApplication: true as const,
-    preview: { proposalKind: 's3-mock-preview' as const, executionMode: 'mock' as const, disclosure: 'S3 mock — pas une IA' as const },
+    preview,
     course: { ...course, levelAction: 'preserve' as const },
     title, corpusSourceIds, sourceVersions, citedSourceIds, modules, notions: [] as [], tags: [] as [], links: [] as [], notices,
   } as S3CourseAdoptionCandidate;
@@ -376,8 +379,7 @@ function decodeOrigin(value: unknown): value is StructureOrigin {
   if (!refs) return false;
   if (value.kind === 'course-plan-draft')
     return uuid(value.draftId) && value.proposalKind === 'deterministic-preview' && enumString(value.basis, originBases);
-  if (value.kind !== 's3-learning-plan' || value.proposalKind !== 's3-mock-preview' || value.executionMode !== 'mock' ||
-    value.disclosure !== 'S3 mock — pas une IA' || !identifier(value.planModuleId) ||
+  if (value.kind !== 's3-learning-plan' || !readS3StructurePreview(value) || !identifier(value.planModuleId) ||
     !value.refs.every(ref => record(ref) && version(ref.preparedVersion))) return false;
   // Modules carry no block or evidence; generated chapters disclose the absence of evidence; attested nodes keep at least one ref.
   if (value.provenanceKind === 'module') return value.planBlockId === undefined && value.refs.length === 0;
@@ -645,8 +647,7 @@ export async function makeCourseStructureStore(
           return resolved;
         });
         const baseOrigin = (origin: { targetLevel: S3StructureOrigin['targetLevel']; planModuleId: string }) => ({
-          kind: 's3-learning-plan' as const, proposalKind: 's3-mock-preview' as const, executionMode: 'mock' as const,
-          disclosure: 'S3 mock — pas une IA' as const, targetLevel: origin.targetLevel, planModuleId: origin.planModuleId,
+          kind: 's3-learning-plan' as const,...candidate.preview,targetLevel: origin.targetLevel, planModuleId: origin.planModuleId,
         });
         const created: StructureNode[] = [];
         let modulePosition = state.nodes.filter(node => node.parentId === courseId).length;

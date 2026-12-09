@@ -9,6 +9,7 @@ import type { makeModelPreviewReports } from './model-preview-reports.ts';
 import { ApiError } from './model.ts';
 import {
   buildS3CourseAdoptionCandidate,
+  s3StructurePreview,
   S3CourseAdoptionPlanError,
   type S3CourseAdoptionPlanErrorCode,
 } from './s3-course-adoption-plan.ts';
@@ -36,7 +37,7 @@ import type { SourceStore } from './storage.ts';
 const route = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock$/u;
 const modelRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-model$/u;
 const reportRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-model\/report$/u;
-const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/apply$/u;
+const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-(mock|model)\/apply$/u;
 const topicRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/topic$/u;
 const adoptNotionRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/from-s3-model$/u;
 const bodyLimit = 8 * 1024;
@@ -123,7 +124,9 @@ function topicBridgeApiError(error: S3TopicLearningPlanBridgeError): ApiError {
   return new ApiError(status, code, message);
 }
 
-type S3GeneratedPlan = Awaited<ReturnType<ReturnType<typeof makeS3LearningPlanBridge>['generate']>>;
+type S3GeneratedPlan =
+  | Awaited<ReturnType<ReturnType<typeof makeS3LearningPlanBridge>['generate']>>
+  | Awaited<ReturnType<ReturnType<typeof makeS3ModelLearningPlanBridge>['generate']>>;
 type PreparedSnapshot = Awaited<ReturnType<SourceStore['preparedSnapshot']>>;
 type CourseRecord = Awaited<ReturnType<CourseStore['get']>>;
 
@@ -133,14 +136,15 @@ type AdoptionStatus =
       status: 'eligible';
       proposalId: string;
       expiresAt: string;
-      disclosure: typeof mockDisclosure;
+      disclosure: (typeof s3StructurePreview)[keyof typeof s3StructurePreview]['disclosure'];
+      counts?: Readonly<{modules:number;chapters:number;sections:number}>;
     }>
   | Readonly<{
       eligible: false;
       status: 'unusable';
       reasonCode: 'ADOPTION_PLAN_UNUSABLE';
       reason: string;
-      disclosure: typeof mockDisclosure;
+      disclosure: (typeof s3StructurePreview)[keyof typeof s3StructurePreview]['disclosure'];
     }>;
 
 function registryApiError(error: S3CourseProposalRegistryError): ApiError {
@@ -201,6 +205,8 @@ function registerAdoptionProposal(input: {
   generated: S3GeneratedPlan;
   snapshots: Map<string, PreparedSnapshot>;
 }): AdoptionStatus {
+  const mode=input.generated.executionMode;
+  const disclosure=s3StructurePreview[mode].disclosure;
   const trustedSources = [...input.snapshots.entries()].map(([sourceId, snapshot]) => ({
     sourceId,
     sourceName: snapshot.source.kind === 'text' ? snapshot.source.title || 'Texte sans titre' : snapshot.source.filename,
@@ -224,14 +230,14 @@ function registerAdoptionProposal(input: {
       corpusSourceIds: input.generated.sourceVersions.map(source => source.sourceId),
       sourceVersions: input.generated.sourceVersions,
       trustedSources,
-    });
+    },mode);
     if (!candidate.modules.length) {
       return {
         eligible: false,
         status: 'unusable',
         reasonCode: 'ADOPTION_PLAN_UNUSABLE',
-        reason: 'Cette prévisualisation S3 mock ne contient aucun module adoptable, mais elle reste consultable.',
-        disclosure: mockDisclosure,
+        reason: 'Cette prévisualisation S3 ne contient aucun module adoptable, mais elle reste consultable.',
+        disclosure,
       };
     }
     const registered = input.proposals.register({
@@ -246,7 +252,10 @@ function registerAdoptionProposal(input: {
       status: 'eligible',
       proposalId: registered.proposalId,
       expiresAt: new Date(registered.expiresAt).toISOString(),
-      disclosure: mockDisclosure,
+      disclosure,
+      ...(mode==='model'?{counts:{modules:candidate.modules.length,
+        chapters:candidate.modules.reduce((n,module)=>n+module.chapters.length,0),
+        sections:candidate.modules.reduce((n,module)=>n+module.chapters.reduce((sum,chapter)=>sum+chapter.sections.length,0),0)}}:{}),
     };
   } catch (error) {
     if (error instanceof S3CourseAdoptionPlanError) {
@@ -255,7 +264,7 @@ function registerAdoptionProposal(input: {
         status: 'unusable',
         reasonCode: 'ADOPTION_PLAN_UNUSABLE',
         reason: unusableAdoptionReason(error.code),
-        disclosure: mockDisclosure,
+        disclosure,
       };
     }
     if (error instanceof S3CourseProposalRegistryError) {
@@ -263,8 +272,8 @@ function registerAdoptionProposal(input: {
         eligible: false,
         status: 'unusable',
         reasonCode: 'ADOPTION_PLAN_UNUSABLE',
-        reason: 'Cette prévisualisation S3 mock reste consultable, mais elle n’a pas pu être enregistrée pour adoption.',
-        disclosure: mockDisclosure,
+        reason: 'Cette prévisualisation S3 reste consultable, mais elle n’a pas pu être enregistrée pour adoption.',
+        disclosure,
       };
     }
     throw error;
@@ -334,6 +343,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
     makeS3ModelLearningPlanBridge({...sharedBridgeDependencies,
       transport:makeAuthorizedLoopbackS3ModelTransport({port:dependencies.port})}) : null;
 
+  const modelProposals=modelBridge?makeS3CourseProposalRegistry():null;
   const notionReceipts=makeS3NotionPreviewReceipts();
   const adoptingCourses=new Set<string>();
   const changedNotion=()=>new ApiError(409,'S3_PLAN_NOTION_CHANGED','L’aperçu, le cours ou un passage a changé. Vérifie la proposition avant de réessayer.');
@@ -457,9 +467,11 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
     const applyMatch = applyRoute.exec(req.url ?? '');
     if (applyMatch) {
       if (req.method !== 'POST') return false;
-      const [, domainId, courseId] = applyMatch;
-      if (!bridge || !proposals)
-        throw new ApiError(503, 'S3_DISABLED', 'S3 est désactivé sur ce serveur. La prévisualisation déterministe reste disponible.');
+      const [, domainId, courseId, mode] = applyMatch;
+      const isModel=mode==='model';
+      const registry=isModel?modelProposals:proposals;
+      if (!(isModel?modelBridge:bridge) || !registry)
+        throw new ApiError(503,isModel?'S3_MODEL_PREVIEW_DISABLED':'S3_DISABLED','Ce mode S3 est désactivé sur ce serveur.');
 
       const payload = readApplyPayload(await json(req));
       const currentCourse = await dependencies.courses.get(domainId!, courseId!);
@@ -467,7 +479,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
 
       let registered: RegisteredS3CourseProposal;
       try {
-        registered = proposals.get({
+        registered = registry.get({
           proposalId: payload.proposalId,
           domainId: domainId!,
           courseId: courseId!,
@@ -480,6 +492,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       }
 
       if (
+        registered.candidate.preview.executionMode !== mode ||
         registered.candidate.course.id !== currentCourse.id ||
         registered.candidate.course.expectedRevision !== currentCourse.revision ||
         registered.candidate.course.expectedStructureRevision !== currentStructure.structureRevision ||
@@ -505,7 +518,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       }
       const applied = await dependencies.courseStructure.applyS3Candidate(domainId!, courseId!, registered.candidate);
       // Scope was validated before the write; expiry or eviction during the write does not change its result.
-      proposals.invalidate(domainId!, courseId!, registered.proposalId);
+      registry.invalidate(domainId!, courseId!, registered.proposalId);
 
       send(res, 200, {
         applied: {
@@ -516,7 +529,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           replayed: Boolean(applied.replayed),
           createdCount: applied.nodes.length,
           nodes: applied.nodes,
-          disclosure: mockDisclosure,
+          disclosure: registered.candidate.preview.disclosure,
         },
       });
       return true;
@@ -585,8 +598,9 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           };
         });
       });
-      const adoption = generated.executionMode==='mock' ? registerAdoptionProposal({
-        proposals,
+      const applicationRegistry=model?modelProposals:proposals;
+      const adoption = applicationRegistry ? registerAdoptionProposal({
+        proposals:applicationRegistry,
         domainId: domainId!,
         course: currentCourse,
         structureRevision: currentStructure.structureRevision,
@@ -629,7 +643,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           })),
           warnings: generated.result.warnings,
           unusableSources: generated.result.unusableSources,
-          ...(adoption ? {adoption} : {}),
+          ...(adoption ? model?{structureApplication:adoption}:{adoption} : {}),
       };
       const reportReceipt=model&&generated.executionMode==='model'?
         dependencies.modelPreviewReports?.register({domainId:domainId!,courseId:courseId!},proposal):undefined;

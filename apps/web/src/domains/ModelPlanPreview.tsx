@@ -2,6 +2,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {sourceOriginal} from '../api';
 import {ModelPlanNotionAdoption} from './ModelPlanNotionAdoption';
+import {ModelPlanStructureApplication} from './ModelPlanStructureApplication';
 import {ModelPreviewReport} from './ModelPreviewReport';
 import {coursePlanLevelLabels} from './course-plan-model';
 import type {TargetLevel} from './course-model';
@@ -114,7 +115,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   if(!enabled)return null;
   return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
     <h6 id={id+'pilot'}>Aperçu S3 en mode modèle</h6>
-    <p>Pilote en lecture seule. La demande peut transmettre au modèle le texte préparé des seules sources sélectionnées. L’aperçu seul n’ajoute rien au cours.</p>
+    <p>La demande peut transmettre au modèle le texte préparé des seules sources sélectionnées. L’aperçu seul n’ajoute rien au cours.</p>
     <button ref={prepareButton} type="button" disabled={locked||busy||!targetLevel||!sources.length||!!active} onClick={prepare}>Vérifier l’envoi des sources</button>
     {active&&<aside aria-labelledby={id+'review'}>
       <h6 id={id+'review'} tabIndex={-1} ref={review}>Vérifier les sources avant envoi</h6>
@@ -159,6 +160,10 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
           </section>}
         </li>)}</ol>
       </section>)}
+      {result.plan.structureApplication&&result.selection.key===selectionKey&&!busy&&!active&&
+        <ModelPlanStructureApplication
+          key={result.plan.structureApplication.eligible?result.plan.structureApplication.proposalId:'unusable'}
+          domainId={domainId} courseId={courseId} application={result.plan.structureApplication} locked={locked||adopting!==null}/>}
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}
       {!!result.plan.unusableSources.length&&<p>Sources non utilisables : {result.plan.unusableSources.map(item=>
         result.selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')}.</p>}

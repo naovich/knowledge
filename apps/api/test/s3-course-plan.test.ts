@@ -277,7 +277,7 @@ test('model preview is off by default, requires per-request consent and makes no
   assert.equal(mockCalls,0,'the model preview must not silently use the mock');
   assert.deepEqual(await trial.snapshot(),before);
   const apply = await trial.post(trial.model+'/apply',{confirm:true,proposalId:'a'.repeat(32)});
-  assert.equal(apply.statusCode,404);
+  assert.equal(apply.statusCode,409);
   assert.deepEqual(await trial.snapshot(),before);
 
   invalidReference=true;
@@ -358,5 +358,37 @@ test('model preview is off by default, requires per-request consent and makes no
   assert.equal(stale.json().error.code,'S3_PLAN_NOTION_CHANGED');
   assert.equal(modelInputs.length,calls,'adoption never calls the model');
   assert.deepEqual((await listNotions()).json().notions,added);
+
+  const oldStructureId=notionProposal.structureApplication.proposalId;
+  assert.equal((await trial.post(trial.model+'/apply',{proposalId:oldStructureId,confirm:true})).statusCode,409);
+  const latestBefore=await trial.snapshot();
+  const next=await trial.post(trial.model,{...selection,authorizeSourceText:true});
+  assert.equal(next.statusCode,200,next.body);
+  const application=next.json().proposal.structureApplication;
+  assert.equal(application.eligible,true);
+  assert.equal(application.disclosure,'Plan proposé par IA (S3)');
+  assert.equal(application.counts.modules,1);
+  assert.equal(application.counts.sections,0,'a paragraph is not a section title');
+  assert.deepEqual(await trial.snapshot(),latestBefore);
+  const structurePayload={proposalId:application.proposalId,confirm:true};
+  assert.equal((await trial.post(trial.model+'/apply',{...structurePayload,confirm:false})).statusCode,400);
+  assert.equal((await trial.post(trial.mock+'/apply',structurePayload)).statusCode,409);
+  assert.deepEqual(await trial.snapshot(),latestBefore);
+  const callsBeforeApply=modelInputs.length;
+  const adoptedStructure=await trial.post(trial.model+'/apply',structurePayload);
+  assert.equal(adoptedStructure.statusCode,200,adoptedStructure.body);
+  const adopted=adoptedStructure.json().applied;
+  assert.equal(adopted.createdCount,application.counts.modules+application.counts.chapters);
+  assert.equal(adopted.disclosure,application.disclosure);
+  assert(adopted.nodes.every((node:{origin:{executionMode:string}})=>node.origin.executionMode==='model'));
+  assert(adopted.nodes.some((node:{origin:{refs:Array<{sourceId:string;blockId:string}>}})=>
+    node.origin.refs.some(ref=>ref.sourceId===trial.sourceId&&ref.blockId==='b0001')));
+  const current=await trial.snapshot();
+  assert.equal(current.nodes.length,latestBefore.nodes.length+adopted.createdCount);
+  for(const node of latestBefore.nodes)assert.deepEqual(current.nodes.find((entry:{id:string})=>entry.id===node.id),node);
+  assert.equal((await trial.post(trial.model+'/apply',structurePayload)).statusCode,409);
+  assert.deepEqual(await trial.snapshot(),current);
+  assert.deepEqual((await listNotions()).json().notions,added);
+  assert.equal(modelInputs.length,callsBeforeApply);
 
 });

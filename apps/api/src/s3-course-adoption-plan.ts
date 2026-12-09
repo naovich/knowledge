@@ -63,11 +63,13 @@ export type S3CourseAdoptionReference = Readonly<{
   page?: number;
 }>;
 
-type S3PlanOrigin = Readonly<{
+export const s3StructurePreview = Object.freeze({
+  mock: Object.freeze({proposalKind:'s3-mock-preview',executionMode:'mock',disclosure:'S3 mock — pas une IA'}),
+  model: Object.freeze({proposalKind:'s3-model-preview',executionMode:'model',disclosure:'Plan proposé par IA (S3)'}),
+} as const);
+export type S3StructurePreview=typeof s3StructurePreview[keyof typeof s3StructurePreview];
+type S3PlanOrigin = S3StructurePreview & Readonly<{
   kind: 's3-learning-plan';
-  proposalKind: 's3-mock-preview';
-  executionMode: 'mock';
-  disclosure: 'S3 mock — pas une IA';
   targetLevel: LearningPlanTargetLevel;
 }>;
 
@@ -125,11 +127,7 @@ export type S3CourseAdoptionCandidate = Readonly<{
   candidateKind: 's3-course-adoption';
   automatic: false;
   requiresExplicitApplication: true;
-  preview: Readonly<{
-    proposalKind: 's3-mock-preview';
-    executionMode: 'mock';
-    disclosure: 'S3 mock — pas une IA';
-  }>;
+  preview: S3StructurePreview;
   course: Readonly<{
     id: string;
     expectedRevision: number;
@@ -170,9 +168,8 @@ function freeze<T>(value: T): T {
   return value;
 }
 
-const baseOrigin = (targetLevel: LearningPlanTargetLevel): S3PlanOrigin => ({
-  kind: 's3-learning-plan', proposalKind: 's3-mock-preview', executionMode: 'mock',
-  disclosure: 'S3 mock — pas une IA', targetLevel,
+const baseOrigin = (targetLevel: LearningPlanTargetLevel, preview: S3StructurePreview): S3PlanOrigin => ({
+  kind: 's3-learning-plan', ...preview, targetLevel,
 });
 
 /**
@@ -185,6 +182,7 @@ const baseOrigin = (targetLevel: LearningPlanTargetLevel): S3PlanOrigin => ({
 export function buildS3CourseAdoptionCandidate(
   result: LearningPlanResultV1,
   context: S3CourseAdoptionContext,
+  mode: keyof typeof s3StructurePreview = 'mock',
 ): S3CourseAdoptionCandidate {
   if (!uuidPattern.test(context.course.id) || !Number.isSafeInteger(context.course.revision) || context.course.revision < 1 ||
     !Number.isSafeInteger(context.structureRevision) || context.structureRevision < 0 || !levels.has(context.course.level))
@@ -286,7 +284,8 @@ export function buildS3CourseAdoptionCandidate(
 
   let adoptedChildren = 0;
   let chaptersWithoutSections = 0;
-  const origin = baseOrigin(result.targetLevel);
+  const preview=s3StructurePreview[mode];
+  const origin = baseOrigin(result.targetLevel,preview);
   const modules: S3CourseAdoptionModule[] = result.modules.map(module => {
     const chapters: S3CourseAdoptionChapter[] = module.blocks.map(block => {
       const resolved = block.provenance.kind === 'source' ? resolveReferences(block.provenance.references) : undefined;
@@ -342,7 +341,7 @@ export function buildS3CourseAdoptionCandidate(
     candidateKind: 's3-course-adoption',
     automatic: false,
     requiresExplicitApplication: true,
-    preview: { proposalKind: 's3-mock-preview', executionMode: 'mock', disclosure: 'S3 mock — pas une IA' },
+    preview,
     course: {
       id: context.course.id,
       expectedRevision: context.course.revision,

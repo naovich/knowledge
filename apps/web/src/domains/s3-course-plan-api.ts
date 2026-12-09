@@ -23,11 +23,15 @@ export type S3MockCoursePlanProposal={
   adoption?:S3MockCoursePlanAdoption;
 };
 const modelDisclosure='Aperçu produit en mode modèle S3, sans intégration automatique.' as const;
+const modelStructureDisclosure='Plan proposé par IA (S3)' as const;
+export type S3ModelStructureApplication=
+  | {eligible:true;status:'eligible';proposalId:string;expiresAt:string;counts:{modules:number;chapters:number;sections:number};disclosure:typeof modelStructureDisclosure}
+  | {eligible:false;status:'unusable';reasonCode:'ADOPTION_PLAN_UNUSABLE';reason:string;disclosure:typeof modelStructureDisclosure};
 export type S3ModelCoursePlanProposal=Omit<S3MockCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'adoption'>&{
   proposalKind:'s3-model-preview';executionMode:'model';disclosure:typeof modelDisclosure;readOnly:true;reportReceipt?:string;
-  notionReceipt?:{id:string;expiresAt:number};
+  notionReceipt?:{id:string;expiresAt:number};structureApplication?:S3ModelStructureApplication;
 };
-type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'|'notionReceipt'>;
+type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'|'notionReceipt'|'structureApplication'>;
 export type S3MockCoursePlanApplied={
   proposalId:string;courseId:string;courseRevision:number;structureRevision:number;
   replayed:boolean;createdCount:number;firstSectionId?:string;disclosure:'S3 mock — pas une IA';
@@ -109,6 +113,16 @@ function adoption(value:unknown):S3MockCoursePlanAdoption|undefined{
   throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
 }
 
+function validStructureApplication(value:unknown){
+  if(!record(value)||value.disclosure!==modelStructureDisclosure)return false;
+  if(value.eligible===false)return value.status==='unusable'&&value.reasonCode==='ADOPTION_PLAN_UNUSABLE'&&text(value.reason,2000);
+  if(value.eligible!==true||value.status!=='eligible'||typeof value.proposalId!=='string'||!proposalIdPattern.test(value.proposalId)||
+    typeof value.expiresAt!=='string'||!isoTimestamp.test(value.expiresAt)||!Number.isFinite(Date.parse(value.expiresAt)))return false;
+  const counts=value.counts;
+  return record(counts)&&Object.keys(counts).length===3&&
+    [counts.modules,counts.chapters,counts.sections].every(n=>Number.isSafeInteger(n)&&Number(n)>=0)&&Number(counts.modules)>0;
+}
+
 function validRef(ref:unknown,versions:ReadonlyMap<string,string>){
   return record(ref)&&typeof ref.sourceId==='string'&&typeof ref.blockId==='string'&&id.test(ref.blockId)&&
     text(ref.sourceName,240)&&typeof ref.preparedVersion==='string'&&versions.get(ref.sourceId)===ref.preparedVersion&&
@@ -186,6 +200,7 @@ export async function generateS3ModelCoursePlan(domainId:string,courseId:string,
   const result=record(body)?body.proposal:undefined;
   validatePlanContent(result,courseId,true);
   if(result.proposalKind!=='s3-model-preview'||result.executionMode!=='model'||result.disclosure!==modelDisclosure||result.readOnly!==true||
+    (Object.hasOwn(result,'structureApplication')&&!validStructureApplication(result.structureApplication))||
     Object.hasOwn(result,'adoption')||Object.hasOwn(result,'draftId')||Object.hasOwn(result,'proposalId')||
     (Object.hasOwn(result,'notionReceipt')&&(!record(result.notionReceipt)||Object.keys(result.notionReceipt).length!==2||
       typeof result.notionReceipt.id!=='string'||!proposalIdPattern.test(result.notionReceipt.id)||
@@ -240,12 +255,14 @@ export async function generateS3MockTopicPlan(domainId:string,courseId:string,in
   catch(error){if(error instanceof TopicPlanResponseError)throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');throw error;}
 }
 
-function appliedProposal(value:unknown,proposalId:string,courseId:string):S3MockCoursePlanApplied{
+function appliedProposal<D extends S3MockCoursePlanApplied['disclosure']|typeof modelStructureDisclosure>(
+  value:unknown,proposalId:string,courseId:string,disclosure:D,
+):Omit<S3MockCoursePlanApplied,'disclosure'>&{disclosure:D}{
   if(!record(value)||value.proposalId!==proposalId||value.courseId!==courseId||
     !Number.isSafeInteger(value.courseRevision)||Number(value.courseRevision)<1||
     !Number.isSafeInteger(value.structureRevision)||Number(value.structureRevision)<1||
     typeof value.replayed!=='boolean'||!Number.isSafeInteger(value.createdCount)||Number(value.createdCount)<0||
-    value.disclosure!=='S3 mock — pas une IA')throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+    value.disclosure!==disclosure)throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   const firstSection=Array.isArray(value.nodes)?value.nodes.find(node=>
     record(node)&&node.kind==='section'&&typeof node.id==='string'&&
     /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(node.id)):undefined;
@@ -253,7 +270,7 @@ function appliedProposal(value:unknown,proposalId:string,courseId:string):S3Mock
     ...(firstSection?{firstSectionId:firstSection.id as string}:{}),
     proposalId:value.proposalId,courseId:value.courseId,courseRevision:Number(value.courseRevision),
     structureRevision:Number(value.structureRevision),replayed:value.replayed,createdCount:Number(value.createdCount),
-    disclosure:value.disclosure,
+    disclosure,
   };
 }
 
@@ -263,5 +280,13 @@ export async function applyS3MockCoursePlan(domainId:string,courseId:string,prop
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true}),
   });
   if(!record(body)||!Object.hasOwn(body,'applied'))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
-  return appliedProposal(body.applied,proposalId,courseId);
+  return appliedProposal(body.applied,proposalId,courseId,'S3 mock — pas une IA');
+}
+
+export async function applyS3ModelStructure(domainId:string,courseId:string,proposalId:string,signal:AbortSignal){
+  if(!proposalIdPattern.test(proposalId))throw new S3CoursePlanApiError(400,'INVALID_S3_ADOPTION');
+  const body=await request(path(domainId,courseId,'model')+'/apply',signal,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true}),
+  });
+  return appliedProposal(record(body)?body.applied:undefined,proposalId,courseId,modelStructureDisclosure);
 }

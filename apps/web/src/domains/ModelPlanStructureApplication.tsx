@@ -1,0 +1,54 @@
+import {useEffect,useId,useRef,useState} from 'react';
+import {applyS3ModelStructure,S3CoursePlanApiError,type S3ModelStructureApplication} from './s3-course-plan-api';
+
+export function ModelPlanStructureApplication({domainId,courseId,application,locked}:{
+  domainId:string;courseId:string;application:S3ModelStructureApplication;locked:boolean;
+}){
+  const id=useId(),review=useRef<HTMLHeadingElement>(null),prepare=useRef<HTMLButtonElement>(null);
+  const write=useRef<AbortController|null>(null);
+  const [confirming,setConfirming]=useState(false),[busy,setBusy]=useState(false);
+  const [added,setAdded]=useState<number|null>(null),[error,setError]=useState(''),[stale,setStale]=useState(false);
+  useEffect(()=>()=>{write.current?.abort();},[]);
+  useEffect(()=>{if(confirming)review.current?.focus();},[confirming]);
+
+  async function apply(){
+    if(!application.eligible||!confirming||locked||write.current||stale||added!==null)return;
+    const abort=new AbortController();write.current=abort;
+    setBusy(true);setError('');
+    try{
+      const result=await applyS3ModelStructure(domainId,courseId,application.proposalId,abort.signal);
+      if(!abort.signal.aborted){
+        setAdded(result.createdCount);setConfirming(false);
+        window.dispatchEvent(new CustomEvent('knowledge:course-structure-changed',{detail:{domainId,courseId}}));
+      }
+    }catch(cause){
+      if(!abort.signal.aborted){
+        const outdated=cause instanceof S3CoursePlanApiError&&cause.status===409;
+        setStale(outdated);setConfirming(false);
+        setError(outdated?'L’aperçu n’est plus applicable. Vérifie le plan du cours, puis crée un nouvel aperçu.':
+          'L’ajout n’a pas pu être confirmé. Vérifie la structure du cours avant de réessayer.');
+      }
+    }finally{
+      if(write.current===abort){write.current=null;if(!abort.signal.aborted)setBusy(false);}
+    }
+  }
+
+  if(!application.eligible)return <p>{application.reason}</p>;
+  const {modules,chapters,sections}=application.counts;
+  return <section className="domains-conflict" aria-label="Ajout de la structure au cours" aria-busy={busy}>
+    {added!==null?<p role="status">Structure ajoutée au cours : {added} élément(s). Aucune notion ajoutée.</p>:
+      !confirming&&!stale&&<button ref={prepare} type="button" disabled={locked||busy} onClick={()=>{setError('');setConfirming(true);}}>
+        Préparer l’ajout de la structure
+      </button>}
+    {confirming&&<aside aria-labelledby={id}>
+      <h6 id={id} ref={review} tabIndex={-1}>Vérifier la structure à ajouter</h6>
+      <p>{modules} module(s), {chapters} chapitre(s), {sections} section(s) repérée(s) dans les sources.</p>
+      <p>La structure existante et le niveau du cours restent inchangés. Les notions, tags et liens ne sont pas ajoutés.</p>
+      <div className="domains-actions">
+        <button type="button" className="primary" disabled={locked||busy} onClick={()=>void apply()}>{busy?'Ajout en cours…':'Confirmer l’ajout de la structure'}</button>
+        <button type="button" disabled={busy} onClick={()=>{setConfirming(false);requestAnimationFrame(()=>prepare.current?.focus());}}>Annuler l’ajout de la structure</button>
+      </div>
+    </aside>}
+    {error&&<p role="alert" className="domains-error">{error}</p>}
+  </section>;
+}
