@@ -926,15 +926,23 @@ test('Chrome prepares two open questions and keeps their answers isolated',async
   assert.equal(illegalPick.statusCode,400);
   await page.goto(origin+'/revision?courseId='+course.id);
   const form=page.getByRole('region',{name:'Choisir les notions'});
-  for(const name of ['Loi de la réflexion','Réfraction'])await form.getByRole('checkbox',{name:new RegExp(name)}).check();
+  const catalog=await app.inject({method:'GET',url:'/api/revision/materials',headers:localHeaders});
+  const catalogCourse=catalog.json().courses.find(entry=>entry.id===course.id);
+  const twoIds=new Set(two.map(notion=>notion.id));
+  const order=catalogCourse.notions.filter(notion=>twoIds.has(notion.id)).reverse();
+  assert.equal(order.length,2);
+  for(const notion of order)await form.getByRole('checkbox',{name:new RegExp(notion.name)}).check();
   await form.getByRole('radio',{name:/Question ouverte/}).check();
   await form.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   assert.equal(await page.getByRole('article',{name:/Explique/}).count(),0);
+  assert.deepEqual(await form.getByRole('list',{name:'Ordre des questions ouvertes'}).getByRole('listitem').allTextContents(),
+    order.map(notion=>notion.name));
   const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
   await form.getByRole('button',{name:'Démarrer',exact:true}).click();
   const turn=await (await started).json();
   assert.equal(turn.session.exerciseCount,2);
   assert.equal(turn.exercise.kind,'open_question');
+  assert.equal(turn.exercise.notionId,order[0].id);
   const first=two.find(notion=>notion.id===turn.exercise.notionId),second=two.find(notion=>notion.id!==turn.exercise.notionId);
   assert(first&&second);
   assert(!JSON.stringify(turn).includes(first.definition));
@@ -947,6 +955,14 @@ test('Chrome prepares two open questions and keeps their answers isolated',async
     await panel.getByText(notion.definition,{exact:true}).waitFor();
     if(index===0) assert.equal(await panel.getByText(second.definition,{exact:true}).count(),0);
     await panel.getByRole('button',{name:index===0?'Continuer':'Voir le bilan',exact:true}).click();
+    if(index===0){
+      await page.getByRole('button',{name:'Mettre en pause',exact:true}).click();
+      const resumed=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/resume'));
+      await page.getByRole('button',{name:/Reprendre la session « Optique locale »/}).click();
+      const resumedTurn=await (await resumed).json();
+      assert.equal(resumedTurn.exercise.notionId,order[1].id);
+      assert(!JSON.stringify(resumedTurn).includes(second.definition));
+    }
   }
   await page.getByRole('region',{name:'Après la question ouverte'}).waitFor();
   const history=await app.inject({method:'GET',url:'/api/revision/sessions/'+turn.session.id+'/history',headers:localHeaders});

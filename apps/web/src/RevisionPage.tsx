@@ -92,7 +92,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   });
 
   const course=useMemo(()=>home?.courses.find(item=>item.id===courseId),[home,courseId]);
-  const selectedNotions=formatPreference==='practical_case'?[...selected].flatMap(id=>{
+  const selectedNotions=(formatPreference==='practical_case'||formatPreference==='open_question')?[...selected].flatMap(id=>{
     const notion=course?.notions.find(item=>item.id===id);
     return notion?[notion]:[];
   }):course?.notions.filter(notion=>selected.has(notion.id))??[];
@@ -501,7 +501,8 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
               <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference)}</p>
               {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>QCM simulé · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
               {chosenOpenPick&&<p>Passage choisi : {chosenOpenPick.sourceName} · Bloc {chosenOpenPick.blockId}</p>}
-              <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>
+              {formatPreference==='open_question'?<ol aria-label="Ordre des questions ouvertes">{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ol>:
+                <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>}
               <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
                 <button type="button" className="secondary" disabled={busy} onClick={()=>setRecap(false)}>Modifier</button></div>
             </div>}
