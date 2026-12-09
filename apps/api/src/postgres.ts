@@ -6,6 +6,7 @@ import { Pool, type PoolClient } from 'pg';
 import { courseNameKey, readCourseFields, readCoursePatch, type Course, type CourseStore } from './courses.ts';
 import { domainNameKey, readDomainFields, type Domain, type DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
+import { readWorkspaceSave, readWorkspaceSnapshot, workspaceCorrupt, workspaceStale, type WorkspaceStore } from './local-workspace.ts';
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const migrationPattern = /^\d{3}_[a-z0-9_]+\.sql$/;
@@ -208,6 +209,34 @@ function makePostgresCourseStore(pool: Pool): CourseStore {
   };
 }
 
+function makePostgresWorkspaceStore(pool:Pool):WorkspaceStore {
+  type Row={name:string;revision:string;created_at:Date|string};
+  async function get(query:Pool|PoolClient){
+    const res=await query.query<Row>('SELECT name, revision, created_at FROM knowledge.local_workspace WHERE singleton');
+    const row=res.rows[0];
+    return row?readWorkspaceSnapshot({name:row.name,revision:Number(row.revision),createdAt:iso(row.created_at)}):null;
+  }
+  return {
+    get:()=>get(pool),
+    async save(input){
+      const {name,expected}=readWorkspaceSave(input);
+      return await transaction(pool,async client=>{
+        // Also serializes simultaneous first writes, when no SQL row can be locked yet.
+        await client.query('SELECT pg_advisory_xact_lock($1, $2)',[81015,1402]);
+        const current=await get(client);
+        if((current?.revision??0)!==expected)throw workspaceStale();
+        if(current?.name===name)return current;
+        if(!Number.isSafeInteger(expected+1))throw workspaceCorrupt();
+        const next={name,revision:expected+1,createdAt:current?.createdAt??new Date().toISOString()};
+        if(current)await client.query('UPDATE knowledge.local_workspace SET name = $1, revision = $2 WHERE singleton',[next.name,next.revision]);
+        else await client.query('INSERT INTO knowledge.local_workspace (singleton,name,revision,created_at) VALUES (true,$1,$2,$3)',
+          [next.name,next.revision,next.createdAt]);
+        return next;
+      });
+    },
+  };
+}
+
 export async function makePostgresStores(connectionString: string) {
   let url: URL;
   try { url = new URL(connectionString); } catch { throw new Error('KNOWLEDGE_POSTGRES_URL doit être une URL PostgreSQL valide.'); }
@@ -226,6 +255,7 @@ export async function makePostgresStores(connectionString: string) {
   return {
     domains: makePostgresDomainStore(pool),
     courses: makePostgresCourseStore(pool),
+    workspace: makePostgresWorkspaceStore(pool),
     close: () => closing ??= pool.end(),
   };
 }

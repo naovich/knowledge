@@ -9,6 +9,7 @@ import { makeCourseStructureStore } from '../src/course-structure.ts';
 import { ApiError } from '../src/model.ts';
 import { assertPersistenceDirectory, makeKnowledgePersistence, persistenceConfigFromEnv } from '../src/persistence.ts';
 import { migratePostgres } from '../src/postgres.ts';
+import { makeLocalWorkspace } from '../src/local-workspace.ts';
 import { buildApi } from '../src/server.ts';
 
 const adminConnectionString = process.env.KNOWLEDGE_TEST_POSTGRES_ADMIN_URL;
@@ -131,6 +132,28 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
         driver: 'postgres', connectionString: targetUrl.toString(),
       });
       assert.deepEqual(await persistence.domains.list(), []);
+      assert.equal(await persistence.workspace!.get(),null);
+      const oldRoot=await mkdtemp(join(tmpdir(),'knowledge-legacy-workspace-fixture-'));
+      try{
+        await mkdir(join(oldRoot,'.knowledge-postgres'));
+        const legacy=await makeLocalWorkspace(oldRoot);
+        const old=await legacy.save({name:'Espace fichier historique',expectedRevision:0});
+        const older=await makeKnowledgePersistence(oldRoot,{driver:'postgres',connectionString:targetUrl.toString()});
+        try{assert.deepEqual(await older.workspace!.get(),old);}
+        finally{await older.close();}
+        assert.equal(await persistence.workspace!.get(),null,'a legacy local workspace is never copied to PostgreSQL');
+
+        const results=await Promise.allSettled(['Espace Alpha','Espace Bêta'].map(name=>
+          persistence!.workspace!.save({name,expectedRevision:0})));
+        assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+        const conflict=results.find(result=>result.status==='rejected');
+        assert(conflict&&expectedError(409,'WORKSPACE_CHANGED')(conflict.reason));
+        const first=await persistence.workspace!.get();assert(first);
+        const unchanged=await persistence.workspace!.save({name:first.name,expectedRevision:first.revision});
+        assert.deepEqual(unchanged,first,'an identical edit does not manufacture another revision');
+        await assert.rejects(makeKnowledgePersistence(oldRoot,{driver:'postgres',connectionString:targetUrl.toString()}),/à la fois sur disque et dans PostgreSQL/);
+        assert.deepEqual(await legacy.get(),old,'startup ambiguity changes neither workspace');
+      }finally{await rm(oldRoot,{recursive:true,force:true});}
 
       const terminated = await admin.query<{ terminated: boolean }>(`SELECT pg_terminate_backend(pid) AS terminated
         FROM pg_stat_activity WHERE datname = $1 AND application_name = 'knowledge-api'`, [database]);
@@ -184,8 +207,10 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
       try {
         await assert.rejects(direct.query('DELETE FROM knowledge.domains WHERE id = $1', [domain.id]),
           (error: unknown) => (error as { code?: string }).code === '23503');
+        await assert.rejects(direct.query("UPDATE knowledge.local_workspace SET created_at='infinity' WHERE singleton"),
+          (error: unknown) => (error as { code?: string }).code === '23514');
         const migrations = await direct.query<{ version: string }>('SELECT version FROM public.knowledge_schema_migrations ORDER BY version');
-        assert.deepEqual(migrations.rows.map(row => row.version), ['001_domains_courses.sql']);
+        assert.deepEqual(migrations.rows.map(row => row.version), ['001_domains_courses.sql','002_local_workspace.sql']);
         await direct.query(`INSERT INTO public.knowledge_schema_migrations(version, checksum)
           VALUES ('000_removed.sql', 'fixture')`);
         await persistence.close();
@@ -215,11 +240,22 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
         const courses = await app.inject({ method: 'GET', url: `/api/domains/${domain.id}/courses`, headers });
         assert.equal(courses.statusCode, 200);
         assert((courses.json() as { courses: { id: string }[] }).courses.some(item => item.id === course.id));
+        const stored=await app.inject({method:'GET',url:'/api/local-workspace',headers});
+        assert.equal(stored.statusCode,200);
+        const {workspace}=stored.json();
+        assert.equal(workspace.revision,1);
+        const edited=await app.inject({method:'PATCH',url:'/api/local-workspace',headers:{...headers,'content-type':'application/json'},
+          payload:{name:'Espace PostgreSQL relu',expectedRevision:workspace.revision}});
+        assert.equal(edited.statusCode,200,edited.body);
+        const saved=edited.json().workspace;
+        assert.equal(saved.revision,2);
+        assert.equal(saved.createdAt,workspace.createdAt);
+        assert.deepEqual(await persistence.workspace!.get(),saved);
       } finally {
         await app.close();
       }
       const localEntries = await readdir(fileRoot);
-      assert(!localEntries.includes('domains') && !localEntries.includes('courses'));
+      assert(!localEntries.includes('domains') && !localEntries.includes('courses') && !localEntries.includes('local-workspace'));
     } finally {
       try {
         try { await persistence?.close(); }

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { makeCourseStore, type CourseStore } from './courses.ts';
 import { makeDomainStore, type DomainStore } from './domains.ts';
+import { makeLocalWorkspace, type WorkspaceStore } from './local-workspace.ts';
 
 export type PersistenceConfig =
   | { driver?: 'file' }
@@ -11,6 +12,7 @@ export type PersistenceConfig =
 export type KnowledgePersistence = {
   domains: DomainStore;
   courses: CourseStore;
+  workspace?: WorkspaceStore;
   close(): Promise<void>;
 };
 
@@ -82,6 +84,19 @@ export async function makeKnowledgePersistence(dataDir: string, config: Persiste
     const persistence = await makePostgresStores(config.connectionString);
     try {
       await markPostgresDirectory(dataDir);
+      // Older hybrid pilots may already have a workspace on disk. Keep it
+      // where it is; never copy it, mask it with SQL or silently pick a winner.
+      const legacyDir=await lstat(join(dataDir,'local-workspace')).catch((error:NodeJS.ErrnoException)=>{
+        if(error.code==='ENOENT')return undefined;throw error;
+      });
+      if(legacyDir){
+        const legacy=await makeLocalWorkspace(dataDir);
+        if(await legacy.get()){
+          if(await persistence.workspace.get())
+            throw new Error('Un espace local existe à la fois sur disque et dans PostgreSQL. Aucun espace n’a été modifié.');
+          return {...persistence,workspace:legacy};
+        }
+      }
       return persistence;
     } catch (error) {
       await persistence.close();

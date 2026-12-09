@@ -145,6 +145,18 @@ KNOWLEDGE_TEST_POSTGRES_ADMIN_URL='postgresql://postgres:mot-de-passe@127.0.0.1/
 pnpm --filter @knowledge/api test:postgres
 ```
 
+## Espace local PostgreSQL (E15-US14)
+
+Sur un nouveau pilote PostgreSQL, le nom de « Mon espace », sa date de création
+et sa révision sont conservés dans la base. Il s’agit toujours d’un espace
+monoposte : aucun compte ni nouvelle séparation multi-utilisateur.
+
+Un espace déjà enregistré sur disque reste sur disque : aucun transfert
+automatique. Si un espace est présent à la fois sur disque et dans la base, le
+démarrage est refusé pour éviter de masquer une des versions. Garde la même
+paire dossier de données/base et arrête l’ancienne instance avant la mise à
+jour. Les autres données du pilote fichier ne sont pas modifiées.
+
 ## Socle Fastify et couverture OpenAPI (E15-US14, lot 1)
 
 Fastify porte désormais le serveur HTTP. Le contrat source est

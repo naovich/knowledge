@@ -238,7 +238,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const learningNotes = await makeLearningNoteStore(config.dataDir);
   const readingMarks = await makeReadingMarkStore(config.dataDir);
   const learningPreferences = await makeLearningPreferences(config.dataDir);
-  const localWorkspace = await makeLocalWorkspace(config.dataDir);
+  const localWorkspace = persistence.workspace ?? await makeLocalWorkspace(config.dataDir);
   const bookStudy=await makeBookStudy(config.dataDir,store);
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
