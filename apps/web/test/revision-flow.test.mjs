@@ -2298,9 +2298,9 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   await pilot.getByRole('heading',{name:'Plan fictif de validation navigateur'}).waitFor();
   assert.equal(modelInputs.length,1);
 
-  const notions=pilot.getByRole('region',{name:'Notions suggérées (non adoptées)'});
+  const notions=pilot.getByRole('region',{name:'Notions suggérées'});
   await notions.waitFor();
-  await notions.getByText('Elles ne sont pas ajoutées au cours.',{exact:false}).waitFor();
+  await notions.getByText('Elles ne sont pas ajoutées automatiquement.',{exact:false}).waitFor();
   await notions.getByText('Gradient de pression fictif',{exact:true}).waitFor();
   await notions.getByText('Définition fictive tirée du passage cité.',{exact:false}).waitFor();
   const cited=notions.getByRole('list',{name:'Passages cités pour la notion Gradient de pression fictif'});
@@ -2334,7 +2334,7 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   const download=page.waitForEvent('download');
   await pilot.getByRole('button',{name:'Télécharger l’aperçu en texte'}).click();
   const exported=await readFile(await (await download).path(),'utf8');
-  assert.match(exported,/Notions suggérées \(non adoptées, non ajoutées au cours\)/);
+  assert.match(exported,/Notions suggérées dans l’aperçu initial/);
   assert.match(exported,/- Gradient de pression fictif : Définition fictive tirée du passage cité\./);
   assert.match(exported,/Passage cité : Manuel fictif : Optique · bloc b0001/);
 
@@ -2383,6 +2383,11 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   assert.equal(modelInputs.length,1,'confirming a notion never invokes the model');
   assert.deepEqual(await snapshot(),before,'one notion does not modify the structure');
   await adoption.getByRole('button',{name:'Fermer le résultat'}).click();
+  const reopen=notions.getByRole('link',{name:'Ouvrir « Gradient de pression fictif »'});
+  await reopen.waitFor();
+  assert.match(await reopen.getAttribute('href'),new RegExp(adopted.id));
+  assert.equal(await prepare.count(),0,'confirmed notion is no longer offered for another write');
+  assert.equal((await notionRows()).length,previous.length+1);
 
   const tagRows=async()=> {
     const params=new URLSearchParams({domainId:course.domainId,courseId:course.id,sectionId:quiz.notion.sectionId});

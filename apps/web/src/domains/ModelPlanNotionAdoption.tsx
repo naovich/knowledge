@@ -4,13 +4,15 @@ import {notionCreatedEvent} from './notion-model';
 import {listStructure,type StructureNode} from './structure-model';
 import {adoptS3ModelNotion,S3CoursePlanApiError,type S3SuggestedNotion} from './s3-course-plan-api';
 
-export function ModelPlanNotionAdoption({domainId,courseId,notion,receipt,suggestedSectionId,locked,onCancel}:{
-  domainId:string;courseId:string;notion:S3SuggestedNotion;receipt:string;suggestedSectionId?:string;locked:boolean;onCancel:()=>void;
+export type AdoptedPlanNotion={sectionId:string;notionId:string};
+
+export function ModelPlanNotionAdoption({domainId,courseId,notion,receipt,suggestedSectionId,locked,onAdded,onCancel}:{
+  domainId:string;courseId:string;notion:S3SuggestedNotion;receipt:string;suggestedSectionId?:string;locked:boolean;onAdded:(saved:AdoptedPlanNotion)=>void;onCancel:()=>void;
 }){
   const id=useId(),heading=useRef<HTMLHeadingElement>(null),write=useRef<AbortController|null>(null);
   const [nodes,setNodes]=useState<StructureNode[]|null>(null),[chosenSectionId,setSectionId]=useState<string|undefined>();
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const [added,setAdded]=useState<{sectionId:string;notionId:string}|null>(null);
+  const [added,setAdded]=useState<AdoptedPlanNotion|null>(null);
   useEffect(()=>{
     heading.current?.focus();
     const read=new AbortController();
@@ -35,7 +37,7 @@ export function ModelPlanNotionAdoption({domainId,courseId,notion,receipt,sugges
     try{
       const saved=await adoptS3ModelNotion(domainId,courseId,selected.id,{receipt,notionId:notion.id,confirm:true},controller.signal);
       if(!controller.signal.aborted){
-        setAdded(saved);
+        setAdded(saved);onAdded(saved);
         window.dispatchEvent(new CustomEvent(notionCreatedEvent,{detail:{domainId,courseId,sectionId:saved.sectionId}}));
       }
     }catch(cause){

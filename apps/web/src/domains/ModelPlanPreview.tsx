@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {sourceOriginal} from '../api';
 import {ModelPlanLinkAdoption} from './ModelPlanLinkAdoption';
-import {ModelPlanNotionAdoption} from './ModelPlanNotionAdoption';
+import {ModelPlanNotionAdoption,type AdoptedPlanNotion} from './ModelPlanNotionAdoption';
 import {ModelPlanTagAdoption} from './ModelPlanTagAdoption';
 import {ModelPlanStructureApplication} from './ModelPlanStructureApplication';
 import {ModelPreviewReport} from './ModelPreviewReport';
@@ -57,7 +57,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   const request=useRef<AbortController|null>(null),prepareButton=useRef<HTMLButtonElement>(null);
   const [enabled,setEnabled]=useState(false),[confirmed,setConfirmed]=useState<Selection|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [result,setResult]=useState<{plan:S3ModelCoursePlanProposal;selection:Selection;appliedSections?:AppliedModelSection[]}|null>(null);
+  const [result,setResult]=useState<{plan:S3ModelCoursePlanProposal;selection:Selection;appliedSections?:AppliedModelSection[];adopted?:Map<string,AdoptedPlanNotion>}|null>(null);
   const [adopting,setAdopting]=useState<S3SuggestedNotion|null>(null);
   const selectionKey=JSON.stringify([targetLevel,sources.map(source=>[source.id,source.name])]);
   const active=confirmed?.key===selectionKey?confirmed:null;
@@ -107,7 +107,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
     // Keep references as text, not executable markup or remote links.
     const lines=[plan.title,'',`Aperçu de plan · Niveau ${coursePlanLevelLabels[plan.targetLevel]}`,
       'Sources sélectionnées : '+selection.sources.map(source=>source.name).join(', '),'',
-      'Aperçu uniquement : aucun ajout au cours.',''];
+      'Export de l’aperçu initial : aucun ajout au cours par ce téléchargement.',''];
     lines.push('Couverture des sources :',...describePlanSourceCoverage(selection.sources,plan)
       .map(source=>`  - ${source.name} : ${coverageLabel(source)}`),'');
     for(const [index,module] of plan.modules.entries()){
@@ -117,7 +117,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
         if(item.provenance==='generated')lines.push('  Contenu proposé sans référence source.');
         else for(const ref of item.refs)lines.push(`  Source : ${refText(ref)}`);
         if(item.suggestedNotions?.length){
-          lines.push('  Notions suggérées (non adoptées, non ajoutées au cours) :');
+          lines.push('  Notions suggérées dans l’aperçu initial :');
           for(const notion of item.suggestedNotions){
             lines.push(`  - ${notion.label}${notion.definition?` : ${notion.definition}`:''}`);
             for(const ref of notion.refs)lines.push(`    Passage cité : ${refText(ref)}`);
@@ -199,20 +199,33 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
           {item.provenance==='generated'?<p>Contenu proposé sans référence source.</p>:
             <ul aria-label="Passages cités">{item.refs.map(ref=><li key={refKey(ref)}>{refLink(ref)}</li>)}</ul>}
           {!!item.suggestedNotions?.length&&<section className="course-plan-suggested-notions" aria-labelledby={id+'notions-'+module.id+'-'+item.id}>
-            <p id={id+'notions-'+module.id+'-'+item.id}><strong>Notions suggérées (non adoptées)</strong></p>
-            <p>Suggestions du modèle, liées aux passages cités. Elles ne sont pas ajoutées au cours. Tu peux choisir une notion et confirmer son ajout.</p>
-            <ul>{item.suggestedNotions.map(notion=><li key={notion.id}>
+            <p id={id+'notions-'+module.id+'-'+item.id}><strong>Notions suggérées</strong></p>
+            <p>Suggestions du modèle, liées aux passages cités. Elles ne sont pas ajoutées automatiquement. Confirme celles que tu veux garder dans ce cours.</p>
+            <ul>{item.suggestedNotions.map(notion=>{
+              const adopted=result.adopted?.get(notion.id);
+              const showingResult=adopting?.id===notion.id;
+              return <li key={notion.id}>
               <p><strong>{notion.label}</strong>{notion.definition?<> : {notion.definition}</>:null}</p>
               <ul aria-label={'Passages cités pour la notion '+notion.label}>{notion.refs.map(ref=><li key={refKey(ref)}>{refLink(ref)}</li>)}</ul>
-              {result.plan.notionReceipt&&result.selection.key===selectionKey&&notion.label.length<=160&&notion.refs.length<=30&&
+              {adopted&&!showingResult?<p>Ajout confirm&eacute; dans cet aperçu. <Link
+                to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
+                params={{domainId,courseId,...adopted}}>Ouvrir « {notion.label} »</Link></p>:null}
+              {!adopted&&result.plan.notionReceipt&&result.selection.key===selectionKey&&notion.label.length<=160&&notion.refs.length<=30&&
                 !/[\r\n\t]/u.test(notion.label)&&<button type="button" disabled={locked||busy||adopting!==null}
                   onClick={()=>setAdopting(notion)}>Préparer l’ajout de « {notion.label} »</button>}
-              {adopting?.id===notion.id&&result.plan.notionReceipt&&result.selection.key===selectionKey&&
+              {showingResult&&result.plan.notionReceipt&&result.selection.key===selectionKey&&
                 <ModelPlanNotionAdoption key={result.plan.notionReceipt.id+':'+notion.id} domainId={domainId} courseId={courseId}
                   notion={notion} receipt={result.plan.notionReceipt.id}
-                  suggestedSectionId={suggestedAppliedSection(result.appliedSections,module.id,item.id)} locked={locked||busy} onCancel={()=>setAdopting(null)}/>}
+                  suggestedSectionId={suggestedAppliedSection(result.appliedSections,module.id,item.id)} locked={locked||busy}
+                  onAdded={saved=>setResult(current=>{
+                    if(!current||current.selection!==result.selection||
+                      current.plan.notionReceipt?.id!==result.plan.notionReceipt?.id)return current;
+                    return {...current,adopted:new Map(current.adopted).set(notion.id,
+                      {sectionId:saved.sectionId,notionId:saved.notionId})};
+                  })}
+                  onCancel={()=>setAdopting(null)}/>}
 
-            </li>)}</ul>
+            </li>;})}</ul>
           </section>}
         </li>)}</ol>
       </section>)}
