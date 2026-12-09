@@ -511,7 +511,7 @@ test('Chrome starts true/false explicitly, resumes it, then persists one justifi
   await past.getByRole('listitem').filter({hasText:/Vrai\/faux simulé · Réponse correcte/}).waitFor();
 });
 
-test('adaptive revision mixes formats with a single local true/false and leaves explicit flashcards unchanged',async t=>{
+test('adaptive revision mixes formats with distinct simulations and a per-exercise fallback and leaves explicit flashcards unchanged',async t=>{
   const setup=await fixture(t,true,1,false,false,true);if(!setup)return;
   const {app,page,origin,quiz,trueFalseService}=setup;
   async function send(method,url,payload,status=200){
@@ -520,12 +520,18 @@ test('adaptive revision mixes formats with a single local true/false and leaves 
     return res.json();
   }
   async function notion(name,fields){
-    const {notion}=await send('POST',quiz.notionEndpoint,{name},201);
-    return (await send('PATCH',quiz.notionEndpoint+'/'+notion.id,{expectedRevision:notion.revision,...fields})).notion;
+    const {notion}=await send('POST',localEndpoint,{name},201);
+    return (await send('PATCH',localEndpoint+'/'+notion.id,{expectedRevision:notion.revision,...fields})).notion;
   }
+  const root=quiz.notionEndpoint.split('/sections/')[0];
+  const module=(await send('POST',root+'/structure',{kind:'module',parentId:quiz.course.id,name:'Module sans source'},201)).node;
+  const chapter=(await send('POST',root+'/structure',{kind:'chapter',parentId:module.id,name:'Chapitre sans source'},201)).node;
+  const section=(await send('POST',root+'/structure',{kind:'section',parentId:chapter.id,name:'Section sans source'},201)).node;
+  const localEndpoint=root+'/sections/'+section.id+'/notions';
   const ordinary=await notion('Notion de rappel voisine',{definition:'Contenu enregistré pour rappel.'});
+  const extra=await notion('Autre rappel',{definition:'Un deuxième contenu enregistré.'});
   const procedure=await notion('Procédure de test',{definition:'Procédure enregistrée.',blocks:[{kind:'list',items:['1. Préparer le dispositif','2. Relever le résultat']}]});
-  const sessionParams={courseId:quiz.course.id,notionIds:[quiz.notion.id,ordinary.id,procedure.id]};
+  const sessionParams={courseId:quiz.course.id,notionIds:[quiz.notion.id,ordinary.id,extra.id,procedure.id]};
   const explicit=(await send('POST','/api/revision/sessions',{...sessionParams,formatPreference:'flashcard'},201)).session;
   const explicitStart=await send('POST','/api/revision/sessions/'+explicit.id+'/start',{expectedRevision:explicit.revision});
   assert.equal(explicitStart.exercise.kind,'flashcard');
@@ -542,6 +548,12 @@ test('adaptive revision mixes formats with a single local true/false and leaves 
   await page.getByLabel('Pourquoi ?',{exact:true}).fill('Comparaison avec le passage de la source.');
   await page.getByRole('button',{name:'Valider le vrai/faux'}).click();
   await page.getByRole('heading',{name:'Choix correct'}).waitFor();
+  await page.getByRole('button',{name:'Continuer',exact:true}).click();
+  await page.getByRole('heading',{name:/Explique/}).waitFor();
+  assert.equal(await page.getByText(ordinary.definition,{exact:true}).count(),0);
+  await page.getByLabel('Ta réponse').fill('Rappel synthétique de la notion.');
+  await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  await page.getByText(ordinary.definition,{exact:true}).waitFor();
   await page.getByRole('button',{name:'Continuer',exact:true}).click();
   await page.getByRole('button',{name:'Retourner la carte'}).click();
   await page.getByRole('button',{name:'Je m’en souvenais'}).click();

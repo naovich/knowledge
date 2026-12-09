@@ -1,4 +1,4 @@
-import {maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
+import {maxAdaptiveSourcedFormats,maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
@@ -417,10 +417,13 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     value.completedAt === undefined;
 }
 
-/** Adaptive accepts local formats and at most one opt-in simulated source exercise. */
+/** Adaptive accepts local formats and a bounded mix of distinct simulated exercises. */
 function exercisesMatchFormat(exercises: readonly StoredRevisionExercise[], formatPreference: RevisionFormatPreference, notionIds: readonly string[]) {
-  if (formatPreference === 'adaptive')
-    return exercises.filter(exercise=>exercise.kind!=='flashcard'&&exercise.kind!=='ordered_steps'&&exercise.kind!=='practical_case').length<=1;
+  if (formatPreference === 'adaptive') {
+    const kinds=exercises.map(exercise=>exercise.kind)
+      .filter(kind=>kind!=='flashcard'&&kind!=='ordered_steps'&&kind!=='practical_case');
+    return kinds.length<=maxAdaptiveSourcedFormats&&new Set(kinds).size===kinds.length;
+  }
   if (formatPreference==='practical_case')
     return exercises.length===notionIds.length&&exercises.every((exercise,index)=>exercise.kind==='practical_case'&&exercise.notionId===notionIds[index]);
   if (formatPreference==='open_question')

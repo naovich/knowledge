@@ -1,4 +1,4 @@
-import {maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
+import {maxAdaptiveSourcedFormats,maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
 import {makeRevisionPostponements,revisionPlanId} from './revision-postponements.ts';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -361,7 +361,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         );
       }
       // Automatic mode is still local and opt-in. Prefer procedural ordering;
-      // try at most one sourced mock so session latency is bounded independently
+      // try at most two distinct mock formats in parallel so latency is bounded independently
       // of the number of notions. A stale or unavailable source keeps its card.
       // A case-only notion has no flashcard to fall back to. When there are no such notions,
       // use one authored case for variety; a dedicated numbered procedure keeps its ordering.
@@ -383,20 +383,24 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         const format=row&&adaptiveSourcedFormat(stores,row);
         return row&&format?[{row,format}]:[];
       }):[];
-      // Prefer a question backed by a cited passage over a notion-only prompt.
-      const candidate=eligible.find(item=>item.format!=='open_question')??eligible[0];
-      const adaptiveExercise=candidate?await (
+      // Prefer cited exercises but reserve a second slot for a different format.
+      // Keep notion order in the session, regardless of which generation finishes first.
+      const candidates=[...eligible.filter(item=>item.format!=='open_question'),...eligible.filter(item=>item.format==='open_question')]
+        .filter((item,index,items)=>items.findIndex(other=>other.format===item.format)===index)
+        .slice(0,maxAdaptiveSourcedFormats);
+      const adaptiveExercises=await Promise.all(candidates.map(candidate=>(
         candidate.format==='true_false'?generateTrueFalse(candidate.row)
           :candidate.format==='quiz_single_choice'?generateQuiz(candidate.row,availableQuizPicks(candidate.row.notion,candidate.row.section)[0]!)
           :generateOpenQuestion(candidate.row,true)
-      ).catch(()=>null):null;
+      ).catch(()=>null)));
       const material: RevisionMaterial = {
         course: { id: course.id, name: course.name },
         notions: selected.map(row => ({ id: row!.notion.id, name: row!.notion.title || row!.notion.name })),
         exercises: selected.map(row => {
           const authored=authoredCases.get(row!.notion.id);
           if(authored)return authored;
-          if(adaptiveExercise?.notionId===row!.notion.id)return adaptiveExercise;
+          const adaptiveExercise=adaptiveExercises.find(exercise=>exercise?.notionId===row!.notion.id);
+          if(adaptiveExercise)return adaptiveExercise;
           const useOrdering = formatPreference !== 'flashcard' && row!.orderedSteps !== null;
           if (!useOrdering) return {
             id: row!.notion.id,
