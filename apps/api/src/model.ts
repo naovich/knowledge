@@ -10,7 +10,8 @@ export type Prepared = {
 };
 
 export const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-export type SourceKind = 'pdf' | 'text' | 'docx';
+export type SourceKind = 'pdf' | 'text' | 'docx' | 'image';
+export const imageMime=(filename:string)=>/\.png$/i.test(filename)?'image/png':/\.jpe?g$/i.test(filename)?'image/jpeg':null;
 
 export type Source = {
   id: string;

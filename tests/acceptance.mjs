@@ -86,6 +86,62 @@ async function assertReady(page,source){
   await expect(page.getByText(/\bpage\s+2\b/i).first()).toBeVisible({timeout});
   await verifyOriginal(page,source.id);
 }
+async function imageChecks(browser){
+  const session=await newBrowserContext(browser);
+  try{
+    const page=await session.newPage(), artwork=await session.newPage();
+    await artwork.setViewportSize({width:900,height:350});
+    await artwork.setContent('<body style="margin:40px;color:black;background:white;font: bold 50px Arial">ORBITAL STUDY DIAGRAM<br>Study the orbit and the radius.</body>');
+    const image=await artwork.screenshot({type:'png'});
+    const mimeType='image/png';
+    await page.goto(web+'/sources');
+    await page.getByRole('button',{name:'Image (JPEG ou PNG)',exact:true}).click();
+    const name='diagram-'+runId+'.png';
+    await page.getByLabel('Fichier image').setInputFiles({name,mimeType,buffer:image});
+    await page.getByLabel('Contexte pédagogique').fill(contextName);
+    const pending=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath+'/image'&&r.request().method()==='POST',{timeout});
+    await page.getByRole('button',{name:'Importer l’image',exact:true}).click();
+    const response=await pending;
+    assert.equal(response.status(),201,await response.text());
+    const {source}=await response.json();
+    assert.equal(source.kind,'image');assert.equal(source.context,contextName);
+    assert.equal(source.status,runType==='native'?'ready':'partial',JSON.stringify(source));
+    assert.match(source.prepared.fullText,/ORBITAL STUDY DIAGRAM/i);
+    assert(source.prepared.blocks.some(block=>block.fullTextRange&&block.text.trim()));
+    assert(!source.prepared.fullText.includes('[asset:image:'));
+    await expect(page.getByRole('heading',{name,exact:true})).toBeVisible({timeout});
+    await expect(page.getByRole('region',{name:'Texte extrait'})).toContainText('ORBITAL STUDY DIAGRAM');
+    await page.getByRole('button',{name:'Repérer le passage dans le texte extrait'}).first().click();
+    assert((await page.evaluate(()=>window.getSelection()?.toString().trim())).length>0);
+    const href=await page.getByRole('link',{name:'Consulter l’image originale'}).getAttribute('href');
+    assert.equal(href,'/api/sources/'+source.id+'/original');
+    const original=await throughApi(href);
+    assert.equal(original.headers.get('content-type'),mimeType);
+    assert.deepEqual(Buffer.from(await original.arrayBuffer()),image);
+    assert.equal((await sourceById(source.id)).kind,'image');
+    if(runType==='edge'){
+      await expect(page.getByRole('region',{name:'Limites de la préparation'})).toContainText(/partie|Partie/);
+      const send=(name,type,bytes)=>{
+        const form=new FormData();form.set('file',new Blob([bytes],{type}),name);
+        return throughApi(sourcePath+'/image',{method:'POST',body:form});
+      };
+      assert.equal((await send('mensonge.png','image/png',Buffer.from('pas une image'))).status,415);
+      assert.equal((await send('erreur.jpg','image/jpeg',image)).status,415);
+      await artwork.setContent('<body style="background:white"></body>');
+      const jpeg=await artwork.screenshot({type:'jpeg'});
+      const blank=await send('blank-'+runId+'.jpg','image/jpeg',jpeg);
+      assert.equal(blank.status,201);
+      const {source:empty}=await blank.json();
+      assert.equal(empty.status,'empty');
+      assert.equal(empty.prepared.blocks.length,0);
+      assert.equal((await throughApi(sourcePath+'/'+empty.id+'/original')).headers.get('content-type'),'image/jpeg');
+      await page.goto(web+'/sources/'+empty.id);
+      await expect(page.getByText('L’image originale reste consultable.',{exact:false})).toBeVisible({timeout});
+    }
+    console.log(runType+': import image, limites OCR, bloc référencé et original conservé.');
+  }finally{await session.close();}
+}
+
 async function wordChecks(browser){
   const session=await newBrowserContext(browser);
   try{
@@ -263,6 +319,9 @@ async function edgeChecks(browser){
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 try{
-  if(runType==='native'){await nativeChecks(browser);await wordChecks(browser);}
-  else await edgeChecks(browser);
+  if(process.env.KNOWLEDGE_ACCEPTANCE_IMAGE_ONLY!=='1'){
+    if(runType==='native'){await nativeChecks(browser);await wordChecks(browser);}
+    else await edgeChecks(browser);
+  }
+  await imageChecks(browser);
 }finally{await browser.close();}

@@ -211,8 +211,8 @@ function ContextFilter({scope,onApply}:{scope:string;onApply:(s:string)=>void}){
 
 function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,scope:string)=>Promise<void>}){
   const [loading,setLoading]=useState(false),[failure,setFailure]=useState('');
-  const [mode,setMode]=useState<'pdf'|'text'|'docx'>('pdf');
-  function select(kind:'pdf'|'text'|'docx'){setMode(kind);setFailure('');}
+  const [mode,setMode]=useState<'pdf'|'text'|'docx'|'image'>('pdf');
+  function select(kind:'pdf'|'text'|'docx'|'image'){setMode(kind);setFailure('');}
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     if(loading)return;
@@ -222,7 +222,7 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
     const raw=values.get('text');
     if(mode!=='text'){
       if(!(file instanceof File)||!file.size){setFailure('Choisis un fichier non vide.');return;}
-      if(!(mode==='pdf'?/\.pdf$/i:/\.docx$/i).test(file.name)){setFailure(mode==='pdf'?'Choisis un fichier dont l’extension est .pdf.':'Choisis un document .docx. Pour un ancien document .doc, enregistre-le au format .docx.');return;}
+      if(!(mode==='pdf'?/\.pdf$/i:mode==='image'?/\.(?:png|jpe?g)$/i:/\.docx$/i).test(file.name)){setFailure(mode==='pdf'?'Choisis un fichier dont l’extension est .pdf.':mode==='image'?'Choisis une image JPEG ou PNG.':'Choisis un document .docx. Pour un ancien document .doc, enregistre-le au format .docx.');return;}
     }else if(typeof raw!=='string'||!raw.trim()){setFailure('Saisis ou colle un texte non vide.');return;}
     setLoading(true);
     try{
@@ -239,10 +239,12 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
       <div className="format-selector" role="group" aria-label="Format de la source">
         <button type="button" aria-pressed={mode==='pdf'} disabled={loading} onClick={()=>select('pdf')}>PDF</button>
         <button type="button" aria-pressed={mode==='docx'} disabled={loading} onClick={()=>select('docx')}>Word (.docx)</button>
+        <button type="button" aria-pressed={mode==='image'} disabled={loading} onClick={()=>select('image')}>Image (JPEG ou PNG)</button>
         <button type="button" aria-pressed={mode==='text'} disabled={loading} onClick={()=>select('text')}>Texte brut</button>
       </div>
-      <div className="field" hidden={mode==='text'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.docx)':'Fichier PDF'}</label>
-        <input key={mode} id="file" name="file" type="file" accept={mode==='docx'?'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document':'.pdf,application/pdf'} required={mode!=='text'} disabled={loading||mode==='text'} aria-describedby={mode==='docx'?'docx-help':undefined}/>
+      <div className="field" hidden={mode==='text'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.docx)':mode==='image'?'Fichier image':'Fichier PDF'}</label>
+        <input key={mode} id="file" name="file" type="file" accept={mode==='docx'?'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='image'?'.png,.jpg,.jpeg,image/png,image/jpeg':'.pdf,application/pdf'} required={mode!=='text'} disabled={loading||mode==='text'} aria-describedby={mode==='docx'?'docx-help':mode==='image'?'image-help':undefined}/>
+        {mode==='image'&&<small id="image-help">8 Mio maximum. S1 reconnaît le texte visible sans interpréter le dessin.</small>}
         {mode==='docx'&&<small id="docx-help">Pour un ancien fichier .doc, enregistre-le d’abord au format .docx.</small>}
       </div>
       <div className="field" hidden={mode!=='text'}><label htmlFor="text-title">Titre du texte</label>
@@ -255,7 +257,7 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
         <input id="context" name="context" placeholder="Bibliothèque générale" defaultValue={scope} maxLength={contextLimit} disabled={loading}/>
         <small>Facultatif. La source sera classée dans ce contexte.</small>
       </div>
-      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':mode==='pdf'?'Importer le PDF':mode==='docx'?'Importer le document Word':'Importer le texte'}</button>
+      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':mode==='pdf'?'Importer le PDF':mode==='docx'?'Importer le document Word':mode==='image'?'Importer l’image':'Importer le texte'}</button>
       {loading&&<p className="assist-note" role="status">Le document est envoyé au module de préparation.</p>}
       {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     </form>
@@ -354,13 +356,14 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
   const source=doc.value.source;
   const isText=source.kind==='text';
   const isDocx=source.kind==='docx';
+  const isImage=source.kind==='image';
   return <article className="panel reader" aria-labelledby="document-titre" aria-busy={preparing}>
     <div className="reader-header">
-      <div className="reader-reader-label"><Icon kind="file"/><span>{isText?'Texte brut':isDocx?'Document Word':'Document PDF'}</span><Badge status={source.status}/></div>
+      <div className="reader-reader-label"><Icon kind="file"/><span>{isText?'Texte brut':isDocx?'Document Word':isImage?'Image ou schéma':'Document PDF'}</span><Badge status={source.status}/></div>
       <h2 id="document-titre" ref={heading} tabIndex={-1}>{documentName(source)}</h2>
       <p><ContextLabel value={source.context}/><span className="metadata-dot" aria-hidden="true">·</span><time dateTime={source.createdAt}>{formatDate(source.createdAt)}</time></p>
       <div className="reader-actions">
-        <a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':isDocx?'Télécharger le document Word original':'Consulter le PDF original'} <Icon kind="external"/></a>
+        <a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':isDocx?'Télécharger le document Word original':isImage?'Consulter l’image originale':'Consulter le PDF original'} <Icon kind="external"/></a>
         <button className="secondary" type="button" disabled={preparing} onClick={()=>void retry()}>{preparing?'Préparation en cours…':'Relancer la préparation'}</button>
         <button className="secondary" type="button" ref={detectButton} aria-controls="plan-source" disabled={preparing}
           onClick={()=>void detectOutline()}>Détecter les chapitres et sections</button>
@@ -370,7 +373,7 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
     {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     {source.status==='error'&&<ErrorNotice>{cleanError(source.error)}</ErrorNotice>}
     {source.status==='partial'&&<div className="notice notice-warning" role="status">La préparation est partielle. Voici le contenu disponible.</div>}
-    {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':'Le PDF original reste consultable.'}</div>}
+    {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':isImage?'L’image originale reste consultable.':'Le PDF original reste consultable.'}</div>}
     {isText&&<OriginalTextPanel id={source.id}/>}
     {source.prepared||outline!=='summary'?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
       <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>
@@ -385,7 +388,7 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
         </div>}
       </>}
     </section>:null}
-    {!isText&&source.prepared&&(source.status==='ready'||source.status==='partial')&&<>
+    {!isText&&!isImage&&source.prepared&&(source.status==='ready'||source.status==='partial')&&<>
       <BookLinearReader key={source.id} sourceId={source.id} prepared={source.prepared} partial={source.status==='partial'}/>
       <BookStudyPlan sourceId={source.id} prepared={source.prepared} onBlock={blockId=>document.getElementById(blockTarget(blockId))?.focus()}/>
     </>}

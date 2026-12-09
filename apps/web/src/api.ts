@@ -14,7 +14,7 @@ export type PreparedDocument={
 export type Source={
   id:string;
   filename:string;
-  kind?:'pdf'|'text'|'docx';
+  kind?:'pdf'|'text'|'docx'|'image';
   title?:string;
   context:string|null;
   createdAt:string;
@@ -101,11 +101,11 @@ export async function readSourceForCitation(id:string,signal:AbortSignal){
     throw new ApiError(502,'INVALID_RESPONSE');
   return result;
 }
-export function importDocument(file:File,context:string,mode:'pdf'|'docx'){
+export function importDocument(file:File,context:string,mode:'pdf'|'docx'|'image'){
   const data=new FormData();
   data.set('file',file);
   if(context)data.set('context',context);
-  return requestSource(mode==='docx'?'/api/sources/docx':'/api/sources',{method:'POST',body:data});
+  return requestSource(mode==='docx'?'/api/sources/docx':mode==='image'?'/api/sources/image':'/api/sources',{method:'POST',body:data});
 }
 export function importText(text:string,title:string,context:string){
   return requestSource('/api/sources/text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,...(title?{title}:{}),...(context?{context}:{})})});

@@ -3,14 +3,14 @@ import { lstat, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from 'nod
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
-import { ApiError, docxMime, type Source } from './model.ts';
+import { ApiError, docxMime, imageMime, type Source } from './model.ts';
 import { isPrepared } from './prepared-schema.ts';
 
 export const sourceIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const versionPattern = /^[a-f0-9]{64}$/;
 const metadataLimit = 32 * 1024;
 const preparedLimit = 36 * 1024 * 1024; // Includes JSON encoding overhead and projected block text.
-const originalName = (source: Source) => source.kind === 'text' ? 'original.txt' : source.kind === 'docx' ? 'original.docx' : 'original.pdf';
+const originalName = (source: Source) => source.kind === 'text' ? 'original.txt' : source.kind === 'docx' ? 'original.docx' : source.kind === 'image' ? 'original.image' : 'original.pdf';
 const missing = () => new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source n’existe pas.');
 const corrupt = () => new ApiError(422, 'SOURCE_UNREADABLE', 'Les données locales de cette source sont illisibles.');
 const isMissing = (error: unknown) =>
@@ -26,7 +26,7 @@ function validateMetadata(input: unknown, id: string): Metadata {
   if (entry.id !== id || typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt)) ||
     typeof filename !== 'string' || typeof context !== 'string' || !status ||
     !['ready', 'partial', 'empty', 'error'].includes(status) || (error !== undefined && typeof error !== 'string') ||
-    (kind !== undefined && kind !== 'pdf' && kind !== 'text' && kind !== 'docx') || (title !== undefined && typeof title !== 'string'))
+    (kind !== undefined && kind !== 'pdf' && kind !== 'text' && kind !== 'docx' && kind !== 'image') || (kind==='image'&&!imageMime(filename)) || (title !== undefined && typeof title !== 'string'))
     throw corrupt();
   return {
     id, filename, context, status, createdAt, ...(error !== undefined ? { error } : {}),
@@ -221,7 +221,7 @@ export async function makeSourceStore(root: string) {
       return persist(sourceDir(source.id), source);
     },
     blob(source: Source) {
-      return openAsBlob(join(sourceDir(source.id), originalName(source)), { type: source.kind === 'docx' ? docxMime : 'application/pdf' });
+      return openAsBlob(join(sourceDir(source.id), originalName(source)), { type: source.kind === 'docx' ? docxMime : source.kind==='image'?imageMime(source.filename)!:'application/pdf' });
     },
     async readText(source: Source) {
       if (source.kind !== 'text') throw corrupt();

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 
-import { docxMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
+import { docxMime, imageMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
 import { isBlockKind } from './prepared-schema.ts';
 import type { SourceStore } from './storage.ts';
 
@@ -40,10 +40,12 @@ async function readS1Json(response: Response): Promise<unknown> {
 
 export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf'): Prepared {
   const row = object(raw);
-  if (!row || row.sourceKind !== (kind === 'text' ? 'text' : 'file') ||
-    (kind !== 'text' && row.fileFormat !== kind) || !Array.isArray(row.processingLimits))
+  if (!row || row.sourceKind !== (kind === 'text'||kind==='image' ? kind : 'file') ||
+    (kind !== 'text' && kind!=='image' && row.fileFormat !== kind) || !Array.isArray(row.processingLimits))
     throw new Error('Contrat de préparation S1 non reconnu.');
-  const fullText = typeof row.fullText === 'string' ? row.fullText : undefined;
+  const fullText = typeof row.fullText === 'string' ? kind==='image'
+    ?row.fullText.replace(/^[ \t]*\[asset:image:[a-z0-9._-]+\][ \t]*$/gim,marker=>' '.repeat(marker.length))
+    :row.fullText : undefined;
   let normalizedSize = Buffer.byteLength(fullText ?? '');
   const ids = new Set<string>();
   const blocks = list(row.blocks).flatMap(value => {
@@ -56,6 +58,7 @@ export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf'): Prepare
       ? { start: range.start, end: range.end } : undefined;
     const rangedText = verifiedRange ? fullText!.slice(verifiedRange.start, verifiedRange.end) : '';
     const text = rangedText.trim();
+    if(kind==='image'&&!text)return [];
     const sourceRef = ref(block.sourceRef);
     normalizedSize += Buffer.byteLength(text);
     if (normalizedSize > normalizedLimit) throw new Error('Extrait S1 trop volumineux.');
@@ -116,15 +119,15 @@ async function sendToS1(store: SourceStore, source: Source, port: number, timeou
     });
   }
   const blob = await store.blob(source);
-  const mimeType = source.kind === 'docx' ? docxMime : 'application/pdf';
-  const uploadName = source.kind === 'docx' ? 'source.docx' : 'source.pdf';
+  const mimeType = source.kind === 'docx' ? docxMime : source.kind==='image'?imageMime(source.filename)!:'application/pdf';
+  const uploadName = source.kind === 'docx' ? 'source.docx' : mimeType==='image/png'?'source.png':mimeType==='image/jpeg'?'source.jpg':'source.pdf';
   const boundary = 'knowledge-' + randomBytes(18).toString('hex');
   const json = (name: string, value: object) =>
     '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n' +
     'Content-Type: application/json\r\n\r\n' + JSON.stringify(value) + '\r\n';
   const prefix = Buffer.from(
-    json('source', { kind: 'file', filename: source.filename, mimeType }) +
-    json('options', preparationOptions) +
+    json('source', { kind: source.kind==='image'?'image':'file', filename: source.filename, mimeType }) +
+    json('options', source.kind==='image'?{...preparationOptions,scannedDocumentMode:'ocr'}:preparationOptions) +
     '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + uploadName + '"\r\n' +
     'Content-Type: ' + mimeType + '\r\n\r\n',
   );
@@ -163,7 +166,7 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
   } catch {
     return {
       ...source, status: 'error',
-      error: 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':'Le PDF')+
+      error: 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':source.kind==='image'?'Le fichier image':'Le PDF')+
         (source.prepared?' original et le dernier résultat sont conservés.':' original est conservé ; tu peux réessayer.'),
     };
   }

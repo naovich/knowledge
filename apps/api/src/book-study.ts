@@ -57,7 +57,7 @@ export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'pre
 
   async function current(id:string){
     const {source,prepared,preparedVersion}=await sources.preparedSnapshot(id);
-    if(source.kind==='text')throw new ApiError(400,'BOOK_DOCUMENT_REQUIRED','Le parcours livre concerne les PDF et les documents Word préparés.');
+    if(source.kind==='text'||source.kind==='image')throw new ApiError(400,'BOOK_DOCUMENT_REQUIRED','Le parcours livre concerne les PDF et les documents Word préparés.');
     return {sourceId:id,preparedVersion,title:source.title||source.filename,partial:source.status==='partial',
       ...bookParts(prepared)};
   }

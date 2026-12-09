@@ -96,6 +96,24 @@ paths:
           $ref: '#/components/responses/ImportedSource'
         default:
           $ref: '#/components/responses/Error'
+  /api/sources/image:
+    post:
+      operationId: importImage
+      description: Import JPEG or PNG up to 8 MiB for native S1 text recognition.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FileImport'
+      responses:
+        '201':
+          $ref: '#/components/responses/ImportedSource'
+        default:
+          $ref: '#/components/responses/Error'
   /api/sources/{sourceId}:
     parameters:
       - $ref: '#/components/parameters/SourceId'
@@ -129,6 +147,10 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
             application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/jpeg:
               schema: { type: string, format: binary }
             text/plain:
               schema: { type: string }
@@ -574,7 +596,7 @@ components:
       properties:
         id: { type: string }
         filename: { type: string }
-        kind: { type: string, enum: [pdf, text, docx] }
+        kind: { type: string, enum: [pdf, text, docx, image] }
         title: { type: string }
         context: { type: string }
         createdAt: { type: string, format: date-time }

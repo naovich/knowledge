@@ -65,6 +65,11 @@ try{
  const scenarios=mode==='native' ? ['tests/acceptance.mjs'] : process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY==='1'
    ? ['tests/s2-semantic.mjs'] : ['tests/acceptance.mjs','tests/s2-semantic.mjs'];
  if(mode==='edge'&&process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY!=='1'&&process.env.KNOWLEDGE_ACCEPTANCE_EXTENDED!=='0')scenarios.push('tests/text-domains.mjs','tests/course-structure.mjs','tests/course-plan.mjs','tests/topic-plan.mjs','tests/notions.mjs','tests/tags.mjs','tests/notion-links.mjs','tests/source-attachments.mjs');
+ if(process.env.KNOWLEDGE_ACCEPTANCE_IMAGE_ONLY==='1'){
+   if(['KNOWLEDGE_ACCEPTANCE_S2_ONLY','KNOWLEDGE_ACCEPTANCE_SOURCE_ATTACHMENTS_ONLY','KNOWLEDGE_ACCEPTANCE_TOPIC_PLAN_ONLY']
+     .some(flag=>process.env[flag]==='1'))throw Error('Choose a single targeted acceptance scenario.');
+   scenarios.splice(0,scenarios.length,'tests/acceptance.mjs');
+ }
  if(process.env.KNOWLEDGE_ACCEPTANCE_SOURCE_ATTACHMENTS_ONLY==='1'){
    if(process.env.KNOWLEDGE_ACCEPTANCE_S2_ONLY==='1')throw Error('Choose a single targeted acceptance scenario.');
    scenarios.splice(0,scenarios.length,'tests/source-attachments.mjs');

@@ -1,3 +1,4 @@
+import {answerPhotoMaxBytes,inspectAnswerPhoto} from '../../../packages/revision-photo/inspection.mts';
 import {makeLocalActivity} from './local-activity.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
 import openapiGlue from 'fastify-openapi-glue';
 
-import { ApiError, docxMime, type Source } from './model.ts';
+import { ApiError, docxMime, imageMime, type Source } from './model.ts';
 import { makeSourceStore } from './storage.ts';
 import {makeBookStudy} from './book-study.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
@@ -83,10 +84,10 @@ async function bodyBuffer(req: IncomingMessage, limit: number, oversize = tooLar
   });
 }
 
-async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf' | 'docx') {
-  const limitError = kind === 'pdf' ? tooLarge : () => new ApiError(413, 'DOCX_TOO_LARGE', 'Le fichier Word dépasse la taille maximale autorisée.');
+async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf' | 'docx' | 'image') {
+  const limitError = kind === 'pdf' ? tooLarge : kind==='image'?()=>new ApiError(413,'IMAGE_TOO_LARGE','L’image dépasse 8 Mio.'):() => new ApiError(413, 'DOCX_TOO_LARGE', 'Le fichier Word dépasse la taille maximale autorisée.');
   const invalid = () => kind === 'pdf' ? new ApiError(415, 'INVALID_PDF', 'Le fichier doit être un PDF avec un nom de fichier simple.') :
-    new ApiError(415, 'INVALID_DOCX', 'Choisis un document Word .docx valide. Les anciens fichiers .doc doivent être convertis en .docx.');
+    kind==='image'?new ApiError(415,'INVALID_IMAGE','Choisis une image JPEG ou PNG lisible, de 8 Mio maximum et aux dimensions acceptées.'):new ApiError(415, 'INVALID_DOCX', 'Choisis un document Word .docx valide. Les anciens fichiers .doc doivent être convertis en .docx.');
   const type = req.headers['content-type'] ?? '';
   if (!/^multipart\/form-data(?:;|$)/i.test(type) || type.length > 200)
     throw new ApiError(415, 'MULTIPART_REQUIRED', 'Envoie le fichier avec un formulaire multipart.');
@@ -105,12 +106,18 @@ async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf'
   if (context !== null && (typeof context !== 'string' || context.length > contextLimit))
     throw new ApiError(400, 'INVALID_CONTEXT', 'Le contexte doit être un texte de 2 000 caractères maximum.');
   if (typeof file === 'string' || !file)
-    throw new ApiError(400, kind === 'pdf' ? 'PDF_REQUIRED' : 'DOCX_REQUIRED', 'Sélectionne un fichier non vide.');
+    throw new ApiError(400, kind === 'pdf' ? 'PDF_REQUIRED' : kind==='image'?'IMAGE_REQUIRED':'DOCX_REQUIRED', 'Sélectionne un fichier non vide.');
   if (file.size > maxPdfBytes) throw limitError();
   const filename = file.name.normalize('NFC');
-  if (!(kind === 'pdf' ? /\.pdf$/i : /\.docx$/i).test(filename) || Buffer.byteLength(filename) > 180 || /[\u0000-\u001f\u007f/\\]/.test(filename) ||
-    ![kind === 'pdf' ? 'application/pdf' : docxMime, 'application/octet-stream', ''].includes(file.type)) throw invalid();
+  const expectedMime=kind==='image'?imageMime(filename):
+    kind==='pdf'&&/\.pdf$/i.test(filename)?'application/pdf':kind==='docx'&&/\.docx$/i.test(filename)?docxMime:null;
+  if (!expectedMime || Buffer.byteLength(filename)>180 || /[\u0000-\u001f\u007f/\\]/.test(filename) ||
+    ![expectedMime,'application/octet-stream',''].includes(file.type)) throw invalid();
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if(kind==='image'){
+    try{await inspectAnswerPhoto(new Blob([bytes],{type:expectedMime}));}catch{throw invalid();}
+    return {filename,context:(context??'').trim(),bytes};
+  }
   if (kind === 'docx') {
     if (!isDocxContainer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength))) throw invalid();
     return { filename, context: (context ?? '').trim(), bytes };
@@ -503,7 +510,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res, 200, await store.list());
         return;
       }
-      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx')) {
+      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx' || target === '/api/sources/image')) {
         if (uploads >= 2 || jobs.size >= 2)
           throw new ApiError(503, 'UPLOAD_BUSY', 'Deux imports sont déjà en cours. Tu peux réessayer.');
         uploads++;
@@ -513,9 +520,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
             const { bytes, context, title } = await readPastedText(req);
             source = await store.create('source.txt', context, bytes, { kind: 'text', title });
           } else {
-            const kind = target.endsWith('/docx') ? 'docx' : 'pdf';
-            const { filename, context, bytes } = await readUpload(req, maxPdfBytes, kind);
-            source = await store.create(filename, context, bytes, kind === 'docx' ? { kind } : {});
+            const kind = target.endsWith('/docx') ? 'docx' : target.endsWith('/image')?'image':'pdf';
+            const { filename, context, bytes } = await readUpload(req, kind==='image'?Math.min(maxPdfBytes,answerPhotoMaxBytes):maxPdfBytes, kind);
+            source = await store.create(filename, context, bytes, kind !== 'pdf' ? { kind } : {});
           }
           // Keep the accepted PDF even if other retries fill the preparation slots meanwhile.
           const saved = jobs.size < 2 ? await prepare(source) : source;
@@ -600,12 +607,14 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
             const size = (await file.stat()).size;
             const isText = source.kind === 'text';
             const isDocx = source.kind === 'docx';
-            const defaultName = isText ? 'source.txt' : isDocx ? 'source.docx' : 'source.pdf';
+            const imageType=source.kind==='image'?imageMime(source.filename):null;
+            const defaultName = isText ? 'source.txt' : isDocx ? 'source.docx' : imageType==='image/png'?'source.png':imageType?'source.jpg':'source.pdf';
             const name = encodeURIComponent(source.filename).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
             res.writeHead(200, {
-              'content-type': isText ? 'text/plain; charset=utf-8' : isDocx ? docxMime : 'application/pdf', 'content-length': size,
+              'content-type': isText ? 'text/plain; charset=utf-8' : isDocx ? docxMime : imageType??'application/pdf', 'content-length': size,
               'content-disposition': [isDocx ? 'attachment' : 'inline', 'filename="' + defaultName + '"', "filename*=UTF-8''" + name].join('; '),
               'content-security-policy': "default-src 'none'; script-src 'none'; object-src 'none'",
+              'x-content-type-options':'nosniff',
             });
             await pipeline(file.createReadStream({ autoClose: false }), res);
           } finally {

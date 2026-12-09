@@ -43,6 +43,20 @@ export function makeS1Stub(){
         }
         bytes=Buffer.from(source?.bytes??'','base64');
       }
+      if(source?.kind==='image'){
+        if(!bytes?.length||!['image/png','image/jpeg'].includes(source.mimeType)||options?.scannedDocumentMode!=='ocr'||
+          !['fullText','blocks','processingLimits'].every(x=>options?.outputs?.includes(x)))
+          return send(422,{error:'unexpected image OCR contract'});
+        const blank=source.filename.startsWith('blank-');
+        const text=blank?'':'ORBITAL STUDY DIAGRAM';
+        const marker='[asset:image:a001]';
+        const fullText=text?text+'\n\n'+marker:marker;
+        const range=(start,end)=>({start,end,unit:'character',format:'plain'});
+        return send(200,{sourceKind:'image',fullText,blocks:[
+          ...(text?[{blockId:'b0001',kind:'paragraph',fullTextRange:range(0,text.length)}]:[]),
+          {blockId:'b0002',kind:'image',fullTextRange:range(fullText.length-marker.length,fullText.length)},
+        ],tableOfContents:[],processingLimits:[{code:'OCR_PARTIAL',message:'Une partie du schéma n’a pas été reconnue.'}]});
+      }
       if(!bytes?.equals(makePdf())||source?.kind!=='file'||source.mimeType!=='application/pdf'||typeof source.filename!=='string'||
          !['fullText','blocks','tableOfContents'].every(x=>options?.outputs?.includes(x)))
         return send(422,{error:'unexpected S1 fixture contract'});
