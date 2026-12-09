@@ -1,5 +1,6 @@
 import {readRevisionHistory,type RevisionSessionHistory} from './revision-api';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {Link} from '@tanstack/react-router';
 
 import {
   loadRevisionHome,pauseRevision,prepareRevision,readRevisionSession,resumeRevision,startRevision,submitRevision,
@@ -266,6 +267,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
 
   const currentCourse=turn?home?.courses.find(item=>item.id===turn.session.course.id):undefined;
   const currentNotion=turn?currentCourse?.notions.find(item=>item.id===turn.exercise.notionId):undefined;
+  const openSource=openReview?.openQuestionFeedback?.sourceReference;
   const currentNotionUrl=currentCourse&&currentNotion?
     '/domains/'+encodeURIComponent(currentCourse.domainId)+'/courses/'+encodeURIComponent(currentCourse.id)+'/sections/'+
     encodeURIComponent(currentNotion.sectionId)+'/notions/'+encodeURIComponent(currentNotion.id):null;
@@ -347,7 +349,11 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
         <button type="submit" className="primary" disabled={busy||!openDraft.trim()}>Enregistrer ma réponse</button>
       </form>:<div className="flashcard-answer">
         <h3 ref={answerHeading} tabIndex={-1}>{turn.exercise.kind==='practical_case'?'Corrigé de référence':'Contenu de référence'}</h3>
-        <p>{openReview.openQuestionFeedback?.support}</p>
+        {openSource?<blockquote>{openReview.openQuestionFeedback?.support}</blockquote>:<p>{openReview.openQuestionFeedback?.support}</p>}
+        {openSource&&<Link to="/sources/$sourceId" params={{sourceId:openSource.sourceId}}
+          search={{domainId:openSource.domainId,courseId:openSource.courseId,block:openSource.blockId,version:openSource.preparedVersion}}>
+          Ouvrir le passage source
+        </Link>}
         <p>{openReview.openQuestionFeedback?.nextAction}</p>
         <p>Compare ta réponse à la notion. Aucun score de maîtrise n’est attribué.</p>
         {currentNotionUrl&&<a href={currentNotionUrl} target="_blank" rel="noopener noreferrer">Ouvrir la notion</a>}

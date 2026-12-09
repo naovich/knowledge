@@ -40,7 +40,7 @@ export type RevisionQuizFeedback={
   references:Array<{sourceId:string;blockIds:string[]}>;
 };
 export type TrueFalseFeedback={expected:boolean;correct:boolean;explanation:string;primaryQuote:string;reference:{sourceId:string;blockId:string};improvementHint:string;justificationAssessed:false;establishesMastery:false};
-export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};quizFeedback?:RevisionQuizFeedback;trueFalseFeedback?:TrueFalseFeedback;openQuestionFeedback?:{support:string;nextAction:string;mode:'mock'|'authored'};replayed:boolean};
+export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};quizFeedback?:RevisionQuizFeedback;trueFalseFeedback?:TrueFalseFeedback;openQuestionFeedback?:{support:string;nextAction:string;mode:'mock'|'authored';sourceReference?:{domainId:string;courseId:string;sourceId:string;blockId:string;preparedVersion:string}};replayed:boolean};
 export type RevisionDashboard={openSessions:RevisionSession[];completedSessions:RevisionSession[]};
 
 export class RevisionApiError extends Error{

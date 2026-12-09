@@ -55,7 +55,8 @@ type StoredTrueFalseExercise=TrueFalsePrompt & {
   question:NonNullable<ReturnType<typeof verifyStoredTrueFalse>>;
 };
 export type TrueFalseFeedback=Extract<ReturnType<typeof correctMockTrueFalse>,{kind:'revision_true_false_feedback'}>;
-export type StoredOpenQuestionExercise = OpenQuestionExercise & { support: string };
+type OpenQuestionSourceReference={domainId:string;courseId:string;sourceId:string;blockId:string;preparedVersion:string};
+export type StoredOpenQuestionExercise = OpenQuestionExercise & { support: string; sourceReference?:OpenQuestionSourceReference };
 type PracticalCaseExerciseBase={kind:'practical_case';id:string;notionId:string;prompt:string};
 export type PracticalCaseExercise=PracticalCaseExerciseBase & ReturnType<typeof practicalCasePrompt>;
 type StoredPracticalCaseExercise=PracticalCaseExerciseBase & {material:PracticalCaseMaterial};
@@ -122,7 +123,7 @@ export type OpenQuestionAttempt = {
   submittedAt: string;
 };
 type PracticalCaseAttempt=Omit<OpenQuestionAttempt,'kind'> & {kind:'practical_case'};
-export type OpenQuestionFeedback = { support: string; nextAction: string; mode: 'mock' | 'authored' };
+export type OpenQuestionFeedback = { support: string; nextAction: string; mode: 'mock' | 'authored'; sourceReference?:OpenQuestionSourceReference };
 export type TrueFalseAttempt = {id:string;exerciseId:string;kind:'true_false';answer:TrueFalseAnswer;correct:boolean;submittedAt:string};
 export type RevisionAttempt = FlashcardAttempt | OrderedStepsAttempt | QuizAttempt | OpenQuestionAttempt | PracticalCaseAttempt | TrueFalseAttempt;
 export type RevisionSessionStatus = 'preparation' | 'active' | 'paused' | 'completed';
@@ -240,6 +241,12 @@ const invalidState = () => new ApiError(409, 'INVALID_REVISION_SESSION_STATE', '
 const duplicateAttempt = () => new ApiError(409, 'EXERCISE_ALREADY_ATTEMPTED', 'Cet exercice a déjà une tentative enregistrée.');
 const submissionMismatch = () => new ApiError(409, 'SUBMISSION_ID_MISMATCH', 'Cet identifiant de soumission a déjà servi pour une autre réponse.');
 
+function isOpenQuestionSourceReference(value:unknown):value is OpenQuestionSourceReference {
+  return record(value)&&Object.keys(value).length===5&&uuid(value.domainId)&&uuid(value.courseId)&&uuid(value.sourceId)&&
+    typeof value.blockId==='string'&&/^b[0-9]{4,30}$/u.test(value.blockId)&&
+    typeof value.preparedVersion==='string'&&/^[a-f0-9]{64}$/u.test(value.preparedVersion);
+}
+
 function isOpenQuestionResponse(value: unknown): value is string {
   return safeText(value, openQuestionResponseMaximum);
 }
@@ -249,7 +256,8 @@ function openQuestionFeedback(exercise: StoredOpenQuestionExercise|StoredPractic
     support:exercise.material.referenceAnswer,mode:'authored',
     nextAction:'Compare ta démarche au corrigé et vérifie chaque critère. Aucun score n’est attribué.',
   };
-  return { support: exercise.support, nextAction: openQuestionNextAction, mode: 'mock' };
+  return { support: exercise.support, nextAction: openQuestionNextAction, mode: 'mock',
+    ...(exercise.sourceReference?{sourceReference:exercise.sourceReference}:{}) };
 }
 
 function safeText(value: unknown, maximum: number) {
@@ -301,7 +309,8 @@ function isExercise(value: unknown): value is StoredRevisionExercise {
   if (value.kind === 'flashcard')
     return Object.keys(value).length === 5 && safeText(value.answer, 50000);
   if (value.kind === 'open_question')
-    return Object.keys(value).length === 6 && safeText(value.prompt, openQuestionLimits.promptChars) &&
+    return (Object.hasOwn(value,'sourceReference')?Object.keys(value).length===7&&isOpenQuestionSourceReference(value.sourceReference):Object.keys(value).length===6) &&
+      safeText(value.prompt, openQuestionLimits.promptChars) &&
       safeText(value.reviewReason, 500) && isOpenQuestionText(value.support, openQuestionLimits.supportChars) &&
       promptWithholdsSupport(value.prompt as string, value.support);
   if (value.kind === 'quiz_single_choice') {
@@ -353,6 +362,7 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     !Array.isArray(value.notions) || !value.notions.every(isNotion) ||
     !Array.isArray(value.exercises) || !value.exercises.every(isExercise) ||
     !Array.isArray(value.attempts) || !value.attempts.every(isAttempt)) return false;
+  const courseId = value.course.id;
   const notions: RevisionNotion[] = value.notions;
   const exercises: StoredRevisionExercise[] = value.exercises;
   const attempts: RevisionAttempt[] = value.attempts;
@@ -376,7 +386,8 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
   });
   if (new Set(notions.map(notion => notion.id)).size !== notions.length || !exercises.length ||
     new Set(exercises.map(exercise => exercise.id)).size !== exercises.length ||
-    exercises.some(exercise => !notions.some(notion => notion.id === exercise.notionId)) ||
+    exercises.some(exercise => !notions.some(notion => notion.id === exercise.notionId) ||
+      (exercise.kind==='open_question'&&exercise.sourceReference!==undefined&&exercise.sourceReference.courseId!==courseId)) ||
     value.exerciseCount !== exercises.length || !Number.isSafeInteger(value.nextExerciseIndex) ||
     Number(value.nextExerciseIndex) < 0 || Number(value.nextExerciseIndex) > exercises.length ||
     new Set(attempts.map(attempt => attempt.id)).size !== attempts.length ||
@@ -419,7 +430,8 @@ function validateMaterial(
     material.notions.length !== notionIds.length || material.notions.some((notion, index) => notion.id !== notionIds[index]) ||
     !Array.isArray(material.exercises) || !material.exercises.length || material.exercises.length > maxExercisesPerSession || !material.exercises.every(isExercise) ||
     new Set(material.exercises.map(exercise => exercise.id)).size !== material.exercises.length ||
-    material.exercises.some(exercise => !notionIds.includes(exercise.notionId)) ||
+    material.exercises.some(exercise => !notionIds.includes(exercise.notionId) ||
+      (exercise.kind==='open_question'&&exercise.sourceReference!==undefined&&exercise.sourceReference.courseId!==courseId)) ||
     !exercisesMatchFormat(material.exercises, formatPreference, notionIds))
     throw new Error('La frontière de validation a renvoyé un matériel de révision invalide.');
   return material as RevisionMaterial;

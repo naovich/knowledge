@@ -1967,7 +1967,7 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
 
 test('Chrome adds the model plan structure only on confirmation and keeps exact citations',async t=>{
   const setup=await fixture(t,true,1,true);if(!setup)return;
-  const {app,page,origin,quiz,modelInputs,modelOptions}=setup;
+  const {app,page,origin,quiz,dataDir,modelInputs,modelOptions}=setup;
   modelOptions.notions=true;
   const course=quiz.course;
   const url='/api/domains/'+course.domainId+'/courses/'+course.id+'/structure';
@@ -2028,6 +2028,59 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   assert.equal(addedNotions[0].name,'Gradient de pression fictif');
   assert.deepEqual(addedNotions[0].planOrigin.refs,section.origin.refs.map(({sourceId,blockId,preparedVersion})=>({sourceId,blockId,preparedVersion})));
   assert.equal(modelInputs.length,2,'adding the notion does not regenerate the preview');
+  const notion=addedNotions[0],[ref]=notion.planOrigin.refs;
+  const sourceReference={domainId:course.domainId,courseId:course.id,...ref};
+  await page.goto(origin+'/revision?courseId='+course.id);
+  await page.getByRole('checkbox',{name:/Gradient de pression fictif/}).check();
+  await page.getByRole('radio',{name:/Question ouverte/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const turn=await (await started).json();
+  assert.equal(turn.exercise.kind,'open_question');
+  assert.equal(turn.exercise.notionId,notion.id);
+  assert(!JSON.stringify(turn).includes(ref.preparedVersion));
+  assert.equal(await page.getByRole('link',{name:'Ouvrir le passage source'}).count(),0);
+  await page.getByRole('button',{name:'Mettre en pause'}).click();
+  const resumed=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/resume'));
+  await page.getByRole('button',{name:/Reprendre la session/}).click();
+  const current=await (await resumed).json();
+  assert.deepEqual(current.exercise,turn.exercise);
+  const sent=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
+  await page.getByLabel('Ta réponse').fill('Je décris le gradient avec mes propres mots.');
+  await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  const submitted=await sent;
+  const outcome=await submitted.json();
+  assert.equal(submitted.status(),200,JSON.stringify(outcome));
+  assert.deepEqual(outcome.openQuestionFeedback.sourceReference,sourceReference);
+  assert.notEqual(outcome.openQuestionFeedback.support,notion.definition);
+  assert.equal(outcome.attempt.outcome,'submitted');
+  assert.equal(Object.hasOwn(outcome.attempt,'correct'),false);
+  const sourceLink=page.getByRole('link',{name:'Ouvrir le passage source'});await sourceLink.waitFor();
+  const href=new URL(await sourceLink.getAttribute('href'),origin);
+  assert.equal(href.pathname,'/sources/'+ref.sourceId);
+  assert.equal(href.searchParams.get('block'),ref.blockId);
+  assert.equal(href.searchParams.get('version'),ref.preparedVersion);
+  assert.equal(href.searchParams.get('courseId'),course.id);
+  const replay=await app.inject({method:'POST',url:new URL(submitted.url()).pathname,
+    headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(submitted.request().postDataJSON())});
+  assert.equal(replay.statusCode,200,replay.body);
+  assert.equal(replay.json().replayed,true);
+  assert.deepEqual(replay.json().openQuestionFeedback.sourceReference,sourceReference);
+  await sourceLink.click();
+  const passage=page.locator('#source-block-'+ref.blockId);
+  await assertFocused(page,passage,'opens and focuses the exact cited block');
+  assert.match(await passage.textContent(),/La lumière change de direction/u);
+  const sources=await makeSourceStore(dataDir);
+  const old=await sources.get(ref.sourceId);
+  const text='Ce nouveau passage n’a jamais été cité dans la notion.';
+  await sources.save({...old,prepared:{fullText:text,blocks:[{blockId:ref.blockId,text,kind:'paragraph',
+    fullTextRange:{start:0,end:text.length,unit:'character',format:'plain'}}]}});
+  const stale=await app.inject({method:'POST',url:'/api/revision/sessions',
+    headers:{...localHeaders,'content-type':'application/json'},
+    payload:JSON.stringify({courseId:course.id,notionIds:[notion.id],formatPreference:'open_question'})});
+  assert.equal(stale.statusCode,422,stale.body);
+  assert(!stale.body.includes(text),'a different generation is never substituted');
 });
 
 test('Chrome S3 model pilot shows source-bound notions and links as read-only suggestions, exported and reported',async t=>{

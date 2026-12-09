@@ -242,7 +242,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const trueFalse=config.s3TrueFalseMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackTrueFalseTransport(config.s3Port,8_000)}:undefined;
   const openQuestion = config.s3Port===undefined ? undefined :
-    {transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000})};
+    {sources:store,transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000})};
   const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions,
     ...(quiz?{quiz}:{}),...(trueFalse?{trueFalse}:{}),...(openQuestion?{openQuestion}:{}) });
   const revisionVisualOcr=makeRevisionVisualOcr({

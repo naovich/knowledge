@@ -52,7 +52,7 @@ type MaterialStores = {
   trueFalse?: {sources:SourceStore; transport:ReturnType<typeof makeLoopbackTrueFalseTransport>};
   quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport };
   /** Present only when an explicit local S3 port is configured; there is no provider fallback. */
-  openQuestion?: { transport: S3OpenQuestionTransport };
+  openQuestion?: { sources: SourceStore; transport: S3OpenQuestionTransport };
 };
 
 export const openQuestionReviewReason = 'Rappel actif choisi explicitement pour cette notion enregistrée.';
@@ -271,13 +271,32 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
       async function generateOpenQuestion(row:UsableNotion,adaptive:boolean){
-        const request=openQuestionSupport(row.notion);
+        const baseRequest=openQuestionSupport(row.notion);
         const pilot=stores.openQuestion;
-        if(!request||!pilot)return null;
+        if(!baseRequest||!pilot)return null;
+        const origin=row.notion.planOrigin;
+        if(origin?.kind==='s3-model-plan'&&origin.refs.length!==1)return null;
+        const ref=origin?.kind==='s3-model-plan'?origin.refs[0]:undefined;
+        const scope=ref?{domainId:domain.id,courseId:course.id,sectionId:row.section.id,
+          notionId:row.notion.id,picks:[{sourceId:ref.sourceId,blockId:ref.blockId}]}:undefined;
+        const readers={notions:stores.notions,structure:stores.structure,sources:pilot.sources};
+        const material=scope?await resolveRevisionQuizMaterial(scope,readers):undefined;
+        const citation=material?.citations[0];
+        if(ref&&(!citation||citation.preparedVersion!==ref.preparedVersion||material?.notionRevision!==row.notion.revision))return null;
+        const passage=material?.request.support[0]?.blocks[0];
+        if(material&&!passage)return null;
+        const request=passage?{...baseRequest,support:passage.text}:baseRequest;
+        if(!isS3OpenQuestionRequest(request))return null;
         const {prompt}=await pilot.transport.generate(request,AbortSignal.timeout(10_000));
+        if(scope){
+          const latest=await resolveRevisionQuizMaterial(scope,readers);
+          if(JSON.stringify(latest)!==JSON.stringify(material))return null;
+        }
         return {id:randomUUID(),notionId:row.notion.id,kind:'open_question' as const,prompt,
-          reviewReason:adaptive?'Rappel actif proposé à partir de la définition ou de l’explication de cette notion.':openQuestionReviewReason,
-          support:request.support};
+          reviewReason:citation?'Rappel actif à partir d’un passage cité dans cette notion.':
+            adaptive?'Rappel actif proposé à partir de la définition ou de l’explication de cette notion.':openQuestionReviewReason,
+          support:request.support,
+          ...(citation?{sourceReference:{...citation,domainId:domain.id,courseId:course.id}}:{})};
       }
       if(formatPreference==='practical_case'){
         const eligible=selected.map(row => {
@@ -294,8 +313,13 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','La question ouverte simulée exige S3 en local et une seule notion.');
         if(!openQuestionSupport(row.notion))
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','La question ouverte exige une définition ou une explication enregistrée sur cette notion. La sélection est conservée.');
+        if(row.notion.planOrigin?.kind==='s3-model-plan'&&row.notion.planOrigin.refs.length!==1)
+          throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE','Cette notion doit avoir un seul passage cité pour cet aperçu. Choisis une autre notion.');
         const exercise=await generateOpenQuestion(row,false).catch(()=>null);
-        if(!exercise)throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE','La question ouverte simulée n’a pas pu être préparée par S3 local. Réessaie.');
+        if(!exercise)throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE',
+          row.notion.planOrigin?.kind==='s3-model-plan'
+            ?'Le passage cité n’a pas pu être vérifié ou S3 local est indisponible. Ta sélection est conservée.'
+            :'La question ouverte simulée n’a pas pu être préparée par S3 local. Réessaie.');
         return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
       if (formatPreference === 'ordered_steps') {
