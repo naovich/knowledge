@@ -2026,6 +2026,12 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   const added=nodes.filter(node=>!before.nodes.some(previous=>previous.id===node.id));
   const section=added.find(node=>node.kind==='section');
   assert(section,'only a real source heading creates a section');
+  const openNew=pilot.getByRole('link',{name:'Ouvrir la première section ajoutée (nouvel onglet)'});
+  await openNew.waitFor();
+  assert.equal(await openNew.getAttribute('target'),'_blank');
+  const sectionUrl=new URL(await openNew.getAttribute('href'),origin);
+  assert.equal(sectionUrl.searchParams.get('sectionId'),section.id);
+  assert.equal(sectionUrl.pathname,`/domains/${course.domainId}/courses/${course.id}`);
   assert.equal(section.origin.disclosure,'Plan proposé par IA (S3)');
   assert.deepEqual(section.origin.refs.map(ref=>[ref.sourceId,ref.blockId]),[[quiz.sourceId,'b0001']]);
   const notions=await app.inject({method:'GET',url:url.replace('/structure','/sections/'+section.id+'/notions'),headers:localHeaders});
@@ -2047,6 +2053,14 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   assert.equal(modelInputs.length,2,'adding the notion does not regenerate the preview');
   const notion=addedNotions[0],[ref]=notion.planOrigin.refs;
   const sourceReference={domainId:course.domainId,courseId:course.id,...ref};
+  assert.equal(new URL(await openNew.getAttribute('href'),origin).href,sectionUrl.href,'adopting a notion keeps the preview and the section link');
+  await page.goto(sectionUrl.href);
+  await assertFocused(page,page.locator('#reader-section'),'explicit direct link focuses the section from the model plan');
+  assert.equal(await page.locator('#reader-section').textContent(),section.name);
+  const addedCitation=page.getByRole('list',{name:'Passages sources de la section'}).getByRole('link').first();
+  const addedCitationUrl=new URL(await addedCitation.getAttribute('href'),origin);
+  assert.equal(addedCitationUrl.pathname,'/sources/'+quiz.sourceId);
+  assert.equal(addedCitationUrl.searchParams.get('block'),'b0001');
   await page.goto(origin+'/revision?courseId='+course.id);
   await page.getByRole('checkbox',{name:/Gradient de pression fictif/}).check();
   await page.getByRole('radio',{name:/Question ouverte/}).check();

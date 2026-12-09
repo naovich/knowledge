@@ -1,4 +1,5 @@
 import {useEffect,useId,useRef,useState} from 'react';
+import {Link} from '@tanstack/react-router';
 import {applyS3ModelStructure,S3CoursePlanApiError,type S3ModelCoursePlanProposal,type S3ModelStructureApplication} from './s3-course-plan-api';
 
 export function ModelPlanStructureApplication({domainId,courseId,application,locked,onApplied}:{
@@ -7,7 +8,7 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
   const id=useId(),review=useRef<HTMLHeadingElement>(null),prepare=useRef<HTMLButtonElement>(null);
   const write=useRef<AbortController|null>(null);
   const [confirming,setConfirming]=useState(false),[busy,setBusy]=useState(false);
-  const [added,setAdded]=useState<number|null>(null),[error,setError]=useState(''),[stale,setStale]=useState(false);
+  const [added,setAdded]=useState<{count:number;firstSectionId?:string}|null>(null),[error,setError]=useState(''),[stale,setStale]=useState(false);
   useEffect(()=>()=>{write.current?.abort();},[]);
   useEffect(()=>{if(confirming)review.current?.focus();},[confirming]);
 
@@ -18,7 +19,7 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
     try{
       const result=await applyS3ModelStructure(domainId,courseId,application.proposalId,abort.signal);
       if(!abort.signal.aborted){
-        setAdded(result.createdCount);setConfirming(false);onApplied(result.notionReceipt);
+        setAdded({count:result.createdCount,firstSectionId:result.firstSectionId});setConfirming(false);onApplied(result.notionReceipt);
         window.dispatchEvent(new CustomEvent('knowledge:course-structure-changed',{detail:{domainId,courseId}}));
       }
     }catch(cause){
@@ -36,7 +37,15 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
   if(!application.eligible)return <p>{application.reason}</p>;
   const {modules,chapters,sections}=application.counts;
   return <section className="domains-conflict" aria-label="Ajout de la structure au cours" aria-busy={busy}>
-    {added!==null?<p role="status">Structure ajoutée au cours : {added} élément(s). Aucune notion ajoutée.</p>:
+    {added!==null?<div>
+      <p role="status">Structure ajoutée au cours : {added.count} élément(s). Aucune notion ajoutée.</p>
+      <Link to="/domains/$domainId/courses/$courseId" params={{domainId,courseId}}
+        search={added.firstSectionId?{sectionId:added.firstSectionId}:{mode:'tree'}}
+        target="_blank" rel="noopener noreferrer">
+        {added.firstSectionId?'Ouvrir la première section ajoutée (nouvel onglet)':'Voir le plan du cours (nouvel onglet)'}
+      </Link>
+      <p>L’aperçu reste ouvert ici pour ajouter des notions, des tags ou des liens.</p>
+    </div>:
       !confirming&&!stale&&<button ref={prepare} type="button" disabled={locked||busy} onClick={()=>{setError('');setConfirming(true);}}>
         Préparer l’ajout de la structure
       </button>}
