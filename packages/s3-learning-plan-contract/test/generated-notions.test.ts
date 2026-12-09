@@ -199,3 +199,15 @@ test('proposes only distinct links between exact notions in the same source-back
   assert(codes({...result(),notionLinks:[link]}).includes('UNKNOWN_NOTION'));
   assert(codes({...value,notionLinks:[]}).includes('ARRAY_SIZE'));
 });
+
+test('accepts contextual tags for exact suggested notions without trusting a scope',()=>{
+  const value=result([notion()]);
+  const tag={notionId:'notion-1',label:'Pression',context:'Mesure mécanique dans un fluide.'};
+  assert.deepEqual(parseLearningPlanResultV1({...value,notionTags:[tag]},request()).notionTags,[tag]);
+  assert(codes({...value,notionTags:[{...tag,notionId:'outside'}]}).includes('UNKNOWN_NOTION'));
+  assert(codes({...value,notionTags:[{...tag,scope:'global'}]}).includes('UNKNOWN_FIELD'));
+  assert(codes({...value,notionTags:[{...tag,label:'Première\nligne'}]}).includes('FORMAT'));
+  assert(codes({...value,notionTags:[tag,{...tag,label:'PRESSION',context:'Mesure  mécanique dans un fluide.'}]}).includes('DUPLICATE_NOTION_TAG'));
+  const homonym={...tag,context:'Pression exercée par un groupe.'};
+  assert.deepEqual(parseLearningPlanResultV1({...value,notionTags:[tag,homonym]},request()).notionTags,[tag,homonym]);
+});

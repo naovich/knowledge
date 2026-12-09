@@ -28,11 +28,14 @@ export type S3ModelStructureApplication=
   | {eligible:true;status:'eligible';proposalId:string;expiresAt:string;counts:{modules:number;chapters:number;sections:number};disclosure:typeof modelStructureDisclosure}
   | {eligible:false;status:'unusable';reasonCode:'ADOPTION_PLAN_UNUSABLE';reason:string;disclosure:typeof modelStructureDisclosure};
 export type S3SuggestedNotionLink={fromNotionId:string;toNotionId:string};
+export type S3SuggestedTag={notionId:string;label:string;context:string;scope:'course';
+  match:'exact-context'|'compare'|'none';count:number;
+  candidates:Array<{label:string;description:string;scope:'global'|'domain'|'course';exactContext:boolean}>};
 export type S3ModelCoursePlanProposal=Omit<S3MockCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'adoption'>&{
   proposalKind:'s3-model-preview';executionMode:'model';disclosure:typeof modelDisclosure;readOnly:true;reportReceipt?:string;
-  notionReceipt?:{id:string;expiresAt:number};structureApplication?:S3ModelStructureApplication;suggestedLinks?:S3SuggestedNotionLink[];
+  notionReceipt?:{id:string;expiresAt:number};structureApplication?:S3ModelStructureApplication;suggestedLinks?:S3SuggestedNotionLink[];suggestedTags?:S3SuggestedTag[];
 };
-type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'|'notionReceipt'|'structureApplication'|'suggestedLinks'>;
+type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'|'notionReceipt'|'structureApplication'|'suggestedLinks'|'suggestedTags'>;
 export type S3MockCoursePlanApplied={
   proposalId:string;courseId:string;courseRevision:number;structureRevision:number;
   replayed:boolean;createdCount:number;firstSectionId?:string;disclosure:'S3 mock — pas une IA';
@@ -197,9 +200,21 @@ function validSuggestedLinks(value:unknown,modules:PlanContent['modules']){
   return true;
 }
 
+function validSuggestedTags(value:unknown,modules:PlanContent['modules']){
+  if(!Array.isArray(value)||!value.length||value.length>64)return false;
+  const ids=new Set(modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[]).map(notion=>notion.id))));
+  return value.every(tag=>record(tag)&&Object.keys(tag).length===7&&typeof tag.notionId==='string'&&ids.has(tag.notionId)&&
+    text(tag.label,120)&&!/[\r\n\t]/u.test(tag.label)&&text(tag.context,1000)&&tag.scope==='course'&&
+    (tag.match==='exact-context'||tag.match==='compare'||tag.match==='none')&&Number.isSafeInteger(tag.count)&&Number(tag.count)>=0&&
+    Array.isArray(tag.candidates)&&tag.candidates.length===Math.min(Number(tag.count),5)&&
+    tag.candidates.every(candidate=>record(candidate)&&Object.keys(candidate).length===4&&
+      text(candidate.label,120)&&typeof candidate.description==='string'&&candidate.description.length<=2000&&
+      (candidate.scope==='global'||candidate.scope==='domain'||candidate.scope==='course')&&typeof candidate.exactContext==='boolean'));
+}
+
 function proposal(value:unknown,courseId:string):S3MockCoursePlanProposal{
   validatePlanContent(value,courseId);
-  if(value.proposalKind!=='s3-mock-preview'||value.executionMode!=='mock'||value.disclosure!=='S3 mock — pas une IA'||Object.hasOwn(value,'suggestedLinks'))
+  if(value.proposalKind!=='s3-mock-preview'||value.executionMode!=='mock'||value.disclosure!=='S3 mock — pas une IA'||Object.hasOwn(value,'suggestedLinks')||Object.hasOwn(value,'suggestedTags'))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   if(Object.hasOwn(value,'adoption'))adoption(value.adoption);
   return value as S3MockCoursePlanProposal;
@@ -225,6 +240,7 @@ export async function generateS3ModelCoursePlan(domainId:string,courseId:string,
     Object.hasOwn(result,'adoption')||Object.hasOwn(result,'draftId')||Object.hasOwn(result,'proposalId')||
     (Object.hasOwn(result,'notionReceipt')&&!validNotionReceipt(result.notionReceipt))||
     (Object.hasOwn(result,'suggestedLinks')&&!validSuggestedLinks(result.suggestedLinks,result.modules))||
+    (Object.hasOwn(result,'suggestedTags')&&!validSuggestedTags(result.suggestedTags,result.modules))||
     (Object.hasOwn(result,'reportReceipt')&&(typeof result.reportReceipt!=='string'||!reportIdPattern.test(result.reportReceipt)))||
     result.targetLevel!==targetLevel||result.sourceIds.length!==sourceIds.length||!result.sourceIds.every(sourceId=>sourceIds.includes(sourceId)))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');

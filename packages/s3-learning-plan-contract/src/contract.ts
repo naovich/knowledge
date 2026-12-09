@@ -126,6 +126,13 @@ export type LearningPlanSuggestedNotionLinkV1 = {
   toNotionId: string;
 };
 
+/** A contextual tag for a notion in this exact plan. The receiving course chooses scope. */
+export type LearningPlanSuggestedNotionTagV1 = {
+  notionId: string;
+  label: string;
+  context: string;
+};
+
 export type LearningPlanResultV1 = {
   contractVersion: typeof learningPlanContractVersion;
   kind: 'learning_plan';
@@ -133,6 +140,7 @@ export type LearningPlanResultV1 = {
   title: string;
   modules: LearningPlanModuleV1[];
   notionLinks?: LearningPlanSuggestedNotionLinkV1[];
+  notionTags?: LearningPlanSuggestedNotionTagV1[];
   warnings: LearningPlanWarningV1[];
   unusableSources: LearningPlanUnusableSourceV1[];
 };
@@ -151,6 +159,6 @@ export type TopicLearningPlanRequestV2 = Omit<LearningPlanRequestV1, 'contractVe
   objective: string;
   sources: [];
 };
-export type TopicLearningPlanResultV2 = Omit<LearningPlanResultV1, 'contractVersion'|'notionLinks'> & {
+export type TopicLearningPlanResultV2 = Omit<LearningPlanResultV1, 'contractVersion'|'notionLinks'|'notionTags'> & {
   contractVersion: typeof topicLearningPlanContractVersion;
 };

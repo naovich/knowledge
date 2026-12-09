@@ -104,7 +104,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
   // Synthetic only: when set, the fake model attaches one source-bound notion to the first source block.
-  const modelOptions={notions:false,links:false};
+  const modelOptions={notions:false,links:false,tags:false};
   const s3=withQuiz?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator,
     ...(withModelPreview?{modelModeEnabled:true,modelGenerator:{async generate(request){
       modelInputs.push(structuredClone(request));
@@ -114,6 +114,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
         const [reference]=block.provenance.references;
         block.notions=[{notionId:'notion-fictive-1',label:'Gradient de pression fictif',
           definition:'Définition fictive tirée du passage cité.',references:[{sourceId:reference.sourceId,blockIds:[reference.blockIds[0]]}]}];
+        if(modelOptions.tags)result.notionTags=[{notionId:'notion-fictive-1',label:'Pression',context:'Mesure dans un fluide fictif.'}];
         if(modelOptions.links){
           block.notions.push({notionId:'notion-fictive-2',label:'Différence de pression fictive',
             references:[{sourceId:reference.sourceId,blockIds:[reference.blockIds[0]]}]});
@@ -1851,7 +1852,17 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   const {app,page,origin,quiz,dataDir,modelInputs,modelOptions}=setup;
   modelOptions.notions=true;
   modelOptions.links=true;
+  modelOptions.tags=true;
   const course=quiz.course;
+  const tagInventory=async()=> (await app.inject({method:'GET',url:'/api/tags',headers:localHeaders})).json().tags;
+  for(const body of [
+    {label:'Pression',description:'Mesure dans un fluide fictif.',scope:{kind:'course',domainId:course.domainId,courseId:course.id}},
+    {label:'Pression',description:'Contexte homonyme de groupe fictif.',scope:{kind:'global'}},
+  ]){
+    const tag=await app.inject({method:'POST',url:'/api/tags',headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(body)});
+    assert.equal(tag.statusCode,201,tag.body);
+  }
+  const tagsBefore=await tagInventory();
   const structure='/api/domains/'+course.domainId+'/courses/'+course.id+'/structure';
   const snapshot=async()=> (await app.inject({method:'GET',url:structure,headers:localHeaders})).json();
   const before=await snapshot();
@@ -1872,6 +1883,11 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   const cited=notions.getByRole('list',{name:'Passages cités pour la notion Gradient de pression fictif'});
   assert.match(await cited.getByRole('link',{name:/Manuel fictif : Optique · bloc b0001/}).getAttribute('href'),/block=b0001/);
   assert.equal(await pilot.getByRole('button',{name:/Intégrer|Adopter/}).count(),0,'no adoption action is offered');
+  const tags=pilot.getByRole('region',{name:'Tags suggérés pour ce cours'});
+  await tags.getByText('Un tag a le même libellé et le même contexte écrits.').waitFor();
+  await tags.getByText(/Contexte homonyme de groupe fictif/).waitFor();
+  assert.equal(await tags.getByRole('button').count(),0);
+  assert.deepEqual(await tagInventory(),tagsBefore);
   const links=pilot.getByRole('region',{name:'Liens simples suggérés'});
   await links.getByText('Gradient de pression fictif ↔ Différence de pression fictive',{exact:true}).waitFor();
   const prepareLink=links.getByRole('button',{name:'Préparer le lien'});
@@ -1895,6 +1911,8 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   assert.match(exported,/Passage cité : Manuel fictif : Optique · bloc b0001/);
 
   assert.match(exported,/Gradient de pression fictif ↔ Différence de pression fictive/);
+  assert.match(exported,/Pression · Gradient de pression fictif : Mesure dans un fluide fictif/);
+  assert.doesNotMatch(exported,/Contexte homonyme de groupe fictif/);
   await pilot.getByRole('button',{name:'Signaler cet aperçu',exact:true}).click();
   await pilot.getByLabel('Motif du signalement').selectOption('inaccurate');
   const reporting=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/s3-model/report'));
@@ -1906,6 +1924,9 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   assert.deepEqual(parsed.content.modules.flatMap(module=>module.items).flatMap(item=>item.suggestedNotions??[]),
     [{label:'Gradient de pression fictif',definition:'Définition fictive tirée du passage cité.'},{label:'Différence de pression fictive'}]);
   assert.deepEqual(parsed.content.linkLabels,[{from:'Gradient de pression fictif',to:'Différence de pression fictive'}]);
+  assert.deepEqual(parsed.content.tagLabels,[{notion:'Gradient de pression fictif',label:'Pression',context:'Mesure dans un fluide fictif.'}]);
+  assert.doesNotMatch(report,/Contexte homonyme de groupe fictif/);
+  assert.deepEqual(await tagInventory(),tagsBefore);
   assert(!report.includes('b0001')&&!report.includes('notion-fictive-1')&&!report.includes('La lumière'),
     'the report stores no notion references, ids or source text');
   assert.equal(modelInputs.length,1,'export and report do not contact the model');

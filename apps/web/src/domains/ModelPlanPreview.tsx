@@ -23,6 +23,15 @@ function linkLabels(plan:S3ModelCoursePlanProposal){
     return from&&to?[{key:JSON.stringify([link.fromNotionId,link.toNotionId]),from:from.label,to:to.label,pair:link,adoptable}]:[];
   });
 }
+const tagScope={course:'ce cours',domain:'ce domaine',global:'la bibliothèque'} as const;
+function tagsWithNotions(plan:S3ModelCoursePlanProposal){
+  const labels=new Map(plan.modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[])
+    .map(notion=>[notion.id,notion.label] as const))));
+  return (plan.suggestedTags??[]).flatMap(tag=>{
+    const label=labels.get(tag.notionId);
+    return label?[{...tag,notionLabel:label}]:[];
+  });
+}
 const messages:Record<string,string>={
   S3_MODEL_PREVIEW_DISABLED:'Le pilote en mode modèle est désactivé.',
   S3_SOURCE_TEXT_AUTHORIZATION_REQUIRED:'L’autorisation explicite est requise pour chaque demande.',
@@ -114,6 +123,12 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       for(const {from,to} of links)lines.push(`  - ${from} ↔ ${to}`);
       lines.push('');
     }
+    const tags=tagsWithNotions(plan);
+    if(tags.length){
+      lines.push('Tags suggérés (non ajoutés au cours) :');
+      for(const tag of tags)lines.push(`  - ${tag.label} · ${tag.notionLabel} : ${tag.context}`);
+      lines.push('');
+    }
     if(plan.warnings.length)lines.push(`${plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.`);
     if(plan.unusableSources.length)lines.push('Sources non utilisables : '+plan.unusableSources.map(item=>
       selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')+'.');
@@ -131,6 +146,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
 
   if(!enabled)return null;
   const links=result?linkLabels(result.plan):[];
+  const tags=result?tagsWithNotions(result.plan):[];
   return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
     <h6 id={id+'pilot'}>Aperçu S3 en mode modèle</h6>
     <p>La demande peut transmettre au modèle le texte préparé des seules sources sélectionnées. L’aperçu seul n’ajoute rien au cours.</p>
@@ -192,6 +208,21 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
           {adoptable&&result.plan.notionReceipt&&result.selection.key===selectionKey&&!busy&&!active&&
             <ModelPlanLinkAdoption key={result.plan.notionReceipt.id+key} domainId={domainId} courseId={courseId}
               receipt={result.plan.notionReceipt.id} pair={pair} from={from} to={to} locked={locked||adopting!==null}/>}
+        </li>)}</ul>
+      </section>}
+      {tags.length>0&&<section aria-labelledby={id+'tags'}>
+        <h6 id={id+'tags'}>Tags suggérés pour ce cours</h6>
+        <p>Les rapprochements se basent sur le libellé et le contexte écrits. Aucun tag n’est ajouté ni fusionné.</p>
+        <ul>{tags.map(tag=><li key={JSON.stringify([tag.notionId,tag.label,tag.context])}>
+          <p><strong>{tag.label}</strong> · {tag.notionLabel} : {tag.context}</p>
+          {tag.match==='none'?<p>Aucun tag visible avec ce libellé.</p>:
+            <>
+              <p>{tag.match==='exact-context'?'Un tag a le même libellé et le même contexte écrits.':'Vérifie le sens avant de réutiliser un tag.'}</p>
+              <ul>{tag.candidates.map((candidate,index)=><li key={index}>
+                {candidate.label} · {tagScope[candidate.scope]} : {candidate.description||'aucun contexte renseigné'}
+              </li>)}</ul>
+              {tag.count>tag.candidates.length&&<p>{tag.count-tag.candidates.length} autre(s) tag(s) homonyme(s) non affiché(s).</p>}
+            </>}
         </li>)}</ul>
       </section>}
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}

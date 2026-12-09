@@ -61,6 +61,7 @@ Each plan block must make one provenance choice. Use kind "source" only when the
 Account for every input source exactly once as cited, unusable, or SOURCE_UNUSED. Empty sources are unusable.
 A block with kind "source" may optionally list "notions": key concepts that its cited input blocks actually state or define. Omit "notions" when there is none; never return an empty list. Each notion cites only input blocks already cited by its own plan block. A notion label must name the concept itself and must not merely repeat the block or module title. Add a definition only when the cited input supports it. Blocks with kind "generated" never carry notions. Notions are suggestions only.
 If two proposed notions have a clear substantive connection, you may add a simple link in "notionLinks" using their notionId values exactly. Links are undirected suggestions, never prerequisites; do not infer them from nearby placement or similar wording. Do not link a notion to itself, repeat a pair, or link a notion outside this plan. Omit "notionLinks" when no link is supported.
+Optionally propose contextual categories in "notionTags". Each entry must use one proposed notionId, a short single-line label, and a context that disambiguates its meaning in the course. Do not assign scope, infer synonyms, or propose a tag without enough context. Omit the field when there are no tags.
 Return only JSON matching the supplied strict schema. Stay within every supplied bound and do not add fields.`;
 
 const identifierSchema = Object.freeze({
@@ -184,7 +185,13 @@ function responseSchema(request: LearningPlanRequestV1): Readonly<Record<string,
       maxItems: learningPlanLimitsV1.modules,
       items: module,
     }),
-    ...(referenceChoices.length?{notionLinks: Object.freeze({
+    ...(referenceChoices.length?{
+      notionTags:Object.freeze({
+        type:'array',minItems:1,maxItems:learningPlanLimitsV1.notionTagsPerPlan,
+        items:strictObject({notionId:identifierSchema,label:boundedText(learningPlanLimitsV1.notionTagLabel),
+          context:boundedText(learningPlanLimitsV1.notionTagContext)},['notionId','label','context']),
+      }),
+      notionLinks: Object.freeze({
       type: 'array',
       minItems: 1,
       maxItems: learningPlanLimitsV1.notionLinksPerPlan,

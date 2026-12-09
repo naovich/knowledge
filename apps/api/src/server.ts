@@ -201,6 +201,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const handleS3CoursePlanRequest = makeS3CoursePlanHandler({
     courses,
     notionLinks,
+    listTagsForPreview:()=>tags.list(),
     notions,
     sources: store,
     semanticAnalysis,

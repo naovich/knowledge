@@ -41,6 +41,9 @@ export const learningPlanLimitsV1 = Object.freeze({
   notionsPerBlock: 16,
   notionsPerPlan: 256,
   notionLinksPerPlan: 64,
+  notionTagsPerPlan: 64,
+  notionTagLabel: 120,
+  notionTagContext: 1000,
 });
 
 export type LearningPlanValidationIssue = {
@@ -523,11 +526,36 @@ function notionLinks(value: unknown, ids: ReadonlySet<string>, context: Context)
   return valid;
 }
 
+function notionTags(value: unknown, ids: ReadonlySet<string>, context: Context): boolean {
+  const path='$.notionTags';
+  if(!array(value,learningPlanLimitsV1.notionTagsPerPlan,context,path,1))return false;
+  const seen=new Set<string>();
+  let valid=true;
+  for(const [index,raw] of value.entries()){
+    const itemPath=`${path}[${index}]`;
+    if(!record(raw,context,itemPath)){valid=false;continue;}
+    valid=exactKeys(raw,['notionId','label','context'],context,itemPath)&&valid;
+    const validId=id(raw.notionId,context,itemPath+'.notionId');
+    const validLabel=text(raw.label,learningPlanLimitsV1.notionTagLabel,context,itemPath+'.label');
+    const validContext=text(raw.context,learningPlanLimitsV1.notionTagContext,context,itemPath+'.context');
+    valid=validId&&validLabel&&validContext&&valid;
+    if(validId&&!ids.has(raw.notionId as string))
+      valid=issue(context,itemPath+'.notionId','UNKNOWN_NOTION','A tag must target a notion proposed in this plan.')&&valid;
+    if(!validId||!validLabel||!validContext)continue;
+    if(/[\r\n\t]/u.test(raw.label as string))
+      valid=issue(context,itemPath+'.label','FORMAT','A tag label must be on one line.')&&valid;
+    const key=JSON.stringify([raw.notionId,comparableLabel(raw.label as string),comparableLabel(raw.context as string)]);
+    if(seen.has(key))valid=issue(context,itemPath,'DUPLICATE_NOTION_TAG','A tag with the same meaning may appear once per notion.')&&valid;
+    seen.add(key);
+  }
+  return valid;
+}
+
 function collectResult(value: unknown, request: LearningPlanRequestV1|TopicLearningPlanRequestV2, context: Context): boolean {
   if (!record(value, context, '$')) return false;
   const registry = sourceRegistry(request);
   const keys=['contractVersion', 'kind', 'targetLevel', 'title', 'modules', 'warnings', 'unusableSources'];
-  if(request.contractVersion===learningPlanContractVersion)keys.push('notionLinks');
+  if(request.contractVersion===learningPlanContractVersion)keys.push('notionLinks','notionTags');
   let valid = exactKeys(value, keys, context, '$');
   if (value.contractVersion !== request.contractVersion) valid = issue(context, '$.contractVersion', 'VERSION', `Expected contract version ${request.contractVersion}.`) && valid;
   if (value.kind !== 'learning_plan') valid = issue(context, '$.kind', 'DISCRIMINATOR', 'Expected learning_plan.') && valid;
@@ -547,6 +575,8 @@ function collectResult(value: unknown, request: LearningPlanRequestV1|TopicLearn
   }
   if (request.contractVersion===learningPlanContractVersion && value.notionLinks!==undefined)
     valid = notionLinks(value.notionLinks,notionState.notionIds,context) && valid;
+  if(request.contractVersion===learningPlanContractVersion&&value.notionTags!==undefined)
+    valid=notionTags(value.notionTags,notionState.notionIds,context)&&valid;
   if (!array(value.warnings, learningPlanLimitsV1.warnings, context, '$.warnings')) return false;
   for (const [index, raw] of value.warnings.entries()) valid = warning(raw, registry, context, `$.warnings[${index}]`) && valid;
   if (!array(value.unusableSources, learningPlanLimitsV1.sources, context, '$.unusableSources')) return false;

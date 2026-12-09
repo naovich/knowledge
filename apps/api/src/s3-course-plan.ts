@@ -1,3 +1,5 @@
+import {describePlanTagSuggestions} from './s3-plan-tag-preview.ts';
+import type {Tag} from './tags.ts';
 import type {NotionRef,NotionLinkStore} from './notion-links.ts';
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -56,6 +58,7 @@ type Dependencies = {
   modelPreviewEnabled?: boolean;
   notions: NotionStore;
   notionLinks: NotionLinkStore;
+  listTagsForPreview:()=>Promise<Tag[]>;
   modelPreviewReports?: Awaited<ReturnType<typeof makeModelPreviewReports>>;
 };
 
@@ -711,7 +714,10 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           ...(adoption ? model?{structureApplication:adoption}:{adoption} : {}),
       };
       const suggestedLinks=model?generated.result.notionLinks:undefined;
-      const preview={...proposal,...(suggestedLinks?.length?{suggestedLinks}:{})};
+      const generatedTags=model?generated.result.notionTags:undefined;
+      const suggestedTags=generatedTags?.length?
+        describePlanTagSuggestions(generatedTags,await dependencies.listTagsForPreview(),domainId!,courseId!):undefined;
+      const preview={...proposal,...(suggestedLinks?.length?{suggestedLinks}:{}),...(suggestedTags?{suggestedTags}:{})};
       const reportReceipt=model&&generated.executionMode==='model'?
         dependencies.modelPreviewReports?.register({domainId:domainId!,courseId:courseId!},preview):undefined;
       const suggestions=model?proposal.modules.flatMap(module=>module.items.flatMap(item=>item.suggestedNotions??[]))

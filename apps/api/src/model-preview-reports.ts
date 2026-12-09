@@ -18,7 +18,9 @@ type ReportedNotion={label:string;definition?:string};
 type Preview={title:string;targetLevel:string;modules:Array<{title:string;items:Array<{title:string;description:string;provenance:string;
   suggestedNotions?:ReadonlyArray<ReportedNotion&{id?:string;refs?:unknown}>}>}>;
   suggestedLinks?:ReadonlyArray<{fromNotionId:string;toNotionId:string}>;
-  linkLabels?:Array<{from:string;to:string}>};
+  linkLabels?:Array<{from:string;to:string}>;
+  suggestedTags?:ReadonlyArray<{notionId:string;label:string;context:string}>;
+  tagLabels?:Array<{notion:string;label:string;context:string}>};
 type Receipt=Scope&{content:Preview;digest:string;expires:number};
 
 export async function makeModelPreviewReports(dataDir:string){
@@ -44,12 +46,17 @@ export async function makeModelPreviewReports(dataDir:string){
         const from=labels.get(link.fromNotionId),to=labels.get(link.toNotionId);
         return from&&to?[{from,to}]:[];
       })??[];
+      // Existing tag comparisons come from the user's library, not the model: never retain them in a report.
+      const tagLabels=rendered.suggestedTags?.flatMap(tag=>{
+        const notion=labels.get(tag.notionId);
+        return notion?[{notion,label:tag.label,context:tag.context}]:[];
+      })??[];
       const content:Preview={title:rendered.title,targetLevel:rendered.targetLevel,modules:rendered.modules.map(module=>({
         title:module.title,items:module.items.map(item=>({title:item.title,description:item.description,provenance:item.provenance,
           ...(item.suggestedNotions?.length?{suggestedNotions:item.suggestedNotions.map(notion=>({label:notion.label,
             ...(notion.definition===undefined?{}:{definition:notion.definition})}))}:{}),
         })),
-      })),...(linkLabels.length?{linkLabels}:{})};
+      })),...(linkLabels.length?{linkLabels}:{}),...(tagLabels.length?{tagLabels}:{})};
       const serialized=JSON.stringify(content);
       if(Buffer.byteLength(serialized)>maxBytes-8192)return undefined;
       const now=Date.now();
