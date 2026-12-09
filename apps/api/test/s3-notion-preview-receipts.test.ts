@@ -53,3 +53,27 @@ test('does not evict an active receipt for a competing one, and expiry is exact'
   assert.deepEqual(registry.resolve(receipt.id, input.id, scope), unavailable);
   assert.notEqual(registry.register(scope, [input])!.id, receipt.id);
 });
+
+test('the exact applied outline can rotate only its own notion receipt by one structure revision',()=>{
+  let now=100;
+  const registry=makeS3NotionPreviewReceipts({now:()=>now,ttlMs:20,capacity:2});
+  const suggestion=notion(),proposal='a'.repeat(32),otherProposal='b'.repeat(32);
+  const original=registry.register(scope,[suggestion],proposal)!;
+  const other=registry.register(scope,[suggestion],otherProposal)!;
+  assert.equal(registry.advanceAfterStructureApplication(proposal,{...scope,courseId:scope.domainId},6),undefined);
+  assert.equal(registry.advanceAfterStructureApplication(proposal,{...scope,courseRevision:8},6),undefined);
+  assert.equal(registry.advanceAfterStructureApplication(proposal,scope,7),undefined);
+  assert.equal(registry.resolve(original.id,suggestion.id,scope).ok,true);
+  now=119;
+  const next=registry.advanceAfterStructureApplication(proposal,scope,6)!;
+  assert.notEqual(next.id,original.id);
+  assert.equal(next.expiresAt,original.expiresAt);
+  assert.deepEqual(registry.resolve(original.id,suggestion.id,scope),unavailable);
+  assert.deepEqual(registry.resolve(next.id,suggestion.id,{...scope,structureRevision:6}),{ok:true,notion:suggestion});
+  assert.equal(registry.resolve(next.id,suggestion.id,scope).ok,false);
+  assert.equal(registry.resolve(other.id,suggestion.id,scope).ok,true);
+  assert.equal(registry.advanceAfterStructureApplication(proposal,{...scope,structureRevision:6},7),undefined);
+  now=120;
+  assert.deepEqual(registry.resolve(next.id,suggestion.id,{...scope,structureRevision:6}),unavailable);
+  assert.equal(registry.advanceAfterStructureApplication(otherProposal,scope,6),undefined);
+});

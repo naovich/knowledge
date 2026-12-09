@@ -113,6 +113,11 @@ function adoption(value:unknown):S3MockCoursePlanAdoption|undefined{
   throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
 }
 
+function validNotionReceipt(value:unknown):value is NonNullable<S3ModelCoursePlanProposal['notionReceipt']>{
+  return record(value)&&Object.keys(value).length===2&&typeof value.id==='string'&&proposalIdPattern.test(value.id)&&
+    Number.isSafeInteger(value.expiresAt)&&Number(value.expiresAt)>=1;
+}
+
 function validStructureApplication(value:unknown){
   if(!record(value)||value.disclosure!==modelStructureDisclosure)return false;
   if(value.eligible===false)return value.status==='unusable'&&value.reasonCode==='ADOPTION_PLAN_UNUSABLE'&&text(value.reason,2000);
@@ -202,9 +207,7 @@ export async function generateS3ModelCoursePlan(domainId:string,courseId:string,
   if(result.proposalKind!=='s3-model-preview'||result.executionMode!=='model'||result.disclosure!==modelDisclosure||result.readOnly!==true||
     (Object.hasOwn(result,'structureApplication')&&!validStructureApplication(result.structureApplication))||
     Object.hasOwn(result,'adoption')||Object.hasOwn(result,'draftId')||Object.hasOwn(result,'proposalId')||
-    (Object.hasOwn(result,'notionReceipt')&&(!record(result.notionReceipt)||Object.keys(result.notionReceipt).length!==2||
-      typeof result.notionReceipt.id!=='string'||!proposalIdPattern.test(result.notionReceipt.id)||
-      !Number.isSafeInteger(result.notionReceipt.expiresAt)||Number(result.notionReceipt.expiresAt)<1))||
+    (Object.hasOwn(result,'notionReceipt')&&!validNotionReceipt(result.notionReceipt))||
     (Object.hasOwn(result,'reportReceipt')&&(typeof result.reportReceipt!=='string'||!reportIdPattern.test(result.reportReceipt)))||
     result.targetLevel!==targetLevel||result.sourceIds.length!==sourceIds.length||!result.sourceIds.every(sourceId=>sourceIds.includes(sourceId)))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
@@ -288,5 +291,9 @@ export async function applyS3ModelStructure(domainId:string,courseId:string,prop
   const body=await request(path(domainId,courseId,'model')+'/apply',signal,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true}),
   });
-  return appliedProposal(record(body)?body.applied:undefined,proposalId,courseId,modelStructureDisclosure);
+  const raw=record(body)?body.applied:undefined;
+  const applied=appliedProposal(raw,proposalId,courseId,modelStructureDisclosure);
+  const next=record(raw)?raw.notionReceipt:undefined;
+  if(next!==undefined&&!validNotionReceipt(next))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  return {...applied,notionReceipt:next};
 }

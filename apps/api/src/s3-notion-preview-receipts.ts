@@ -36,7 +36,7 @@ export function makeS3NotionPreviewReceipts({ now = Date.now, ttlMs = 15 * 60_00
     !Number.isSafeInteger(capacity) || capacity < 1 || capacity > 64)
     throw new TypeError('Invalid S3 notion preview receipt limits.');
 
-  const entries = new Map<string, { scope: Scope; expiresAt: number; notions: Map<string, Notion> }>();
+  const entries = new Map<string, { scope: Scope; expiresAt: number; notions: Map<string, Notion>; structureProposalId?: string }>();
 
   function prune(at: number) {
     for (const [id, entry] of entries) if (at >= entry.expiresAt) entries.delete(id);
@@ -44,8 +44,9 @@ export function makeS3NotionPreviewReceipts({ now = Date.now, ttlMs = 15 * 60_00
 
   return {
     /** Accept only server-built suggestions after the model preview has been validated. */
-    register(scope: Scope, notions: readonly Notion[]): Receipt | undefined {
-      if (!validScope(scope) || !notions.length || notions.length > 256) return;
+    register(scope: Scope, notions: readonly Notion[], structureProposalId?: string): Receipt | undefined {
+      if (!validScope(scope) || !notions.length || notions.length > 256 ||
+        (structureProposalId!==undefined&&!receiptPattern.test(structureProposalId))) return;
       const snapshot = new Map<string, Notion>();
       let size = 0;
       for (const notion of notions) {
@@ -74,8 +75,24 @@ export function makeS3NotionPreviewReceipts({ now = Date.now, ttlMs = 15 * 60_00
       if (entries.size >= capacity) return;
       const id = randomBytes(24).toString('base64url');
       const expiresAt = at + ttlMs;
-      entries.set(id, { scope: { ...scope }, expiresAt, notions: snapshot });
+      entries.set(id, { scope: { ...scope }, expiresAt, notions: snapshot, structureProposalId });
       return Object.freeze({ id, expiresAt });
+    },
+    /** Rotate only the receipt from the exact outline just applied. Do not extend its lifetime. */
+    advanceAfterStructureApplication(proposalId: string, scope: Scope, nextStructureRevision: number): Receipt | undefined {
+      if (!receiptPattern.test(proposalId) || !validScope(scope) ||
+        !Number.isSafeInteger(nextStructureRevision) || nextStructureRevision!==scope.structureRevision+1) return;
+      prune(now());
+      for (const [id, entry] of entries) {
+        if(entry.structureProposalId!==proposalId || entry.scope.domainId!==scope.domainId ||
+          entry.scope.courseId!==scope.courseId || entry.scope.courseRevision!==scope.courseRevision ||
+          entry.scope.structureRevision!==scope.structureRevision) continue;
+        const nextId=randomBytes(24).toString('base64url');
+        if(entries.has(nextId))return;
+        entries.delete(id);
+        entries.set(nextId,{scope:{...scope,structureRevision:nextStructureRevision},expiresAt:entry.expiresAt,notions:entry.notions});
+        return Object.freeze({id:nextId,expiresAt:entry.expiresAt});
+      }
     },
     resolve(receiptId: string, notionId: string, scope: Scope): Lookup {
       if (!receiptPattern.test(receiptId) || !identifier.test(notionId) || !validScope(scope))

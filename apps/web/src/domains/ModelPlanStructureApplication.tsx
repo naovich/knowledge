@@ -1,8 +1,8 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {applyS3ModelStructure,S3CoursePlanApiError,type S3ModelStructureApplication} from './s3-course-plan-api';
+import {applyS3ModelStructure,S3CoursePlanApiError,type S3ModelCoursePlanProposal,type S3ModelStructureApplication} from './s3-course-plan-api';
 
-export function ModelPlanStructureApplication({domainId,courseId,application,locked}:{
-  domainId:string;courseId:string;application:S3ModelStructureApplication;locked:boolean;
+export function ModelPlanStructureApplication({domainId,courseId,application,locked,onApplied}:{
+  domainId:string;courseId:string;application:S3ModelStructureApplication;locked:boolean;onApplied:(receipt:S3ModelCoursePlanProposal['notionReceipt'])=>void;
 }){
   const id=useId(),review=useRef<HTMLHeadingElement>(null),prepare=useRef<HTMLButtonElement>(null);
   const write=useRef<AbortController|null>(null);
@@ -18,7 +18,7 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
     try{
       const result=await applyS3ModelStructure(domainId,courseId,application.proposalId,abort.signal);
       if(!abort.signal.aborted){
-        setAdded(result.createdCount);setConfirming(false);
+        setAdded(result.createdCount);setConfirming(false);onApplied(result.notionReceipt);
         window.dispatchEvent(new CustomEvent('knowledge:course-structure-changed',{detail:{domainId,courseId}}));
       }
     }catch(cause){

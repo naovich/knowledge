@@ -519,6 +519,9 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       const applied = await dependencies.courseStructure.applyS3Candidate(domainId!, courseId!, registered.candidate);
       // Scope was validated before the write; expiry or eviction during the write does not change its result.
       registry.invalidate(domainId!, courseId!, registered.proposalId);
+      const notionReceipt=isModel&&!applied.replayed?notionReceipts.advanceAfterStructureApplication(registered.proposalId,{
+        domainId:domainId!,courseId:courseId!,courseRevision:registered.courseRevision,structureRevision:registered.structureRevision,
+      },applied.structureRevision):undefined;
 
       send(res, 200, {
         applied: {
@@ -530,6 +533,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           createdCount: applied.nodes.length,
           nodes: applied.nodes,
           disclosure: registered.candidate.preview.disclosure,
+          ...(notionReceipt?{notionReceipt}:{}),
         },
       });
       return true;
@@ -650,7 +654,8 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       const suggestions=model?proposal.modules.flatMap(module=>module.items.flatMap(item=>item.suggestedNotions??[]))
         .filter(notion=>notion.label.length<=160&&!/[\r\n\t]/u.test(notion.label)&&notion.refs.length<=30):[];
       const notionReceipt=suggestions.length?notionReceipts.register({domainId:domainId!,courseId:courseId!,
-        courseRevision:currentCourse.revision,structureRevision:currentStructure.structureRevision},suggestions):undefined;
+        courseRevision:currentCourse.revision,structureRevision:currentStructure.structureRevision},suggestions,
+        model&&adoption?.eligible?adoption.proposalId:undefined):undefined;
       send(res,200,{proposal:{...proposal,...(reportReceipt?{reportReceipt}:{}),
         ...(notionReceipt?{notionReceipt}:{})}});
       return true;

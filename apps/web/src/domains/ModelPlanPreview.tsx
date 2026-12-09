@@ -44,7 +44,8 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   },[domainId,courseId]);
   useEffect(()=>{setConfirmed(null);setAdopting(null);},[selectionKey]);
   useEffect(()=>{if(active)review.current?.focus();},[active]);
-  useEffect(()=>{if(result)resultHeading.current?.focus();},[result]);
+  const displayedSelection=result?.selection;
+  useEffect(()=>{if(displayedSelection)resultHeading.current?.focus();},[displayedSelection]);
 
   function prepare(){
     if(!enabled||locked||busy||!targetLevel||!sources.length)return;
@@ -163,7 +164,9 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       {result.plan.structureApplication&&result.selection.key===selectionKey&&!busy&&!active&&
         <ModelPlanStructureApplication
           key={result.plan.structureApplication.eligible?result.plan.structureApplication.proposalId:'unusable'}
-          domainId={domainId} courseId={courseId} application={result.plan.structureApplication} locked={locked||adopting!==null}/>}
+          domainId={domainId} courseId={courseId} application={result.plan.structureApplication} locked={locked||adopting!==null}
+          onApplied={receipt=>setResult(current=>current&&current.plan.structureApplication===result.plan.structureApplication?
+            {...current,plan:{...current.plan,notionReceipt:receipt}}:current)}/>}
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}
       {!!result.plan.unusableSources.length&&<p>Sources non utilisables : {result.plan.unusableSources.map(item=>
         result.selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')}.</p>}

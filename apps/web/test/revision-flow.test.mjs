@@ -1826,6 +1826,19 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   assert.equal(notions.statusCode,200,notions.body);
   assert.deepEqual(notions.json().notions,[]);
   assert.equal(await confirm.count(),0,'the consumed proposal cannot be submitted again');
+
+  await pilot.getByRole('button',{name:'Préparer l’ajout de « Gradient de pression fictif »'}).click();
+  const notionForm=pilot.getByRole('complementary',{name:'Préparer l’ajout de « Gradient de pression fictif »'});
+  await notionForm.getByLabel('Section de destination').selectOption(section.id);
+  await notionForm.getByRole('button',{name:'Confirmer l’ajout de cette notion'}).click();
+  await notionForm.getByRole('link',{name:'Ouvrir la notion'}).waitFor();
+  const afterNotion=await app.inject({method:'GET',url:url.replace('/structure','/sections/'+section.id+'/notions'),headers:localHeaders});
+  assert.equal(afterNotion.statusCode,200,afterNotion.body);
+  const addedNotions=afterNotion.json().notions;
+  assert.equal(addedNotions.length,1);
+  assert.equal(addedNotions[0].name,'Gradient de pression fictif');
+  assert.deepEqual(addedNotions[0].planOrigin.refs,section.origin.refs.map(({sourceId,blockId,preparedVersion})=>({sourceId,blockId,preparedVersion})));
+  assert.equal(modelInputs.length,2,'adding the notion does not regenerate the preview');
 });
 
 test('Chrome S3 model pilot shows source-bound notions as read-only suggestions, exported and reported',async t=>{
