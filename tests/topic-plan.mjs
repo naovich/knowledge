@@ -180,12 +180,12 @@ try{
   await expect(topic.getByRole('button',{name:'S3 mock désactivé'})).toBeDisabled();
   await page.unroute('**/plan-proposals/s3-mock');
 
-  // No persistence: a reload shows no preview and stores nothing locally for this slice.
+  // Without an explicit save, reload shows no preview and stores nothing.
   await page.reload();
   ({topic}=await openPlan());
   await expect(topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'})).toHaveCount(0);
   const storedKeys=await page.evaluate(()=>Object.keys(localStorage));
-  assert.equal(storedKeys.some(key=>/topic|sujet/i.test(key)),false,'the topic preview is never persisted');
+  assert.equal(storedKeys.some(key=>/topic|sujet/i.test(key)),false,'unsaved previews are never persisted');
 
   // Switch course while the first answer is in flight: no late preview or draft can enter the second panel.
   const first=await openPlan();
@@ -224,11 +224,42 @@ try{
   assert.equal(topicBodies.length,sentBeforeOverride+1);
   assert.deepEqual(topicBodies.at(-1),{topic:'Mathématiques',objective:'Comprendre les bases.',targetLevel:'advanced'});
 
+  const beforeLocalDraft=topicBodies.length;
+  const localPreview=second.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'});
+  await localPreview.getByLabel('Titre de l’aperçu').fill('Brouillon relu '+suffix);
+  await localPreview.getByRole('button',{name:'Enregistrer le brouillon sur cet appareil'}).click();
+  await expect(second.topic.getByRole('status')).toContainText('Brouillon enregistré dans ce navigateur uniquement');
+  await page.reload();
+  const isolated=await openPlan(course);
+  await expect(isolated.topic.getByRole('button',{name:'Reprendre le brouillon enregistré'})).toHaveCount(0);
+  await isolated.planToggle.click();
+  const reopened=await openPlan(otherCourse);
+  await expect(reopened.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'})).toHaveCount(0);
+  await reopened.topic.getByRole('button',{name:'Reprendre le brouillon enregistré'}).click();
+  const restored=reopened.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'});
+  await expect(restored.getByLabel('Titre de l’aperçu')).toHaveValue('Brouillon relu '+suffix);
+  await restored.getByLabel('Titre de l’aperçu').fill('Aperçu modifié dans cet onglet');
+  await page.evaluate(()=>{
+    const key=Object.keys(localStorage).find(key=>key.startsWith('knowledge.topic-plan-preview.v1:'));
+    const o=JSON.parse(localStorage.getItem(key));o.title='Dernière version dans l’autre onglet';
+    localStorage.setItem(key,JSON.stringify(o));
+  });
+  const saveDraft=restored.getByRole('button',{name:'Enregistrer le brouillon sur cet appareil'});
+  await saveDraft.click();
+  await expect(reopened.topic.getByRole('alert')).toContainText('Le brouillon a changé dans un autre onglet');
+  await expect(saveDraft).toBeDisabled();
+  await reopened.topic.getByRole('button',{name:'Remplacer l’aperçu modifié par le brouillon enregistré'}).click();
+  await expect(restored.getByLabel('Titre de l’aperçu')).toHaveValue('Dernière version dans l’autre onglet');
+  await reopened.topic.getByRole('button',{name:'Supprimer le brouillon enregistré'}).click();
+  await reopened.topic.getByRole('button',{name:'Confirmer la suppression du brouillon'}).click();
+  assert.equal((await page.evaluate(()=>Object.keys(localStorage))).some(key=>key.startsWith('knowledge.topic-plan-preview.v1:')),false);
+  assert.equal(topicBodies.length,beforeLocalDraft,'explicit save, resume and delete never contact S3');
+
   assert.deepEqual(otherWrites,[],'the topic slice issues no other write (no source, structure, S2 or apply call)');
   assert.deepEqual(await json(structure,200),structureBefore,'the course structure is unchanged');
   assert.deepEqual((await json(courseRoot,200)).courses.slice().sort((a,b)=>a.id.localeCompare(b.id)),[course,otherCourse].sort((a,b)=>a.id.localeCompare(b.id)),'no course is created or modified');
   assert.deepEqual(await json('/api/sources',200),sourcesBefore,'no source is created or modified');
-  console.log('Chrome E3-US01 : aperçu S3 mock depuis un sujet, lecture seule, sans source ; bornes, annulation, réponses invalides, désactivation et absence de persistance vérifiées.');
+  console.log('Chrome E3-US01 : aperçu S3 mock depuis un sujet, lecture seule, sans source ; bornes, annulation, réponses invalides, désactivation et enregistrement explicite et reprise locale vérifiés.');
 }finally{
   await session.close();await browser.close();
 }

@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import type {Course,TargetLevel} from './course-model';
 import {coursePlanLevelLabels} from './course-plan-model';
 import {generateS3MockTopicPlan,S3CoursePlanApiError,type S3Capability} from './s3-course-plan-api';
-import {readTopicPlanInput,topicClarificationQuestion,topicPlanLimits,type TopicPlanInput,type TopicPlanPreview as Preview} from './topic-plan-model';
+import {readTopicPlanInput,readTopicDraft,saveTopicDraft,deleteTopicDraft,topicClarificationQuestion,topicPlanLimits,type TopicPlanInput,type TopicPlanPreview as Preview} from './topic-plan-model';
 
 /* E3-US01 first slice: read-only S3 mock preview from a topic. Independent from the multi-source workflow. */
 
@@ -27,6 +27,9 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [invalidField,setInvalidField]=useState<'topic'|'objective'|'targetLevel'|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null),[dirty,setDirty]=useState(false);
+  function readSaved(){try{return readTopicDraft(domainId,course.id);}catch{return {raw:null,preview:null};}}
+  const [saved,setSaved]=useState(readSaved);
+  const [confirmDelete,setConfirmDelete]=useState(false),[localConflict,setLocalConflict]=useState(false);
   const [pendingReplace,setPendingReplace]=useState<TopicPlanInput|null>(null);
   const [clarification,setClarification]=useState<{input:TopicPlanInput;question:string}|null>(null);
   const clarificationHeading=useRef<HTMLHeadingElement>(null),objectiveField=useRef<HTMLTextAreaElement>(null);
@@ -74,7 +77,38 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
   }
   function edit(update:(current:Preview)=>Preview){
     setPreview(current=>current?update(current):current);setDirty(true);
-    setNotice('Modifications locales non conservées : elles disparaissent au rechargement et ne sont jamais intégrées.');
+    setNotice('Modifications locales non conservées. Tu peux enregistrer un brouillon dans ce navigateur ; rien n’est intégré.');
+  }
+  function saveLocally(){
+    if(!preview||busy||localConflict)return;
+    try{
+      if(!saveTopicDraft(domainId,course.id,preview,saved.raw)){
+        const latest=readSaved();setSaved(latest);setLocalConflict(Boolean(latest.preview));
+        setError(latest.raw===null?'Le brouillon a été supprimé dans un autre onglet. Choisis à nouveau Enregistrer pour en créer un.':
+          'Le brouillon a changé dans un autre onglet. Relis-le avant de le remplacer.');return;
+      }
+    }catch{setError('Impossible de conserver le brouillon. Vérifie que le titre et les étapes ne sont pas vides, puis que le stockage du navigateur est disponible.');return;}
+    setSaved(readSaved());setDirty(false);setError('');setConfirmDelete(false);setLocalConflict(false);
+    setNotice('Brouillon enregistré dans ce navigateur uniquement. Le cours est inchangé.');
+  }
+  function restoreLocally(){
+    if(busy)return;
+    const latest=readSaved();setSaved(latest);setConfirmDelete(false);setLocalConflict(false);
+    if(!latest.preview){setError('Aucun brouillon lisible à reprendre ici.');return;}
+    setPreview(latest.preview);setDirty(false);setError('');setPendingReplace(null);setClarification(null);
+    setTopic(latest.preview.topic);setObjective(latest.preview.objective);setLevel(latest.preview.targetLevel);
+    setNotice('Brouillon local repris sans appel à S3. Le cours est inchangé.');
+  }
+  function deleteLocally(){
+    if(busy||saved.raw===null)return;
+    try{
+      if(!deleteTopicDraft(domainId,course.id,saved.raw)){
+        setSaved(readSaved());setConfirmDelete(false);setError('Le brouillon a changé dans un autre onglet. Aucune suppression effectuée.');return;
+      }
+    }catch{setError('Impossible de supprimer le brouillon du navigateur.');return;}
+    setSaved(readSaved());setConfirmDelete(false);setLocalConflict(false);setError('');
+    if(preview)setDirty(true);
+    setNotice('Brouillon supprimé de ce navigateur. Le cours est inchangé.');
   }
   function download(){
     if(!preview||busy)return;
@@ -142,6 +176,17 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
         <button type="button" onClick={()=>setPendingReplace(null)}>Garder l’aperçu actuel</button>
       </div>
     </aside>}
+    {saved.raw!==null&&<div className="domains-actions" aria-label="Brouillon de sujet enregistré">
+       {saved.preview?<button type="button" disabled={busy||(dirty&&!localConflict)} onClick={restoreLocally}>
+        {dirty&&localConflict?'Remplacer l’aperçu modifié par le brouillon enregistré':'Reprendre le brouillon enregistré'}
+      </button>:
+        <p>Un brouillon illisible est présent dans ce navigateur.</p>}
+      {dirty&&saved.preview&&!localConflict&&<p>Pour reprendre le brouillon enregistré, enregistre ou supprime d’abord l’aperçu modifié.</p>}
+      {!confirmDelete?<button type="button" disabled={busy} onClick={()=>setConfirmDelete(true)}>Supprimer le brouillon enregistré</button>:<>
+        <button type="button" disabled={busy} onClick={deleteLocally}>Confirmer la suppression du brouillon</button>
+        <button type="button" onClick={()=>setConfirmDelete(false)}>Annuler la suppression</button>
+      </>}
+    </div>}
     {error&&<p role="alert" className="domains-error">{error}</p>}
     {preview&&<section className="course-plan-draft" aria-label="Aperçu S3 mock depuis le sujet">
       <p className="course-plan-preview-label">{preview.disclosure} · Simulation en lecture seule · Niveau {coursePlanLevelLabels[preview.targetLevel]}</p>
@@ -164,10 +209,11 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
         </li>)}</ol>
       </section>)}
       {preview.warnings.length>0&&<ul className="domains-warning">{preview.warnings.map((warning,index)=><li key={index}>{warning.message}</li>)}</ul>}
-      <p>Intégration au cours non disponible dans cette tranche : l’aperçu n’est ni conservé ni ajouté à la structure.</p>
+      <p>Intégration au cours non disponible. Le brouillon est enregistré uniquement sur demande dans ce navigateur.</p>
       <div className="domains-actions">
         <button type="button" disabled={busy||!enabled}
           onClick={()=>void run({topic:preview.topic,objective:preview.objective,targetLevel:preview.targetLevel})}>Régénérer l’aperçu</button>
+        <button type="button" disabled={busy||localConflict||Boolean(saved.raw&&!saved.preview)} onClick={saveLocally}>Enregistrer le brouillon sur cet appareil</button>
         <button type="button" disabled={busy} onClick={download}>Télécharger l’aperçu en texte</button>
         <button type="button" disabled={busy} onClick={remove}>Supprimer l’aperçu</button>
       </div>

@@ -1,6 +1,6 @@
 import type {TargetLevel} from './course-model.ts';
 
-/* E3-US01 first slice: a read-only S3 mock preview from an explicit topic. No source, no persistence. */
+/* E3-US01 first slice: a read-only S3 mock preview from an explicit topic. No source, no course integration. */
 
 export const topicPlanLimits={topicMin:3,topicMax:200,objectiveMin:10,objectiveMax:1000} as const;
 export const topicPlanDisclosure='S3 mock — pas une IA' as const;
@@ -106,4 +106,39 @@ export function parseTopicPlanPreview(value:unknown,expected:{courseId:string;in
     targetLevel:expected.input.targetLevel,topic:expected.input.topic,objective:expected.input.objective,
     title:value.title,modules,warnings,
   };
+}
+
+
+const maxTopicDraftChars=256_000;
+const topicDraftKey=(domainId:string,courseId:string)=>'knowledge.topic-plan-preview.v1:'+JSON.stringify([domainId,courseId]);
+type TopicDraftStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+type TopicDraftSnapshot={raw:string|null;preview:TopicPlanPreview|null};
+function checkedTopicDraft(value:unknown,courseId:string){
+  if(!isRecord(value)||typeof value.topic!=='string'||typeof value.objective!=='string'||
+    typeof value.targetLevel!=='string'||!levels.has(value.targetLevel))fail();
+  const checked=readTopicPlanInput({topic:value.topic,objective:value.objective,targetLevel:value.targetLevel as TargetLevel});
+  if(!checked.ok)fail();
+  return parseTopicPlanPreview(value,{courseId,input:checked.input});
+}
+
+export function readTopicDraft(domainId:string,courseId:string,storage:TopicDraftStorage=localStorage):TopicDraftSnapshot {
+  const raw=storage.getItem(topicDraftKey(domainId,courseId));
+  if(raw===null||raw.length>maxTopicDraftChars)return {raw,preview:null};
+  try{return {raw,preview:checkedTopicDraft(JSON.parse(raw),courseId)};}catch{return {raw,preview:null};}
+}
+
+export function saveTopicDraft(domainId:string,courseId:string,preview:TopicPlanPreview,expected:string|null,storage:TopicDraftStorage=localStorage){
+  const key=topicDraftKey(domainId,courseId);
+  if(storage.getItem(key)!==expected)return false;
+  const raw=JSON.stringify(checkedTopicDraft(preview,courseId));
+  if(raw.length>maxTopicDraftChars)throw new TopicPlanResponseError('Topic draft exceeds its storage limit.');
+  storage.setItem(key,raw);
+  return true;
+}
+
+export function deleteTopicDraft(domainId:string,courseId:string,expected:string,storage:TopicDraftStorage=localStorage){
+  const key=topicDraftKey(domainId,courseId);
+  if(storage.getItem(key)!==expected)return false;
+  storage.removeItem(key);
+  return true;
 }
