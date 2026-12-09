@@ -834,7 +834,7 @@ test('Chrome chains two practical cases, aided then independent, and resumes the
     ...(body===undefined?{}:{payload:JSON.stringify(body)})});
   const first={context:'La fonction affine f vérifie f(0)=4 et f(3)=10.',
     instruction:'Justifie le calcul de la pente de f.',criteria:['Comparer les deux variations'],
-    hint:'Repère ce qui change dans les abscisses et dans les images.',
+    hint:'Repère ce qui change dans les abscisses et dans les images.\nRapporte ensuite les deux variations entre elles.',
     referenceAnswer:'La pente vaut 2 car (10 − 4) / (3 − 0) = 2.'};
   const second={context:'La fonction affine g vérifie g(1)=8 et g(4)=2.',
     instruction:'Calcule la pente de g sans indice.',criteria:['Vérifier le signe du résultat'],
@@ -857,8 +857,17 @@ test('Chrome chains two practical cases, aided then independent, and resumes the
   assert.equal(turn.exercise.notionId,aId);
   assert(!JSON.stringify(turn).includes(first.referenceAnswer));
   assert(!JSON.stringify(turn).includes(second.instruction));
+  const [firstHint,secondHint]=first.hint.split('\n');
   await page.getByText('Voir un indice',{exact:true}).click();
-  await page.getByText(first.hint,{exact:true}).waitFor();
+  await page.getByText(firstHint,{exact:true}).waitFor();
+  assert.equal(await page.getByText(secondHint,{exact:true}).count(),0);
+  await page.getByLabel('Ta réponse').fill('Je commence par comparer les valeurs.');
+  await page.getByRole('button',{name:'Indice suivant',exact:true}).click();
+  await page.getByText(secondHint,{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Ta réponse').inputValue(),'Je commence par comparer les valeurs.');
+  assert.equal(await page.getByText(first.referenceAnswer,{exact:true}).count(),0);
+  const before=await send('GET','/api/revision/sessions/'+turn.session.id);
+  assert.equal(before.json().session.attempts.length,0);
   await page.getByLabel('Ta réponse').fill('Je calcule 6 divisé par 3.');
   const sent=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
   await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();

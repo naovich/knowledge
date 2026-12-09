@@ -30,6 +30,24 @@ const dateFormat=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'
 const message=(error:unknown)=>error instanceof Error?error.message:'La révision n’a pas pu continuer. Réessaie.';
 const validCourse=(id:string|undefined,courses:RevisionCatalogCourse[])=>courses.some(course=>course.id===id)?id!:'';
 
+function PracticalCaseHints({hint}:{hint:string}){
+  const steps=hint.split(/\r?\n/u).map(step=>step.trim()).filter(Boolean);
+  const [visibleCount,setVisibleCount]=useState(1);
+  if(!steps.length)return null;
+  return <details className="notion-preview">
+    <summary>Voir un indice</summary>
+    {steps.length===1?<p>{steps[0]}</p>:<>
+      <ol aria-label="Indices révélés" aria-live="polite">
+        {steps.slice(0,visibleCount).map((step,index)=><li key={index}>{step}</li>)}
+      </ol>
+      <button type="button" className="secondary" aria-disabled={visibleCount>=steps.length}
+        onClick={()=>setVisibleCount(count=>Math.min(count+1,steps.length))}>
+        {visibleCount<steps.length?'Indice suivant':'Tous les indices sont affichés'}
+      </button>
+    </>}
+  </details>;
+}
+
 export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?:string;initialNotionId?:string}){
   const [home,setHome]=useState<Home|null>(null),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [study,setStudy]=useState<StudyPreferences|null>(null);
@@ -396,7 +414,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
       <h2 id="open-question-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
       {turn.exercise.kind==='practical_case'?<>
         <p>{turn.exercise.context}</p><p><strong>Critères</strong></p><ul>{turn.exercise.criteria.map(criterion=><li key={criterion}>{criterion}</li>)}</ul>
-        {!openReview&&turn.exercise.hint&&<details className="notion-preview" key={turn.exercise.id}><summary>Voir un indice</summary><p>{turn.exercise.hint}</p></details>}
+        {!openReview&&turn.exercise.hint&&<PracticalCaseHints key={turn.exercise.id} hint={turn.exercise.hint}/>}
       </>:<p>{turn.exercise.reviewReason}</p>}
       {!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
         disabled={busy} scope={{sessionId:turn.session.id,exerciseId:turn.exercise.id,revision:turn.session.revision}}

@@ -153,12 +153,12 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
     })}
     <details className="notion-preview" open={draft.practicalCase?true:undefined}>
       <summary>Cas pratique de la notion</summary>
-      <p>Prépare un scénario, une consigne et les critères à lire avant de répondre. Le corrigé reste séparé.</p>
+      <p>Prépare un scénario, une consigne et les critères à lire avant de répondre. Les indices apparaissent un à un. Le corrigé reste séparé.</p>
       {!draft.practicalCase?<button type="button" className="secondary"
         onClick={()=>change(current=>({...current,practicalCase:blankPracticalCase()}))}>Préparer un cas pratique</button>:
         <fieldset className="notion-group"><legend>Cas pratique</legend>
           {([
-            ['context','Contexte du cas'],['instruction','Consigne du cas'],['criteria','Critères (un par ligne)'],['hint','Indice facultatif'],['referenceAnswer','Corrigé de référence'],
+            ['context','Contexte du cas'],['instruction','Consigne du cas'],['criteria','Critères (un par ligne)'],['hint','Indices facultatifs (un par ligne)'],['referenceAnswer','Corrigé de référence'],
           ] as const).map(([field,label])=>{
             const id=prefix+'practical-'+field;
             return <div key={field} className="notion-input">

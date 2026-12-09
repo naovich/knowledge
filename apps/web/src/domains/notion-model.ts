@@ -104,7 +104,7 @@ export function normalizeNotion(draft:NotionDraft):{values:NotionFields;issues:R
       criteria.some(criterion=>invalidText(criterion,300))||new Set(criteriaKeys).size!==criteria.length){
       issues.practicalCase='Renseigne tous les champs et 1 à 6 critères distincts (un par ligne, 300 caractères maximum).';
     }else if(hint&&invalidText(hint,practicalCaseCaps.hint)){
-      issues.practicalCase='L’indice doit faire 500 caractères maximum.';
+      issues.practicalCase='Les indices doivent faire 500 caractères maximum au total.';
     }else{
       const visible=compare([context,instruction,...criteria,hint].join('\n'));
       const fragments=[referenceAnswer,...referenceAnswer.split(/\r?\n/u).map(clean).filter(line=>line.length>=12)];
