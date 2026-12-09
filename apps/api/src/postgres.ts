@@ -7,6 +7,7 @@ import { courseNameKey, readCourseFields, readCoursePatch, type Course, type Cou
 import { domainNameKey, readDomainFields, type Domain, type DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
 import { readWorkspaceSave, readWorkspaceSnapshot, workspaceCorrupt, workspaceStale, type WorkspaceStore } from './local-workspace.ts';
+import { defaultLearningPreferences, nextLearningPreferences, readLearningPreferencesPatch, readLearningPreferencesSnapshot, type LearningPreferencesStore } from './learning-preferences.ts';
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const migrationPattern = /^\d{3}_[a-z0-9_]+\.sql$/;
@@ -237,6 +238,33 @@ function makePostgresWorkspaceStore(pool:Pool):WorkspaceStore {
   };
 }
 
+function makePostgresLearningPreferences(pool:Pool):LearningPreferencesStore {
+  type Row={settings:Record<string,unknown>;revision:string;updated_at:Date|string};
+  async function get(query:Pool|PoolClient){
+    const res=await query.query<Row>('SELECT settings, revision, updated_at FROM knowledge.learning_preferences WHERE singleton');
+    const row=res.rows[0];
+    return row?readLearningPreferencesSnapshot({...row.settings,revision:Number(row.revision),updatedAt:iso(row.updated_at)}):defaultLearningPreferences();
+  }
+  return {
+    get:()=>get(pool),
+    async patch(input){
+      const patch=readLearningPreferencesPatch(input);
+      return await transaction(pool,async client=>{
+        await client.query('SELECT pg_advisory_xact_lock($1, $2)',[81015,1403]);
+        const current=await get(client);
+        const saved=nextLearningPreferences(current,patch);
+        if(saved===current)return current;
+        const {revision,updatedAt,...settings}=saved;
+        if(current.revision)await client.query('UPDATE knowledge.learning_preferences SET settings = $1, revision = $2, updated_at = $3 WHERE singleton',
+          [settings,revision,updatedAt]);
+        else await client.query('INSERT INTO knowledge.learning_preferences (singleton,settings,revision,updated_at) VALUES (true,$1,$2,$3)',
+          [settings,revision,updatedAt]);
+        return saved;
+      });
+    },
+  };
+}
+
 export async function makePostgresStores(connectionString: string) {
   let url: URL;
   try { url = new URL(connectionString); } catch { throw new Error('KNOWLEDGE_POSTGRES_URL doit être une URL PostgreSQL valide.'); }
@@ -256,6 +284,7 @@ export async function makePostgresStores(connectionString: string) {
     domains: makePostgresDomainStore(pool),
     courses: makePostgresCourseStore(pool),
     workspace: makePostgresWorkspaceStore(pool),
+    learningPreferences: makePostgresLearningPreferences(pool),
     close: () => closing ??= pool.end(),
   };
 }

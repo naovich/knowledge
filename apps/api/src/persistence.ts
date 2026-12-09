@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { makeCourseStore, type CourseStore } from './courses.ts';
 import { makeDomainStore, type DomainStore } from './domains.ts';
 import { makeLocalWorkspace, type WorkspaceStore } from './local-workspace.ts';
+import { makeLearningPreferences, type LearningPreferencesStore } from './learning-preferences.ts';
 
 export type PersistenceConfig =
   | { driver?: 'file' }
@@ -13,6 +14,7 @@ export type KnowledgePersistence = {
   domains: DomainStore;
   courses: CourseStore;
   workspace?: WorkspaceStore;
+  learningPreferences?: LearningPreferencesStore;
   close(): Promise<void>;
 };
 
@@ -77,6 +79,23 @@ async function markPostgresDirectory(dataDir: string) {
   }
 }
 
+async function preserveLegacyFileStore<T>(
+  dataDir:string,kind:'local-workspace'|'learning-preferences',openLegacy:(dir:string)=>Promise<T>,
+  sql:T,hasValue:(store:T)=>Promise<boolean>,
+):Promise<T>{
+  const legacyDir=await lstat(join(dataDir,kind)).catch((error:NodeJS.ErrnoException)=>{
+    if(error.code==='ENOENT')return undefined;throw error;
+  });
+  if(!legacyDir)return sql;
+  const legacy=await openLegacy(dataDir);
+  if(!await hasValue(legacy))return sql;
+  if(await hasValue(sql)){
+    const label=kind==='local-workspace'?'Un espace local existe':'Des préférences existent';
+    throw new Error(label+' à la fois sur disque et dans PostgreSQL. Aucun état n’a été modifié.');
+  }
+  return legacy;
+}
+
 export async function makeKnowledgePersistence(dataDir: string, config: PersistenceConfig = {}): Promise<KnowledgePersistence> {
   await assertPersistenceDirectory(dataDir, config);
   if (config.driver === 'postgres') {
@@ -84,20 +103,13 @@ export async function makeKnowledgePersistence(dataDir: string, config: Persiste
     const persistence = await makePostgresStores(config.connectionString);
     try {
       await markPostgresDirectory(dataDir);
-      // Older hybrid pilots may already have a workspace on disk. Keep it
-      // where it is; never copy it, mask it with SQL or silently pick a winner.
-      const legacyDir=await lstat(join(dataDir,'local-workspace')).catch((error:NodeJS.ErrnoException)=>{
-        if(error.code==='ENOENT')return undefined;throw error;
-      });
-      if(legacyDir){
-        const legacy=await makeLocalWorkspace(dataDir);
-        if(await legacy.get()){
-          if(await persistence.workspace.get())
-            throw new Error('Un espace local existe à la fois sur disque et dans PostgreSQL. Aucun espace n’a été modifié.');
-          return {...persistence,workspace:legacy};
-        }
-      }
-      return persistence;
+      // Preserve older hybrid pilot settings where they already live. Changing
+      // backends is never an implicit file import or a choice between two values.
+      const workspace=await preserveLegacyFileStore(dataDir,'local-workspace',makeLocalWorkspace,persistence.workspace,
+        async store=>Boolean(await store.get()));
+      const learningPreferences=await preserveLegacyFileStore(dataDir,'learning-preferences',makeLearningPreferences,persistence.learningPreferences,
+        async store=>(await store.get()).revision>0);
+      return {...persistence,workspace,learningPreferences};
     } catch (error) {
       await persistence.close();
       throw error;

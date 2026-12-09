@@ -237,7 +237,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const detectedNotionActions = makeDetectedNotionActions(qualifiedNotions, notions, detectionDecisions);
   const learningNotes = await makeLearningNoteStore(config.dataDir);
   const readingMarks = await makeReadingMarkStore(config.dataDir);
-  const learningPreferences = await makeLearningPreferences(config.dataDir);
+  const learningPreferences = persistence.learningPreferences ?? await makeLearningPreferences(config.dataDir);
   const localWorkspace = persistence.workspace ?? await makeLocalWorkspace(config.dataDir);
   const bookStudy=await makeBookStudy(config.dataDir,store);
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?

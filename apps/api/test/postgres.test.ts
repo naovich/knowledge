@@ -9,6 +9,7 @@ import { makeCourseStructureStore } from '../src/course-structure.ts';
 import { ApiError } from '../src/model.ts';
 import { assertPersistenceDirectory, makeKnowledgePersistence, persistenceConfigFromEnv } from '../src/persistence.ts';
 import { migratePostgres } from '../src/postgres.ts';
+import { makeLearningPreferences } from '../src/learning-preferences.ts';
 import { makeLocalWorkspace } from '../src/local-workspace.ts';
 import { buildApi } from '../src/server.ts';
 
@@ -133,15 +134,32 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
       });
       assert.deepEqual(await persistence.domains.list(), []);
       assert.equal(await persistence.workspace!.get(),null);
+      assert.equal((await persistence.learningPreferences!.get()).revision,0);
       const oldRoot=await mkdtemp(join(tmpdir(),'knowledge-legacy-workspace-fixture-'));
       try{
         await mkdir(join(oldRoot,'.knowledge-postgres'));
         const legacy=await makeLocalWorkspace(oldRoot);
         const old=await legacy.save({name:'Espace fichier historique',expectedRevision:0});
+        const oldPreferences=await makeLearningPreferences(oldRoot);
+        const savedLegacy=await oldPreferences.patch({goals:['exam'],expectedRevision:0});
         const older=await makeKnowledgePersistence(oldRoot,{driver:'postgres',connectionString:targetUrl.toString()});
-        try{assert.deepEqual(await older.workspace!.get(),old);}
+        try{
+          assert.deepEqual(await older.workspace!.get(),old);
+          assert.deepEqual(await older.learningPreferences!.get(),savedLegacy);
+        }
         finally{await older.close();}
         assert.equal(await persistence.workspace!.get(),null,'a legacy local workspace is never copied to PostgreSQL');
+        assert.equal((await persistence.learningPreferences!.get()).revision,0,'legacy preferences stay on disk');
+        const preferenceWrites=await Promise.allSettled(['exam','work'].map(goal=>
+          persistence!.learningPreferences!.patch({goals:[goal],study:{pace:'short'},expectedRevision:0})));
+        assert.equal(preferenceWrites.filter(write=>write.status==='fulfilled').length,1);
+        assert.equal((preferenceWrites.find(write=>write.status==='rejected') as PromiseRejectedResult).reason.code,'PREFERENCES_CHANGED');
+        const initialPreferences=await persistence.learningPreferences!.get();
+        assert.equal(initialPreferences.revision,1);
+        assert.deepEqual(await persistence.learningPreferences!.patch({goals:initialPreferences.goals,expectedRevision:1}),initialPreferences);
+        await assert.rejects(makeKnowledgePersistence(oldRoot,{driver:'postgres',connectionString:targetUrl.toString()}),/Des préférences existent à la fois/);
+        assert.deepEqual(await oldPreferences.get(),savedLegacy);
+        assert.deepEqual(await persistence.learningPreferences!.get(),initialPreferences);
 
         const results=await Promise.allSettled(['Espace Alpha','Espace Bêta'].map(name=>
           persistence!.workspace!.save({name,expectedRevision:0})));
@@ -210,7 +228,7 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
         await assert.rejects(direct.query("UPDATE knowledge.local_workspace SET created_at='infinity' WHERE singleton"),
           (error: unknown) => (error as { code?: string }).code === '23514');
         const migrations = await direct.query<{ version: string }>('SELECT version FROM public.knowledge_schema_migrations ORDER BY version');
-        assert.deepEqual(migrations.rows.map(row => row.version), ['001_domains_courses.sql','002_local_workspace.sql']);
+        assert.deepEqual(migrations.rows.map(row => row.version), ['001_domains_courses.sql','002_local_workspace.sql','003_learning_preferences.sql']);
         await direct.query(`INSERT INTO public.knowledge_schema_migrations(version, checksum)
           VALUES ('000_removed.sql', 'fixture')`);
         await persistence.close();
@@ -251,11 +269,25 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
         assert.equal(saved.revision,2);
         assert.equal(saved.createdAt,workspace.createdAt);
         assert.deepEqual(await persistence.workspace!.get(),saved);
+        const preferenceRoute='/api/learning-preferences';
+        const preferenceResponse=await app.inject({method:'GET',url:preferenceRoute,headers});
+        assert.equal(preferenceResponse.statusCode,200);
+        const {preferences}=preferenceResponse.json();
+        assert.equal(preferences.revision,1);
+        assert.deepEqual(preferences.study,{pace:'short'});
+        const preferenceEdit=await app.inject({method:'PATCH',url:preferenceRoute,headers:{...headers,'content-type':'application/json'},
+          payload:{study:{language:'fr',pace:null},expectedRevision:1}});
+        assert.equal(preferenceEdit.statusCode,200,preferenceEdit.body);
+        const changedPreferences=preferenceEdit.json().preferences;
+        assert.equal(changedPreferences.revision,2);
+        assert.deepEqual(changedPreferences.study,{language:'fr'});
+        assert.deepEqual(changedPreferences.goals,preferences.goals);
+        assert.deepEqual(await persistence.learningPreferences!.get(),changedPreferences);
       } finally {
         await app.close();
       }
       const localEntries = await readdir(fileRoot);
-      assert(!localEntries.includes('domains') && !localEntries.includes('courses') && !localEntries.includes('local-workspace'));
+      assert(!localEntries.includes('domains') && !localEntries.includes('courses') && !localEntries.includes('local-workspace') && !localEntries.includes('learning-preferences'));
     } finally {
       try {
         try { await persistence?.close(); }

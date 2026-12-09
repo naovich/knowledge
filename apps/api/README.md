@@ -173,6 +173,13 @@ démarrage est refusé pour éviter de masquer une des versions. Garde la même
 paire dossier de données/base et arrête l’ancienne instance avant la mise à
 jour. Les autres données du pilote fichier ne sont pas modifiées.
 
+## Préférences d’apprentissage PostgreSQL (E15-US14)
+
+Sur un nouveau pilote PostgreSQL, les préférences d’apprentissage sont
+conservées dans la base. Leur API et leurs contrôles de révision sont inchangés.
+Les préférences déjà sur disque y restent. Si les deux stockages contiennent
+des préférences, le démarrage est refusé pour éviter de masquer une version.
+
 ## Socle Fastify et couverture OpenAPI (E15-US14, lot 1)
 
 Fastify porte désormais le serveur HTTP. Le contrat source est
