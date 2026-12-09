@@ -180,6 +180,20 @@ conservées dans la base. Leur API et leurs contrôles de révision sont inchang
 Les préférences déjà sur disque y restent. Si les deux stockages contiennent
 des préférences, le démarrage est refusé pour éviter de masquer une version.
 
+## Marques de lecture PostgreSQL (E15-US14)
+
+Sur un nouveau pilote PostgreSQL, seules les déclarations explicites
+« lu » et « non marqué » et leur historique sont stockés en base par ce lot.
+Elles ne mesurent ni la compréhension ni la maîtrise. La notion elle-même
+reste dans le dossier du pilote fichier. Les vérifications de rattachement
+et les contrôles de révision de l’API sont inchangés.
+
+Si le pilote hybride possède déjà un historique fichier, il continue à
+utiliser le dossier fichier des marques, sans transfert automatique.
+Un historique présent des deux côtés bloque le démarrage sans choisir ni
+effacer de version. Gardez ensemble le dossier et la base et arrêtez
+l’ancienne instance avant la mise à jour.
+
 ## Socle Fastify et couverture OpenAPI (E15-US14, lot 1)
 
 Fastify porte désormais le serveur HTTP. Le contrat source est

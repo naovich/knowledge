@@ -9,6 +9,8 @@ import { ApiError } from './model.ts';
 import { readWorkspaceSave, readWorkspaceSnapshot, workspaceCorrupt, workspaceStale, type WorkspaceStore } from './local-workspace.ts';
 import { defaultLearningPreferences, nextLearningPreferences, readLearningPreferencesPatch, readLearningPreferencesSnapshot, type LearningPreferencesStore } from './learning-preferences.ts';
 
+import { checkReadingMarkIdentity, nextReadingMark, readingMarkView, readReadingMarkCommand, readStoredReadingMark, type ReadingMarkIdentity, type ReadingMarkStore } from './reading-marks.ts';
+
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const migrationPattern = /^\d{3}_[a-z0-9_]+\.sql$/;
 const domainMissing = () => new ApiError(404, 'DOMAIN_NOT_FOUND', 'Ce domaine n’existe pas.');
@@ -265,6 +267,39 @@ function makePostgresLearningPreferences(pool:Pool):LearningPreferencesStore {
   };
 }
 
+function makePostgresReadingMarks(pool:Pool):ReadingMarkStore&{hasAny():Promise<boolean>}{
+  // Membership verification may itself read via this pool. Only one reader
+  // command at a time holds a transaction here, leaving connections available.
+  let tail=Promise.resolve();
+  async function load(query:Pool|PoolClient,{courseId,notionId}:ReadingMarkIdentity){
+    const row=(await query.query<{revision:number;events:unknown}>(
+      'SELECT revision, events FROM knowledge.reading_marks WHERE course_id=$1 AND notion_id=$2',[courseId,notionId])).rows[0];
+    return row?readStoredReadingMark(row.revision,row.events):{revision:0,events:[]};
+  }
+  return {
+    async hasAny(){return Boolean((await pool.query('SELECT 1 FROM knowledge.reading_marks LIMIT 1')).rowCount);},
+    async read(identity){return readingMarkView(await load(pool,checkReadingMarkIdentity(identity)));},
+    async set(identity,input,verify){
+      const id=checkReadingMarkIdentity(identity),command=readReadingMarkCommand(input);
+      const pending=tail.then(()=>transaction(pool,async client=>{
+        // A per-identity lock also serializes the first write, when no row exists.
+        await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))',[81016,id.courseId+':'+id.notionId]);
+        await verify();
+        const before=await load(client,id);
+        const next=nextReadingMark(before,command);
+        if(next===before)return readingMarkView(before);
+        await client.query(
+          `INSERT INTO knowledge.reading_marks(course_id,notion_id,revision,events) VALUES ($1,$2,$3,$4)
+           ON CONFLICT (course_id,notion_id) DO UPDATE SET revision=EXCLUDED.revision,events=EXCLUDED.events`,
+          [id.courseId,id.notionId,next.revision,JSON.stringify(next.events)]);
+        return readingMarkView(next);
+      }));
+      tail=pending.then(()=>{},()=>{});
+      return await pending;
+    },
+  };
+}
+
 export async function makePostgresStores(connectionString: string) {
   let url: URL;
   try { url = new URL(connectionString); } catch { throw new Error('KNOWLEDGE_POSTGRES_URL doit être une URL PostgreSQL valide.'); }
@@ -285,6 +320,7 @@ export async function makePostgresStores(connectionString: string) {
     courses: makePostgresCourseStore(pool),
     workspace: makePostgresWorkspaceStore(pool),
     learningPreferences: makePostgresLearningPreferences(pool),
+    readingMarks: makePostgresReadingMarks(pool),
     close: () => closing ??= pool.end(),
   };
 }

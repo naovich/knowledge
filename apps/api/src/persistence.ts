@@ -5,6 +5,7 @@ import { makeCourseStore, type CourseStore } from './courses.ts';
 import { makeDomainStore, type DomainStore } from './domains.ts';
 import { makeLocalWorkspace, type WorkspaceStore } from './local-workspace.ts';
 import { makeLearningPreferences, type LearningPreferencesStore } from './learning-preferences.ts';
+import { makeReadingMarkStore, type ReadingMarkStore } from './reading-marks.ts';
 
 export type PersistenceConfig =
   | { driver?: 'file' }
@@ -15,6 +16,7 @@ export type KnowledgePersistence = {
   courses: CourseStore;
   workspace?: WorkspaceStore;
   learningPreferences?: LearningPreferencesStore;
+  readingMarks?: ReadingMarkStore;
   close(): Promise<void>;
 };
 
@@ -109,7 +111,21 @@ export async function makeKnowledgePersistence(dataDir: string, config: Persiste
         async store=>Boolean(await store.get()));
       const learningPreferences=await preserveLegacyFileStore(dataDir,'learning-preferences',makeLearningPreferences,persistence.learningPreferences,
         async store=>(await store.get()).revision>0);
-      return {...persistence,workspace,learningPreferences};
+      const readingDir=join(dataDir,'reading-marks');
+      const legacyReading=await lstat(readingDir).catch((error:NodeJS.ErrnoException)=>{
+        if(error.code==='ENOENT')return undefined;throw error;
+      });
+      let readingMarks:ReadingMarkStore=persistence.readingMarks;
+      if(legacyReading){
+        // Validate the existing directory before enumerating, without importing or exposing its contents.
+        const existing=await makeReadingMarkStore(dataDir);
+        if((await readdir(readingDir)).length){
+          if(await persistence.readingMarks.hasAny())
+            throw new Error('Des marques de lecture existent à la fois sur disque et dans PostgreSQL. Aucun état n’a été modifié.');
+          readingMarks=existing;
+        }
+      }
+      return {...persistence,workspace,learningPreferences,readingMarks};
     } catch (error) {
       await persistence.close();
       throw error;

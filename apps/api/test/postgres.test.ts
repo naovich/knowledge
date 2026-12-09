@@ -11,6 +11,7 @@ import { assertPersistenceDirectory, makeKnowledgePersistence, persistenceConfig
 import { migratePostgres } from '../src/postgres.ts';
 import { makeLearningPreferences } from '../src/learning-preferences.ts';
 import { makeLocalWorkspace } from '../src/local-workspace.ts';
+import { makeReadingMarkStore } from '../src/reading-marks.ts';
 import { buildApi } from '../src/server.ts';
 
 const adminConnectionString = process.env.KNOWLEDGE_TEST_POSTGRES_ADMIN_URL;
@@ -228,7 +229,7 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
         await assert.rejects(direct.query("UPDATE knowledge.local_workspace SET created_at='infinity' WHERE singleton"),
           (error: unknown) => (error as { code?: string }).code === '23514');
         const migrations = await direct.query<{ version: string }>('SELECT version FROM public.knowledge_schema_migrations ORDER BY version');
-        assert.deepEqual(migrations.rows.map(row => row.version), ['001_domains_courses.sql','002_local_workspace.sql','003_learning_preferences.sql']);
+        assert.deepEqual(migrations.rows.map(row => row.version), ['001_domains_courses.sql','002_local_workspace.sql','003_learning_preferences.sql','004_reading_marks.sql']);
         await direct.query(`INSERT INTO public.knowledge_schema_migrations(version, checksum)
           VALUES ('000_removed.sql', 'fixture')`);
         await persistence.close();
@@ -246,6 +247,46 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
       });
       assert.deepEqual(await persistence.courses.get(domain.id, course.id), course);
       assert.deepEqual(await persistence.courses.list(other.id), []);
+
+      const legacyReadingRoot=await mkdtemp(join(tmpdir(),'knowledge-legacy-reading-fixture-'));
+      try{
+        await mkdir(join(legacyReadingRoot,'.knowledge-postgres'));
+        const legacyReading=await makeReadingMarkStore(legacyReadingRoot);
+        const identity={courseId:course.id,notionId:randomUUID()};
+        const verify=async()=>{};
+        const oldMark=await legacyReading.set(identity,{read:true,expectedRevision:0},verify);
+        const older=await makeKnowledgePersistence(legacyReadingRoot,{driver:'postgres',connectionString:targetUrl.toString()});
+        try{assert.deepEqual(await older.readingMarks!.read(identity),oldMark);}
+        finally{await older.close();}
+        const marks=persistence.readingMarks!;
+        assert.equal((await marks.read(identity)).revision,0,'legacy marks are never imported silently');
+        await assert.rejects(marks.set(identity,{read:true,expectedRevision:0},async()=>{
+          throw new ApiError(404,'NOTION_NOT_FOUND','Fixture de notion absente.');
+        }),expectedError(404,'NOTION_NOT_FOUND'));
+        assert.equal((await marks.read(identity)).revision,0,'rejected membership never writes');
+        const otherConnection=await makeKnowledgePersistence(fileRoot,{driver:'postgres',connectionString:targetUrl.toString()});
+        try{
+          const writes=await Promise.allSettled([marks,otherConnection.readingMarks!].map(store=>
+            store.set(identity,{read:true,expectedRevision:0},verify)));
+          assert.equal(writes.filter(write=>write.status==='fulfilled').length,1);
+          const stale=writes.find(write=>write.status==='rejected');
+          assert(stale&&expectedError(409,'READING_MARK_CHANGED')(stale.reason));
+        }finally{await otherConnection.close();}
+        const first=await marks.read(identity);
+        assert.equal(first.status,'read');
+        assert.equal(first.history.total,1);
+        assert.deepEqual(await marks.set(identity,{read:true,expectedRevision:1},verify),first);
+        const undone=await marks.set(identity,{read:false,expectedRevision:1},verify);
+        assert.equal(undone.status,'not-marked');
+        assert.deepEqual(undone.history.recent.map(event=>event.kind),['unmarked-read','marked-read']);
+        assert.equal((await marks.read({...identity,courseId:randomUUID()})).revision,0);
+        await assert.rejects(makeKnowledgePersistence(legacyReadingRoot,{driver:'postgres',connectionString:targetUrl.toString()}),
+          /marques de lecture existent à la fois/);
+        assert.deepEqual(await legacyReading.read(identity),oldMark,'refusing mixed stores keeps the old file unchanged');
+        const reopened=await makeKnowledgePersistence(fileRoot,{driver:'postgres',connectionString:targetUrl.toString()});
+        try{assert.deepEqual(await reopened.readingMarks!.read(identity),undone);}
+        finally{await reopened.close();}
+      }finally{await rm(legacyReadingRoot,{recursive:true,force:true});}
 
       const app = await buildApi({ dataDir: fileRoot, s1Port: 1, webPort: 5173,
         persistence: { driver: 'postgres', connectionString: targetUrl.toString() } });
@@ -283,11 +324,32 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
         assert.deepEqual(changedPreferences.study,{language:'fr'});
         assert.deepEqual(changedPreferences.goals,preferences.goals);
         assert.deepEqual(await persistence.learningPreferences!.get(),changedPreferences);
+        const scope=`/api/domains/${domain.id}/courses/${course.id}`;
+        const post=async(url:string,payload:Record<string,unknown>)=>{
+          const response=await app.inject({method:'POST',url,headers:{...headers,'content-type':'application/json'},payload});
+          assert.equal(response.statusCode,201,response.body);
+          return response.json();
+        };
+        const chapter=(await post(scope+'/structure',{kind:'chapter',parentId:module.id,name:'Chapitre de lecture'})).node;
+        const section=(await post(scope+'/structure',{kind:'section',parentId:chapter.id,name:'Section de lecture'})).node;
+        const notionRoute=scope+'/sections/'+section.id+'/notions';
+        const notion=(await post(notionRoute,{name:'Notion de lecture'})).notion;
+        const target=notionRoute+'/'+notion.id;
+        const marked=await app.inject({method:'PATCH',url:target+'/reading-mark',headers:{...headers,'content-type':'application/json'},
+          payload:{read:true,expectedRevision:0}});
+        assert.equal(marked.statusCode,200,marked.body);
+        const reading=marked.json().reading;
+        assert.equal(reading.status,'read');
+        assert.deepEqual(await persistence.readingMarks!.read({courseId:course.id,notionId:notion.id}),reading);
+        const evidence=await app.inject({method:'GET',url:target+'/learning-evidence',headers});
+        assert.equal(evidence.statusCode,200,evidence.body);
+        assert.deepEqual(evidence.json().reading,reading);
+        assert.equal(evidence.json().mastery.score,null);
       } finally {
         await app.close();
       }
       const localEntries = await readdir(fileRoot);
-      assert(!localEntries.includes('domains') && !localEntries.includes('courses') && !localEntries.includes('local-workspace') && !localEntries.includes('learning-preferences'));
+      assert(!localEntries.includes('domains') && !localEntries.includes('courses') && !localEntries.includes('local-workspace') && !localEntries.includes('learning-preferences') && !localEntries.includes('reading-marks'));
     } finally {
       try {
         try { await persistence?.close(); }

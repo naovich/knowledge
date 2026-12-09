@@ -19,6 +19,11 @@ export type ReadingMark={
   nature:'learner-declared';status:'read'|'not-marked';revision:number;since:string|null;
   history:{total:number;recent:ReadingMarkEvent[]};
 };
+export type ReadingMarkStore={
+  read(identity:ReadingMarkIdentity):Promise<ReadingMark>;
+  set(identity:ReadingMarkIdentity,input:unknown,verify:()=>Promise<unknown>):Promise<ReadingMark>;
+};
+export type ReadingMarkState={revision:number;events:ReadingMarkEvent[]};
 export const maxReadingMarkEvents=200;
 const recentEvents=10;
 const maxBytes=32*1024;
@@ -34,34 +39,52 @@ const changed=()=>new ApiError(409,'READING_MARK_CHANGED','Le marquage de lectur
 const full=()=>new ApiError(409,'READING_MARK_HISTORY_FULL','L’historique de lecture de cette notion est plein. Aucun événement n’a été effacé.');
 const writes=new Map<string,Promise<void>>();
 
-function view(revision:number,events:ReadingMarkEvent[]):ReadingMark{
+export function readingMarkView({revision,events}:ReadingMarkState):ReadingMark{
   const last=events.at(-1);
   return {nature:'learner-declared',status:last?.kind==='marked-read'?'read':'not-marked',revision,
     since:last?.kind==='marked-read'?last.at:null,
     history:{total:events.length,recent:events.slice(-recentEvents).reverse()}};
 }
 
-export async function makeReadingMarkStore(dataDir:string){
+export function checkReadingMarkIdentity(id:ReadingMarkIdentity){
+  if(!uuid.test(id.courseId)||!uuid.test(id.notionId))throw bad();
+  return id;
+}
+export function readReadingMarkCommand(input:unknown){
+  if(!record(input)||Object.keys(input).length!==2||typeof input.read!=='boolean'||!rev(input.expectedRevision))throw bad();
+  return {read:input.read,expectedRevision:input.expectedRevision};
+}
+export function readStoredReadingMark(revision:unknown,events:unknown):ReadingMarkState{
+  if(!rev(revision)||revision<1||!Array.isArray(events)||events.length!==revision||
+    events.length>maxReadingMarkEvents||!events.every(event)||events[0].kind!=='marked-read'||
+    events.some((item,i)=>i>0&&item.kind===events[i-1]!.kind))throw unreadable();
+  return {revision,events};
+}
+export function nextReadingMark(before:ReadingMarkState,{read,expectedRevision}:ReturnType<typeof readReadingMarkCommand>):ReadingMarkState{
+  if(before.revision!==expectedRevision)throw changed();
+  if((readingMarkView(before).status==='read')===read)return before;
+  if(before.events.length>=maxReadingMarkEvents)throw full();
+  const next={revision:before.revision+1,events:[...before.events,
+    {kind:read?'marked-read':'unmarked-read',at:new Date().toISOString()} as ReadingMarkEvent]};
+  return next;
+}
+
+export async function makeReadingMarkStore(dataDir:string):Promise<ReadingMarkStore>{
   const dir=join(await realpath(dataDir),'reading-marks');
   await mkdir(dir,{recursive:true,mode:0o700});
   const info=await lstat(dir);
   if(!info.isDirectory()||(info.mode&0o077)!==0||(process.getuid&&info.uid!==process.getuid()))throw unreadable();
   const key=(id:ReadingMarkIdentity)=>id.courseId+':'+id.notionId;
   const path=(id:ReadingMarkIdentity)=>join(dir,createHash('sha256').update(key(id)).digest('hex')+'.json');
-  const checked=(id:ReadingMarkIdentity)=>{if(!uuid.test(id.courseId)||!uuid.test(id.notionId))throw bad();return id;};
-
-  async function load(id:ReadingMarkIdentity):Promise<{revision:number;events:ReadingMarkEvent[]}>{
+  async function load(id:ReadingMarkIdentity):Promise<ReadingMarkState>{
     try{
       const handle=await open(path(id),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
       try{
         const stat=await handle.stat();
         if(!stat.isFile()||stat.size>maxBytes||(stat.mode&0o077)!==0||(process.getuid&&stat.uid!==process.getuid()))throw unreadable();
         const value:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await handle.readFile()));
-        if(!record(value)||value.schemaVersion!==1||value.courseId!==id.courseId||value.notionId!==id.notionId||
-          !rev(value.revision)||value.revision<1||!Array.isArray(value.events)||value.events.length!==value.revision||
-          value.events.length>maxReadingMarkEvents||!value.events.every(event)||value.events[0].kind!=='marked-read'||
-          value.events.some((item,i)=>i>0&&item.kind===(value.events as ReadingMarkEvent[])[i-1]!.kind))throw unreadable();
-        return {revision:value.revision,events:value.events as ReadingMarkEvent[]};
+        if(!record(value)||value.schemaVersion!==1||value.courseId!==id.courseId||value.notionId!==id.notionId)throw unreadable();
+        return readStoredReadingMark(value.revision,value.events);
       }finally{await handle.close();}
     }catch(error){
       if(record(error)&&error.code==='ENOENT')return {revision:0,events:[]};
@@ -71,25 +94,19 @@ export async function makeReadingMarkStore(dataDir:string){
 
   return {
     async read(identity:ReadingMarkIdentity):Promise<ReadingMark>{
-      const id=checked(identity);
-      const {revision,events}=await load(id);
-      return view(revision,events);
+      return readingMarkView(await load(checkReadingMarkIdentity(identity)));
     },
     /** Explicit learner command only. `verify` must throw if the notion is no longer in the requested course/section. */
     async set(identity:ReadingMarkIdentity,input:unknown,verify:()=>Promise<unknown>):Promise<ReadingMark>{
-      const id=checked(identity);
-      if(!record(input)||Object.keys(input).length!==2||typeof input.read!=='boolean'||!rev(input.expectedRevision))throw bad();
-      const {read,expectedRevision}=input;
+      const id=checkReadingMarkIdentity(identity);
+      const command=readReadingMarkCommand(input);
       const filename=path(id);
       const pending=(writes.get(filename)??Promise.resolve()).then(async()=>{
         await verify();
         const before=await load(id);
-        if(before.revision!==expectedRevision)throw changed();
-        const current=view(before.revision,before.events);
-        if((current.status==='read')===read)return current;
-        if(before.events.length>=maxReadingMarkEvents)throw full();
-        const events=[...before.events,{kind:read?'marked-read':'unmarked-read',at:new Date().toISOString()} as ReadingMarkEvent];
-        const revision=before.revision+1;
+        const next=nextReadingMark(before,command);
+        if(next===before)return readingMarkView(before);
+        const {revision,events}=next;
         const data=Buffer.from(JSON.stringify({schemaVersion:1,courseId:id.courseId,notionId:id.notionId,revision,events}));
         if(data.byteLength>maxBytes)throw full();
         const temp=join(dir,'.reading-'+randomUUID());
@@ -98,7 +115,7 @@ export async function makeReadingMarkStore(dataDir:string){
           try{await handle.writeFile(data);await handle.sync();}finally{await handle.close();}
           await rename(temp,filename);
         }finally{await rm(temp,{force:true});}
-        return view(revision,events);
+        return readingMarkView(next);
       });
       const tail=pending.then(()=>{},()=>{});writes.set(filename,tail);
       try{return await pending;}finally{if(writes.get(filename)===tail)writes.delete(filename);}
