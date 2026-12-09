@@ -131,6 +131,19 @@ try{
   await expect(qualification.getByText('Aucun intitulé proche trouvé',{exact:true})).toBeVisible();
   await expect(qualification.getByRole('link',{name:'Etoile',exact:true})).toHaveAttribute('href',notionPath.slice(4)+'/'+notion.id);
   assert.deepEqual(await (await fetch(api+notionPath)).json(),beforeNotions);
+  const otherMeaning=await create(notionPath,{name:'Orbite planétaire',definition:'Éclairage scène spectacle théâtre.'},'notion');
+  const beforeHomonym=await (await fetch(api+notionPath)).json();
+  const homonymResponse=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/qualified-notions')&&r.request().method()==='POST');
+  await qualification.getByRole('button',{name:'Comparer les intitulés (simulation S3)',exact:true}).click();
+  const homonym=await homonymResponse;
+  assert.equal(homonym.status(),200);
+  const homonymResult=(await homonym.json()).notions.find(row=>row.title==='Orbite planétaire');
+  assert.equal(homonymResult.status,'uncertain');
+  assert.equal(homonymResult.matches[0].id,otherMeaning.id);
+  assert.ok(homonymResult.references.length>0,'homonym warning retains its references');
+  await expect(qualification.getByText('Intitulé identique, contexte à vérifier',{exact:true})).toBeVisible();
+  await expect(qualification.getByText('Homonyme possible',{exact:false})).toBeVisible();
+  assert.deepEqual(await (await fetch(api+notionPath)).json(),beforeHomonym);
   console.log('Chrome E2-US05 : rapprochement S3 simulé et références vérifiées ; le cours est resté intact.');
 
 

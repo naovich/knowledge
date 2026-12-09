@@ -79,7 +79,9 @@ export function makeQualifiedNotions(deps:Dependencies){
     if(blockIds.some(block=>!blocks.has(block)))throw stale();
     let result:unknown;
     try{
-      const body=JSON.stringify({sourceId,courseId,candidates,existingNotions:notionRows.map(n=>({notionId:n.id,courseId,title:n.name.slice(0,160).trim()}))});
+      const body=JSON.stringify({sourceId,courseId,candidates,existingNotions:notionRows.map(n=>({notionId:n.id,courseId,title:n.name.slice(0,160).trim(),
+        ...(n.definition?{definition:n.definition.slice(0,600).trim()}:{}),
+      }))});
       if(Buffer.byteLength(body,'utf8')>maxBytes)throw new ApiError(413,'QUALIFICATION_TOO_LARGE','Le rapprochement dépasse la taille du pilote local.');
       const response=await fetch('http://127.0.0.1:'+port+endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
         headers:{'content-type':'application/json','x-knowledge-s3-mode':'mock'},body});
@@ -91,7 +93,7 @@ export function makeQualifiedNotions(deps:Dependencies){
     const freshContext=await deps.readCourseContext(domainId,courseId);
     const freshNotions=freshContext.notions;
     if(JSON.stringify(fresh.analysis)!==JSON.stringify(analysis)||freshRefs.preparedVersion!==refs.preparedVersion||freshContext.structureRevision!==context.structureRevision||
-      JSON.stringify(freshNotions.map(n=>[n.id,n.sectionId,n.revision,n.name]))!==JSON.stringify(notionRows.map(n=>[n.id,n.sectionId,n.revision,n.name])))throw stale();
+      JSON.stringify(freshNotions.map(n=>[n.id,n.sectionId,n.revision,n.name,n.definition]))!==JSON.stringify(notionRows.map(n=>[n.id,n.sectionId,n.revision,n.name,n.definition])))throw stale();
     if(!record(result)||result.contract!=='concept_qualification.v1'||result.executionMode!=='mock'||result.sourceId!==sourceId||
       result.courseId!==courseId||result.status!==(candidates.length?'ready':'empty')||!Array.isArray(result.notions)||
       result.notions.length!==candidates.length)throw invalid();
@@ -100,16 +102,19 @@ export function makeQualifiedNotions(deps:Dependencies){
       if(!record(row)||row.title!==candidate.title||row.description!==(candidate.description||candidate.title)||
         !Array.isArray(row.blockIds)||JSON.stringify(row.blockIds)!==JSON.stringify(candidate.blockIds)||
         !Array.isArray(row.closestNotions)||row.closestNotions.length>5||
-        !['already_present','close_to_existing','new_to_course','unqualified'].includes(String(row.noveltyStatus)))throw invalid();
+        !['already_present','close_to_existing','uncertain','new_to_course','unqualified'].includes(String(row.noveltyStatus)))throw invalid();
       const seen=new Set<string>();
       const matches=row.closestNotions.map((n:unknown)=>{
-        if(!record(n)||typeof n.notionId!=='string'||seen.has(n.notionId)||!['exact_folded','token_overlap'].includes(String(n.matchKind)))throw invalid();
+        if(!record(n)||typeof n.notionId!=='string'||seen.has(n.notionId)||!['exact_folded','homonym_uncertain','token_overlap'].includes(String(n.matchKind)))throw invalid();
         const match=notions.get(n.notionId);
         if(!match)throw invalid();
         seen.add(match.id);
         return {id:match.id,sectionId:match.sectionId,name:match.name,matchKind:n.matchKind};
       });
-      const expected= !notionRows.length?'unqualified':matches[0]?.matchKind==='exact_folded'?'already_present':matches.length?'close_to_existing':'new_to_course';
+      const exact=matches.filter(m=>m.matchKind==='exact_folded').length;
+      const uncertain=matches.some(m=>m.matchKind==='homonym_uncertain');
+      if(exact>1||(exact&&uncertain))throw invalid();
+      const expected= !notionRows.length?'unqualified':exact?'already_present':uncertain?'uncertain':matches.length?'close_to_existing':'new_to_course';
       if(row.noveltyStatus!==expected)throw invalid();
       const candidateKey=createHash('sha256').update(JSON.stringify([domainId,courseId,sourceId,refs.preparedVersion,analysis.executionMode,candidate])).digest('hex');
       return {candidateKey,title:candidate.title,description:candidate.description||candidate.title,status:expected,matches,

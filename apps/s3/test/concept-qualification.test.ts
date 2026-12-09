@@ -1,5 +1,5 @@
 import {buildS3Service,s3ModeHeader} from '../src/server.ts';
-import {parseConceptQualificationRequestV1,qualifyConceptsMock,ConceptQualificationValidationError} from '../src/concept-qualification.ts';
+import {hasDisjointQualificationContext,parseConceptQualificationRequestV1,qualifyConceptsMock,ConceptQualificationValidationError} from '../src/concept-qualification.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -121,4 +121,38 @@ test('uses the loopback mock endpoint without falling back to model mode', async
   assert.equal(result.json().executionMode,'mock');
   assert.equal((await inject('127.0.0.1:4300','model')).statusCode,400);
   assert.equal((await inject('example.invalid','mock')).statusCode,403);
+});
+
+test('flags context only when both homonymous labels have sufficient disjoint descriptive terms',()=>{
+  const geometry='Sphère angle rayon rotation.';
+  const finance='Obligation crédit emprunt rendement.';
+  assert.equal(hasDisjointQualificationContext('Capital',geometry,finance),true);
+  assert.equal(hasDisjointQualificationContext('Capital',geometry,'Sphère axe angle diamètre.'),false);
+  assert.equal(hasDisjointQualificationContext('Capital',undefined,finance),false);
+  assert.equal(hasDisjointQualificationContext('Capital','Capital 123',finance),false);
+});
+
+test('identical labels with disjoint definitions or multiple plausible matches remain uncertain', () => {
+  const request = {
+    sourceId: 'src', courseId: 'course',
+    candidates: [{title:'Étoile',description:'Fusion hydrogène rayonnement stellaire.',blockIds:['b1']}],
+    existingNotions: [
+      {notionId:'n1',courseId:'course',title:'Etoile',definition:'Notation hôtel confort classement.'},
+      {notionId:'n2',courseId:'course',title:'Étoile géante'},
+    ],
+  };
+  const entry = qualifyConceptsMock(parseConceptQualificationRequestV1(request)).notions[0];
+  assert.equal(entry.noveltyStatus,'uncertain');
+  assert.deepEqual(entry.blockIds,['b1']);
+  assert.deepEqual(entry.closestNotions.map(match=>match.matchKind),['homonym_uncertain','token_overlap']);
+  const ambiguous = {...request,existingNotions:[
+    {notionId:'n3',courseId:'course',title:'Etoile',definition:'Réaction de fusion et rayonnement.'},
+    {notionId:'n4',courseId:'course',title:'Nom équivalent',aliases:['Étoile']},
+  ]};
+  const duplicate = qualifyConceptsMock(parseConceptQualificationRequestV1(ambiguous)).notions[0];
+  assert.equal(duplicate.noveltyStatus,'uncertain');
+  assert.deepEqual(duplicate.closestNotions.map(match=>match.matchKind),['homonym_uncertain','homonym_uncertain']);
+  const exact=qualifyConceptsMock(parseConceptQualificationRequestV1({...request,existingNotions:ambiguous.existingNotions.slice(0,1)})).notions[0];
+  assert.equal(exact.noveltyStatus,'already_present');
+  assert.throws(()=>parseConceptQualificationRequestV1({...request,existingNotions:[{...request.existingNotions[0],definition:'A'.repeat(601)}]}),ConceptQualificationValidationError);
 });

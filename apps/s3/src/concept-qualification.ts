@@ -14,6 +14,7 @@ export const MAX_DESCRIPTION_LEN = 600;
 export type NoveltyStatus =
   | 'already_present'
   | 'close_to_existing'
+  | 'uncertain'
   | 'new_to_course'
   | 'unqualified';
 
@@ -28,6 +29,7 @@ export type ExistingCourseNotion = {
   readonly courseId: string;
   readonly title: string;
   readonly aliases?: readonly string[];
+  readonly definition?: string;
 };
 
 export type ConceptQualificationRequestV1 = {
@@ -40,7 +42,7 @@ export type ConceptQualificationRequestV1 = {
 export type RelatedExistingNotion = {
   readonly notionId: string;
   readonly title: string;
-  readonly matchKind: 'exact_folded' | 'token_overlap';
+  readonly matchKind: 'exact_folded' | 'homonym_uncertain' | 'token_overlap';
   readonly overlapScore: number;
   readonly matchedTokens: readonly string[];
 };
@@ -211,6 +213,7 @@ export function parseConceptQualificationRequestV1(
         });
       }
       const title = assertBoundedText(raw.title, `${base}.title`, MAX_TITLE_LEN, true, issues) ?? '';
+      const definition = assertBoundedText(raw.definition, `${base}.definition`, MAX_DESCRIPTION_LEN, false, issues);
       let aliases: string[] | undefined;
       if (raw.aliases !== undefined) {
         if (!Array.isArray(raw.aliases) || raw.aliases.length > MAX_ALIASES) {
@@ -231,6 +234,7 @@ export function parseConceptQualificationRequestV1(
         courseId: notionCourseId,
         title,
         ...(aliases !== undefined ? { aliases } : {}),
+        ...(definition !== undefined ? { definition } : {}),
       });
     });
   }
@@ -271,6 +275,20 @@ export function tokenize(input: string): string[] {
     }
   }
   return [...unique];
+}
+
+/**
+ * Local warning for an identical label with materially different written contexts.
+ * Missing context or shared terms do not establish that the concepts are equivalent.
+ */
+export function hasDisjointQualificationContext(label:string,left?:string,right?:string):boolean{
+  if(!left||!right)return false;
+  const labelTerms=new Set(tokenize(label));
+  const terms=(value:string)=>tokenize(value).filter(term=>!labelTerms.has(term)&&term.length>=3&&!/^\d+$/u.test(term));
+  const a=terms(left),b=terms(right);
+  if(a.length<3||b.length<3)return false;
+  const existing=new Set(b);
+  return a.every(term=>!existing.has(term));
 }
 
 function matchNotionAgainstCandidate(
@@ -340,18 +358,28 @@ export function qualifyConceptsMock(
     warnings.push('Aucune notion existante dans le cours sélectionné ; statut de proximité non évalué.');
   }
 
+  const existingById = new Map(request.existingNotions.map(notion => [notion.notionId, notion]));
   const notions: QualifiedConcept[] = request.candidates.map((candidate) => {
     const candidateFolded = foldText(candidate.title);
     const candidateTokens = tokenize(candidate.title);
 
-    const matches: RelatedExistingNotion[] = [];
+    let matches: RelatedExistingNotion[] = [];
     for (const existing of request.existingNotions) {
       const match = matchNotionAgainstCandidate(candidateFolded, candidateTokens, existing);
       if (match) matches.push(match);
     }
 
+    const exactCount = matches.filter(match => match.matchKind === 'exact_folded').length;
+    matches = matches.map(match => {
+      if (match.matchKind !== 'exact_folded') return match;
+      const existing = existingById.get(match.notionId);
+      return exactCount > 1 || hasDisjointQualificationContext(candidate.title, candidate.description, existing?.definition)
+        ? { ...match, matchKind: 'homonym_uncertain' }
+        : match;
+    });
+    const rank = { exact_folded: 0, homonym_uncertain: 1, token_overlap: 2 } as const;
     matches.sort((a, b) => {
-      if (a.matchKind !== b.matchKind) return a.matchKind === 'exact_folded' ? -1 : 1;
+      if (a.matchKind !== b.matchKind) return rank[a.matchKind] - rank[b.matchKind];
       if (b.overlapScore !== a.overlapScore) return b.overlapScore - a.overlapScore;
       if (b.matchedTokens.length !== a.matchedTokens.length) {
         return b.matchedTokens.length - a.matchedTokens.length;
@@ -365,9 +393,11 @@ export function qualifyConceptsMock(
         ? 'unqualified'
         : closestNotions[0]?.matchKind === 'exact_folded'
           ? 'already_present'
-          : closestNotions.length > 0
-            ? 'close_to_existing'
-            : 'new_to_course';
+          : closestNotions[0]?.matchKind === 'homonym_uncertain'
+            ? 'uncertain'
+            : closestNotions.length > 0
+              ? 'close_to_existing'
+              : 'new_to_course';
 
     return {
       title: candidate.title,

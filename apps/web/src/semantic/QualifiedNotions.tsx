@@ -11,14 +11,15 @@ const sectionPath=(item:Destination)=>item.moduleName+' › '+item.chapterName+'
 type Result = {
   mode:'mock';partial:boolean;structureRevision:number;destinations:Destination[];notions:Array<{
     candidateKey:string;decision:Decision;adopted:Array<{id:string;sectionId:string}>;
-    title:string;description:string;status:'already_present'|'close_to_existing'|'new_to_course'|'unqualified';
-    matches:Array<{id:string;sectionId:string;name:string;matchKind:'exact_folded'|'token_overlap'}>;
+    title:string;description:string;status:'already_present'|'close_to_existing'|'uncertain'|'new_to_course'|'unqualified';
+    matches:Array<{id:string;sectionId:string;name:string;matchKind:'exact_folded'|'homonym_uncertain'|'token_overlap'}>;
     references:Array<{blockId:string;page?:number}>;
     placements:Array<Destination&{matchedBlockIds:string[]}>;
   }>;
 };
 const statusLabel:Record<Result['notions'][number]['status'],string>={
   already_present:'Intitulé identique dans le cours', close_to_existing:'Intitulé proche',
+  uncertain:'Intitulé identique, contexte à vérifier',
   new_to_course:'Aucun intitulé proche trouvé', unqualified:'Aucune notion existante à comparer',
 };
 function message(error:unknown){return error instanceof Error?error.message:'Impossible de comparer les notions.';}
@@ -151,10 +152,11 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
           </>:<>
           {item.description!==item.title&&<p>{item.description}</p>}
           <p>{statusLabel[item.status]}</p>
+          {item.status==='uncertain'&&<p>Compare les notions existantes avant de choisir une section ou de décider de ne pas ajouter de doublon.</p>}
           {!!item.matches.length&&<ul aria-label="Intitulés existants">{item.matches.map(match=><li key={match.id}>
             <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
               params={{domainId,courseId,sectionId:match.sectionId,notionId:match.id}}>{match.name}</Link>
-            {' · '}{match.matchKind==='exact_folded'?'Même intitulé':'Termes en commun'}
+            {' · '}{match.matchKind==='exact_folded'?'Même intitulé':match.matchKind==='homonym_uncertain'?'Homonyme possible':'Termes en commun'}
           </li>)}</ul>}
           {!!item.adopted?.length&&<ul aria-label="Notion ajoutée">{item.adopted.map(n=><li key={n.id}>
             <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
