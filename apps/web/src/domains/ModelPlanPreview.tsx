@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {sourceOriginal} from '../api';
+import {ModelPreviewReport} from './ModelPreviewReport';
 import {coursePlanLevelLabels} from './course-plan-model';
 import type {TargetLevel} from './course-model';
 import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,type S3ModelCoursePlanProposal} from './s3-course-plan-api';
@@ -138,6 +139,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
         <button type="button" disabled={result.selection.key!==selectionKey} onClick={downloadPreview}>Télécharger l’aperçu en texte</button>
         <button type="button" onClick={()=>setResult(null)}>Fermer l’aperçu en mode modèle</button>
       </div>
+      {result.plan.reportReceipt&&<ModelPreviewReport key={result.plan.reportReceipt} domainId={domainId} courseId={courseId} receipt={result.plan.reportReceipt}/>}
     </section>}
   </section>;
 }

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { CourseStore } from './courses.ts';
 import type { makeCourseStructureStore } from './course-structure.ts';
+import type { makeModelPreviewReports } from './model-preview-reports.ts';
 import { ApiError } from './model.ts';
 import {
   buildS3CourseAdoptionCandidate,
@@ -31,6 +32,7 @@ import type { SourceStore } from './storage.ts';
 
 const route = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock$/u;
 const modelRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-model$/u;
+const reportRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-model\/report$/u;
 const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/apply$/u;
 const topicRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/topic$/u;
 const bodyLimit = 8 * 1024;
@@ -45,6 +47,7 @@ type Dependencies = {
   port?: number;
   timeoutMs?: number;
   modelPreviewEnabled?: boolean;
+  modelPreviewReports?: Awaited<ReturnType<typeof makeModelPreviewReports>>;
 };
 
 function send(res: ServerResponse, status: number, body: unknown) {
@@ -327,6 +330,16 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       transport:makeAuthorizedLoopbackS3ModelTransport({port:dependencies.port})}) : null;
 
   return async function handleS3CoursePlanRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const reportMatch=reportRoute.exec(req.url??'');
+    if(reportMatch&&req.method==='POST'){
+      const [,domainId,courseId]=reportMatch;
+      if(!modelBridge||!dependencies.modelPreviewReports)
+        throw new ApiError(503,'MODEL_REPORT_DISABLED','Le signalement de cet aperçu est désactivé.');
+      await dependencies.courses.get(domainId!,courseId!);
+      const result=await dependencies.modelPreviewReports.save({domainId:domainId!,courseId:courseId!},await json(req));
+      send(res,result.replayed?200:201,result);
+      return true;
+    }
     const topicMatch = topicRoute.exec(req.url ?? '');
     if (topicMatch) {
       if (req.method !== 'POST') return false;
@@ -514,8 +527,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
         generated,
         snapshots,
       }) : undefined;
-      send(res, 200, {
-        proposal: {
+      const proposal={
           schemaVersion: 1,
           proposalKind: model ? 's3-model-preview' : 's3-mock-preview',
           executionMode: generated.executionMode,
@@ -541,8 +553,10 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           warnings: generated.result.warnings,
           unusableSources: generated.result.unusableSources,
           ...(adoption ? {adoption} : {}),
-        },
-      });
+      };
+      const reportReceipt=model&&generated.executionMode==='model'?
+        dependencies.modelPreviewReports?.register({domainId:domainId!,courseId:courseId!},proposal):undefined;
+      send(res,200,{proposal:{...proposal,...(reportReceipt?{reportReceipt}:{})}});
       return true;
     } catch (error) {
       if (error instanceof S3LearningPlanBridgeError) throw bridgeApiError(error, model);

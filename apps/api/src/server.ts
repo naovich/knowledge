@@ -35,6 +35,7 @@ import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transpor
 import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
 import type { S2ExecutionMode } from './s2.ts';
 import { makeS3CoursePlanHandler } from './s3-course-plan.ts';
+import { makeModelPreviewReports } from './model-preview-reports.ts';
 import { makeS3CourseProposalRegistry } from './s3-course-proposal-registry.ts';
 
 const headerSlack = 64 * 1024;
@@ -200,6 +201,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     port: config.s3Port,
     timeoutMs: config.s3TimeoutMs,
     modelPreviewEnabled: config.s3ModelPreviewEnabled,
+    ...(config.s3ModelPreviewEnabled&&config.s3Port!==undefined ? {modelPreviewReports:await makeModelPreviewReports(config.dataDir)} : {}),
   });
   const notions = await makeNotionStore(config.dataDir, async (domainId, courseId, sectionId) => {
     const section = (await courseStructure.list(domainId, courseId)).find(item => item.id === sectionId && item.kind === 'section');

@@ -20,9 +20,9 @@ export type S3MockCoursePlanProposal={
 };
 const modelDisclosure='Aperçu produit en mode modèle S3, sans intégration automatique.' as const;
 export type S3ModelCoursePlanProposal=Omit<S3MockCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'adoption'>&{
-  proposalKind:'s3-model-preview';executionMode:'model';disclosure:typeof modelDisclosure;readOnly:true;
+  proposalKind:'s3-model-preview';executionMode:'model';disclosure:typeof modelDisclosure;readOnly:true;reportReceipt?:string;
 };
-type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'>;
+type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'>;
 export type S3MockCoursePlanApplied={
   proposalId:string;courseId:string;courseRevision:number;structureRevision:number;
   replayed:boolean;createdCount:number;firstSectionId?:string;disclosure:'S3 mock — pas une IA';
@@ -161,9 +161,20 @@ export async function generateS3ModelCoursePlan(domainId:string,courseId:string,
   validatePlanContent(result,courseId);
   if(result.proposalKind!=='s3-model-preview'||result.executionMode!=='model'||result.disclosure!==modelDisclosure||result.readOnly!==true||
     Object.hasOwn(result,'adoption')||Object.hasOwn(result,'draftId')||Object.hasOwn(result,'proposalId')||
+    (Object.hasOwn(result,'reportReceipt')&&(typeof result.reportReceipt!=='string'||!reportIdPattern.test(result.reportReceipt)))||
     result.targetLevel!==targetLevel||result.sourceIds.length!==sourceIds.length||!result.sourceIds.every(sourceId=>sourceIds.includes(sourceId)))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   return result as S3ModelCoursePlanProposal;
+}
+
+const reportIdPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
+export async function reportS3ModelPreview(domainId:string,courseId:string,input:{receipt:string;reason:string;comment:string},signal:AbortSignal){
+  const body=await request(path(domainId,courseId,'model')+'/report',signal,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),
+  });
+  if(!record(body)||body.reportId!==input.receipt||body.status!=='recorded')
+    throw new S3CoursePlanApiError(502,'INVALID_MODEL_REPORT_RESPONSE');
+  return {reportId:input.receipt};
 }
 
 export async function readS3CoursePlanCapability(domainId:string,courseId:string,signal:AbortSignal){
