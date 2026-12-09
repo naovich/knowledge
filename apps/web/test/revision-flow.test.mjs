@@ -1742,6 +1742,41 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.equal(await confirm.count(),0);
 });
 
+test('Chrome invalidates plan adoption consent after changing the selected scope',async t=>{
+  const setup=await fixture(t,true);if(!setup)return;
+  const {app,page,origin,quiz}=setup;
+  page.setDefaultTimeout(5000);
+  const panel=await openModelPlanPanel(page,origin,quiz.course);
+  const source=panel.getByRole('checkbox',{name:/Manuel fictif : Optique/});
+  const level=panel.getByLabel('Niveau cible de la proposition');
+  const integration=panel.getByRole('button',{name:'Intégrer le plan S3',exact:true});
+  const confirm=panel.getByRole('button',{name:'Confirmer l’intégration S3',exact:true});
+  const structure='/api/domains/'+quiz.course.domainId+'/courses/'+quiz.course.id+'/structure';
+  const snapshot=async()=> (await app.inject({method:'GET',url:structure,headers:localHeaders})).json();
+  const before=await snapshot(),apply=[];
+  page.on('request',req=>{if(req.method()==='POST'&&req.url().endsWith('/s3-mock/apply'))apply.push(req.url());});
+  await source.check();
+  await level.selectOption('beginner');
+  await panel.getByRole('button',{name:'Créer avec S3 mock'}).click();
+  await integration.click();
+  await confirm.waitFor();
+  await level.selectOption('intermediate');
+  assert.equal(await confirm.count(),0);
+  assert.equal(await integration.isDisabled(),true);
+  await panel.getByText('Cette proposition S3 correspond à une sélection précédente.',{exact:false}).waitFor();
+  assert.deepEqual(apply,[]);
+  assert.deepEqual(await snapshot(),before);
+  await level.selectOption('beginner');
+  assert.equal(await confirm.count(),0,'returning to the previous level does not restore consent');
+  await integration.click();
+  await confirm.waitFor();
+  await source.uncheck();
+  assert.equal(await confirm.count(),0);
+  assert.equal(await integration.isDisabled(),true);
+  assert.deepEqual(apply,[]);
+  assert.deepEqual(await snapshot(),before);
+});
+
 test('Chrome saves study preferences and suggests, but never silently chooses, a review format',async t=>{
   const setup=await fixture(t);if(!setup)return;
   const {app,page,origin,records}=setup;

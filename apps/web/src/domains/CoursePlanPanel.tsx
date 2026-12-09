@@ -36,6 +36,9 @@ export function CoursePlanPanel({domainId,course,active}:{domainId:string;course
   const [draft,setDraft]=useState<CoursePlanDraft|null>(()=>readCoursePlanDraft(course.id));
   const [s3Capability,setS3Capability]=useState<S3Capability|null>(null),[s3Busy,setS3Busy]=useState(false);
   const [s3Draft,setS3Draft]=useState<S3MockCoursePlanProposal|null>(null),[s3Dirty,setS3Dirty]=useState(false),[s3ReplaceConfirm,setS3ReplaceConfirm]=useState(false);
+  const [s3Selection,setS3Selection]=useState<string|null>(null);
+  const selectionKey=JSON.stringify([level,[...selected].sort()]);
+  const s3SelectionChanged=s3Selection!==null&&s3Selection!==selectionKey;
   const [confirmS3,setConfirmS3]=useState(false),[applyingS3,setApplyingS3]=useState(false),[appliedS3,setAppliedS3]=useState(false),[staleS3,setStaleS3]=useState(false);
   const confirmS3Ref=useRef<HTMLButtonElement>(null),integrateS3Ref=useRef<HTMLButtonElement>(null);
   const [dirty,setDirty]=useState(false),[replaceConfirm,setReplaceConfirm]=useState(false);
@@ -62,7 +65,7 @@ export function CoursePlanPanel({domainId,course,active}:{domainId:string;course
 
   function choose(sourceId:string,checked:boolean){
     setSelected(current=>{const next=new Set(current);if(checked)next.add(sourceId);else next.delete(sourceId);return next;});
-    setError('');
+    setConfirmS3(false);setError('');
   }
   async function generate(confirmed=false){
     if(request.current)return;
@@ -107,13 +110,13 @@ export function CoursePlanPanel({domainId,course,active}:{domainId:string;course
     const abort=new AbortController();request.current=abort;setS3Busy(true);
     try{
       const proposal=await generateS3MockCoursePlan(domainId,course.id,[...selected],level,abort.signal);
-      if(!abort.signal.aborted){setS3Draft(proposal);setS3Dirty(false);setAppliedS3(false);setStaleS3(false);setNotice('Prévisualisation S3 mock reçue. Le brouillon déterministe et la structure du cours sont inchangés.');}
+      if(!abort.signal.aborted){setS3Draft(proposal);setS3Selection(selectionKey);setS3Dirty(false);setAppliedS3(false);setStaleS3(false);setNotice('Prévisualisation S3 mock reçue. Le brouillon déterministe et la structure du cours sont inchangés.');}
     }catch(cause){if(!abort.signal.aborted)setError(cause instanceof Error?cause.message:'La demande S3 mock n’a pas abouti.');}
     finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setS3Busy(false);}}
   }
   async function applyConfirmedS3(){
     const adoption=s3Draft?.adoption;
-    if(!confirmS3||!adoption?.eligible||s3Dirty||appliedS3||staleS3||request.current)return;
+    if(!confirmS3||!adoption?.eligible||s3SelectionChanged||s3Dirty||appliedS3||staleS3||request.current)return;
     const abort=new AbortController();request.current=abort;setApplyingS3(true);setError('');setNotice('');
     try{
       const result=await applyS3MockCoursePlan(domainId,course.id,adoption.proposalId,abort.signal);
@@ -213,7 +216,7 @@ export function CoursePlanPanel({domainId,course,active}:{domainId:string;course
       </ul></fieldset>}
       {!!sources.length&&<p>Cette sélection réutilise les sources prêtes de la bibliothèque, indépendamment du contexte proposé lors d’un nouvel import. Elle ne crée aucune association persistante avec ce cours.</p>}
       <label htmlFor={id+'level'}><strong>Niveau cible de la proposition</strong></label>
-      <select id={id+'level'} value={level} disabled={busy||s3Busy||applyingS3} onChange={event=>setLevel(event.currentTarget.value as TargetLevel|'')}>
+      <select id={id+'level'} value={level} disabled={busy||s3Busy||applyingS3} onChange={event=>{setConfirmS3(false);setLevel(event.currentTarget.value as TargetLevel|'');}}>
         <option value="">Choisir explicitement un niveau</option>
         {Object.entries(coursePlanLevelLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select>
@@ -257,15 +260,16 @@ export function CoursePlanPanel({domainId,course,active}:{domainId:string;course
       </section>)}
       {s3Draft.warnings.length>0&&<p className="domains-warning">S3 mock signale {s3Draft.warnings.length} avertissement(s) borné(s). Vérifie les sources avant toute réutilisation.</p>}
       {s3Draft.unusableSources.length>0&&<p className="domains-warning">Sources déclarées inutilisables par S3 mock : {s3Draft.unusableSources.map(source=>source.sourceId).join(', ')}.</p>}
+      {s3SelectionChanged&&<p role="status">Cette proposition S3 correspond à une sélection précédente. Recrée-la pour intégrer les sources et le niveau actuels.</p>}
       {s3Draft.adoption?.eligible&&<div className="domains-actions">
-        <button ref={integrateS3Ref} type="button" disabled={s3Dirty||busy||s3Busy||integrationBusy||applyingS3||appliedS3||staleS3||confirmS3}
+        <button ref={integrateS3Ref} type="button" disabled={s3SelectionChanged||s3Dirty||busy||s3Busy||integrationBusy||applyingS3||appliedS3||staleS3||confirmS3}
           onClick={()=>{setError('');setConfirmS3(true);}}>Intégrer le plan S3</button>
         {s3Dirty&&<p>Les modifications locales ne sont pas intégrables : recrée la prévisualisation S3 ou modifie les éléments après intégration.</p>}
         {staleS3&&<p>Vérifie la structure du cours puis sélectionne « Créer avec S3 mock » pour obtenir un nouvel aperçu.</p>}
         {appliedS3&&<p>Plan S3 déjà intégré.</p>}
       </div>}
       {s3Draft.adoption&&!s3Draft.adoption.eligible&&<p className="domains-warning">{s3Draft.adoption.reason}</p>}
-      {confirmS3&&!s3Dirty&&<aside aria-labelledby={id+'confirm-s3'} className="domains-conflict">
+      {confirmS3&&!s3Dirty&&!s3SelectionChanged&&<aside aria-labelledby={id+'confirm-s3'} className="domains-conflict">
         <h6 id={id+'confirm-s3'}>Confirmer l’intégration du plan S3 simulé</h6>
         <p>Les modules, chapitres et seules sections attestées sont ajoutés sans écraser le cours. Son niveau reste inchangé. Aucune notion, aucun tag et aucun lien n’est créé.</p>
         <div className="domains-actions">
@@ -273,7 +277,7 @@ export function CoursePlanPanel({domainId,course,active}:{domainId:string;course
           <button type="button" disabled={applyingS3} onClick={()=>{setConfirmS3(false);window.requestAnimationFrame(()=>integrateS3Ref.current?.focus());}}>Annuler</button>
         </div>
       </aside>}
-      <button type="button" disabled={applyingS3||s3Busy} onClick={()=>{setS3Draft(null);setS3Dirty(false);setS3ReplaceConfirm(false);setConfirmS3(false);setAppliedS3(false);setStaleS3(false);setNotice('Prévisualisation S3 mock supprimée. Le brouillon déterministe et la structure sont inchangés.');}}>Supprimer la prévisualisation S3 mock</button>
+      <button type="button" disabled={applyingS3||s3Busy} onClick={()=>{setS3Draft(null);setS3Selection(null);setS3Dirty(false);setS3ReplaceConfirm(false);setConfirmS3(false);setAppliedS3(false);setStaleS3(false);setNotice('Prévisualisation S3 mock supprimée. Le brouillon déterministe et la structure sont inchangés.');}}>Supprimer la prévisualisation S3 mock</button>
     </section>}
     {draft&&<div className="course-plan-draft">
       <p className="course-plan-preview-label">Brouillon déterministe modifiable · Niveau {coursePlanLevelLabels[draft.targetLevel]} · sans S3</p>
