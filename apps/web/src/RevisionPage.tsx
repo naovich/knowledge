@@ -19,6 +19,10 @@ type Home=RevisionDashboard&{courses:RevisionCatalogCourse[]};
 type FocusTarget='landing'|'prompt'|'answer'|'recap';
 type RevisionDraft={selected:ReadonlySet<string>;formatPreference:RevisionFormatPreference};
 type QuizPickSelection={sourceId:string;blockId:string};
+type CompletedOpenQuestion={
+  courseId:string;notionId:string;name:string;
+  source?:NonNullable<SubmissionResult['openQuestionFeedback']>['sourceReference'];
+};
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
 const message=(error:unknown)=>error instanceof Error?error.message:'La révision n’a pas pu continuer. Réessaie.';
 const validCourse=(id:string|undefined,courses:RevisionCatalogCourse[])=>courses.some(course=>course.id===id)?id!:'';
@@ -36,6 +40,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   const [trueFalseChoice,setTrueFalseChoice]=useState<boolean|null>(null);
   const [orderAnnouncement,setOrderAnnouncement]=useState('');
   const [completedRecall,setCompletedRecall]=useState<RevisionSession|null>(null);
+  const [completedOpen,setCompletedOpen]=useState<CompletedOpenQuestion|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
   const verifiedPhoto=useRef<{sessionId:string;exerciseId:string;text:string}|null>(null);
@@ -47,7 +52,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
     verifiedPhoto.current=null;
-    request.current?.abort();request.current=null;drafts.current.clear();setCompletedRecall(null);setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
+    request.current?.abort();request.current=null;drafts.current.clear();setCompletedRecall(null);setCompletedOpen(null);setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
   useEffect(()=>{
     const changed=previousRoute.current!==routeKey;
@@ -148,7 +153,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   }
   function showTurn(next:ExerciseTurn){
     verifiedPhoto.current=null;
-    setCompletedRecall(null);
+    setCompletedRecall(null);setCompletedOpen(null);
     focusTarget.current=next.exercise.kind==='quiz_single_choice'?null:'prompt';setTurn(next);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);
     setOrderAnnouncement('');
     setOrderedStepIds(next.exercise.kind==='ordered_steps'?next.exercise.steps.map(step=>step.id):[]);
@@ -268,8 +273,18 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   }
   function finishOpen(){
     if(!openReview)return;
-    if(openReview.session.status==='completed')completeSession(openReview.session,'Session terminée. La réponse est enregistrée, sans score.');
-    else if(openReview.nextExercise)showTurn({session:openReview.session,exercise:openReview.nextExercise});
+    if(openReview.session.status==='completed'){
+      if(turn?.exercise.kind==='open_question'){
+        const {session,openQuestionFeedback}=openReview;
+        const notion=session.notions.find(item=>item.id===turn.exercise.notionId);
+        if(notion){
+          const source=openQuestionFeedback?.sourceReference;
+          setCompletedOpen({courseId:session.course.id,notionId:notion.id,name:notion.name,
+            ...(source?.courseId===session.course.id?{source}:{})});
+        }
+      }
+      completeSession(openReview.session,'Session terminée. La réponse est enregistrée, sans score.');
+    }else if(openReview.nextExercise)showTurn({session:openReview.session,exercise:openReview.nextExercise});
   }
   function pause(){
     const session=orderedReview?.session??quizReview?.session??openReview?.session??turn?.session;if(!session||session.status!=='active')return;
@@ -400,6 +415,19 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   return <section className="revision-page" aria-busy={loading||busy}>
     <header className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Mémoire durable</p><h1 ref={landingHeading} tabIndex={-1}>Révision</h1><p>Choisis des notions existantes, puis démarre quand tu es prêt.</p></div></header>
     {notice&&<p className="notice" role="status">{notice}</p>}
+    {completedOpen&&<section className="panel" aria-labelledby="apres-question-ouverte">
+      <h2 id="apres-question-ouverte">Après la question ouverte</h2>
+      <p>« {completedOpen.name} » : ta réponse est dans l’historique, sans score. Cette réponse seule ne fixe pas de prochaine date.</p>
+      {completedOpen.source&&<p><Link to="/sources/$sourceId" params={{sourceId:completedOpen.source.sourceId}}
+        search={{domainId:completedOpen.source.domainId,courseId:completedOpen.source.courseId,
+          block:completedOpen.source.blockId,version:completedOpen.source.preparedVersion}}>Relire le passage source de cette question</Link></p>}
+      <button type="button" className="secondary" disabled={busy||loading||!home?.courses.some(item=>
+        item.id===completedOpen.courseId&&item.notions.some(notion=>notion.id===completedOpen.notionId))}
+        onClick={()=>{
+          if(usePlanningSelection({courseId:completedOpen.courseId,notionIds:[completedOpen.notionId]}))
+            setCompletedOpen(null);
+        }}>Préparer un nouveau rappel de cette notion</button>
+    </section>}
     <MyRevisions refreshToken={reload} onUseSelection={usePlanningSelection} completedRecall={completedRecall}/>
     {unavailable&&<p className="notice notice-error" role="alert">Le cours demandé n’est pas disponible pour la révision. Il ne contient peut-être plus de notion utilisable. Choisis un autre cours ci-dessous.</p>}
     {error&&<p className="notice notice-error" role="alert">{error} <button type="button" className="secondary" onClick={refresh}>Recharger</button></p>}
