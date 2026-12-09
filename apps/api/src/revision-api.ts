@@ -68,13 +68,18 @@ export function openQuestionSupport(notion: Notion) {
   return isS3OpenQuestionRequest(request) ? request : null;
 }
 
-function availableQuizPicks(section: StructureNode) {
+function availableQuizPicks(notion:Notion,section: StructureNode) {
+  if(notion.planOrigin?.kind==='s3-model-plan')return notion.planOrigin.refs
+    .filter(ref=>/^b[0-9]{4,30}$/u.test(ref.blockId))
+    .map(({sourceId,blockId})=>({sourceId,blockId,sourceName:'Passage cité dans la notion'}));
   const origin=section.origin;
   if (origin?.kind!=='s3-learning-plan'||origin.provenanceKind!=='source') return [];
   return origin.refs.map(({sourceId,blockId,sourceName})=>({sourceId,blockId,sourceName}));
 }
 
-function trueFalsePicks(section:StructureNode,parent:StructureNode|undefined){
+function trueFalsePicks(notion:Notion,section:StructureNode,parent:StructureNode|undefined){
+  if(notion.planOrigin?.kind==='s3-model-plan')return availableQuizPicks(notion,section).slice(0,8)
+    .map(({sourceId,blockId})=>({sourceId,blockId}));
   const unique=new Map(trueFalseContext(section,parent).map(ref=>[ref.sourceId+':'+ref.blockId,ref]));
   return [...unique.values()].slice(0,8).map(({sourceId,blockId})=>({sourceId,blockId}));
 }
@@ -165,8 +170,8 @@ function adaptiveSourcedFormat(stores:MaterialStores,row:UsableNotion){
   // Keep the combined adaptive pilot behind the same explicit flag as the
   // true/false pilot. Do not select among several sources for a QCM.
   if(!stores.trueFalse||row.orderedSteps)return null;
-  if(trueFalsePicks(row.section,row.parent).length>=2)return 'true_false' as const;
-  if(stores.quiz&&availableQuizPicks(row.section).length===1)return 'quiz_single_choice' as const;
+  if(trueFalsePicks(row.notion,row.section,row.parent).length>=2)return 'true_false' as const;
+  if(stores.quiz&&availableQuizPicks(row.notion,row.section).length===1)return 'quiz_single_choice' as const;
   if(stores.openQuestion&&openQuestionSupport(row.notion))return 'open_question' as const;
   return null;
 }
@@ -188,10 +193,10 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             domainName: domain.name,
             notions: rows.map(row => {
               const {notion,section,parent,orderedSteps}=row;
-              const quizPicks=stores.quiz ? availableQuizPicks(section) : [];
+              const quizPicks=stores.quiz ? availableQuizPicks(notion,section) : [];
               const formats: RevisionCatalogNotion['formats']=['flashcard', ...(orderedSteps ? ['ordered_steps'] as const : [])];
               if (quizPicks.length) formats.push('quiz_single_choice');
-              if (stores.trueFalse && trueFalsePicks(section,parent).length>=2) formats.push('true_false');
+              if (stores.trueFalse && trueFalsePicks(notion,section,parent).length>=2) formats.push('true_false');
               if (stores.openQuestion && openQuestionSupport(notion)) formats.push('open_question');
               const adaptiveFormat=adaptiveSourcedFormat(stores,row);
               return { id:notion.id, name:notion.title||notion.name, sectionId:section.id, sectionName:section.name, formats,
@@ -210,8 +215,8 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       if (selected.some(row => !row)) throw missingMaterial();
       async function generateQuiz(row:UsableNotion,{sourceId,blockId}:{sourceId:string;blockId:string}){
         const quiz=stores.quiz;
-        if(!quiz||!availableQuizPicks(row.section).some(ref=>ref.sourceId===sourceId&&ref.blockId===blockId))
-          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette section.');
+        if(!quiz||!availableQuizPicks(row.notion,row.section).some(ref=>ref.sourceId===sourceId&&ref.blockId===blockId))
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette notion.');
         const {request,question}=await prepareRevisionQuiz(
           {domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks:[{sourceId,blockId}]},
           {notions:stores.notions,structure:stores.structure,sources:quiz.sources},quiz.transport,
@@ -223,8 +228,8 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         const row=selected[0];
         if(!stores.quiz||!row||selected.length!==1||!quizPick)
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Le QCM simulé exige un passage attesté et une notion.');
-        if(!availableQuizPicks(row.section).some(ref=>ref.sourceId===quizPick.sourceId&&ref.blockId===quizPick.blockId))
-          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette section.');
+        if(!availableQuizPicks(row.notion,row.section).some(ref=>ref.sourceId===quizPick.sourceId&&ref.blockId===quizPick.blockId))
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette notion.');
         let exercise;
         try{exercise=await generateQuiz(row,quizPick);}catch{
           throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE','Le QCM simulé n’a pas pu être préparé. Vérifie le passage et réessaie.');
@@ -233,7 +238,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       }
       async function generateTrueFalse(row:NonNullable<typeof selected[number]>){
         const pilot=stores.trueFalse;
-        const picks=trueFalsePicks(row.section,row.parent);
+        const picks=trueFalsePicks(row.notion,row.section,row.parent);
         if(!pilot||picks.length<2)return null;
         const scope={domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks};
         const storesForPilot={notions:stores.notions,structure:stores.structure,sources:pilot.sources};
@@ -247,7 +252,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       }
       if(formatPreference==='true_false'){
         const row=selected[0];
-        const unavailable=()=>new ApiError(422,'REVISION_TRUE_FALSE_UNAVAILABLE','Le vrai/faux simulé nécessite une notion et au moins deux passages distincts attestés dans sa section ou son chapitre. Ta sélection est conservée.');
+        const unavailable=()=>new ApiError(422,'REVISION_TRUE_FALSE_UNAVAILABLE','Le vrai/faux simulé nécessite une notion et au moins deux passages distincts attestés pour cette notion. Ta sélection est conservée.');
         if(!row||selected.length!==1)throw unavailable();
         let exercise;
         try{exercise=await generateTrueFalse(row);}catch{throw unavailable();}
@@ -293,7 +298,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       const candidate=eligible.find(item=>item.format!=='open_question')??eligible[0];
       const adaptiveExercise=candidate?await (
         candidate.format==='true_false'?generateTrueFalse(candidate.row)
-          :candidate.format==='quiz_single_choice'?generateQuiz(candidate.row,availableQuizPicks(candidate.row.section)[0]!)
+          :candidate.format==='quiz_single_choice'?generateQuiz(candidate.row,availableQuizPicks(candidate.row.notion,candidate.row.section)[0]!)
           :generateOpenQuestion(candidate.row,true)
       ).catch(()=>null):null;
       const material: RevisionMaterial = {

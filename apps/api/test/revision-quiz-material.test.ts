@@ -315,3 +315,19 @@ test('runs an explicitly selected mock QCM from preparation through replay-safe 
   assert.equal(denied.statusCode,422);
   assert.deepEqual((await defaultApp.inject({method:'GET',url:root+'/'+sid+'/history',headers})).json(),history);
 });
+
+test('a notion adopted from a model plan uses only its own versioned passage, in a manual or sourced section',async t=>{
+  const data=await createFixtureEnv(t);
+  const b1={sourceId:data.createdSource.id,blockId:'b0001'};
+  const b2={sourceId:data.createdSource.id,blockId:'b0002'};
+  for(const section of [data.plainSection,data.s3Section]){
+    const {notion}=await data.notions.createFromModelPlan(data.domain.id,data.course.id,section.id,
+      {name:'Notion adoptée',definition:'Définition testée.'},{kind:'s3-model-plan',adoptionKey:'4'.repeat(64),
+        refs:[{...b2,preparedVersion:data.sourceSnapshot.preparedVersion}]},async()=>{});
+    const scope={domainId:data.domain.id,courseId:data.course.id,sectionId:section.id,notionId:notion.id};
+    const request=await buildRevisionQuizMaterial({...scope,picks:[b2]},data);
+    assert.deepEqual(request.support.flatMap(source=>source.blocks.map(block=>block.blockId)),['b0002']);
+    await assert.rejects(buildRevisionQuizMaterial({...scope,picks:[b1]},data),
+      (error:unknown)=>error instanceof RevisionQuizMaterialError&&error.code==='UNATTESTED_REF');
+  }
+});

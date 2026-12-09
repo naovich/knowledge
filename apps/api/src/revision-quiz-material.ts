@@ -119,9 +119,17 @@ export async function resolveRevisionQuizMaterial(input: unknown, stores: Revisi
   ]);
   if (!notion || notion.id !== scope.notionId || notion.sectionId !== scope.sectionId)
     fail('NOTION_NOT_FOUND', 'Persisted notion was not found in the target section.');
-  const attested = indexAttestedRefs(section, scope.sectionId);
-  const parent=includeTrueFalseContext?await stores.structure.get(scope.domainId,scope.courseId,section!.parentId):undefined;
-  if(includeTrueFalseContext){
+  if (!section || section.id !== scope.sectionId) fail('SECTION_NOT_FOUND', 'Persisted section was not found.');
+  if (section.kind !== 'section') fail('INVALID_SECTION', 'Target structure node must be a section.');
+  // A notion explicitly adopted from a model preview has its own narrower, server-validated evidence.
+  // Never mix in a destination section's unrelated passages or expand its evidence through a parent.
+  const notionOrigin=notion.planOrigin;
+  const attested = notionOrigin?.kind==='s3-model-plan'
+    ? new Map(notionOrigin.refs.map(ref => [`${ref.sourceId}\0${ref.blockId}`, ref]))
+    : indexAttestedRefs(section, scope.sectionId);
+  const parent=includeTrueFalseContext&&!notionOrigin
+    ? await stores.structure.get(scope.domainId,scope.courseId,section.parentId):undefined;
+  if(includeTrueFalseContext&&!notionOrigin){
     for(const ref of trueFalseContext(section!,parent)){
       const key=`${ref.sourceId}\0${ref.blockId}`;
       const previous=attested.get(key);
@@ -132,7 +140,7 @@ export async function resolveRevisionQuizMaterial(input: unknown, stores: Revisi
   }
   const citations: QuizCitation[] = picks.map(pick => {
     const ref = attested.get(`${pick.sourceId}\0${pick.blockId}`);
-    if (!ref) fail('UNATTESTED_REF', 'Picked ref is not attested by this section origin.');
+    if (!ref) fail('UNATTESTED_REF', 'Picked ref is not attested for this notion.');
     return { sourceId: ref.sourceId, blockId: ref.blockId, preparedVersion: ref.preparedVersion };
   });
   const request = await buildRevisionQuizRequestV1(notion, citations, stores.sources);

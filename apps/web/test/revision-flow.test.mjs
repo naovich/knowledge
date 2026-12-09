@@ -1861,6 +1861,21 @@ test('Chrome S3 model pilot shows source-bound notions as read-only suggestions,
   await pilot.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'}).click();
   await pilot.getByRole('alert').filter({hasText:'La réponse ne correspond pas à la demande'}).waitFor();
   assert.deepEqual(await snapshot(),before);
+
+  // The added notion itself, not just its section, now supplies the cited passage for revision.
+  await page.goto(origin+'/revision?courseId='+course.id);
+  await page.getByRole('checkbox',{name:/Gradient de pression fictif/}).check();
+  await page.getByRole('radio',{name:/QCM simulé/i}).check();
+  const picks=page.getByRole('group',{name:'Passage source pour le QCM simulé'}).getByRole('radio');
+  assert.equal(await picks.count(),1);
+  await page.getByRole('radio',{name:/Passage cité dans la notion/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const exercise=page.locator('.quiz-exercise');
+  await exercise.getByText(/QCM simulé : quel extrait/i).waitFor();
+  await exercise.getByRole('radio',{name:quiz.text}).check();
+  await exercise.getByRole('button',{name:/Valider/i}).click();
+  await exercise.getByRole('heading',{name:'Réponse correcte'}).waitFor();
 });
 
 test('Chrome invalidates plan adoption consent after changing the selected scope',async t=>{
