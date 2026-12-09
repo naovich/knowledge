@@ -105,7 +105,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
   // Synthetic only: when set, the fake model attaches one source-bound notion to the first source block.
-  const modelOptions={notions:false,links:false,tags:false};
+  const modelOptions={notions:false,links:false,tags:false,generatedChapter:false};
   const visualFeedbackInputs=[];
   const s3=withQuiz||withVisualFeedback?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:withQuiz,revisionQuizGenerator:revisionQuizMockGenerator,
     ...(withVisualFeedback?{visualFeedbackEvaluator:{async evaluate(input){
@@ -118,6 +118,11 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
       modelInputs.push(structuredClone(request));
       const result={...await new DeterministicMockLearningPlanGenerator().generate(request),title:'Plan fictif de validation navigateur'};
       const block=result.modules.flatMap(module=>module.blocks).find(candidate=>candidate.provenance.kind==='source');
+      if(modelOptions.generatedChapter)result.modules[0].blocks.push({
+        blockId:'fictitious-generated-transition',title:'Transition fictive générée',
+        learningObjective:'Préparer une transition explicitement sans source.',
+        provenance:{kind:'generated',disclosure:'generated_without_source'},
+      });
       if(modelOptions.notions&&block){
         const [reference]=block.provenance.references;
         block.notions=[{notionId:'notion-fictive-1',label:'Gradient de pression fictif',
@@ -1986,6 +1991,7 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   const setup=await fixture(t,true,1,true);if(!setup)return;
   const {app,page,origin,quiz,dataDir,modelInputs,modelOptions}=setup;
   modelOptions.notions=true;
+  modelOptions.generatedChapter=true;
   const course=quiz.course;
   const url='/api/domains/'+course.domainId+'/courses/'+course.id+'/structure';
   const snapshot=async()=> (await app.inject({method:'GET',url,headers:localHeaders})).json();
@@ -2016,6 +2022,19 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   await pilot.getByRole('button',{name:'Annuler l’ajout de la structure'}).click();
   assert.equal(applyRequests.length,0);
   await prepare.click();
+  const exactTree=pilot.getByRole('list',{name:'Plan exact à ajouter'});
+  await exactTree.waitFor();
+  const generated=exactTree.getByRole('listitem').filter({has:page.getByText('Chapitre : Transition fictive générée',{exact:true})}).last();
+  await generated.getByText('Sans référence source',{exact:false}).waitFor();
+  const outline=await exactTree.locator(':scope > li').evaluateAll(modules=>modules.map(module=>({
+    label:module.querySelector(':scope > strong')?.textContent,
+    chapters:[...module.querySelectorAll(':scope > ol > li')].map(chapter=>({
+      label:chapter.querySelector(':scope > span')?.textContent,
+      sections:[...chapter.querySelectorAll(':scope > ol > li')].map(section=>section.textContent),
+    })),
+  })));
+  assert.equal(applyRequests.length,0);
+  assert.deepEqual(await snapshot(),before,'reading the exact tree does not create sections');
   await confirm.click();
   await pilot.getByRole('status').filter({hasText:'Structure ajoutée au cours'}).waitFor();
   assert.equal(applyRequests.length,1);
@@ -2024,6 +2043,13 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   assert.equal(modelInputs.length,2,'confirmation does not contact the model');
   const {nodes}=await snapshot();
   const added=nodes.filter(node=>!before.nodes.some(previous=>previous.id===node.id));
+  assert.deepEqual(outline,added.filter(node=>node.kind==='module').map(module=>({
+    label:'Module : '+module.name,
+    chapters:added.filter(chapter=>chapter.kind==='chapter'&&chapter.parentId===module.id).map(chapter=>({
+      label:'Chapitre : '+chapter.name,
+      sections:added.filter(section=>section.kind==='section'&&section.parentId===chapter.id).map(section=>'Section : '+section.name),
+    })),
+  })),'the approved tree contains exactly the persisted hierarchy and titles');
   const section=added.find(node=>node.kind==='section');
   assert(section,'only a real source heading creates a section');
   const openNew=pilot.getByRole('link',{name:'Ouvrir la première section ajoutée (nouvel onglet)'});

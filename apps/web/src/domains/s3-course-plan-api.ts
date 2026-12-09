@@ -24,8 +24,11 @@ export type S3MockCoursePlanProposal={
 };
 const modelDisclosure='Aperçu produit en mode modèle S3, sans intégration automatique.' as const;
 const modelStructureDisclosure='Plan proposé par IA (S3)' as const;
+type S3ModelApplyOutline=readonly {name:string;chapters:readonly {
+  name:string;origin:'source'|'generated';sections:readonly string[];
+}[]}[];
 export type S3ModelStructureApplication=
-  | {eligible:true;status:'eligible';proposalId:string;expiresAt:string;counts:{modules:number;chapters:number;sections:number};disclosure:typeof modelStructureDisclosure}
+  | {eligible:true;status:'eligible';proposalId:string;expiresAt:string;counts:{modules:number;chapters:number;sections:number};outline?:S3ModelApplyOutline;disclosure:typeof modelStructureDisclosure}
   | {eligible:false;status:'unusable';reasonCode:'ADOPTION_PLAN_UNUSABLE';reason:string;disclosure:typeof modelStructureDisclosure};
 export type S3SuggestedNotionLink={fromNotionId:string;toNotionId:string};
 export type S3SuggestedTag={notionId:string;label:string;context:string;scope:'course';
@@ -128,8 +131,25 @@ function validStructureApplication(value:unknown){
   if(value.eligible!==true||value.status!=='eligible'||typeof value.proposalId!=='string'||!proposalIdPattern.test(value.proposalId)||
     typeof value.expiresAt!=='string'||!isoTimestamp.test(value.expiresAt)||!Number.isFinite(Date.parse(value.expiresAt)))return false;
   const counts=value.counts;
-  return record(counts)&&Object.keys(counts).length===3&&
-    [counts.modules,counts.chapters,counts.sections].every(n=>Number.isSafeInteger(n)&&Number(n)>=0)&&Number(counts.modules)>0;
+  if(!record(counts)||Object.keys(counts).length!==3||
+    ![counts.modules,counts.chapters,counts.sections].every(n=>Number.isSafeInteger(n)&&Number(n)>=0)||Number(counts.modules)<1)return false;
+  if(value.outline===undefined)return true; // Older servers only returned counts.
+  if(!Array.isArray(value.outline)||value.outline.length!==counts.modules||value.outline.length>32||
+    Number(counts.chapters)+Number(counts.sections)>256)return false;
+  let chapters=0,sections=0;
+  for(const module of value.outline){
+    if(!record(module)||Object.keys(module).length!==2||!text(module.name,160)||!Array.isArray(module.chapters)||module.chapters.length>256)return false;
+    chapters+=module.chapters.length;
+    if(chapters>Number(counts.chapters))return false;
+    for(const chapter of module.chapters){
+      if(!record(chapter)||Object.keys(chapter).length!==3||!text(chapter.name,160)||
+        (chapter.origin!=='source'&&chapter.origin!=='generated')||!Array.isArray(chapter.sections)||chapter.sections.length>256||
+        (chapter.origin==='generated'&&chapter.sections.length>0)||chapter.sections.some(section=>!text(section,160)))return false;
+      sections+=chapter.sections.length;
+      if(sections>Number(counts.sections))return false;
+    }
+  }
+  return chapters===counts.chapters&&sections===counts.sections;
 }
 
 function validRef(ref:unknown,versions:ReadonlyMap<string,string>){

@@ -145,6 +145,9 @@ type AdoptionStatus =
       expiresAt: string;
       disclosure: (typeof s3StructurePreview)[keyof typeof s3StructurePreview]['disclosure'];
       counts?: Readonly<{modules:number;chapters:number;sections:number}>;
+      outline?: readonly Readonly<{name:string;chapters:readonly Readonly<{
+        name:string;origin:'source'|'generated';sections:readonly string[];
+      }>[]}>[];
     }>
   | Readonly<{
       eligible: false;
@@ -262,7 +265,10 @@ function registerAdoptionProposal(input: {
       disclosure,
       ...(mode==='model'?{counts:{modules:candidate.modules.length,
         chapters:candidate.modules.reduce((n,module)=>n+module.chapters.length,0),
-        sections:candidate.modules.reduce((n,module)=>n+module.chapters.reduce((sum,chapter)=>sum+chapter.sections.length,0),0)}}:{}),
+        sections:candidate.modules.reduce((n,module)=>n+module.chapters.reduce((sum,chapter)=>sum+chapter.sections.length,0),0)},
+        outline:candidate.modules.map(module=>({name:module.name,chapters:module.chapters.map(chapter=>({
+          name:chapter.name,origin:chapter.origin.provenance.kind,sections:chapter.sections.map(section=>section.name),
+        }))}))}:{}),
     };
   } catch (error) {
     if (error instanceof S3CourseAdoptionPlanError) {

@@ -52,6 +52,14 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
     {confirming&&<aside aria-labelledby={id}>
       <h6 id={id} ref={review} tabIndex={-1}>Vérifier la structure à ajouter</h6>
       <p>{modules} module(s), {chapters} chapitre(s), {sections} section(s) repérée(s) dans les sources.</p>
+      {application.outline&&<ol aria-label="Plan exact à ajouter">{application.outline.map((module,m)=><li key={m}>
+        <strong>Module : {module.name}</strong>
+        {!!module.chapters.length&&<ol>{module.chapters.map((chapter,c)=><li key={c}>
+          <span>Chapitre : {chapter.name}</span>
+          {chapter.origin==='generated'&&<small> · Sans référence source</small>}
+          {!!chapter.sections.length&&<ol>{chapter.sections.map((section,s)=><li key={s}>Section : {section}</li>)}</ol>}
+        </li>)}</ol>}
+      </li>)}</ol>}
       <p>La structure existante et le niveau du cours restent inchangés. Les notions, tags et liens ne sont pas ajoutés.</p>
       <div className="domains-actions">
         <button type="button" className="primary" disabled={locked||busy} onClick={()=>void apply()}>{busy?'Ajout en cours…':'Confirmer l’ajout de la structure'}</button>
