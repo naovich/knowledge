@@ -167,6 +167,12 @@ async function usableNotions(stores: MaterialStores, domainId: string, courseId:
 
 type UsableNotion=Awaited<ReturnType<typeof usableNotions>>[number];
 
+function authoredCase(row:UsableNotion){
+  const material=readPracticalCaseMaterial(row.notion.practicalCase);
+  return material?{id:randomUUID(),notionId:row.notion.id,kind:'practical_case' as const,prompt:material.instruction,material}:null;
+}
+
+
 function adaptiveSourcedFormat(stores:MaterialStores,row:UsableNotion){
   // Keep the combined adaptive pilot behind the same explicit flag as the
   // true/false pilot. Do not select among several sources for a QCM.
@@ -216,7 +222,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       const rows = await usableNotions(stores, domain.id, course.id);
       const selected = notionIds.map(id => rows.find(row => row.notion.id === id));
       if (selected.some(row => !row)) throw missingMaterial();
-      if(formatPreference!=='practical_case'&&selected.some(row=>!row?.card))
+      if(formatPreference!=='practical_case'&&formatPreference!=='adaptive'&&selected.some(row=>!row?.card))
         throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Cette notion ne propose pour l’instant qu’un cas pratique.');
       async function generateQuiz(row:UsableNotion,{sourceId,blockId}:{sourceId:string;blockId:string}){
         const quiz=stores.quiz;
@@ -275,11 +281,10 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       }
       if(formatPreference==='practical_case'){
         const row=selected[0];
-        const material=row&&readPracticalCaseMaterial(row.notion.practicalCase);
-        if(!row||selected.length!==1||!material)
+        const exercise=row&&authoredCase(row);
+        if(!row||selected.length!==1||!exercise)
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Choisis une notion avec un cas pratique rédigé.');
-        return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],
-          exercises:[{id:randomUUID(),notionId:row.notion.id,kind:'practical_case',prompt:material.instruction,material}]};
+        return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
       if (formatPreference === 'open_question') {
         const row=selected[0];
@@ -303,7 +308,23 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       // Automatic mode is still local and opt-in. Prefer procedural ordering;
       // try at most one sourced mock so session latency is bounded independently
       // of the number of notions. A stale or unavailable source keeps its card.
+      // A case-only notion has no flashcard to fall back to. When there are no such notions,
+      // use one authored case for variety; a dedicated numbered procedure keeps its ordering.
+      const authoredCases=new Map<string,NonNullable<ReturnType<typeof authoredCase>>>();
+      if(formatPreference==='adaptive'){
+        for(const row of selected)if(row&&!row.card){
+          const exercise=authoredCase(row);
+          if(!exercise)throw missingMaterial();
+          authoredCases.set(row.notion.id,exercise);
+        }
+        if(!authoredCases.size)for(const row of selected){
+          if(!row||row.orderedSteps)continue;
+          const exercise=authoredCase(row);
+          if(exercise){authoredCases.set(row.notion.id,exercise);break;}
+        }
+      }
       const eligible=formatPreference==='adaptive'?selected.flatMap(row=>{
+        if(!row||authoredCases.has(row.notion.id))return [];
         const format=row&&adaptiveSourcedFormat(stores,row);
         return row&&format?[{row,format}]:[];
       }):[];
@@ -318,6 +339,8 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         course: { id: course.id, name: course.name },
         notions: selected.map(row => ({ id: row!.notion.id, name: row!.notion.title || row!.notion.name })),
         exercises: selected.map(row => {
+          const authored=authoredCases.get(row!.notion.id);
+          if(authored)return authored;
           if(adaptiveExercise?.notionId===row!.notion.id)return adaptiveExercise;
           const useOrdering = formatPreference !== 'flashcard' && row!.orderedSteps !== null;
           if (!useOrdering) return {

@@ -739,6 +739,47 @@ test('Chrome runs an authored practical case and withholds its correction until 
   assert.equal(notionHistory.json().items[0].mode,'written');
 });
 
+test('Chrome mixes an authored practical case and a flashcard in the adaptive format',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  const {domain,mechanics:{course,notions}}=records;
+  const material={
+    context:'Deux vélos franchissent une même distance à des horaires différents.',
+    instruction:'Explique comment comparer les résultats.',
+    criteria:['Décrire les unités utilisées'],
+    referenceAnswer:'Exprimer chaque durée en secondes avant le calcul des vitesses moyennes.',
+  };
+  const path='/api/domains/'+domain.id+'/courses/'+course.id+'/sections/'+notions[0].sectionId+'/notions';
+  const create=await app.inject({method:'POST',url:path,headers:{...localHeaders,'content-type':'application/json'},
+    payload:JSON.stringify({name:'Cas de comparaison',practicalCase:material})});
+  assert.equal(create.statusCode,201,create.body);
+  const notion=create.json().notion;
+  const fixed=await app.inject({method:'POST',url:'/api/revision/sessions',headers:{...localHeaders,'content-type':'application/json'},
+    payload:JSON.stringify({courseId:course.id,notionIds:[notion.id,notions[0].id],formatPreference:'flashcard'})});
+  assert.equal(fixed.statusCode,422);
+  await page.goto(origin+'/revision?courseId='+course.id);
+  await page.getByRole('checkbox',{name:/Cas de comparaison/}).check();
+  await page.getByRole('checkbox',{name:/Vitesse/}).check();
+  assert.equal(await page.getByRole('radio',{name:/Adaptatif/}).isChecked(),true);
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  const start=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const turn=await (await start).json();
+  assert.equal(turn.session.formatPreference,'adaptive');
+  assert.equal(turn.session.exerciseCount,2);
+  assert.equal(turn.exercise.kind,'practical_case');
+  assert(!JSON.stringify(turn).includes(material.referenceAnswer));
+  await page.getByLabel('Ta réponse').fill('Je ramènerais les durées à la même unité.');
+  const submitted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
+  await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  const result=await (await submitted).json();
+  assert.equal(result.nextExercise.kind,'flashcard');
+  assert.equal(result.attempt.outcome,'submitted');
+  await page.getByRole('heading',{name:'Corrigé de référence'}).waitFor();
+  await page.getByRole('button',{name:'Continuer',exact:true}).click();
+  await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
+});
+
 test('Chrome saves one written answer to a local open question and reveals only the reference afterward',async t=>{
   const setup=await fixture(t,true);if(!setup)return;
   const {app,page,origin,records}=setup;

@@ -85,7 +85,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const hasPracticalCase=Boolean(course?.notions.some(notion=>notion.formats.includes('practical_case')));
   const unavailableForCase=formatPreference==='practical_case'&&
     (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('practical_case'));
-  const requiresCase=formatPreference!=='practical_case'&&selectedNotions.some(notion=>!notion.formats.includes('flashcard'));
+  const requiresCase=formatPreference!=='practical_case'&&formatPreference!=='adaptive'&&selectedNotions.some(notion=>!notion.formats.includes('flashcard'));
   const hasOpenOption=Boolean(course?.notions.some(notion=>notion.formats.includes('open_question')));
   const unavailableForOpen=formatPreference==='open_question'&&
     (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('open_question'));
@@ -396,7 +396,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
               {recommendedFormat&&!compatibleRecommendation&&<p>Ce format n’est pas disponible pour les notions actuellement sélectionnées.</p>}
             </aside>}
             <fieldset className="revision-formats"><legend>Format des questions pour cette session</legend>
-              <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre pour les procédures numérotées, flashcards pour le rappel{hasAdaptiveSource?', et jusqu’à une question simulée fondée sur le cours':''}.</small></span></label>
+              <label><input type="radio" name="revision-format" value="adaptive" checked={formatPreference==='adaptive'} disabled={busy} onChange={()=>chooseFormat('adaptive')}/><span><strong>Adaptatif</strong><br/><small>Mise en ordre pour les procédures numérotées, flashcards pour le rappel{hasPracticalCase?', et cas pratiques rédigés quand ils sont disponibles':''}{hasAdaptiveSource?', et jusqu’à une question simulée fondée sur le cours':''}.</small></span></label>
               <label><input type="radio" name="revision-format" value="flashcard" checked={formatPreference==='flashcard'} disabled={busy} onChange={()=>chooseFormat('flashcard')}/><span><strong>Flashcards uniquement</strong><br/><small>Rappel mental, carte retournée, puis auto-évaluation.</small></span></label>
               <label><input type="radio" name="revision-format" value="ordered_steps" checked={formatPreference==='ordered_steps'} disabled={busy} onChange={()=>chooseFormat('ordered_steps')}/><span><strong>Mise en ordre uniquement</strong><br/><small>Disponible uniquement pour des étapes numérotées de 1 à n dans la notion.</small></span></label>
               {hasTrueFalseOption&&<label><input type="radio" name="revision-format" value="true_false" checked={formatPreference==='true_false'} disabled={busy} onChange={()=>chooseFormat('true_false')}/><span><strong>Vrai/faux simulé</strong><br/><small>Vérifier une citation sur une notion et justifier son choix.</small></span></label>}
@@ -412,7 +412,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
             </fieldset>}
             {unavailableForTrueFalse&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion rattachée à au moins deux passages pour le vrai/faux.</p>}
             {unavailableForCase&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion avec un cas pratique.</p>}
-            {requiresCase&&<p className="notice notice-error" role="status">Une notion sélectionnée ne propose qu’un cas pratique. Choisis ce format ou modifie la sélection.</p>}
+            {requiresCase&&<p className="notice notice-error" role="status">Une notion sélectionnée ne propose qu’un cas pratique. Choisis Cas pratique ou Adaptatif, ou modifie la sélection.</p>}
             {unavailableForOpen&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion éligible à la question ouverte.</p>}
             <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?'Le QCM simulé nécessite exactement une seule notion sélectionnée et un passage source choisi.':eligibleQuizPicks.length===0?`QCM simulé indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:'Choisis explicitement un passage source pour le QCM simulé.'):''}</p>
             {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
