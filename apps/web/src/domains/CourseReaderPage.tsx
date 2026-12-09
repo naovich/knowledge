@@ -80,11 +80,13 @@ function SectionContent({domainId,courseId,item,focusOnOpen,cardView}:{domainId:
     <LearningNotePanel scope={{domainId,courseId,sectionId}} title={item.section.name} label="Note personnelle de la section"/>
     {cardView&&<p>Fiches : extraits des notions enregistrées, sans génération automatique.</p>}
     {item.section.description&&<p className="reader-prose">{item.section.description}</p>}
-    {!!refs.length&&<ul aria-label="Passages sources de la section">{refs.map((ref,i)=><li key={i}>
-      <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">
-        {ref.sourceName} · {ref.page?'page '+ref.page+' · ':''}bloc {ref.blockId}
-      </a>
-    </li>)}</ul>}
+    {!!refs.length&&<ul aria-label="Passages sources de la section">{refs.map((ref,i)=>{
+      const label=ref.sourceName+' · '+(ref.page?'page '+ref.page+' · ':'')+'bloc '+ref.blockId;
+      return <li key={i}>{ref.preparedVersion?
+        <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
+          search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>{label}</Link>:
+        <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">{label}</a>}</li>;
+    })}</ul>}
     {load.state==='loading'&&<p role="status">Chargement des notions…</p>}
     {load.state==='error'&&<div role="alert"><p>{load.message}</p><button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer</button></div>}
     {load.state==='ready'&&!cardView&&<SectionAudio key={JSON.stringify([domainId,courseId,sectionId])} name={item.section.name} description={item.section.description??''} notions={load.value}/>}

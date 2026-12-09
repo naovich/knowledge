@@ -1791,7 +1791,15 @@ test('Chrome invalidates plan adoption consent after changing the selected scope
   await open.click();
   await assertFocused(page,page.locator('#reader-section'),'the newly added section receives focus');
   assert.equal(await page.locator('#reader-section').textContent(),added.name);
-  await page.getByRole('list',{name:'Passages sources de la section'}).waitFor();
+  const cited=page.getByRole('list',{name:'Passages sources de la section'}).getByRole('link').first();
+  const address=new URL(await cited.getAttribute('href'),origin);
+  assert.equal(address.pathname,'/sources/'+quiz.sourceId);
+  assert.equal(address.searchParams.get('block'),'b0001');
+  assert.match(address.searchParams.get('version'),/^[0-9a-f]{64}$/);
+  await cited.click();
+  const passage=page.locator('#source-block-b0001');
+  await assertFocused(page,passage,'the exact cited block receives focus from the reader');
+  assert.match(await passage.textContent(),/Passage cité.*La lumière change de direction/);
 });
 
 test('Chrome saves study preferences and suggests, but never silently chooses, a review format',async t=>{
