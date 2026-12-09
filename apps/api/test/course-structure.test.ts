@@ -38,6 +38,34 @@ async function fixture(resolver = resolveReferences) {
   } catch (error) { await cleanup(); throw error; }
 }
 
+test('applies a confirmed topic skeleton atomically without inventing provenance or duplicates',async()=>{
+  const {root,store,domain,course,siblingCourse,requireCourse,cleanup}=await fixture(async()=>{throw new Error('No source may be read');});
+  try{
+    const manual=await store.create(domain.id,course.id,{kind:'module',parentId:course.id,name:'Module existant'});
+    const before=await store.snapshot(domain.id,course.id);
+    const input={confirm:true,courseId:course.id,courseRevision:course.revision,expectedStructureRevision:before.structureRevision,
+      title:'Titre relu',targetLevel:'intermediate',modules:[{name:'Module proposé',chapters:[{name:'Chapitre relu',description:'Objectif du chapitre'}]}]};
+    await assert.rejects(store.applyTopicSkeleton(domain.id,course.id,{...input,confirm:false}),expectError(400,'INVALID_STRUCTURE_FIELDS'));
+    await assert.rejects(store.applyTopicSkeleton(domain.id,siblingCourse.id,input),expectError(400,'INVALID_STRUCTURE_FIELDS'));
+    await assert.rejects(store.applyTopicSkeleton(domain.id,course.id,{...input,courseRevision:999}),expectError(409,'TOPIC_COURSE_CHANGED'));
+    await assert.rejects(store.applyTopicSkeleton(domain.id,course.id,{...input,expectedStructureRevision:0}),expectError(409,'STALE_STRUCTURE_REVISION'));
+    await assert.rejects(store.applyTopicSkeleton(domain.id,course.id,{...input,modules:[{name:'Module proposé',chapters:[{name:'x',description:'',refs:[]}]}]}),
+      expectError(400,'INVALID_STRUCTURE_FIELDS'));
+    assert.deepEqual(await store.snapshot(domain.id,course.id),before);
+    const results=await Promise.all([store.applyTopicSkeleton(domain.id,course.id,input),store.applyTopicSkeleton(domain.id,course.id,input)]);
+    assert.deepEqual(results.map(r=>r.replayed).sort(),[false,true]);
+    assert.deepEqual(results[0]!.nodes,results[1]!.nodes);
+    assert.deepEqual(results[0]!.nodes.map(n=>[n.kind,n.name,n.origin]),
+      [['module','Module proposé',{kind:'local-topic-skeleton',targetLevel:'intermediate',refs:[]}],
+       ['chapter','Chapitre relu',{kind:'local-topic-skeleton',targetLevel:'intermediate',refs:[]}]]);
+    const reopen=await makeCourseStructureStore(root,requireCourse,async()=>{throw new Error('No source may be read');});
+    const saved=await reopen.snapshot(domain.id,course.id);
+    assert.equal(saved.structureRevision,before.structureRevision+1);
+    assert.deepEqual(saved.nodes,[manual,...results[0]!.nodes]);
+    assert.equal((await reopen.applyTopicSkeleton(domain.id,course.id,input)).replayed,true);
+  }finally{await cleanup();}
+});
+
 test('creates an ordered, partial course without auto-creating children', async () => {
   const {root, store, domain, course, requireCourse, cleanup}=await fixture();
   try {

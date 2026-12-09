@@ -1,3 +1,7 @@
+import {topicSkeletonLimits} from '../../../../packages/topic-skeleton-limits.mts';
+import {Link} from '@tanstack/react-router';
+import {domainRequest} from './domain-model';
+import {readStructureSnapshot,type StructureSnapshot} from './structure-model';
 import {useEffect,useId,useRef,useState} from 'react';
 import type {Course,TargetLevel} from './course-model';
 import {coursePlanLevelLabels} from './course-plan-model';
@@ -30,6 +34,12 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
   function readSaved(){try{return readTopicDraft(domainId,course.id);}catch{return {raw:null,preview:null};}}
   const [saved,setSaved]=useState(readSaved);
   const [confirmDelete,setConfirmDelete]=useState(false),[localConflict,setLocalConflict]=useState(false);
+  const [review,setReview]=useState<{preview:Preview;revision:number;existing:number}|null>(null);
+  const [adding,setAdding]=useState(false),[added,setAdded]=useState<Preview|null>(null);
+  const [reviewing,setReviewing]=useState(false);
+  const effectiveReview=review?.preview===preview&&preview.courseRevision===course.revision?review:null;
+  const integrationHeading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(effectiveReview)integrationHeading.current?.focus();},[effectiveReview]);
   const [pendingReplace,setPendingReplace]=useState<TopicPlanInput|null>(null);
   const [clarification,setClarification]=useState<{input:TopicPlanInput;question:string}|null>(null);
   const clarificationHeading=useRef<HTMLHeadingElement>(null),objectiveField=useRef<HTMLTextAreaElement>(null);
@@ -48,7 +58,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     try{
       const next=await generateS3MockTopicPlan(domainId,course.id,input,abort.signal);
       if(abort.signal.aborted||request.current!==abort)return;
-      setPreview(next);setDirty(false);
+      setPreview(next);setDirty(false);setReview(null);setAdded(null);
       setNotice('Aperçu S3 mock reçu. Rien n’a été ajouté au cours et aucune source n’a été utilisée.');
     }catch(cause){
       if(abort.signal.aborted||request.current!==abort)return;
@@ -68,15 +78,15 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     void run(checked.input);
   }
   function cancel(){
-    request.current?.abort();request.current=null;setBusy(false);
+    request.current?.abort();request.current=null;setBusy(false);setReviewing(false);
     setNotice(preview?'Demande annulée. L’aperçu précédent est conservé.':'Demande annulée. Aucun aperçu n’a été créé.');
   }
   function remove(){
-    setPreview(null);setDirty(false);setPendingReplace(null);setError('');setClarification(null);
+    setPreview(null);setDirty(false);setReview(null);setAdded(null);setPendingReplace(null);setError('');setClarification(null);
     setNotice('Aperçu depuis le sujet supprimé. Le cours est inchangé.');
   }
   function edit(update:(current:Preview)=>Preview){
-    setPreview(current=>current?update(current):current);setDirty(true);
+    setPreview(current=>current?update(current):current);setDirty(true);setReview(null);setAdded(null);
     setNotice('Modifications locales non conservées. Tu peux enregistrer un brouillon dans ce navigateur ; rien n’est intégré.');
   }
   function saveLocally(){
@@ -95,7 +105,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     if(busy)return;
     const latest=readSaved();setSaved(latest);setConfirmDelete(false);setLocalConflict(false);
     if(!latest.preview){setError('Aucun brouillon lisible à reprendre ici.');return;}
-    setPreview(latest.preview);setDirty(false);setError('');setPendingReplace(null);setClarification(null);
+    setPreview(latest.preview);setDirty(false);setReview(null);setAdded(null);setError('');setPendingReplace(null);setClarification(null);
     setTopic(latest.preview.topic);setObjective(latest.preview.objective);setLevel(latest.preview.targetLevel);
     setNotice('Brouillon local repris sans appel à S3. Le cours est inchangé.');
   }
@@ -109,6 +119,37 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     setSaved(readSaved());setConfirmDelete(false);setLocalConflict(false);setError('');
     if(preview)setDirty(true);
     setNotice('Brouillon supprimé de ce navigateur. Le cours est inchangé.');
+  }
+  async function reviewSkeleton(){
+    if(!preview||request.current||preview.courseRevision!==course.revision)return;
+    const validName=(name:string)=>name.trim().length>0&&name.trim().length<=topicSkeletonLimits.name&&!/[\r\n\t]/u.test(name.trim());
+    if(!validName(preview.title)||preview.modules.length>topicSkeletonLimits.modules||
+      preview.modules.reduce((n,module)=>n+module.items.length,0)>topicSkeletonLimits.chapters||
+      preview.modules.some(module=>!validName(module.title)||module.items.some(item=>!validName(item.title)||item.description.length>topicSkeletonLimits.description))){
+      setError('Vérifie les titres et réduis le plan à '+topicSkeletonLimits.modules+' modules, '+topicSkeletonLimits.chapters+' chapitres et '+topicSkeletonLimits.description+' caractères par description.');return;
+    }
+    const abort=new AbortController();request.current=abort;setBusy(true);setReviewing(true);setError('');setReview(null);setNotice('');
+    try{
+      const snapshot=await readStructureSnapshot(domainId,course.id,abort.signal);
+      if(!abort.signal.aborted&&request.current===abort)setReview({preview,revision:snapshot.structureRevision,existing:snapshot.nodes.length});
+    }catch(cause){if(!abort.signal.aborted)setError(cause instanceof Error?cause.message:'Impossible de lire la structure actuelle.');}
+    finally{if(request.current===abort){request.current=null;setBusy(false);setReviewing(false);}}
+  }
+  async function applySkeleton(){
+    if(!effectiveReview||!preview||request.current)return;
+    const abort=new AbortController();request.current=abort;setBusy(true);setAdding(true);setError('');
+    try{
+      const applied=await domainRequest<StructureSnapshot&{replayed:boolean}>(`/api/domains/${domainId}/courses/${course.id}/structure/apply-topic`,
+        abort.signal,'POST',{confirm:true,courseId:course.id,courseRevision:preview.courseRevision,expectedStructureRevision:effectiveReview.revision,
+          targetLevel:preview.targetLevel,title:preview.title,modules:preview.modules.map(module=>({name:module.title,
+            chapters:module.items.map(item=>({name:item.title,description:item.description}))}))});
+      if(abort.signal.aborted||request.current!==abort)return;
+      setAdded(preview);setReview(null);
+      setNotice(applied.replayed?'Ce plan sans source est déjà dans le cours. Aucun doublon n’a été ajouté.':
+        'Ébauche de sujet ajoutée au plan du cours, sans source ni notion. Les éléments existants sont conservés.');
+      window.dispatchEvent(new CustomEvent('knowledge:course-structure-changed',{detail:{domainId,courseId:course.id}}));
+    }catch(cause){if(!abort.signal.aborted){setReview(null);setError(cause instanceof Error?cause.message:'Ajout non vérifié. Relis le cours avant de réessayer.');}}
+    finally{if(request.current===abort){request.current=null;setBusy(false);setAdding(false);}}
   }
   function download(){
     if(!preview||busy)return;
@@ -137,7 +178,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
 
   return <section className="domains-conflict course-plan-controls" aria-labelledby={id+'heading'}>
     <h6 id={id+'heading'}>Préparer un plan depuis un sujet</h6>
-    <p><strong>S3 mock — pas une IA.</strong> Simulation locale en lecture seule : seuls le sujet, l’objectif et le niveau cible sont envoyés au service S3 mock local. Aucune source n’est lue, envoyée ni citée, et rien n’est ajouté au cours.</p>
+    <p><strong>S3 mock — pas une IA.</strong> La prévisualisation est une simulation locale en lecture seule : seuls le sujet, l’objectif et le niveau cible sont envoyés au service S3 mock local. Aucune source n’est lue, envoyée ni citée, et rien n’est ajouté au cours.</p>
     <label htmlFor={id+'topic'}><strong>Sujet</strong></label>
     <input id={id+'topic'} value={topic} maxLength={topicPlanLimits.topicMax} disabled={busy} aria-invalid={invalidField==='topic'}
       aria-describedby={id+'topic-hint'} onChange={event=>{setTopic(event.currentTarget.value);setInvalidField(null);setClarification(null);setPendingReplace(null);}}/>
@@ -155,9 +196,9 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     </select>
     <div className="domains-actions">
       <button type="button" disabled={busy||!enabled||!!clarification} onClick={submit}>
-        {busy?'Appel explicite à S3 mock…':capability===null?'Vérification S3 mock…':enabled?'Prévisualiser depuis ce sujet':'S3 mock désactivé'}
+        {adding?'Ajout au cours…':reviewing?'Vérification du cours…':busy?'Appel explicite à S3 mock…':capability===null?'Vérification S3 mock…':enabled?'Prévisualiser depuis ce sujet':'S3 mock désactivé'}
       </button>
-      {busy&&<button type="button" onClick={cancel}>Annuler la demande</button>}
+      {busy&&!adding&&<button type="button" onClick={cancel}>Annuler la demande</button>}
     </div>
     {clarification&&<aside aria-labelledby={id+'clarification'}>
       <h6 id={id+'clarification'} ref={clarificationHeading} tabIndex={-1}>{clarification.question}</h6>
@@ -209,7 +250,17 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
         </li>)}</ol>
       </section>)}
       {preview.warnings.length>0&&<ul className="domains-warning">{preview.warnings.map((warning,index)=><li key={index}>{warning.message}</li>)}</ul>}
-      <p>Intégration au cours non disponible. Le brouillon est enregistré uniquement sur demande dans ce navigateur.</p>
+      <p>Le brouillon est enregistré uniquement sur demande dans ce navigateur. Tu peux aussi ajouter séparément son ébauche au cours, sans source.</p>
+      {added===preview?<Link to="/domains/$domainId/courses/$courseId" params={{domainId,courseId:course.id}} search={{mode:'tree'}}>Ouvrir le plan du cours</Link>:
+        !effectiveReview?<button type="button" disabled={busy||preview.courseRevision!==course.revision} onClick={()=>void reviewSkeleton()}>Préparer l’ajout au cours</button>:
+        <section aria-labelledby={id+'topic-application'}>
+          <h6 id={id+'topic-application'} ref={integrationHeading} tabIndex={-1}>Vérifier l’ébauche sans source</h6>
+          <p>Ajout de {preview.modules.length} module(s) et {preview.modules.reduce((n,module)=>n+module.items.length,0)} chapitre(s).
+            Les {effectiveReview.existing} éléments existants restent en place.</p>
+          <p>Ébauche de sujet relue, sans référence ni notion. Aucun nouvel appel à S3.</p>
+          <button type="button" className="primary" disabled={busy} onClick={()=>void applySkeleton()}>Confirmer l’ajout sans source</button>
+          <button type="button" disabled={busy} onClick={()=>setReview(null)}>Annuler l’ajout</button>
+        </section>}
       <div className="domains-actions">
         <button type="button" disabled={busy||!enabled}
           onClick={()=>void run({topic:preview.topic,objective:preview.objective,targetLevel:preview.targetLevel})}>Régénérer l’aperçu</button>

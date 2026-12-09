@@ -1,3 +1,4 @@
+import {topicSkeletonLimits} from '../../../packages/topic-skeleton-limits.mts';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
@@ -27,7 +28,10 @@ export type S3StructureOrigin = S3StructurePreview & {
   provenanceKind: 'module' | 'source' | 'generated';
   refs: TrustedStructureOriginRef[];
 };
-export type StructureOrigin = DraftStructureOrigin | S3StructureOrigin;
+export type TopicStructureOrigin = {
+  kind:'local-topic-skeleton'; targetLevel:DraftStructureOrigin['targetLevel']; refs:[];
+};
+export type StructureOrigin = DraftStructureOrigin | S3StructureOrigin | TopicStructureOrigin;
 export type StructureNode = {
   id: string;
   parentId: string;
@@ -140,6 +144,33 @@ function readOrder(input: unknown) {
     return value;
   };
   return { parentId: input.parentId, order: ids(input.order), expectedOrder: ids(input.expectedOrder) };
+}
+
+function readTopicSkeleton(input:unknown) {
+  if(!record(input)||!exact(input,['confirm','courseId','courseRevision','expectedStructureRevision','targetLevel','title','modules'])||
+    input.confirm!==true||!uuid(input.courseId)||!Number.isSafeInteger(input.courseRevision)||Number(input.courseRevision)<1||
+    !Number.isSafeInteger(input.expectedStructureRevision)||Number(input.expectedStructureRevision)<0||
+    !enumString(input.targetLevel,targetLevels)||!Array.isArray(input.modules)||!input.modules.length||
+    input.modules.length>topicSkeletonLimits.modules)
+    throw invalid('Confirme le plan sans source, son cours et les révisions affichées.');
+  const title=text(input.title,'name');
+  let count=0;
+  const modules=input.modules.map(module=>{
+    if(!record(module)||!exact(module,['name','chapters'])||!Array.isArray(module.chapters)||!module.chapters.length)
+      throw invalid('Chaque module doit avoir un nom et au moins un chapitre.');
+    return {name:text(module.name,'name'),chapters:module.chapters.map(chapter=>{
+      if(!record(chapter)||!exact(chapter,['name','description'])||++count>topicSkeletonLimits.chapters||
+        typeof chapter.description!=='string'||chapter.description.length>topicSkeletonLimits.description)
+        throw invalid('Réduis le nombre de chapitres ou la longueur de leurs descriptions.');
+      return {name:text(chapter.name,'name'),description:text(chapter.description,'description')};
+    })};
+  });
+  const targetLevel=input.targetLevel as TopicStructureOrigin['targetLevel'];
+  const requestHash=createHash('sha256').update(JSON.stringify(['topic-skeleton-v1',input.courseId,targetLevel,title,modules])).digest('hex');
+  const applicationId=[requestHash.slice(0,8),requestHash.slice(8,12),requestHash.slice(12,16),
+    requestHash.slice(16,20),requestHash.slice(20,32)].join('-');
+  return {applicationId,requestHash,title,modules,targetLevel,courseId:input.courseId,
+    courseRevision:Number(input.courseRevision),expectedStructureRevision:Number(input.expectedStructureRevision)};
 }
 
 function readApplication(input: unknown) {
@@ -377,6 +408,7 @@ function decodeOrigin(value: unknown): value is StructureOrigin {
     (ref.preparedVersion === undefined || version(ref.preparedVersion)) &&
     (ref.page === undefined || (Number.isSafeInteger(ref.page) && Number(ref.page) > 0)));
   if (!refs) return false;
+  if(value.kind==='local-topic-skeleton')return exact(value,['kind','targetLevel','refs'])&&value.refs.length===0;
   if (value.kind === 'course-plan-draft')
     return uuid(value.draftId) && value.proposalKind === 'deterministic-preview' && enumString(value.basis, originBases);
   if (value.kind !== 's3-learning-plan' || !readS3StructurePreview(value) || !identifier(value.planModuleId) ||
@@ -388,6 +420,7 @@ function decodeOrigin(value: unknown): value is StructureOrigin {
 }
 
 function originMatchesKind(node: { kind: StructureKind; origin?: StructureOrigin }) {
+  if(node.origin?.kind==='local-topic-skeleton')return node.kind!=='section';
   if (node.origin?.kind !== 's3-learning-plan') return true;
   const provenance = node.origin.provenanceKind;
   return node.kind === 'module' ? provenance === 'module' : node.kind === 'chapter' ? provenance !== 'module' : provenance === 'source';
@@ -460,7 +493,7 @@ export async function makeCourseStructureStore(
         if (!stat.isFile() || (stat.mode & 0o077) !== 0 || (process.getuid && stat.uid !== process.getuid()))
           throw new Error('Le fichier de structure Knowledge doit être privé.');
         const value: unknown = JSON.parse(await file.readFile('utf8'));
-        if (!record(value) || ![1, 2, 3].includes(Number(value.schemaVersion)) || !Array.isArray(value.nodes) || !value.nodes.every(decodeNode))
+        if (!record(value) || ![1, 2, 3, 4].includes(Number(value.schemaVersion)) || !Array.isArray(value.nodes) || !value.nodes.every(decodeNode))
           throw new Error('Le fichier de structure Knowledge est invalide.');
         const nodes = flatten(value.nodes.map(node => ({ ...node, revision: node.revision ?? 1 })), courseId);
         if (value.schemaVersion === 1) return { structureRevision: 0, nodes, appliedDrafts: {}, appliedS3Candidates: {} };
@@ -491,7 +524,8 @@ export async function makeCourseStructureStore(
         // Keep files without S3 data readable by the previous (schema 2) reader; S3 adoptions require schema 3.
         const { appliedS3Candidates, ...legacy } = state;
         const s3 = Object.keys(appliedS3Candidates).length > 0 || state.nodes.some(node => node.origin?.kind === 's3-learning-plan');
-        await file.writeFile(JSON.stringify(s3 ? { schemaVersion: 3, ...state } : { schemaVersion: 2, ...legacy }));
+        const topic=state.nodes.some(node=>node.origin?.kind==='local-topic-skeleton');
+        await file.writeFile(JSON.stringify(topic?{ schemaVersion: 4, ...state }:s3?{ schemaVersion: 3, ...state }:{ schemaVersion: 2, ...legacy }));
         await file.sync();
       } finally {
         await file.close();
@@ -682,6 +716,37 @@ export async function makeCourseStructureStore(
         return { value: { nodes: created, structureRevision: appliedRevision, replayed: false }, changed: true };
       });
     },
+    async applyTopicSkeleton(domainId:string,courseId:string,input:unknown) {
+      const draft=readTopicSkeleton(input);
+      if(draft.courseId!==courseId)throw invalid('Ce plan appartient à un autre cours.');
+      return await write(domainId,courseId,async state=>{
+        const prior=state.appliedDrafts[draft.applicationId];
+        if(prior){
+          if(prior.requestHash!==draft.requestHash)throw duplicateApplication();
+          const nodes=prior.nodeIds.map(id=>state.nodes.find(node=>node.id===id));
+          if(nodes.some(node=>!node))throw new Error('La trace du plan de sujet est incohérente.');
+          return {value:{nodes:nodes as StructureNode[],structureRevision:prior.structureRevision,replayed:true},changed:false};
+        }
+        if(state.structureRevision!==draft.expectedStructureRevision)throw staleStructure();
+        const course=await requireCourse(domainId,courseId);
+        if(!record(course)||course.id!==courseId||course.revision!==draft.courseRevision)
+          throw new ApiError(409,'TOPIC_COURSE_CHANGED','Le cours a changé depuis cet aperçu. Prépare un aperçu à jour.');
+        const nodes:StructureNode[]=[];
+        const origin:TopicStructureOrigin={kind:'local-topic-skeleton',targetLevel:draft.targetLevel,refs:[]};
+        let position=state.nodes.filter(node=>node.parentId===courseId).length;
+        for(const module of draft.modules){
+          const id=randomUUID();
+          nodes.push({id,parentId:courseId,kind:'module',name:module.name,description:'',goal:'',position:position++,revision:1,origin});
+          module.chapters.forEach((chapter,index)=>nodes.push({id:randomUUID(),parentId:id,kind:'chapter',name:chapter.name,
+            description:chapter.description,goal:'',position:index,revision:1,origin}));
+        }
+        state.nodes.push(...nodes);
+        const structureRevision=state.structureRevision+1;
+        state.appliedDrafts[draft.applicationId]={requestHash:draft.requestHash,draftTitle:draft.title,structureRevision,nodeIds:nodes.map(node=>node.id)};
+        return {value:{nodes,structureRevision,replayed:false},changed:true};
+      });
+    },
+
     async applyDraft(domainId: string, courseId: string, input: unknown) {
       const application = readApplication(input);
       if (application.draft.courseId !== courseId) throw invalid('Ce brouillon appartient à un autre cours.');
@@ -805,7 +870,7 @@ export async function handleCourseStructureRequest(
   req: IncomingMessage, res: ServerResponse, store: CourseStructureStore,
 ): Promise<boolean> {
   const [, domainId, courseId, action] =
-    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order|move|apply-draft|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
+    /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/structure(?:\/(order|move|apply-draft|apply-topic|[a-f0-9-]+))?$/.exec(req.url ?? '') ?? [];
   if (!domainId || !courseId) return false;
   if (!action && req.method === 'GET') {
     reply(res, 200, await store.snapshot(domainId, courseId));
@@ -818,6 +883,12 @@ export async function handleCourseStructureRequest(
   if(action==='move'){
     if(req.method!=='POST')return false;
     reply(res,200,await store.moveWithinCourse(domainId,courseId,await json(req)));
+    return true;
+  }
+  if(action==='apply-topic'){
+    if(req.method!=='POST')return false;
+    const result=await store.applyTopicSkeleton(domainId,courseId,await json(req));
+    reply(res,result.replayed?200:201,result);
     return true;
   }
   if (action === 'apply-draft' && req.method === 'POST') {

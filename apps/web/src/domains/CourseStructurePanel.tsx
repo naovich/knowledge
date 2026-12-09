@@ -145,7 +145,7 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
           {node.origin&&<p className="course-plan-provenance"><strong>Origine intégrée :</strong> {node.origin.kind==='s3-learning-plan' ? (node.origin.executionMode==='mock'
             ? (node.origin.provenanceKind==='generated'?'S3 mock, contenu sans source':'S3 mock, pas une IA')
-            : (node.origin.disclosure+(node.origin.provenanceKind==='generated'?', contenu sans source':''))) : 'prévisualisation déterministe'}, niveau {node.origin.targetLevel}.{' '}
+            : (node.origin.disclosure+(node.origin.provenanceKind==='generated'?', contenu sans source':''))) : node.origin.kind==='local-topic-skeleton'?'brouillon de sujet sans source':'prévisualisation déterministe'}, niveau {node.origin.targetLevel}.{' '}
             {node.origin.refs.map((ref,refIndex)=><span key={ref.sourceId+'-'+ref.blockId}>{refIndex?', ':''}{ref.sourceName} · bloc {ref.blockId}
               {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:ref.preparedVersion?<Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
                   search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}

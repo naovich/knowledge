@@ -109,7 +109,7 @@ try{
   await expect(preview.getByText(/Provenance|bloc |page /)).toHaveCount(0);
   await expect(preview.locator('a')).toHaveCount(0);
   await expect(preview.getByRole('button',{name:/Intégrer|Conserver/})).toHaveCount(0);
-  await expect(preview.getByText(/Intégration au cours non disponible/)).toBeVisible();
+  await expect(preview.getByText(/ajouter séparément son ébauche au cours, sans source/)).toBeVisible();
   const originalTitle=await preview.getByLabel('Titre de l’aperçu').inputValue();
   assert.match(originalTitle,new RegExp('intermediate learning plan: Marées synthétiques '+suffix));
   assert.deepEqual(topicBodies,[{topic:'Marées synthétiques '+suffix,objective:'Expliquer un cycle de marée synthétique sans source.',targetLevel:'intermediate'}]);
@@ -259,6 +259,29 @@ try{
   assert.deepEqual(await json(structure,200),structureBefore,'the course structure is unchanged');
   assert.deepEqual((await json(courseRoot,200)).courses.slice().sort((a,b)=>a.id.localeCompare(b.id)),[course,otherCourse].sort((a,b)=>a.id.localeCompare(b.id)),'no course is created or modified');
   assert.deepEqual(await json('/api/sources',200),sourcesBefore,'no source is created or modified');
+  const otherStructure=courseRoot+'/'+otherCourse.id+'/structure';
+  const empty=await json(otherStructure,200);
+  const reviewButton=restored.getByRole('button',{name:'Préparer l’ajout au cours'});
+  await reviewButton.click();
+  const review=restored.getByRole('region',{name:'Vérifier l’ébauche sans source'});
+  await expect(review.getByRole('heading')).toBeFocused();
+  await review.getByRole('button',{name:'Annuler l’ajout'}).click();
+  assert.deepEqual(await json(otherStructure,200),empty);
+  await reviewButton.click();
+  const request=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/structure/apply-topic'));
+  await review.getByRole('button',{name:'Confirmer l’ajout sans source'}).click();
+  const submitted=await request;
+  await expect(restored.getByRole('link',{name:'Ouvrir le plan du cours'})).toBeVisible();
+  const introduced=await json(otherStructure,200);
+  assert(introduced.nodes.length>0);
+  assert(introduced.nodes.every(node=>node.kind!=='section'&&node.origin.kind==='local-topic-skeleton'&&node.origin.refs.length===0));
+  const recovered=await json(otherStructure+'/apply-topic',200,'POST',submitted.postDataJSON());
+  assert.equal(recovered.replayed,true);
+  assert.deepEqual(await json(otherStructure,200),introduced);
+  assert.deepEqual(await json(structure,200),structureBefore);
+  assert.deepEqual(await json('/api/sources',200),sourcesBefore);
+  assert.equal(topicBodies.length,beforeLocalDraft);
+  assert.deepEqual(otherWrites,['POST '+otherStructure+'/apply-topic']);
   console.log('Chrome E3-US01 : aperçu S3 mock depuis un sujet, lecture seule, sans source ; bornes, annulation, réponses invalides, désactivation et enregistrement explicite et reprise locale vérifiés.');
 }finally{
   await session.close();await browser.close();
