@@ -224,7 +224,7 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
       }
       return visible;
     },
-    async create(current: NotionRef, input: unknown) {
+    async create(current: NotionRef, input: unknown, verify?:()=>Promise<void>) {
       if (!record(input) || !keys(input, ['target', 'note', 'relation', 'citation']) || !isRef(input.target) ||
         (input.note !== undefined && !isNote(input.note)) || (input.relation!==undefined&&!relationOkay(input.relation)))
         throw invalid('Choisis une autre notion, un type de lien valide et une note libre de 4 000 caractères maximum.');
@@ -240,6 +240,7 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
         const [a,b]=currentFirst?[current,linkedRef]:[linkedRef,current];
         if (links.some(link => pairKey(link) === refKey(a) + ':' + refKey(b)))
           throw new ApiError(409, 'DUPLICATE_NOTION_LINK', 'Ces deux notions sont déjà liées.');
+        if(verify)await verify();
         const now = new Date().toISOString();
         const link = { id: randomUUID(), a, b, note, ...(citation?{citation}:{}), relation:currentFirst?relation:reversedRelation[relation], revision: 1, createdAt: now, updatedAt: now };
         links.unshift(link);

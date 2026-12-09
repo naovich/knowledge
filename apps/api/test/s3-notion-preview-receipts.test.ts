@@ -58,8 +58,8 @@ test('the exact applied outline can rotate only its own notion receipt by one st
   let now=100;
   const registry=makeS3NotionPreviewReceipts({now:()=>now,ttlMs:20,capacity:2});
   const suggestion=notion(),proposal='a'.repeat(32),otherProposal='b'.repeat(32);
-  const original=registry.register(scope,[suggestion],proposal)!;
-  const other=registry.register(scope,[suggestion],otherProposal)!;
+  const original=registry.register(scope,[suggestion],{structureProposalId:proposal})!;
+  const other=registry.register(scope,[suggestion],{structureProposalId:otherProposal})!;
   assert.equal(registry.advanceAfterStructureApplication(proposal,{...scope,courseId:scope.domainId},6),undefined);
   assert.equal(registry.advanceAfterStructureApplication(proposal,{...scope,courseRevision:8},6),undefined);
   assert.equal(registry.advanceAfterStructureApplication(proposal,scope,7),undefined);
@@ -76,4 +76,24 @@ test('the exact applied outline can rotate only its own notion receipt by one st
   now=120;
   assert.deepEqual(registry.resolve(next.id,suggestion.id,{...scope,structureRevision:6}),unavailable);
   assert.equal(registry.advanceAfterStructureApplication(otherProposal,scope,6),undefined);
+});
+
+test('resolves only pairs actually suggested in the same live preview, after its own outline advances',()=>{
+  let now=100;
+  const registry=makeS3NotionPreviewReceipts({now:()=>now,ttlMs:20});
+  const first=notion(),second={...notion(),id:'notion-2',label:'Conséquence fictive'},third={...notion(),id:'notion-3',label:'Cause fictive'};
+  const proposal='q'.repeat(32),link={fromNotionId:first.id,toNotionId:second.id};
+  const receipt=registry.register(scope,[first,second,third],{structureProposalId:proposal,links:[link]})!;
+  assert.equal(registry.register(scope,[first,third],{links:[link]}),undefined);
+  assert.equal(registry.register(scope,[first,second],{links:[link,{fromNotionId:second.id,toNotionId:first.id}]}),undefined);
+  assert.deepEqual(registry.resolveLink(receipt.id,first.id,third.id,scope),unavailable);
+  assert.deepEqual(registry.resolveLink(receipt.id,first.id,first.id,scope),unavailable);
+  assert.deepEqual(registry.resolveLink(receipt.id,second.id,first.id,scope),{ok:true,from:second,to:first});
+  const next=registry.advanceAfterStructureApplication(proposal,scope,scope.structureRevision+1)!;
+  assert.deepEqual(registry.resolveLink(receipt.id,first.id,second.id,scope),unavailable);
+  assert.equal(registry.resolveLink(next.id,first.id,second.id,scope).ok,false);
+  const updated={...scope,structureRevision:scope.structureRevision+1};
+  assert.deepEqual(registry.resolveLink(next.id,first.id,second.id,updated),{ok:true,from:first,to:second});
+  now=120;
+  assert.deepEqual(registry.resolveLink(next.id,first.id,second.id,updated),unavailable);
 });

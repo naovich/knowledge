@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {sourceOriginal} from '../api';
+import {ModelPlanLinkAdoption} from './ModelPlanLinkAdoption';
 import {ModelPlanNotionAdoption} from './ModelPlanNotionAdoption';
 import {ModelPlanStructureApplication} from './ModelPlanStructureApplication';
 import {ModelPreviewReport} from './ModelPreviewReport';
@@ -14,11 +15,12 @@ const refKey=(ref:PlanRef)=>JSON.stringify([ref.sourceId,ref.blockId]);
 const refText=(ref:PlanRef)=>`${ref.sourceName} · bloc ${ref.blockId}${ref.page?` · page ${ref.page}`:''}`;
 type Selection={key:string;sources:SourceChoice[];targetLevel:TargetLevel};
 function linkLabels(plan:S3ModelCoursePlanProposal){
-  const labels=new Map(plan.modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[])
-    .map(notion=>[notion.id,notion.label] as const))));
+  const notions=new Map(plan.modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[])
+    .map(notion=>[notion.id,notion] as const))));
   return (plan.suggestedLinks??[]).flatMap(link=>{
-    const from=labels.get(link.fromNotionId),to=labels.get(link.toNotionId);
-    return from&&to?[{key:JSON.stringify([link.fromNotionId,link.toNotionId]),from,to}]:[];
+    const from=notions.get(link.fromNotionId),to=notions.get(link.toNotionId);
+    const adoptable=[from,to].every(notion=>notion&&notion.label.length<=160&&notion.refs.length<=30&&!/[\r\n\t]/u.test(notion.label));
+    return from&&to?[{key:JSON.stringify([link.fromNotionId,link.toNotionId]),from:from.label,to:to.label,pair:link,adoptable}]:[];
   });
 }
 const messages:Record<string,string>={
@@ -184,8 +186,13 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
             {...current,plan:{...current.plan,notionReceipt:receipt}}:current)}/>}
       {links.length>0&&<section aria-labelledby={id+'links'}>
         <h6 id={id+'links'}>Liens simples suggérés</h6>
-        <p>Ces rapprochements ne sont pas ajoutés au cours et ne sont pas des prérequis.</p>
-        <ul>{links.map(({key,from,to})=><li key={key}>{from} ↔ {to}</li>)}</ul>
+        <p>Tu peux confirmer un lien simple après avoir ajouté les deux notions. Aucun prérequis n’est créé.</p>
+        <ul>{links.map(({key,from,to,pair,adoptable})=><li key={key}>
+          <span>{from} ↔ {to}</span>
+          {adoptable&&result.plan.notionReceipt&&result.selection.key===selectionKey&&!busy&&!active&&
+            <ModelPlanLinkAdoption key={result.plan.notionReceipt.id+key} domainId={domainId} courseId={courseId}
+              receipt={result.plan.notionReceipt.id} pair={pair} from={from} to={to} locked={locked||adopting!==null}/>}
+        </li>)}</ul>
       </section>}
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}
       {!!result.plan.unusableSources.length&&<p>Sources non utilisables : {result.plan.unusableSources.map(item=>

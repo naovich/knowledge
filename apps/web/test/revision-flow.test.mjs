@@ -1874,7 +1874,17 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   assert.equal(await pilot.getByRole('button',{name:/Intégrer|Adopter/}).count(),0,'no adoption action is offered');
   const links=pilot.getByRole('region',{name:'Liens simples suggérés'});
   await links.getByText('Gradient de pression fictif ↔ Différence de pression fictive',{exact:true}).waitFor();
-  assert.equal(await links.getByRole('button').count(),0);
+  const prepareLink=links.getByRole('button',{name:'Préparer le lien'});
+  const confirmLink=links.getByRole('button',{name:'Confirmer l’ajout de ce lien'});
+  assert.equal(await confirmLink.count(),0);
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST'&&req.url().endsWith('/s3-model/notion-links'))writes.push(req.postDataJSON());});
+  await prepareLink.click();
+  await links.getByRole('button',{name:'Annuler le lien'}).click();
+  assert.equal(writes.length,0);
+  await prepareLink.click();
+  await confirmLink.click();
+  await links.getByRole('alert').filter({hasText:'Ajoute d’abord les deux notions à ce cours.'}).waitFor();
   assert.deepEqual(await snapshot(),before,'showing notions and links writes nothing to the course');
 
   const download=page.waitForEvent('download');
@@ -1923,6 +1933,38 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   assert.equal(modelInputs.length,1,'confirming a notion never invokes the model');
   assert.deepEqual(await snapshot(),before,'one notion does not modify the structure');
   await adoption.getByRole('button',{name:'Fermer le résultat'}).click();
+
+  const relationRows=async()=> (await app.inject({method:'GET',url:quiz.notionEndpoint+'/'+adopted.id+'/links',headers:localHeaders})).json().links;
+  assert.deepEqual(await relationRows(),[]);
+  const prepareSecond=notions.getByRole('button',{name:'Préparer l’ajout de « Différence de pression fictive »'});
+  await prepareSecond.click();
+  const second=notions.getByRole('complementary',{name:'Préparer l’ajout de « Différence de pression fictive »'});
+  await second.getByLabel('Section de destination').selectOption(quiz.notion.sectionId);
+  await second.getByRole('button',{name:'Confirmer l’ajout de cette notion'}).click();
+  await second.getByRole('link',{name:'Ouvrir la notion'}).waitFor();
+  const counterpart=(await notionRows()).find(item=>item.name==='Différence de pression fictive');
+  assert(counterpart);
+  await second.getByRole('button',{name:'Fermer le résultat'}).click();
+  assert.deepEqual(await relationRows(),[]);
+  await prepareLink.click();
+  assert.deepEqual(await relationRows(),[]);
+  const addingLink=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/s3-model/notion-links'));
+  await confirmLink.click();
+  const addedLink=await addingLink;
+  assert.equal(addedLink.status(),201,await addedLink.text());
+  await links.getByRole('status').filter({hasText:'Lien simple ajouté au cours'}).waitFor();
+  const savedLinks=await relationRows();
+  assert.equal(savedLinks.length,1);
+  assert.equal(savedLinks[0].relation,'related');
+  assert.equal(savedLinks[0].target.notionId,counterpart.id);
+  const payload=writes.at(-1),url='/api/domains/'+course.domainId+'/courses/'+course.id+'/plan-proposals/s3-model/notion-links';
+  async function sendLink(payload){return app.inject({method:'POST',url,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});}
+  assert.equal((await sendLink({...payload,confirm:false})).statusCode,400);
+  assert.equal((await sendLink({...payload,relation:'prerequisite'})).statusCode,400);
+  assert.equal((await sendLink({...payload,toNotionId:'notion-foreign'})).statusCode,409);
+  assert.equal((await sendLink({...payload,fromNotionId:payload.toNotionId,toNotionId:payload.fromNotionId})).json().error.code,'DUPLICATE_NOTION_LINK');
+  assert.deepEqual(await relationRows(),savedLinks);
+  assert.equal(modelInputs.length,1,'confirming a link never invokes the model');
 
   await page.route('**/plan-proposals/s3-model',async route=>{
     if(route.request().method()!=='POST')return route.fallback();

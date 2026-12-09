@@ -314,3 +314,15 @@ export async function applyS3ModelStructure(domainId:string,courseId:string,prop
   if(next!==undefined&&!validNotionReceipt(next))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   return {...applied,notionReceipt:next};
 }
+
+export async function adoptS3ModelNotionLink(domainId:string,courseId:string,
+  input:S3SuggestedNotionLink&{receipt:string;confirm:true},signal:AbortSignal){
+  const body=await request(path(domainId,courseId,'model')+'/notion-links',signal,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),
+  });
+  const endpoint=(value:unknown)=>record(value)&&value.domainId===domainId&&value.courseId===courseId&&
+    typeof value.sectionId==='string'&&reportIdPattern.test(value.sectionId)&&typeof value.notionId==='string'&&reportIdPattern.test(value.notionId);
+  if(!record(body)||typeof body.linkId!=='string'||!reportIdPattern.test(body.linkId)||!endpoint(body.from)||!endpoint(body.to))
+    throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  return {linkId:body.linkId};
+}

@@ -1,7 +1,8 @@
+import type {NotionRef,NotionLinkStore} from './notion-links.ts';
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { NotionStore } from './notions.ts';
-import { makeS3NotionPreviewReceipts } from './s3-notion-preview-receipts.ts';
+import { makeS3NotionPreviewReceipts, type S3NotionSuggestion } from './s3-notion-preview-receipts.ts';
 
 import type { CourseStore } from './courses.ts';
 import type { makeCourseStructureStore } from './course-structure.ts';
@@ -40,6 +41,7 @@ const reportRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-
 const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-(mock|model)\/apply$/u;
 const topicRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/topic$/u;
 const adoptNotionRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/from-s3-model$/u;
+const adoptLinkRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/plan-proposals\/s3-model\/notion-links$/u;
 const bodyLimit = 8 * 1024;
 type CourseStructureStore = Awaited<ReturnType<typeof makeCourseStructureStore>>;
 
@@ -53,6 +55,7 @@ type Dependencies = {
   timeoutMs?: number;
   modelPreviewEnabled?: boolean;
   notions: NotionStore;
+  notionLinks: NotionLinkStore;
   modelPreviewReports?: Awaited<ReturnType<typeof makeModelPreviewReports>>;
 };
 
@@ -280,6 +283,13 @@ function registerAdoptionProposal(input: {
   }
 }
 
+function notionIdentity(proposed:S3NotionSuggestion){
+  const refs=[...proposed.refs].sort((a,b)=>(a.sourceId+':'+a.blockId).localeCompare(b.sourceId+':'+b.blockId));
+  const adoptionKey=createHash('sha256').update(JSON.stringify([proposed.label.normalize('NFC').trim(),
+    proposed.definition?.normalize('NFC').trim()??'',refs])).digest('hex');
+  return {refs,adoptionKey};
+}
+
 export function makeS3CoursePlanHandler(dependencies: Dependencies) {
   const proposals = dependencies.port === undefined ? null : (dependencies.proposals ?? makeS3CourseProposalRegistry());
   const transport = dependencies.port === undefined ? null : makeLoopbackS3LearningPlanTransport({ port: dependencies.port });
@@ -347,7 +357,71 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
   const notionReceipts=makeS3NotionPreviewReceipts();
   const adoptingCourses=new Set<string>();
   const changedNotion=()=>new ApiError(409,'S3_PLAN_NOTION_CHANGED','L’aperçu, le cours ou un passage a changé. Vérifie la proposition avant de réessayer.');
+  async function currentScope(domainId:string,courseId:string){
+    const course=await dependencies.courses.get(domainId,courseId);
+    const structure=await dependencies.courseStructure.snapshot(domainId,courseId);
+    return {scope:{domainId,courseId,courseRevision:course.revision,structureRevision:structure.structureRevision},structure};
+  }
+  async function verifyCitedPassages(refs:ReturnType<typeof notionIdentity>['refs'],fail:()=>ApiError){
+    const bySource=new Map<string,typeof refs>();
+    for(const ref of refs){
+      const group=bySource.get(ref.sourceId)??[];
+      group.push(ref);bySource.set(ref.sourceId,group);
+    }
+    for(const [sourceId,group] of bySource){
+      const ids=[...new Set(group.map(ref=>ref.blockId))];
+      const latest=await dependencies.sources.preparedReferences(sourceId,ids).catch(()=>{throw fail();});
+      if(latest.source.status!=='ready'||group.some(ref=>latest.preparedVersion!==ref.preparedVersion||
+        !latest.blocks.some(block=>block.blockId===ref.blockId)))throw fail();
+    }
+  }
   return async function handleS3CoursePlanRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const linkMatch=adoptLinkRoute.exec(req.url??'');
+    if(linkMatch&&req.method==='POST'){
+      if(!modelBridge)throw new ApiError(503,'S3_MODEL_PREVIEW_DISABLED','L’aperçu en mode modèle est désactivé.');
+      const [,domainId,courseId]=linkMatch as unknown as [string,string,string];
+      const input=await json(req);
+      const invalid=()=>new ApiError(400,'S3_PLAN_LINK_CONFIRM_REQUIRED','Confirme le lien simple exact avant de l’ajouter.');
+      const stale=()=>new ApiError(409,'S3_PLAN_LINK_CHANGED','L’aperçu, le cours ou un passage a changé. Vérifie le plan avant de réessayer.');
+      const missing=()=>new ApiError(409,'S3_PLAN_LINK_NOTIONS_REQUIRED','Ajoute d’abord les deux notions de ce lien au cours.');
+      if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==4)throw invalid();
+      const {confirm,receipt,fromNotionId,toNotionId}=input as Record<string,unknown>;
+      const identifier=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+      if(confirm!==true||typeof receipt!=='string'||!/^[A-Za-z0-9_-]{32}$/u.test(receipt)||
+        typeof fromNotionId!=='string'||typeof toNotionId!=='string'||fromNotionId===toNotionId||
+        !identifier.test(fromNotionId)||!identifier.test(toNotionId))throw invalid();
+
+      const {scope,structure}=await currentScope(domainId,courseId);
+      const pair=notionReceipts.resolveLink(receipt,fromNotionId,toNotionId,scope);
+      if(!pair.ok)throw stale();
+      const from=notionIdentity(pair.from),to=notionIdentity(pair.to);
+      if(from.adoptionKey===to.adoptionKey)throw stale();
+      const sections=structure.nodes.filter(n=>n.kind==='section');
+      if(sections.length>200)throw new ApiError(422,'S3_PLAN_LINK_NOT_ADOPTABLE','Ce cours dépasse la taille du pilote local.');
+      type Match={ref:NotionRef;revision:number};
+      const found={from:[] as Match[],to:[] as Match[]};
+      for(const section of sections){
+        for(const notion of await dependencies.notions.list(domainId,courseId,section.id)){
+          const side=notion.planOrigin?.adoptionKey===from.adoptionKey?'from':notion.planOrigin?.adoptionKey===to.adoptionKey?'to':null;
+          if(side)found[side].push({ref:{domainId,courseId,sectionId:section.id,notionId:notion.id},revision:notion.revision});
+        }
+      }
+      if(!found.from.length||!found.to.length)throw missing();
+      if(found.from.length!==1||found.to.length!==1)throw stale();
+      const a=found.from[0]!,b=found.to[0]!;
+      const saved=await dependencies.notionLinks.create(a.ref,{target:b.ref,relation:'related'},async()=>{
+        await verifyCitedPassages([...from.refs,...to.refs],stale);
+        for(const [match,identity,suggestion] of [[a,from,pair.from],[b,to,pair.to]] as const){
+          const {sectionId,notionId}=match.ref;
+          const latest=await dependencies.notions.get(domainId,courseId,sectionId,notionId).catch(()=>{throw stale();});
+          if(latest.revision!==match.revision||latest.planOrigin?.adoptionKey!==identity.adoptionKey||
+            latest.name!==suggestion.label.normalize('NFC').trim()||latest.definition!==(suggestion.definition?.normalize('NFC').trim()??''))throw stale();
+        }
+        if(!notionReceipts.resolveLink(receipt,fromNotionId,toNotionId,(await currentScope(domainId,courseId)).scope).ok)throw stale();
+      });
+      send(res,201,{linkId:saved.id,from:a.ref,to:b.ref});
+      return true;
+    }
     const adopt=adoptNotionRoute.exec(req.url??'');
     if(adopt&&req.method==='POST'){
       if(!modelBridge)throw new ApiError(503,'S3_MODEL_PREVIEW_DISABLED','L’aperçu en mode modèle est désactivé.');
@@ -364,11 +438,10 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       adoptingCourses.add(lock);
       try {
         const scopeNow=async()=>{
-          const course=await dependencies.courses.get(domainId,courseId);
-          const structure=await dependencies.courseStructure.snapshot(domainId,courseId);
-          if(!structure.nodes.some(node=>node.kind==='section'&&node.id===sectionId))
+          const current=await currentScope(domainId,courseId);
+          if(!current.structure.nodes.some(node=>node.kind==='section'&&node.id===sectionId))
             throw new ApiError(404,'SECTION_NOT_FOUND','Cette section n’existe pas dans ce cours.');
-          return {scope:{domainId,courseId,courseRevision:course.revision,structureRevision:structure.structureRevision},structure};
+          return current;
         };
         const {scope,structure}=await scopeNow();
         const resolved=notionReceipts.resolve(receipt,notionId,scope);
@@ -376,9 +449,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
         const proposed=resolved.notion;
         if(proposed.label.length>160||/[\r\n\t]/u.test(proposed.label)||proposed.refs.length>30)
           throw new ApiError(422,'S3_PLAN_NOTION_NOT_ADOPTABLE','Cette suggestion est trop longue pour être ajoutée telle quelle.');
-        const refs=[...proposed.refs].sort((a,b)=>(a.sourceId+':'+a.blockId).localeCompare(b.sourceId+':'+b.blockId));
-        const adoptionKey=createHash('sha256').update(JSON.stringify([proposed.label.normalize('NFC').trim(),
-          proposed.definition?.normalize('NFC').trim()??'',refs])).digest('hex');
+        const {refs,adoptionKey}=notionIdentity(proposed);
         const sections=structure.nodes.filter(n=>n.kind==='section');
         if(sections.length>200)throw new ApiError(422,'S3_PLAN_NOTION_NOT_ADOPTABLE','Ce cours dépasse la taille du pilote local.');
         for(const section of sections){
@@ -386,20 +457,10 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           if((await dependencies.notions.list(domainId,courseId,section.id)).some(n=>n.planOrigin?.adoptionKey===adoptionKey))
             throw new ApiError(409,'S3_PLAN_NOTION_ALREADY_ADDED','Cette notion a déjà été ajoutée dans une autre section du cours.');
         }
-        const bySource=new Map<string,typeof refs>();
-        for(const ref of refs){
-          const group=bySource.get(ref.sourceId)??[];
-          group.push(ref);bySource.set(ref.sourceId,group);
-        }
         const saved=await dependencies.notions.createFromModelPlan(domainId,courseId,sectionId,{
           name:proposed.label,title:proposed.label,definition:proposed.definition??'',
         },{kind:'s3-model-plan',adoptionKey,refs},async()=>{
-          for(const [sourceId,group] of bySource){
-            const latest=await dependencies.sources.preparedReferences(sourceId,group.map(ref=>ref.blockId))
-              .catch(()=>{throw changedNotion();});
-            if(latest.source.status!=='ready'||latest.preparedVersion!==group[0]!.preparedVersion||
-              group.some(ref=>!latest.blocks.some(block=>block.blockId===ref.blockId)))throw changedNotion();
-          }
+          await verifyCitedPassages(refs,changedNotion);
           if(!notionReceipts.resolve(receipt,notionId,(await scopeNow()).scope).ok)throw changedNotion();
         });
         send(res,saved.replayed?200:201,{notionId:saved.notion.id,sectionId,replayed:saved.replayed});
@@ -655,9 +716,11 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
         dependencies.modelPreviewReports?.register({domainId:domainId!,courseId:courseId!},preview):undefined;
       const suggestions=model?proposal.modules.flatMap(module=>module.items.flatMap(item=>item.suggestedNotions??[]))
         .filter(notion=>notion.label.length<=160&&!/[\r\n\t]/u.test(notion.label)&&notion.refs.length<=30):[];
+      const adoptableIds=new Set(suggestions.map(notion=>notion.id));
+      const adoptableLinks=(suggestedLinks??[]).filter(link=>adoptableIds.has(link.fromNotionId)&&adoptableIds.has(link.toNotionId));
       const notionReceipt=suggestions.length?notionReceipts.register({domainId:domainId!,courseId:courseId!,
         courseRevision:currentCourse.revision,structureRevision:currentStructure.structureRevision},suggestions,
-        model&&adoption?.eligible?adoption.proposalId:undefined):undefined;
+        {structureProposalId:model&&adoption?.eligible?adoption.proposalId:undefined,links:adoptableLinks}):undefined;
       send(res,200,{proposal:{...preview,...(reportReceipt?{reportReceipt}:{}),
         ...(notionReceipt?{notionReceipt}:{})}});
       return true;

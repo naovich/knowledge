@@ -196,9 +196,11 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     if (!section) throw new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
     return section;
   });
+  const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const s3Proposals = config.s3Port === undefined ? undefined : makeS3CourseProposalRegistry();
   const handleS3CoursePlanRequest = makeS3CoursePlanHandler({
     courses,
+    notionLinks,
     notions,
     sources: store,
     semanticAnalysis,
@@ -233,7 +235,6 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const learningPreferences = await makeLearningPreferences(config.dataDir);
   const localWorkspace = await makeLocalWorkspace(config.dataDir);
   const bookStudy=await makeBookStudy(config.dataDir,store);
-  const notionLinks = await makeNotionLinkStore(config.dataDir, { domains, courses, structure: courseStructure, notions });
   const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
   const trueFalse=config.s3TrueFalseMockEnabled===true&&config.s3Port!==undefined ?
