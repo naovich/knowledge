@@ -91,8 +91,10 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     (!selectedNotions.length||selectedNotions.some(notion=>!notion.formats.includes('practical_case')));
   const requiresCase=formatPreference!=='practical_case'&&formatPreference!=='adaptive'&&selectedNotions.some(notion=>!notion.formats.includes('flashcard'));
   const hasOpenOption=Boolean(course?.notions.some(notion=>notion.formats.includes('open_question')));
+  const eligibleOpenPicks=formatPreference==='open_question'&&selectedNotions.length===1?selectedNotions[0]!.openQuestionPicks??[]:[];
+  const chosenOpenPick=eligibleOpenPicks.find(pick=>pick.sourceId===quizPick?.sourceId&&pick.blockId===quizPick?.blockId)??null;
   const unavailableForOpen=formatPreference==='open_question'&&
-    (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('open_question'));
+    (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('open_question')||(eligibleOpenPicks.length>0&&!chosenOpenPick));
   const hasTrueFalseOption=Boolean(course?.notions.some(notion=>notion.formats.includes('true_false')));
   const hasAdaptiveSource=Boolean(course?.notions.some(notion=>notion.adaptiveSourcedFormat));
   const unavailableForTrueFalse=formatPreference==='true_false'&&
@@ -169,6 +171,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
       const session=await prepareRevision(
         creationId.current,course.id,selectedNotions.map(notion=>notion.id),formatPreference,signal,
         formatPreference==='quiz_single_choice'&&chosenQuizPick?{sourceId:chosenQuizPick.sourceId,blockId:chosenQuizPick.blockId}:undefined,
+        chosenOpenPick?{sourceId:chosenOpenPick.sourceId,blockId:chosenOpenPick.blockId}:undefined,
       );
       if(session.status==='completed'){resetDraft();setNotice('Cette session est déjà terminée et figure dans l’historique.');refresh();return;}
       await openSession(session,signal);
@@ -423,11 +426,21 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
             {unavailableForTrueFalse&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion rattachée à au moins deux passages pour le vrai/faux.</p>}
             {unavailableForCase&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Chaque notion sélectionnée doit avoir un cas pratique. Retire les autres notions ou choisis Adaptatif.</p>}
             {requiresCase&&<p className="notice notice-error" role="status">Une notion sélectionnée ne propose qu’un cas pratique. Choisis Cas pratique ou Adaptatif, ou modifie la sélection.</p>}
-            {unavailableForOpen&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion éligible à la question ouverte.</p>}
+            {eligibleOpenPicks.length>0&&<fieldset className="revision-formats"><legend>Passage source pour la question ouverte</legend>
+              {eligibleOpenPicks.map(pick=><label key={pick.sourceId+':'+pick.blockId}>
+                <input type="radio" name="revision-open-pick" value={pick.sourceId+':'+pick.blockId}
+                  checked={chosenOpenPick?.sourceId===pick.sourceId&&chosenOpenPick?.blockId===pick.blockId} disabled={busy}
+                  onChange={()=>{setQuizPick({sourceId:pick.sourceId,blockId:pick.blockId});setRecap(false);creationId.current='';setError('');}}/>
+                <span><strong>{pick.sourceName}</strong><br/><small>Bloc {pick.blockId}</small></span>
+              </label>)}
+            </fieldset>}
+            {unavailableForOpen&&selectedNotions.length>0&&<p className="notice notice-error" role="status">{eligibleOpenPicks.length?
+              'Choisis le passage cité à utiliser pour cette question ouverte.':'Choisis une seule notion éligible à la question ouverte.'}</p>}
             <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?'Le QCM simulé nécessite exactement une seule notion sélectionnée et un passage source choisi.':eligibleQuizPicks.length===0?`QCM simulé indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:'Choisis explicitement un passage source pour le QCM simulé.'):''}</p>
             {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
               <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference)}</p>
               {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>QCM simulé · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
+              {chosenOpenPick&&<p>Passage choisi : {chosenOpenPick.sourceName} · Bloc {chosenOpenPick.blockId}</p>}
               <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>
               <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
                 <button type="button" className="secondary" disabled={busy} onClick={()=>setRecap(false)}>Modifier</button></div>

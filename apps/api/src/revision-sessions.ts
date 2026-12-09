@@ -56,7 +56,7 @@ type StoredTrueFalseExercise=TrueFalsePrompt & {
 };
 export type TrueFalseFeedback=Extract<ReturnType<typeof correctMockTrueFalse>,{kind:'revision_true_false_feedback'}>;
 type OpenQuestionSourceReference={domainId:string;courseId:string;sourceId:string;blockId:string;preparedVersion:string};
-export type StoredOpenQuestionExercise = OpenQuestionExercise & { support: string; sourceReference?:OpenQuestionSourceReference };
+export type StoredOpenQuestionExercise = OpenQuestionExercise & { support: string; sourceReference?:OpenQuestionSourceReference; explicitSourcePick?:true };
 type PracticalCaseExerciseBase={kind:'practical_case';id:string;notionId:string;prompt:string};
 export type PracticalCaseExercise=PracticalCaseExerciseBase & ReturnType<typeof practicalCasePrompt>;
 type StoredPracticalCaseExercise=PracticalCaseExerciseBase & {material:PracticalCaseMaterial};
@@ -89,6 +89,7 @@ export type RevisionMaterialBoundary = {
     notionIds: readonly string[],
     formatPreference?: RevisionFormatPreference,
     quizPick?: RevisionQuizPick,
+    openQuestionPick?: RevisionQuizPick,
   ): Promise<RevisionMaterial>;
 };
 export type FlashcardAttempt = {
@@ -309,7 +310,8 @@ function isExercise(value: unknown): value is StoredRevisionExercise {
   if (value.kind === 'flashcard')
     return Object.keys(value).length === 5 && safeText(value.answer, 50000);
   if (value.kind === 'open_question')
-    return (Object.hasOwn(value,'sourceReference')?Object.keys(value).length===7&&isOpenQuestionSourceReference(value.sourceReference):Object.keys(value).length===6) &&
+    return (Object.hasOwn(value,'explicitSourcePick')?Object.keys(value).length===8&&value.explicitSourcePick===true&&isOpenQuestionSourceReference(value.sourceReference):
+      Object.hasOwn(value,'sourceReference')?Object.keys(value).length===7&&isOpenQuestionSourceReference(value.sourceReference):Object.keys(value).length===6) &&
       safeText(value.prompt, openQuestionLimits.promptChars) &&
       safeText(value.reviewReason, 500) && isOpenQuestionText(value.support, openQuestionLimits.supportChars) &&
       promptWithholdsSupport(value.prompt as string, value.support);
@@ -555,7 +557,7 @@ export async function makeRevisionSessionStore(
 
   return {
     async prepare(input: unknown) {
-      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds', 'formatPreference', 'quizPick'].includes(key)) ||
+      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds', 'formatPreference', 'quizPick', 'openQuestionPick'].includes(key)) ||
         (input.sessionId !== undefined && !uuid(input.sessionId)) ||
         !uuid(input.courseId) || !Array.isArray(input.notionIds) || !input.notionIds.length || input.notionIds.length > maxNotionsPerSession ||
         !input.notionIds.every(uuid) || new Set(input.notionIds).size !== input.notionIds.length ||
@@ -578,9 +580,23 @@ export async function makeRevisionSessionStore(
           throw invalid('Choisis une notion et un passage attesté pour ce QCM simulé.');
         quizPick = { sourceId: rawPick.sourceId, blockId: rawPick.blockId };
       } else if (rawPick !== undefined) throw invalid('Un passage peut être sélectionné uniquement pour le QCM.');
+      const rawOpenPick=input.openQuestionPick;
+      let openQuestionPick:RevisionQuizPick|undefined;
+      if(rawOpenPick!==undefined){
+        if(formatPreference!=='open_question'||!record(rawOpenPick)||Object.keys(rawOpenPick).length!==2||
+          !uuid(rawOpenPick.sourceId)||typeof rawOpenPick.blockId!=='string'||!/^b[0-9]{4,30}$/u.test(rawOpenPick.blockId))
+          throw invalid('Choisis un passage cité pour la question ouverte.');
+        openQuestionPick={sourceId:rawOpenPick.sourceId,blockId:rawOpenPick.blockId};
+      }
+      const matchesOpenPick=(exercise:StoredRevisionExercise|undefined)=>{
+        if(!openQuestionPick)return !(exercise?.kind==='open_question'&&exercise.explicitSourcePick);
+        return exercise?.kind==='open_question'&&exercise.explicitSourcePick===true&&
+          exercise.sourceReference?.sourceId===openQuestionPick.sourceId&&exercise.sourceReference.blockId===openQuestionPick.blockId;
+      };
       const matchesPick = (session: StoredSession) => {
-        if (!quizPick) return true;
         const exercise = session.exercises[0];
+        if(formatPreference==='open_question')return matchesOpenPick(exercise);
+        if (!quizPick) return true;
         if (exercise?.kind !== 'quiz_single_choice') return false;
         const [{sourceId, blocks} = {sourceId:'',blocks:[]}] = exercise.request.support;
         return exercise.request.support.length === 1 && blocks.length === 1 &&
@@ -600,7 +616,7 @@ export async function makeRevisionSessionStore(
         return publicSession(existing);
       }
       const material = validateMaterial(
-        await materialBoundary.validateSelection(courseId, [...notionIds], formatPreference, quizPick),
+        await materialBoundary.validateSelection(courseId, [...notionIds], formatPreference, quizPick, openQuestionPick),
         courseId, notionIds, formatPreference,
       );
       if (quizPick) {
@@ -611,7 +627,7 @@ export async function makeRevisionSessionStore(
           throw new Error('Le support QCM renvoyé ne correspond pas à la sélection.');
       }
       if (formatPreference === 'open_question' &&
-        (material.exercises.length !== 1 || material.exercises[0]!.notionId !== notionIds[0]))
+        (material.exercises.length !== 1 || material.exercises[0]!.notionId !== notionIds[0]||!matchesOpenPick(material.exercises[0])))
         throw new Error('La question ouverte renvoyée ne correspond pas à la sélection.');
       return await write(snapshot => {
         const replay = [...snapshot.openSessions, ...snapshot.completedSessions].find(session => session.id === sessionId);

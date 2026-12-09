@@ -1,6 +1,6 @@
 export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
 export type RevisionQuizPick={sourceId:string;blockId:string;sourceName:string};
-export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false'>;quizPicks?:RevisionQuizPick[];adaptiveSourcedFormat?:'true_false'|'quiz_single_choice'|'open_question'};
+export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false'>;quizPicks?:RevisionQuizPick[];openQuestionPicks?:RevisionQuizPick[];adaptiveSourcedFormat?:'true_false'|'quiz_single_choice'|'open_question'};
 export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[]};
 export type RevisionAttempt=
   |{id:string;exerciseId:string;selfAssessment:'remembered'|'hesitated'|'missed';submittedAt:string}
@@ -73,8 +73,8 @@ export async function loadRevisionHome(signal:AbortSignal){
   ]);
   return {courses:materials.courses,...dashboard};
 }
-export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal,quizPick?:{sourceId:string;blockId:string}){
-  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference,...(quizPick?{quizPick}:{})}).then(result=>result.session);
+export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal,quizPick?:{sourceId:string;blockId:string},openQuestionPick?:{sourceId:string;blockId:string}){
+  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference,...(quizPick?{quizPick}:{}),...(openQuestionPick?{openQuestionPick}:{})}).then(result=>result.session);
 }
 export function readRevisionSession(sessionId:string,signal?:AbortSignal){
   return request<{session:RevisionSession}>(sessionPath(sessionId),signal).then(result=>result.session);

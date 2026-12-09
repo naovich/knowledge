@@ -14,6 +14,7 @@ import { buildS3Service } from '../../s3/src/server.ts';
 import { DeterministicMockLearningPlanGenerator } from '../../s3/src/mock-generator.ts';
 import { revisionQuizMockGenerator } from '../../s3/src/revision-quiz-mock.ts';
 import { makeSourceStore } from '../../api/src/storage.ts';
+import {makeNotionStore} from '../../api/src/notions.ts';
 
 
 const here=dirname(fileURLToPath(import.meta.url));
@@ -2081,6 +2082,60 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
     payload:JSON.stringify({courseId:course.id,notionIds:[notion.id],formatPreference:'open_question'})});
   assert.equal(stale.statusCode,422,stale.body);
   assert(!stale.body.includes(text),'a different generation is never substituted');
+});
+
+test('Chrome requires an explicit cited passage for a question with several references',async t=>{
+  const setup=await fixture(t,true,1,false,false,true);if(!setup)return;
+  const {app,page,origin,quiz,dataDir}=setup;
+  const {course,sourceId}=quiz;
+  const sectionId=quiz.notion.sectionId;
+  const sources=await makeSourceStore(dataDir);
+  const stored=await sources.preparedSnapshot(sourceId);
+  assert(stored?.preparedVersion);
+  const refs=stored.prepared.blocks.map(({blockId})=>({sourceId,blockId,preparedVersion:stored.preparedVersion}));
+  assert.deepEqual(refs.map(ref=>ref.blockId),['b0001','b0002']);
+  const notionStore=await makeNotionStore(dataDir,async (d,c,s)=>{
+    assert.deepEqual([d,c,s],[course.domainId,course.id,sectionId]);
+  });
+  const {notion}=await notionStore.createFromModelPlan(course.domainId,course.id,sectionId,
+    {name:'Optique à deux passages',definition:'Définition enregistrée, sans substitution au passage.'},
+    {kind:'s3-model-plan',adoptionKey:'e'.repeat(64),refs},async()=>{});
+  const send=(payload)=>app.inject({method:'POST',url:'/api/revision/sessions',
+    headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
+  const base={courseId:course.id,notionIds:[notion.id],formatPreference:'open_question'};
+  assert.equal((await send(base)).statusCode,422);
+  assert.equal((await send({...base,openQuestionPick:{sourceId,blockId:'b9999'}})).statusCode,422);
+  await page.goto(origin+'/revision?courseId='+course.id);
+  await page.getByRole('checkbox',{name:/Optique à deux passages/}).check();
+  await page.getByRole('radio',{name:/Question ouverte/}).check();
+  const pick=page.getByRole('group',{name:'Passage source pour la question ouverte'});
+  assert.equal(await pick.getByRole('radio',{checked:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).isDisabled(),true);
+  assert.equal(await pick.getByText(stored.prepared.blocks[1].text,{exact:true}).count(),0);
+  await pick.getByRole('radio',{name:/b0002/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  await page.getByText(/Passage choisi.*b0002/).waitFor();
+  const preparing=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/api/revision/sessions'));
+  const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const request=(await preparing).postDataJSON();
+  const turn=await (await started).json();
+  assert.deepEqual(request.openQuestionPick,{sourceId,blockId:'b0002'});
+  assert(!JSON.stringify(turn).includes(stored.prepared.blocks[1].text));
+  const same=await send(request);
+  assert.equal(same.statusCode,201,same.body);
+  assert.equal(same.json().session.id,turn.session.id);
+  assert.equal((await send({...base,sessionId:request.sessionId})).statusCode,409);
+  assert.equal((await send({...request,openQuestionPick:{sourceId,blockId:'b0001'}})).statusCode,409);
+  await page.getByLabel('Ta réponse').fill('J’explique le phénomène avec mes mots.');
+  const submitted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
+  await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  const result=await (await submitted).json();
+  assert.deepEqual(result.openQuestionFeedback.sourceReference,{...refs[1],domainId:course.domainId,courseId:course.id});
+  assert.equal(result.openQuestionFeedback.support,stored.prepared.blocks[1].text);
+  const link=page.getByRole('link',{name:'Ouvrir le passage source'});
+  await link.waitFor();
+  assert.equal(new URL(await link.getAttribute('href'),origin).searchParams.get('block'),'b0002');
 });
 
 test('Chrome S3 model pilot shows source-bound notions and links as read-only suggestions, exported and reported',async t=>{

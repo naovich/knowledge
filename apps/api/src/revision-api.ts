@@ -23,6 +23,7 @@ import {
   type RevisionMaterial,
   type RevisionMaterialBoundary,
   type RevisionFormatPreference,
+  type RevisionQuizPick,
   type RevisionSessionStore,
 } from './revision-sessions.ts';
 
@@ -34,6 +35,7 @@ export type RevisionCatalogNotion = {
   formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'practical_case' | 'true_false'>;
   adaptiveSourcedFormat?: 'true_false' | 'quiz_single_choice' | 'open_question';
   quizPicks?: Array<{sourceId:string;blockId:string;sourceName:string}>;
+  openQuestionPicks?: Array<{sourceId:string;blockId:string;sourceName:string}>;
 };
 
 export type RevisionCatalogCourse = {
@@ -179,7 +181,8 @@ function adaptiveSourcedFormat(stores:MaterialStores,row:UsableNotion){
   if(!stores.trueFalse||row.orderedSteps)return null;
   if(trueFalsePicks(row.notion,row.section,row.parent).length>=2)return 'true_false' as const;
   if(stores.quiz&&availableQuizPicks(row.notion,row.section).length===1)return 'quiz_single_choice' as const;
-  if(stores.openQuestion&&openQuestionSupport(row.notion))return 'open_question' as const;
+  if(stores.openQuestion&&openQuestionSupport(row.notion)&&
+    (row.notion.planOrigin?.kind!=='s3-model-plan'||row.notion.planOrigin.refs.length===1))return 'open_question' as const;
   return null;
 }
 
@@ -189,6 +192,14 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
   return {
     async catalog() {
       const result: RevisionCatalogCourse[] = [];
+      const sourceNames=new Map<string,Promise<string>>();
+      const sourceName=(sourceId:string)=>{
+        const cached=sourceNames.get(sourceId);
+        if(cached)return cached;
+        const next=stores.openQuestion!.sources.metadata(sourceId).then(source=>source.title||source.filename).catch(()=> 'Document cité');
+        sourceNames.set(sourceId,next);
+        return next;
+      };
       for (const domain of await stores.domains.list()) {
         for (const course of await stores.courses.list(domain.id)) {
           const rows = await usableNotions(stores, domain.id, course.id);
@@ -198,26 +209,31 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             name: course.name,
             domainId: domain.id,
             domainName: domain.name,
-            notions: rows.map(row => {
+            notions: await Promise.all(rows.map(async row => {
               const {notion,section,parent,orderedSteps}=row;
               if(!row.card)return {id:notion.id,name:notion.title||notion.name,sectionId:section.id,sectionName:section.name,formats:['practical_case']};
               const quizPicks=stores.quiz ? availableQuizPicks(notion,section) : [];
               const formats: RevisionCatalogNotion['formats']=['flashcard', ...(orderedSteps ? ['ordered_steps'] as const : [])];
               if (quizPicks.length) formats.push('quiz_single_choice');
               if (stores.trueFalse && trueFalsePicks(notion,section,parent).length>=2) formats.push('true_false');
-              if (stores.openQuestion && openQuestionSupport(notion)) formats.push('open_question');
+              const openEligible=!!stores.openQuestion&&!!openQuestionSupport(notion);
+              const refs=notion.planOrigin?.kind==='s3-model-plan'?notion.planOrigin.refs:[];
+              const openQuestionPicks=openEligible&&refs.length>1?await Promise.all(
+                refs.filter(ref=>/^b[0-9]{4,30}$/u.test(ref.blockId)).map(async ({sourceId,blockId})=>({sourceId,blockId,sourceName:await sourceName(sourceId)})),
+              ):undefined;
+              if(openEligible&&(!openQuestionPicks||openQuestionPicks.length))formats.push('open_question');
               if (notion.practicalCase) formats.push('practical_case');
               const adaptiveFormat=adaptiveSourcedFormat(stores,row);
               return { id:notion.id, name:notion.title||notion.name, sectionId:section.id, sectionName:section.name, formats,
-                ...(quizPicks.length ? {quizPicks} : {}),...(adaptiveFormat?{adaptiveSourcedFormat:adaptiveFormat}:{}) };
-            }),
+                ...(quizPicks.length ? {quizPicks} : {}),...(openQuestionPicks?.length?{openQuestionPicks}:{}),...(adaptiveFormat?{adaptiveSourcedFormat:adaptiveFormat}:{}) };
+            })),
           });
         }
       }
       return result;
     },
 
-    async validateSelection(courseId, notionIds, formatPreference: RevisionFormatPreference = 'flashcard', quizPick) {
+    async validateSelection(courseId, notionIds, formatPreference: RevisionFormatPreference = 'flashcard', quizPick, openQuestionPick) {
       const { domain, course } = await locateCourse(stores, courseId);
       const rows = await usableNotions(stores, domain.id, course.id);
       const selected = notionIds.map(id => rows.find(row => row.notion.id === id));
@@ -270,13 +286,15 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         if(!exercise)throw unavailable();
         return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
-      async function generateOpenQuestion(row:UsableNotion,adaptive:boolean){
+      async function generateOpenQuestion(row:UsableNotion,adaptive:boolean,pick?:RevisionQuizPick){
         const baseRequest=openQuestionSupport(row.notion);
         const pilot=stores.openQuestion;
         if(!baseRequest||!pilot)return null;
         const origin=row.notion.planOrigin;
-        if(origin?.kind==='s3-model-plan'&&origin.refs.length!==1)return null;
-        const ref=origin?.kind==='s3-model-plan'?origin.refs[0]:undefined;
+        const ref=origin?.kind==='s3-model-plan'?(pick?
+          origin.refs.find(item=>item.sourceId===pick.sourceId&&item.blockId===pick.blockId):
+          origin.refs.length===1?origin.refs[0]:undefined):undefined;
+        if(!ref&&(pick||origin?.kind==='s3-model-plan'))return null;
         const scope=ref?{domainId:domain.id,courseId:course.id,sectionId:row.section.id,
           notionId:row.notion.id,picks:[{sourceId:ref.sourceId,blockId:ref.blockId}]}:undefined;
         const readers={notions:stores.notions,structure:stores.structure,sources:pilot.sources};
@@ -296,7 +314,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           reviewReason:citation?'Rappel actif à partir d’un passage cité dans cette notion.':
             adaptive?'Rappel actif proposé à partir de la définition ou de l’explication de cette notion.':openQuestionReviewReason,
           support:request.support,
-          ...(citation?{sourceReference:{...citation,domainId:domain.id,courseId:course.id}}:{})};
+          ...(citation?{sourceReference:{...citation,domainId:domain.id,courseId:course.id},...(pick?{explicitSourcePick:true as const}:{})}:{})};
       }
       if(formatPreference==='practical_case'){
         const eligible=selected.map(row => {
@@ -313,9 +331,11 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','La question ouverte simulée exige S3 en local et une seule notion.');
         if(!openQuestionSupport(row.notion))
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','La question ouverte exige une définition ou une explication enregistrée sur cette notion. La sélection est conservée.');
-        if(row.notion.planOrigin?.kind==='s3-model-plan'&&row.notion.planOrigin.refs.length!==1)
-          throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE','Cette notion doit avoir un seul passage cité pour cet aperçu. Choisis une autre notion.');
-        const exercise=await generateOpenQuestion(row,false).catch(()=>null);
+        const refs=row.notion.planOrigin?.kind==='s3-model-plan'?row.notion.planOrigin.refs:[];
+        if((refs.length>1&&!openQuestionPick)||
+          (openQuestionPick&&!refs.some(ref=>ref.sourceId===openQuestionPick.sourceId&&ref.blockId===openQuestionPick.blockId)))
+          throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE','Choisis un passage cité dans cette notion. Ta sélection est conservée.');
+        const exercise=await generateOpenQuestion(row,false,openQuestionPick).catch(()=>null);
         if(!exercise)throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE',
           row.notion.planOrigin?.kind==='s3-model-plan'
             ?'Le passage cité n’a pas pu être vérifié ou S3 local est indisponible. Ta sélection est conservée.'
