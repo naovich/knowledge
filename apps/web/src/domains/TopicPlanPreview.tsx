@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import type {Course,TargetLevel} from './course-model';
 import {coursePlanLevelLabels} from './course-plan-model';
 import {generateS3MockTopicPlan,S3CoursePlanApiError,type S3Capability} from './s3-course-plan-api';
-import {readTopicPlanInput,topicPlanLimits,type TopicPlanInput,type TopicPlanPreview as Preview} from './topic-plan-model';
+import {readTopicPlanInput,topicClarificationQuestion,topicPlanLimits,type TopicPlanInput,type TopicPlanPreview as Preview} from './topic-plan-model';
 
 /* E3-US01 first slice: read-only S3 mock preview from a topic. Independent from the multi-source workflow. */
 
@@ -28,6 +28,9 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
   const [invalidField,setInvalidField]=useState<'topic'|'objective'|'targetLevel'|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null),[dirty,setDirty]=useState(false);
   const [pendingReplace,setPendingReplace]=useState<TopicPlanInput|null>(null);
+  const [clarification,setClarification]=useState<{input:TopicPlanInput;question:string}|null>(null);
+  const clarificationHeading=useRef<HTMLHeadingElement>(null),objectiveField=useRef<HTMLTextAreaElement>(null);
+  useEffect(()=>{if(clarification)clarificationHeading.current?.focus();},[clarification]);
   const request=useRef<AbortController|null>(null);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
   const enabled=capability?.enabled===true;
@@ -35,6 +38,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
   async function run(input:TopicPlanInput,confirmed=false){
     if(request.current)return;
     if(!enabled){setError(topicErrors.S3_DISABLED!);return;}
+    setClarification(null);
     if(preview&&dirty&&!confirmed){setPendingReplace(input);return;}
     setPendingReplace(null);setError('');setNotice('');setInvalidField(null);
     const abort=new AbortController();request.current=abort;setBusy(true);
@@ -52,6 +56,12 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
   function submit(){
     const checked=readTopicPlanInput({topic,objective,targetLevel:level});
     if(!checked.ok){setError(checked.message);setInvalidField(checked.field);return;}
+    const question=topicClarificationQuestion(checked.input);
+    if(question){
+      setError('');setInvalidField(null);setNotice('');setPendingReplace(null);
+      setClarification({input:checked.input,question});
+      return;
+    }
     void run(checked.input);
   }
   function cancel(){
@@ -59,7 +69,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     setNotice(preview?'Demande annulée. L’aperçu précédent est conservé.':'Demande annulée. Aucun aperçu n’a été créé.');
   }
   function remove(){
-    setPreview(null);setDirty(false);setPendingReplace(null);setError('');
+    setPreview(null);setDirty(false);setPendingReplace(null);setError('');setClarification(null);
     setNotice('Aperçu depuis le sujet supprimé. Le cours est inchangé.');
   }
   function edit(update:(current:Preview)=>Preview){
@@ -75,25 +85,35 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     <p><strong>S3 mock — pas une IA.</strong> Simulation locale en lecture seule : seuls le sujet, l’objectif et le niveau cible sont envoyés au service S3 mock local. Aucune source n’est lue, envoyée ni citée, et rien n’est ajouté au cours.</p>
     <label htmlFor={id+'topic'}><strong>Sujet</strong></label>
     <input id={id+'topic'} value={topic} maxLength={topicPlanLimits.topicMax} disabled={busy} aria-invalid={invalidField==='topic'}
-      aria-describedby={id+'topic-hint'} onChange={event=>{setTopic(event.currentTarget.value);setInvalidField(null);}}/>
+      aria-describedby={id+'topic-hint'} onChange={event=>{setTopic(event.currentTarget.value);setInvalidField(null);setClarification(null);setPendingReplace(null);}}/>
     <small id={id+'topic-hint'}>{topicPlanLimits.topicMin} à {topicPlanLimits.topicMax} caractères, sur une ligne.</small>
     <label htmlFor={id+'objective'}><strong>Objectif d’apprentissage</strong></label>
-    <textarea id={id+'objective'} rows={3} value={objective} maxLength={topicPlanLimits.objectiveMax} disabled={busy}
+    <textarea ref={objectiveField} id={id+'objective'} rows={3} value={objective} maxLength={topicPlanLimits.objectiveMax} disabled={busy}
       aria-invalid={invalidField==='objective'} aria-describedby={id+'objective-hint'}
-      onChange={event=>{setObjective(event.currentTarget.value);setInvalidField(null);}}/>
+      onChange={event=>{setObjective(event.currentTarget.value);setInvalidField(null);setClarification(null);setPendingReplace(null);}}/>
     <small id={id+'objective-hint'}>{topicPlanLimits.objectiveMin} à {topicPlanLimits.objectiveMax} caractères.</small>
     <label htmlFor={id+'level'}><strong>Niveau cible de l’aperçu</strong></label>
     <select id={id+'level'} value={level} disabled={busy} aria-invalid={invalidField==='targetLevel'}
-      onChange={event=>{setLevel(event.currentTarget.value as TargetLevel|'');setInvalidField(null);}}>
+      onChange={event=>{setLevel(event.currentTarget.value as TargetLevel|'');setInvalidField(null);setClarification(null);setPendingReplace(null);}}>
       <option value="">Choisir explicitement un niveau</option>
       {Object.entries(coursePlanLevelLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
     </select>
     <div className="domains-actions">
-      <button type="button" disabled={busy||!enabled} onClick={submit}>
+      <button type="button" disabled={busy||!enabled||!!clarification} onClick={submit}>
         {busy?'Appel explicite à S3 mock…':capability===null?'Vérification S3 mock…':enabled?'Prévisualiser depuis ce sujet':'S3 mock désactivé'}
       </button>
       {busy&&<button type="button" onClick={cancel}>Annuler la demande</button>}
     </div>
+    {clarification&&<aside aria-labelledby={id+'clarification'}>
+      <h6 id={id+'clarification'} ref={clarificationHeading} tabIndex={-1}>{clarification.question}</h6>
+      <p>Un objectif concret aide à cadrer le plan : par exemple, « résoudre une équation du premier degré » plutôt que « apprendre les maths ». Rien n’a été envoyé.</p>
+      <div className="domains-actions">
+        <button type="button" className="primary" onClick={()=>{setClarification(null);objectiveField.current?.focus();}}>Préciser mon objectif</button>
+        <button type="button" disabled={!enabled||busy} onClick={()=>{
+          const input=clarification.input;setClarification(null);void run(input);
+        }}>Garder cet objectif et prévisualiser</button>
+      </div>
+    </aside>}
     {pendingReplace&&<aside role="alert">
       <p>L’aperçu depuis le sujet contient des modifications locales. Confirme son remplacement.</p>
       <div className="domains-actions">

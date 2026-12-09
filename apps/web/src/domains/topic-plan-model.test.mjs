@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {parseTopicPlanPreview,readTopicPlanInput,TopicPlanResponseError} from './topic-plan-model.ts';
+import {parseTopicPlanPreview,topicClarificationQuestion,readTopicPlanInput,TopicPlanResponseError} from './topic-plan-model.ts';
 
 const input={topic:'Cycles synthétiques',objective:'Expliquer un cycle synthétique.',targetLevel:'advanced'};
 const valid=()=>({
@@ -49,4 +49,14 @@ test('seul un aperçu fermé, sans source et conforme à la demande est accepté
     assert.throws(()=>parseTopicPlanPreview(value,{courseId:'course-1',input}),TopicPlanResponseError,label);
   }
   for(const value of [null,[],'texte',{}])assert.throws(()=>parseTopicPlanPreview(value,{courseId:'course-1',input}),TopicPlanResponseError);
+});
+
+
+test('local scope guidance asks for a concrete objective without penalizing a broad topic with a precise goal',()=>{
+  assert.equal(topicClarificationQuestion({topic:'Les mathématiques',objective:'Comprendre les bases.'}),
+    'Par quelle partie du sujet veux-tu commencer ?');
+  assert.equal(topicClarificationQuestion({topic:'Histoires orbitales',objective:'Étudier les histoires orbitales.'}),
+    'Qu’aimerais-tu être capable de faire après ce cours ?');
+  assert.equal(topicClarificationQuestion({topic:'Mathématiques',objective:'Résoudre deux équations linéaires à une inconnue.'}),null);
+  assert.equal(topicClarificationQuestion({topic:'Marées',objective:'Décrire les deux marées d’un jour lunaire.'}),null);
 });

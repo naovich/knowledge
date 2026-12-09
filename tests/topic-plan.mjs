@@ -82,6 +82,19 @@ try{
   await expect(topic.getByRole('alert')).toContainText('Choisis explicitement le niveau cible');
   assert.equal(topicBodies.length,0,'invalid input is never sent');
   await topic.getByLabel('Niveau cible de l’aperçu').selectOption('intermediate');
+  const topicField=topic.getByLabel('Sujet',{exact:true}),objectiveField=topic.getByLabel('Objectif d’apprentissage');
+  await topicField.fill('Mathématiques');
+  await objectiveField.fill('Comprendre les bases.');
+  await previewButton.click();
+  const question=topic.getByRole('heading',{name:'Par quelle partie du sujet veux-tu commencer ?'});
+  await expect(question).toBeFocused();
+  assert.equal(topicBodies.length,0,'asking for detail does not call S3');
+  await expect(topic.getByRole('button',{name:'Garder cet objectif et prévisualiser'})).toBeEnabled();
+  await topic.getByRole('button',{name:'Préciser mon objectif'}).click();
+  await expect(objectiveField).toBeFocused();
+  await expect(question).toHaveCount(0);
+  await topicField.fill('Marées synthétiques '+suffix);
+  await objectiveField.fill('Expliquer un cycle de marée synthétique sans source.');
   await previewButton.click();
 
   const preview=topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'});
@@ -188,6 +201,17 @@ try{
   await second.topic.getByRole('button',{name:'Prévisualiser depuis ce sujet'}).click();
   await expect(second.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'})
     .getByText('Sujet : Sujet du deuxième cours '+suffix,{exact:true})).toBeVisible();
+
+  const sentBeforeOverride=topicBodies.length;
+  await second.topic.getByLabel('Sujet',{exact:true}).fill('Mathématiques');
+  await second.topic.getByLabel('Objectif d’apprentissage').fill('Comprendre les bases.');
+  await second.topic.getByRole('button',{name:'Prévisualiser depuis ce sujet'}).click();
+  await expect(second.topic.getByRole('heading',{name:'Par quelle partie du sujet veux-tu commencer ?'})).toBeFocused();
+  assert.equal(topicBodies.length,sentBeforeOverride,'the local question never submits the updated objective');
+  await second.topic.getByRole('button',{name:'Garder cet objectif et prévisualiser'}).click();
+  await expect(second.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'}).getByText('Sujet : Mathématiques',{exact:true})).toBeVisible();
+  assert.equal(topicBodies.length,sentBeforeOverride+1);
+  assert.deepEqual(topicBodies.at(-1),{topic:'Mathématiques',objective:'Comprendre les bases.',targetLevel:'advanced'});
 
   assert.deepEqual(otherWrites,[],'the topic slice issues no other write (no source, structure, S2 or apply call)');
   assert.deepEqual(await json(structure,200),structureBefore,'the course structure is unchanged');

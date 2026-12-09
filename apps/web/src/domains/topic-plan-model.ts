@@ -15,6 +15,24 @@ export type TopicPlanPreview={
 };
 
 export class TopicPlanResponseError extends Error{}
+const plainWords=(text:string)=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase('fr')
+  .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const broadTopic=/^(?:(?:les?|la|l) )?(?:maths|mathematiques|histoire|geographie|informatique|programmation|physique|chimie|biologie|sciences|finance|economie|philosophie|anglais|francais|espagnol)$/u;
+const genericObjective=/^(?:(?:je veux |je voudrais )?(?:comprendre|decouvrir|apprendre|reviser|etudier|voir|connaitre|maitriser) (?:tout|le sujet|ce sujet|les bases|les bases du sujet|le sujet en general)|tout savoir(?: sur le sujet)?|les bases|un peu de tout)$/u;
+
+/** Conservative form guidance, not a model's judgment and never a mandatory block. */
+export function topicClarificationQuestion(input:Pick<TopicPlanInput,'topic'|'objective'>):string|null{
+  const topic=plainWords(input.topic),objective=plainWords(input.objective);
+  const noArticle=(value:string)=>value.replace(/^(?:les?|la|l) /u,'');
+  const generic=genericObjective.test(objective)||noArticle(objective)===noArticle(topic)||
+    ['comprendre ','decouvrir ','apprendre ','etudier '].some(verb=>
+      objective.startsWith(verb)&&noArticle(objective.slice(verb.length))===noArticle(topic));
+  if(!generic)return null;
+  return broadTopic.test(topic)
+    ?'Par quelle partie du sujet veux-tu commencer ?'
+    :'Qu’aimerais-tu être capable de faire après ce cours ?';
+}
+
 
 const levels=new Set<string>(['beginner','intermediate','advanced','expert']);
 const isRecord=(value:unknown):value is Record<string,unknown>=>{
