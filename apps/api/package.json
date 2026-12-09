@@ -7,6 +7,7 @@
     "start": "node src/main.ts",
     "test": "node --test test/*.test.ts",
     "test:postgres": "node --test test/postgres.test.ts",
+    "postgres:preflight": "node src/run-postgres-preflight.ts",
     "typecheck": "tsc --noEmit"
   },
   "engines": {

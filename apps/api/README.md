@@ -145,6 +145,22 @@ KNOWLEDGE_TEST_POSTGRES_ADMIN_URL='postgresql://postgres:mot-de-passe@127.0.0.1/
 pnpm --filter @knowledge/api test:postgres
 ```
 
+## Contrôle avant migration PostgreSQL (E15-US14)
+
+Sur une **copie privée et arrêtée** d’une installation fichier, vérifie d’abord
+les domaines et les cours sans ouvrir de base PostgreSQL ni modifier la copie :
+
+```sh
+pnpm --filter @knowledge/api postgres:preflight --data-dir /chemin/absolu/vers/la/copie
+```
+
+Le rapport contient seulement des nombres et des codes de blocage. Il vérifie
+notamment les fichiers privés, la relation domaine-cours, les identifiants,
+les révisions et les doublons. Les sources, la structure, les notions, les
+notes et les autres données ne sont ni ouvertes ni migrées. Un résultat
+favorable prépare uniquement la tranche domaines/cours ; il n’autorise pas
+un basculement de l’application.
+
 ## Espace local PostgreSQL (E15-US14)
 
 Sur un nouveau pilote PostgreSQL, le nom de « Mon espace », sa date de création
