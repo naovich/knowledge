@@ -76,6 +76,27 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     setPreview(current=>current?update(current):current);setDirty(true);
     setNotice('Modifications locales non conservées : elles disparaissent au rechargement et ne sont jamais intégrées.');
   }
+  function download(){
+    if(!preview||busy)return;
+    const lines=[
+      preview.title,'',
+      'Aperçu simulé, sans source. Aucun contenu n’a été ajouté au cours.',
+      'Sujet : '+preview.topic,'Objectif : '+preview.objective,
+      'Niveau cible : '+coursePlanLevelLabels[preview.targetLevel],'',
+    ];
+    preview.modules.forEach((module,moduleIndex)=>{
+      lines.push(`${moduleIndex+1}. ${module.title}`);
+      module.items.forEach((item,itemIndex)=>{
+        lines.push(`  ${moduleIndex+1}.${itemIndex+1} ${item.title}`,`  ${item.description}`);
+      });
+      lines.push('');
+    });
+    if(preview.warnings.length)lines.push('Avertissements :',...preview.warnings.map(item=>'  - '+item.message),'');
+    const blob=new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'});
+    const url=URL.createObjectURL(blob),link=document.createElement('a');
+    link.href=url;link.download='knowledge-plan-sans-source.txt';link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),30_000);
+  }
   const editItem=(moduleId:string,itemId:string,field:'title'|'description',value:string)=>edit(current=>({...current,
     modules:current.modules.map(module=>module.id!==moduleId?module:{...module,
       items:module.items.map(item=>item.id===itemId?{...item,[field]:value}:item)})}));
@@ -147,6 +168,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
       <div className="domains-actions">
         <button type="button" disabled={busy||!enabled}
           onClick={()=>void run({topic:preview.topic,objective:preview.objective,targetLevel:preview.targetLevel})}>Régénérer l’aperçu</button>
+        <button type="button" disabled={busy} onClick={download}>Télécharger l’aperçu en texte</button>
         <button type="button" disabled={busy} onClick={remove}>Supprimer l’aperçu</button>
       </div>
     </section>}

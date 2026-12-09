@@ -1,6 +1,7 @@
 /* E3-US01 first slice acceptance: read-only S3 mock preview from a synthetic topic. Loopback services only. */
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {chromium,expect} from '@playwright/test';
 
 function loopback(value){
@@ -116,6 +117,16 @@ try{
   // Local editing, with confirmation before regeneration replaces edits.
   await preview.getByLabel('Titre de l’aperçu').fill('Aperçu relu '+suffix);
   await expect(topic.getByRole('status')).toContainText('Modifications locales non conservées');
+  const downloading=page.waitForEvent('download');
+  await preview.getByRole('button',{name:'Télécharger l’aperçu en texte'}).click();
+  const file=await downloading;
+  assert.equal(file.suggestedFilename(),'knowledge-plan-sans-source.txt');
+  const exported=await readFile(await file.path(),'utf8');
+  assert.match(exported,new RegExp('Aperçu relu '+suffix));
+  assert.match(exported,/Aperçu simulé, sans source/);
+  assert.match(exported,/Niveau cible : Intermédiaire/);
+  assert.equal(topicBodies.length,1,'export never submits the new local draft');
+  assert.deepEqual(otherWrites,[]);
   await preview.getByRole('button',{name:'Régénérer l’aperçu'}).click();
   await topic.getByRole('button',{name:'Garder l’aperçu actuel'}).click();
   await expect(preview.getByLabel('Titre de l’aperçu')).toHaveValue('Aperçu relu '+suffix);
