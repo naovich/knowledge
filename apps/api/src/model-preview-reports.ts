@@ -16,7 +16,9 @@ const maxBytes=256*1024;
 type Scope={domainId:string;courseId:string};
 type ReportedNotion={label:string;definition?:string};
 type Preview={title:string;targetLevel:string;modules:Array<{title:string;items:Array<{title:string;description:string;provenance:string;
-  suggestedNotions?:ReadonlyArray<ReportedNotion&{refs?:unknown}>}>}>};
+  suggestedNotions?:ReadonlyArray<ReportedNotion&{id?:string;refs?:unknown}>}>}>;
+  suggestedLinks?:ReadonlyArray<{fromNotionId:string;toNotionId:string}>;
+  linkLabels?:Array<{from:string;to:string}>};
 type Receipt=Scope&{content:Preview;digest:string;expires:number};
 
 export async function makeModelPreviewReports(dataDir:string){
@@ -35,12 +37,19 @@ export async function makeModelPreviewReports(dataDir:string){
       // Suggested notions shown in the preview are model output too: keep their label and definition so the
       // report does not omit displayed content, but never their source references or passages.
       // Without notions the recorded content (and digest) is byte-identical to the earlier format.
+      // Keep exactly what is visible: labels, never temporary suggestion IDs or citations.
+      const labels=new Map(rendered.modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[])
+        .flatMap(notion=>notion.id?[[notion.id,notion.label] as const]:[]))));
+      const linkLabels=rendered.suggestedLinks?.flatMap(link=>{
+        const from=labels.get(link.fromNotionId),to=labels.get(link.toNotionId);
+        return from&&to?[{from,to}]:[];
+      })??[];
       const content:Preview={title:rendered.title,targetLevel:rendered.targetLevel,modules:rendered.modules.map(module=>({
         title:module.title,items:module.items.map(item=>({title:item.title,description:item.description,provenance:item.provenance,
           ...(item.suggestedNotions?.length?{suggestedNotions:item.suggestedNotions.map(notion=>({label:notion.label,
             ...(notion.definition===undefined?{}:{definition:notion.definition})}))}:{}),
         })),
-      }))};
+      })),...(linkLabels.length?{linkLabels}:{})};
       const serialized=JSON.stringify(content);
       if(Buffer.byteLength(serialized)>maxBytes-8192)return undefined;
       const now=Date.now();

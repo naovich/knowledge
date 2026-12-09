@@ -104,7 +104,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
   // Synthetic only: when set, the fake model attaches one source-bound notion to the first source block.
-  const modelOptions={notions:false};
+  const modelOptions={notions:false,links:false};
   const s3=withQuiz?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:true,revisionQuizGenerator:revisionQuizMockGenerator,
     ...(withModelPreview?{modelModeEnabled:true,modelGenerator:{async generate(request){
       modelInputs.push(structuredClone(request));
@@ -114,6 +114,11 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
         const [reference]=block.provenance.references;
         block.notions=[{notionId:'notion-fictive-1',label:'Gradient de pression fictif',
           definition:'Définition fictive tirée du passage cité.',references:[{sourceId:reference.sourceId,blockIds:[reference.blockIds[0]]}]}];
+        if(modelOptions.links){
+          block.notions.push({notionId:'notion-fictive-2',label:'Différence de pression fictive',
+            references:[{sourceId:reference.sourceId,blockIds:[reference.blockIds[0]]}]});
+          result.notionLinks=[{fromNotionId:'notion-fictive-1',toNotionId:'notion-fictive-2'}];
+        }
       }
       return result;
     }}}:{}),
@@ -1841,10 +1846,11 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   assert.equal(modelInputs.length,2,'adding the notion does not regenerate the preview');
 });
 
-test('Chrome S3 model pilot shows source-bound notions as read-only suggestions, exported and reported',async t=>{
+test('Chrome S3 model pilot shows source-bound notions and links as read-only suggestions, exported and reported',async t=>{
   const setup=await fixture(t,true,1,true);if(!setup)return;
   const {app,page,origin,quiz,dataDir,modelInputs,modelOptions}=setup;
   modelOptions.notions=true;
+  modelOptions.links=true;
   const course=quiz.course;
   const structure='/api/domains/'+course.domainId+'/courses/'+course.id+'/structure';
   const snapshot=async()=> (await app.inject({method:'GET',url:structure,headers:localHeaders})).json();
@@ -1866,7 +1872,10 @@ test('Chrome S3 model pilot shows source-bound notions as read-only suggestions,
   const cited=notions.getByRole('list',{name:'Passages cités pour la notion Gradient de pression fictif'});
   assert.match(await cited.getByRole('link',{name:/Manuel fictif : Optique · bloc b0001/}).getAttribute('href'),/block=b0001/);
   assert.equal(await pilot.getByRole('button',{name:/Intégrer|Adopter/}).count(),0,'no adoption action is offered');
-  assert.deepEqual(await snapshot(),before,'showing notions writes nothing to the course');
+  const links=pilot.getByRole('region',{name:'Liens simples suggérés'});
+  await links.getByText('Gradient de pression fictif ↔ Différence de pression fictive',{exact:true}).waitFor();
+  assert.equal(await links.getByRole('button').count(),0);
+  assert.deepEqual(await snapshot(),before,'showing notions and links writes nothing to the course');
 
   const download=page.waitForEvent('download');
   await pilot.getByRole('button',{name:'Télécharger l’aperçu en texte'}).click();
@@ -1875,6 +1884,7 @@ test('Chrome S3 model pilot shows source-bound notions as read-only suggestions,
   assert.match(exported,/- Gradient de pression fictif : Définition fictive tirée du passage cité\./);
   assert.match(exported,/Passage cité : Manuel fictif : Optique · bloc b0001/);
 
+  assert.match(exported,/Gradient de pression fictif ↔ Différence de pression fictive/);
   await pilot.getByRole('button',{name:'Signaler cet aperçu',exact:true}).click();
   await pilot.getByLabel('Motif du signalement').selectOption('inaccurate');
   const reporting=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/s3-model/report'));
@@ -1884,7 +1894,8 @@ test('Chrome S3 model pilot shows source-bound notions as read-only suggestions,
   const report=await readFile(join(dataDir,'model-preview-reports',(await saved.json()).reportId+'.json'),'utf8');
   const parsed=JSON.parse(report);
   assert.deepEqual(parsed.content.modules.flatMap(module=>module.items).flatMap(item=>item.suggestedNotions??[]),
-    [{label:'Gradient de pression fictif',definition:'Définition fictive tirée du passage cité.'}]);
+    [{label:'Gradient de pression fictif',definition:'Définition fictive tirée du passage cité.'},{label:'Différence de pression fictive'}]);
+  assert.deepEqual(parsed.content.linkLabels,[{from:'Gradient de pression fictif',to:'Différence de pression fictive'}]);
   assert(!report.includes('b0001')&&!report.includes('notion-fictive-1')&&!report.includes('La lumière'),
     'the report stores no notion references, ids or source text');
   assert.equal(modelInputs.length,1,'export and report do not contact the model');

@@ -13,6 +13,14 @@ type PlanRef=S3ModelCoursePlanProposal['modules'][number]['items'][number]['refs
 const refKey=(ref:PlanRef)=>JSON.stringify([ref.sourceId,ref.blockId]);
 const refText=(ref:PlanRef)=>`${ref.sourceName} · bloc ${ref.blockId}${ref.page?` · page ${ref.page}`:''}`;
 type Selection={key:string;sources:SourceChoice[];targetLevel:TargetLevel};
+function linkLabels(plan:S3ModelCoursePlanProposal){
+  const labels=new Map(plan.modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[])
+    .map(notion=>[notion.id,notion.label] as const))));
+  return (plan.suggestedLinks??[]).flatMap(link=>{
+    const from=labels.get(link.fromNotionId),to=labels.get(link.toNotionId);
+    return from&&to?[{key:JSON.stringify([link.fromNotionId,link.toNotionId]),from,to}]:[];
+  });
+}
 const messages:Record<string,string>={
   S3_MODEL_PREVIEW_DISABLED:'Le pilote en mode modèle est désactivé.',
   S3_SOURCE_TEXT_AUTHORIZATION_REQUIRED:'L’autorisation explicite est requise pour chaque demande.',
@@ -98,6 +106,12 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       }
       lines.push('');
     }
+    const links=linkLabels(plan);
+    if(links.length){
+      lines.push('Liens simples suggérés (non ajoutés au cours) :');
+      for(const {from,to} of links)lines.push(`  - ${from} ↔ ${to}`);
+      lines.push('');
+    }
     if(plan.warnings.length)lines.push(`${plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.`);
     if(plan.unusableSources.length)lines.push('Sources non utilisables : '+plan.unusableSources.map(item=>
       selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')+'.');
@@ -114,6 +128,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
     </Link>;
 
   if(!enabled)return null;
+  const links=result?linkLabels(result.plan):[];
   return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
     <h6 id={id+'pilot'}>Aperçu S3 en mode modèle</h6>
     <p>La demande peut transmettre au modèle le texte préparé des seules sources sélectionnées. L’aperçu seul n’ajoute rien au cours.</p>
@@ -167,6 +182,11 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
           domainId={domainId} courseId={courseId} application={result.plan.structureApplication} locked={locked||adopting!==null}
           onApplied={receipt=>setResult(current=>current&&current.plan.structureApplication===result.plan.structureApplication?
             {...current,plan:{...current.plan,notionReceipt:receipt}}:current)}/>}
+      {links.length>0&&<section aria-labelledby={id+'links'}>
+        <h6 id={id+'links'}>Liens simples suggérés</h6>
+        <p>Ces rapprochements ne sont pas ajoutés au cours et ne sont pas des prérequis.</p>
+        <ul>{links.map(({key,from,to})=><li key={key}>{from} ↔ {to}</li>)}</ul>
+      </section>}
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}
       {!!result.plan.unusableSources.length&&<p>Sources non utilisables : {result.plan.unusableSources.map(item=>
         result.selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')}.</p>}

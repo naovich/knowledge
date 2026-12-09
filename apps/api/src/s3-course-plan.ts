@@ -649,14 +649,16 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           unusableSources: generated.result.unusableSources,
           ...(adoption ? model?{structureApplication:adoption}:{adoption} : {}),
       };
+      const suggestedLinks=model?generated.result.notionLinks:undefined;
+      const preview={...proposal,...(suggestedLinks?.length?{suggestedLinks}:{})};
       const reportReceipt=model&&generated.executionMode==='model'?
-        dependencies.modelPreviewReports?.register({domainId:domainId!,courseId:courseId!},proposal):undefined;
+        dependencies.modelPreviewReports?.register({domainId:domainId!,courseId:courseId!},preview):undefined;
       const suggestions=model?proposal.modules.flatMap(module=>module.items.flatMap(item=>item.suggestedNotions??[]))
         .filter(notion=>notion.label.length<=160&&!/[\r\n\t]/u.test(notion.label)&&notion.refs.length<=30):[];
       const notionReceipt=suggestions.length?notionReceipts.register({domainId:domainId!,courseId:courseId!,
         courseRevision:currentCourse.revision,structureRevision:currentStructure.structureRevision},suggestions,
         model&&adoption?.eligible?adoption.proposalId:undefined):undefined;
-      send(res,200,{proposal:{...proposal,...(reportReceipt?{reportReceipt}:{}),
+      send(res,200,{proposal:{...preview,...(reportReceipt?{reportReceipt}:{}),
         ...(notionReceipt?{notionReceipt}:{})}});
       return true;
     } catch (error) {

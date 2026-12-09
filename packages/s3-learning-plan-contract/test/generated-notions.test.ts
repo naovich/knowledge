@@ -187,3 +187,15 @@ test('keeps notions out of the sourceless topic-only contract', () => {
     assert.ok(error.issues.some(item => item.code === 'NOTION_WITHOUT_SOURCE'));
   }
 });
+
+test('proposes only distinct links between exact notions in the same source-backed plan',()=>{
+  const value=result([notion(),notion({notionId:'notion-2',label:'Synthetic consequence'})]);
+  const link={fromNotionId:'notion-1',toNotionId:'notion-2'};
+  assert.deepEqual(parseLearningPlanResultV1({...value,notionLinks:[link]},request()).notionLinks,[link]);
+  assert(codes({...value,notionLinks:[{...link,toNotionId:'foreign-1'}]}).includes('UNKNOWN_NOTION'));
+  assert(codes({...value,notionLinks:[{...link,toNotionId:'notion-1'}]}).includes('SELF_LINK'));
+  assert(codes({...value,notionLinks:[link,{fromNotionId:'notion-2',toNotionId:'notion-1'}]}).includes('DUPLICATE_NOTION_LINK'));
+  assert(codes({...value,notionLinks:[{...link,relation:'prerequisite'}]}).includes('UNKNOWN_FIELD'));
+  assert(codes({...result(),notionLinks:[link]}).includes('UNKNOWN_NOTION'));
+  assert(codes({...value,notionLinks:[]}).includes('ARRAY_SIZE'));
+});

@@ -27,11 +27,12 @@ const modelStructureDisclosure='Plan proposé par IA (S3)' as const;
 export type S3ModelStructureApplication=
   | {eligible:true;status:'eligible';proposalId:string;expiresAt:string;counts:{modules:number;chapters:number;sections:number};disclosure:typeof modelStructureDisclosure}
   | {eligible:false;status:'unusable';reasonCode:'ADOPTION_PLAN_UNUSABLE';reason:string;disclosure:typeof modelStructureDisclosure};
+export type S3SuggestedNotionLink={fromNotionId:string;toNotionId:string};
 export type S3ModelCoursePlanProposal=Omit<S3MockCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'adoption'>&{
   proposalKind:'s3-model-preview';executionMode:'model';disclosure:typeof modelDisclosure;readOnly:true;reportReceipt?:string;
-  notionReceipt?:{id:string;expiresAt:number};structureApplication?:S3ModelStructureApplication;
+  notionReceipt?:{id:string;expiresAt:number};structureApplication?:S3ModelStructureApplication;suggestedLinks?:S3SuggestedNotionLink[];
 };
-type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'|'notionReceipt'|'structureApplication'>;
+type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'|'reportReceipt'|'notionReceipt'|'structureApplication'|'suggestedLinks'>;
 export type S3MockCoursePlanApplied={
   proposalId:string;courseId:string;courseRevision:number;structureRevision:number;
   replayed:boolean;createdCount:number;firstSectionId?:string;disclosure:'S3 mock — pas une IA';
@@ -181,9 +182,24 @@ function validatePlanContent(value:unknown,courseId:string,allowNotions=false):a
     value.unusableSources.some(source=>!record(source)||typeof source.sourceId!=='string'||!versions.has(source.sourceId)||!text(source.reason,80)||!text(source.message,2000)))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
 }
+function validSuggestedLinks(value:unknown,modules:PlanContent['modules']){
+  if(!Array.isArray(value)||!value.length||value.length>64)return false;
+  const notions=modules.flatMap(module=>module.items.flatMap(item=>item.suggestedNotions??[]));
+  const ids=new Set(notions.map(notion=>notion.id)),pairs=new Set<string>();
+  if(ids.size!==notions.length)return false;
+  for(const link of value){
+    if(!record(link)||Object.keys(link).length!==2||typeof link.fromNotionId!=='string'||typeof link.toNotionId!=='string'||
+      link.fromNotionId===link.toNotionId||!ids.has(link.fromNotionId)||!ids.has(link.toNotionId))return false;
+    const pair=JSON.stringify([link.fromNotionId,link.toNotionId].sort());
+    if(pairs.has(pair))return false;
+    pairs.add(pair);
+  }
+  return true;
+}
+
 function proposal(value:unknown,courseId:string):S3MockCoursePlanProposal{
   validatePlanContent(value,courseId);
-  if(value.proposalKind!=='s3-mock-preview'||value.executionMode!=='mock'||value.disclosure!=='S3 mock — pas une IA')
+  if(value.proposalKind!=='s3-mock-preview'||value.executionMode!=='mock'||value.disclosure!=='S3 mock — pas une IA'||Object.hasOwn(value,'suggestedLinks'))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   if(Object.hasOwn(value,'adoption'))adoption(value.adoption);
   return value as S3MockCoursePlanProposal;
@@ -208,6 +224,7 @@ export async function generateS3ModelCoursePlan(domainId:string,courseId:string,
     (Object.hasOwn(result,'structureApplication')&&!validStructureApplication(result.structureApplication))||
     Object.hasOwn(result,'adoption')||Object.hasOwn(result,'draftId')||Object.hasOwn(result,'proposalId')||
     (Object.hasOwn(result,'notionReceipt')&&!validNotionReceipt(result.notionReceipt))||
+    (Object.hasOwn(result,'suggestedLinks')&&!validSuggestedLinks(result.suggestedLinks,result.modules))||
     (Object.hasOwn(result,'reportReceipt')&&(typeof result.reportReceipt!=='string'||!reportIdPattern.test(result.reportReceipt)))||
     result.targetLevel!==targetLevel||result.sourceIds.length!==sourceIds.length||!result.sourceIds.every(sourceId=>sourceIds.includes(sourceId)))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');

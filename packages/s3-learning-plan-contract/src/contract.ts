@@ -119,12 +119,20 @@ export type LearningPlanUnusableSourceV1 = {
   message: string;
 };
 
+/** Untyped connection between two distinct notion suggestions in this exact plan.
+ * This is a proposal, not a curriculum prerequisite or a persisted Knowledge link. */
+export type LearningPlanSuggestedNotionLinkV1 = {
+  fromNotionId: string;
+  toNotionId: string;
+};
+
 export type LearningPlanResultV1 = {
   contractVersion: typeof learningPlanContractVersion;
   kind: 'learning_plan';
   targetLevel: LearningPlanTargetLevel;
   title: string;
   modules: LearningPlanModuleV1[];
+  notionLinks?: LearningPlanSuggestedNotionLinkV1[];
   warnings: LearningPlanWarningV1[];
   unusableSources: LearningPlanUnusableSourceV1[];
 };
@@ -143,6 +151,6 @@ export type TopicLearningPlanRequestV2 = Omit<LearningPlanRequestV1, 'contractVe
   objective: string;
   sources: [];
 };
-export type TopicLearningPlanResultV2 = Omit<LearningPlanResultV1, 'contractVersion'> & {
+export type TopicLearningPlanResultV2 = Omit<LearningPlanResultV1, 'contractVersion'|'notionLinks'> & {
   contractVersion: typeof topicLearningPlanContractVersion;
 };

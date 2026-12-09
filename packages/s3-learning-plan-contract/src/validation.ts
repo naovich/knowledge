@@ -40,6 +40,7 @@ export const learningPlanLimitsV1 = Object.freeze({
   message: 2_000,
   notionsPerBlock: 16,
   notionsPerPlan: 256,
+  notionLinksPerPlan: 64,
 });
 
 export type LearningPlanValidationIssue = {
@@ -498,10 +499,36 @@ function unusableSource(value: unknown, registry: Map<string, Set<string>>, cont
   return valid;
 }
 
+function notionLinks(value: unknown, ids: ReadonlySet<string>, context: Context): boolean {
+  const path = '$.notionLinks';
+  if (!array(value, learningPlanLimitsV1.notionLinksPerPlan, context, path, 1)) return false;
+  const pairs = new Set<string>();
+  let valid = true;
+  for (const [index, raw] of value.entries()) {
+    const linkPath = `${path}[${index}]`;
+    if (!record(raw, context, linkPath)) { valid = false; continue; }
+    valid = exactKeys(raw, ['fromNotionId', 'toNotionId'], context, linkPath) && valid;
+    const from = id(raw.fromNotionId, context, linkPath + '.fromNotionId');
+    const to = id(raw.toNotionId, context, linkPath + '.toNotionId');
+    valid = from && to && valid;
+    if (!from || !to) continue;
+    const a=raw.fromNotionId as string,b=raw.toNotionId as string;
+    if (a===b) valid = issue(context, linkPath, 'SELF_LINK', 'A notion cannot link to itself.') && valid;
+    if (!ids.has(a) || !ids.has(b))
+      valid = issue(context, linkPath, 'UNKNOWN_NOTION', 'Both endpoints must reference notions proposed in this plan.') && valid;
+    const pair = JSON.stringify([a,b].sort());
+    if (pairs.has(pair)) valid = issue(context, linkPath, 'DUPLICATE_NOTION_LINK', 'A connection may appear once in either direction.') && valid;
+    pairs.add(pair);
+  }
+  return valid;
+}
+
 function collectResult(value: unknown, request: LearningPlanRequestV1|TopicLearningPlanRequestV2, context: Context): boolean {
   if (!record(value, context, '$')) return false;
   const registry = sourceRegistry(request);
-  let valid = exactKeys(value, ['contractVersion', 'kind', 'targetLevel', 'title', 'modules', 'warnings', 'unusableSources'], context, '$');
+  const keys=['contractVersion', 'kind', 'targetLevel', 'title', 'modules', 'warnings', 'unusableSources'];
+  if(request.contractVersion===learningPlanContractVersion)keys.push('notionLinks');
+  let valid = exactKeys(value, keys, context, '$');
   if (value.contractVersion !== request.contractVersion) valid = issue(context, '$.contractVersion', 'VERSION', `Expected contract version ${request.contractVersion}.`) && valid;
   if (value.kind !== 'learning_plan') valid = issue(context, '$.kind', 'DISCRIMINATOR', 'Expected learning_plan.') && valid;
   valid = targetLevel(value.targetLevel, context, '$.targetLevel') && valid;
@@ -518,6 +545,8 @@ function collectResult(value: unknown, request: LearningPlanRequestV1|TopicLearn
     if (validModule && moduleIds.has(raw.moduleId)) valid = issue(context, modulePath + '.moduleId', 'DUPLICATE_ID', 'Module IDs must be unique.') && valid;
     if (validModule) moduleIds.add(raw.moduleId);
   }
+  if (request.contractVersion===learningPlanContractVersion && value.notionLinks!==undefined)
+    valid = notionLinks(value.notionLinks,notionState.notionIds,context) && valid;
   if (!array(value.warnings, learningPlanLimitsV1.warnings, context, '$.warnings')) return false;
   for (const [index, raw] of value.warnings.entries()) valid = warning(raw, registry, context, `$.warnings[${index}]`) && valid;
   if (!array(value.unusableSources, learningPlanLimitsV1.sources, context, '$.unusableSources')) return false;
