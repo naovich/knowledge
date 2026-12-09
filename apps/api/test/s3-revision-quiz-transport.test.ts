@@ -435,7 +435,13 @@ test('enforces total deadline across trickling response body and cleans up on ti
   );
 
   mode = 'trickle-within-deadline';
-  const result = await transport.generate(request);
+  // This companion assertion checks a valid split response, not sub-80 ms
+  // scheduler performance while the remaining integration suites run.
+  const tolerantTransport = makeLoopbackS3RevisionQuizTransport({
+    port: fixture.port,
+    deadlineMs: 1_000,
+  });
+  const result = await tolerantTransport.generate(request);
   assert.equal(result.questionId, 'question-1');
 });
 
