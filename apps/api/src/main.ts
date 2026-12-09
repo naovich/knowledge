@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 import { makeApi } from './server.ts';
 import { persistenceConfigFromEnv } from './persistence.ts';
+import { revisionPhotoOcrEnabledFromEnv } from './revision-photo-config.ts';
 
 function port(name: string, fallback: number) {
   const raw = process.env[name];
@@ -36,6 +37,7 @@ const dataDir = process.env.KNOWLEDGE_DATA_DIR
   ? resolve(process.env.KNOWLEDGE_DATA_DIR)
   : fileURLToPath(new URL('../../../.knowledge-data', import.meta.url));
 const portNumber = port('KNOWLEDGE_API_PORT', 4320);
+const revisionPhotoOcrEnabled=revisionPhotoOcrEnabledFromEnv(process.env);
 const s1Port = port('KNOWLEDGE_S1_PORT', 4331);
 const mode = s2Mode();
 const s2Port = mode === 'off' ? undefined : port('KNOWLEDGE_S2_PORT', 4332);
@@ -48,7 +50,7 @@ const s3TrueFalseMockEnabled = process.env.KNOWLEDGE_S3_TRUE_FALSE_MOCK === '1';
 if(s3TrueFalseMockEnabled&&s3Port===undefined)throw new Error('Le vrai/faux simulé exige un port S3 explicite.');
 if(s3QuizMockEnabled&&s3Port===undefined)throw new Error('Le QCM simulé exige un port S3 explicite.');
 // The model preview is only available to explicitly constructed pilot/test APIs.
-const server = await makeApi({ s3QuizMockEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled:false, revisionPhotoOcrEnabled:false, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
+const server = await makeApi({ s3QuizMockEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled:false, revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });

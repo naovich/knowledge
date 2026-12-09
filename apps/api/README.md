@@ -8,6 +8,7 @@ ni à un déploiement multi-utilisateur.
 | --- | --- |
 | `KNOWLEDGE_API_PORT` | `4320` |
 | `KNOWLEDGE_S1_PORT` | `4331` |
+| `KNOWLEDGE_REVISION_PHOTO_OCR` | `0` (désactivé) |
 | `KNOWLEDGE_S2_PORT` | `4332` |
 | `KNOWLEDGE_S2_MODE` | `mock` |
 | `KNOWLEDGE_S3_PORT` | aucune — S3 désactivé |
@@ -252,3 +253,14 @@ d’une troncature silencieuse. `total` compte les éléments renvoyés. Aucun �
 de maîtrise n’est exposé, aucune donnée n’est écrite et aucun fournisseur
 externe n’est appelé. Un tag inconnu ou supprimé répond `404 TAG_NOT_FOUND` ;
 un tag sans contenu répond `items: []`, `total: 0`.
+
+
+## Transcription locale d’une photo en révision
+
+Dans une question ouverte ou un cas pratique, la transcription est désactivée par défaut. Pour l’essayer, lance une instance locale de S1 en mode natif avec Tesseract disponible, puis lance l’API Knowledge avec un port S1 explicite :
+
+```sh
+KNOWLEDGE_REVISION_PHOTO_OCR=1 KNOWLEDGE_S1_PORT=4331 pnpm dev:api
+```
+
+La sélection d’une photo n’envoie rien. Seul le bouton « Envoyer à S1 et transcrire localement » envoie la photo au port S1 local, sans mode modèle. Compare ensuite le brouillon à la copie, corrige les chiffres ou signes si besoin et valide le texte avant de l’utiliser. Knowledge n’enregistre pas la photo : seul le texte que tu soumets est ajouté à la réponse. Cette option ne corrige pas la réponse, ne donne aucun score et n’active ni la correction simulée ni un fournisseur externe.
