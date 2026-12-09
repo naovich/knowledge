@@ -2883,6 +2883,82 @@ test('Chrome previews a copy photo locally and sends only the separately typed a
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
 });
 
+test('Chrome uses a locally transcribed photo in a practical case only after verification',async t=>{
+  const received=[];
+  const s1=createServer((req,res)=>{
+    received.push(req.headers['x-execution-mode']);req.resume();
+    req.once('end',()=>res.writeHead(200,{'content-type':'application/json','connection':'close'}).end(JSON.stringify({
+      sourceKind:'image',fullText:'2x + 3',processingLimits:[],
+    })));
+  });
+  await new Promise((resolve,reject)=>{s1.once('error',reject);s1.listen(0,'127.0.0.1',resolve);});
+  t.after(()=>new Promise(resolve=>s1.close(resolve)));
+  const setup=await fixture(t,false,s1.address().port,false,true);if(!setup)return;
+  const {app,page,origin,records}=setup,{domain,mechanics:{course,notions}}=records;
+  const material={context:'La copie contient une expression manuscrite.',
+    instruction:'Justifie le signe devant le nombre trois.',criteria:['Vérifier le signe sur la copie'],
+    referenceAnswer:'La soustraction est bien marquée par le signe moins.'};
+  const form='/api/domains/'+domain.id+'/courses/'+course.id+'/sections/'+notions[0].sectionId+'/notions';
+  const seeded=await app.inject({method:'POST',url:form,headers:{...localHeaders,'content-type':'application/json'},
+    payload:JSON.stringify({name:'Cas de calcul manuscrit',practicalCase:material})});
+  assert.equal(seeded.statusCode,201,seeded.body);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/revision?courseId='+course.id);
+  await page.getByRole('checkbox',{name:/Cas de calcul manuscrit/}).check();
+  await page.getByRole('radio',{name:/Cas pratique/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const turn=await (await started).json();
+  assert.equal(turn.exercise.kind,'practical_case');
+  assert(!JSON.stringify(turn).includes(material.referenceAnswer));
+  await page.getByRole('button',{name:'Mettre en pause'}).click();
+  const waiting=page.getByRole('button',{name:/Reprendre la session « Mécanique locale »/});await waiting.waitFor();
+  const bytes=Buffer.from((await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');canvas.width=80;canvas.height=40;
+    const context=canvas.getContext('2d');context.fillText('2x - 3',8,20);
+    return canvas.toDataURL('image/png').split(',')[1];
+  })),'base64');
+  const stale=await app.inject({method:'POST',url:'/api/revision/sessions/'+turn.session.id+'/visual-transcription',
+    headers:{...localHeaders,'content-type':'image/png','x-knowledge-exercise-id':turn.exercise.id,
+      'x-knowledge-session-revision':String(turn.session.revision),'x-knowledge-photo-authorization':'local-s1'},
+    payload:bytes});
+  assert.equal(stale.statusCode,409,stale.body);
+  assert.deepEqual(received,[]);
+  await waiting.click();
+  const panel=page.getByRole('region',{name:'Photo de ta copie'});
+  const answer=page.getByLabel('Ta réponse',{exact:true});
+  await answer.fill('Mon calcul original');
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST')writes.push(new URL(req.url()).pathname);});
+  await panel.getByLabel('Choisir une photo (JPEG ou PNG)',{exact:true}).setInputFiles({name:'copie-fictive.png',mimeType:'image/png',buffer:bytes});
+  assert.deepEqual(writes,[]);assert.deepEqual(received,[]);
+  await panel.getByRole('button',{name:'Envoyer à S1 et transcrire localement'}).click();
+  const draft=panel.getByLabel('Brouillon de transcription, à vérifier',{exact:true});
+  await draft.waitFor();
+  assert.equal(await draft.inputValue(),'2x + 3');
+  assert.equal(await answer.inputValue(),'Mon calcul original');
+  assert.equal(await page.getByText(material.referenceAnswer,{exact:true}).count(),0);
+  const replace=panel.getByRole('button',{name:'Remplacer ma réponse par le texte vérifié'});
+  assert.equal(await replace.isDisabled(),true);
+  await draft.fill('2x - 3');
+  await panel.getByRole('checkbox',{name:'J’ai vérifié le texte et les signes'}).check();
+  await replace.click();
+  assert.equal(await answer.inputValue(),'2x - 3');
+  assert.deepEqual(received,['native']);
+  assert.equal(writes.length,1);assert.match(writes[0],/\/visual-transcription$/);
+  const submitted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
+  await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  const sent=await submitted;
+  assert.deepEqual(Object.keys(sent.request().postDataJSON()).sort(),['exerciseId','expectedRevision','responseText','submissionId']);
+  const outcome=await sent.json();
+  assert.equal(outcome.attempt.responseText,'2x - 3');
+  assert.equal(outcome.attempt.outcome,'submitted');
+  assert.equal(Object.hasOwn(outcome.attempt,'correct'),false);
+  await page.getByText(material.referenceAnswer,{exact:true}).waitFor();
+  assert.equal(await panel.count(),0);
+});
+
 test('Chrome OCR pilot requires separate upload and verification before replacing answer text',async t=>{
   const received=[];
   const s1=createServer((req,res)=>{

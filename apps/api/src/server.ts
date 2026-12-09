@@ -247,7 +247,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     ...(quiz?{quiz}:{}),...(trueFalse?{trueFalse}:{}),...(openQuestion?{openQuestion}:{}) });
   const revisionVisualOcr=makeRevisionVisualOcr({
     enabled:config.revisionPhotoOcrEnabled===true,port:config.s1Port,
-    assertOpenQuestion:(sessionId,exerciseId,revisionNumber)=>revision.sessions.assertOpenQuestionForOcr(sessionId,exerciseId,revisionNumber),
+    assertActiveWrittenExercise:(sessionId,exerciseId,revisionNumber)=>revision.sessions.assertWrittenExerciseForOcr(sessionId,exerciseId,revisionNumber),
     readBody:(req,limit)=>bodyBuffer(req,limit,()=>new ApiError(413,'VISUAL_OCR_IMAGE_TOO_LARGE','La copie dépasse 8 Mio.')),
   });
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});

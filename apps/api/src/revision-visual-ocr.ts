@@ -38,11 +38,11 @@ async function readDraft(response:Response){
 
 type Options={
   enabled:boolean;port:number;
-  assertOpenQuestion:(sessionId:string,exerciseId:string,revision:number)=>Promise<void>;
+  assertActiveWrittenExercise:(sessionId:string,exerciseId:string,revision:number)=>Promise<void>;
   readBody:(request:IncomingMessage,limit:number)=>Promise<Buffer>;
 };
 
-export function makeRevisionVisualOcr({enabled,port,assertOpenQuestion,readBody}:Options){
+export function makeRevisionVisualOcr({enabled,port,assertActiveWrittenExercise,readBody}:Options){
   let active=false;
   return async(req:IncomingMessage,res:ServerResponse)=>{
     if(req.method==='GET'&&req.url==='/api/revision/visual-transcription')return {enabled};
@@ -52,7 +52,7 @@ export function makeRevisionVisualOcr({enabled,port,assertOpenQuestion,readBody}
     const sessionId=match[1]!,exerciseId=req.headers['x-knowledge-exercise-id'],raw=req.headers['x-knowledge-session-revision'];
     if(!id.test(sessionId)||typeof exerciseId!=='string'||!id.test(exerciseId)||
       typeof raw!=='string'||!/^\d{1,15}$/.test(raw)||Number(raw)<1)
-      throw new ApiError(400,'INVALID_VISUAL_OCR_SCOPE','Sélectionne une question ouverte en cours.');
+      throw new ApiError(400,'INVALID_VISUAL_OCR_SCOPE','Sélectionne un exercice à réponse écrite en cours.');
     if(req.headers['x-knowledge-photo-authorization']!=='local-s1')
       throw new ApiError(403,'VISUAL_OCR_AUTHORIZATION_REQUIRED','Confirme l’envoi de la copie au service local S1.');
     const mime=req.headers['content-type'];
@@ -65,11 +65,11 @@ export function makeRevisionVisualOcr({enabled,port,assertOpenQuestion,readBody}
     req.once('aborted',abort);res.once('close',abort);
     try{
       const revision=Number(raw);
-      await assertOpenQuestion(sessionId,exerciseId,revision);
+      await assertActiveWrittenExercise(sessionId,exerciseId,revision);
       const bytes=await readBody(req,answerPhotoMaxBytes);
       try{await inspectAnswerPhoto(new Blob([new Uint8Array(bytes)],{type:mime}));}
       catch{throw new ApiError(415,'INVALID_VISUAL_OCR_IMAGE','L’image est vide, illisible ou dépasse les dimensions acceptées.');}
-      await assertOpenQuestion(sessionId,exerciseId,revision);
+      await assertActiveWrittenExercise(sessionId,exerciseId,revision);
       const filename=mime==='image/png'?'copie.png':'copie.jpg';
       const boundary='knowledge-ocr-'+randomBytes(18).toString('hex');
       const json=(name:string,value:object)=>'--'+boundary+'\r\nContent-Disposition: form-data; name="'+name+'"\r\nContent-Type: application/json\r\n\r\n'+JSON.stringify(value)+'\r\n';
@@ -85,7 +85,7 @@ export function makeRevisionVisualOcr({enabled,port,assertOpenQuestion,readBody}
         });
         draft=await readDraft(response);
       }catch(error){if(error instanceof ApiError)throw error;throw unavailable();}
-      await assertOpenQuestion(sessionId,exerciseId,revision);
+      await assertActiveWrittenExercise(sessionId,exerciseId,revision);
       return draft;
     }finally{active=false;req.removeListener('aborted',abort);res.removeListener('close',abort);}
   };

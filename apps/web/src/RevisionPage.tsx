@@ -341,7 +341,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
         <p>{turn.exercise.context}</p><p><strong>Critères</strong></p><ul>{turn.exercise.criteria.map(criterion=><li key={criterion}>{criterion}</li>)}</ul>
         {!openReview&&turn.exercise.hint&&<details className="notion-preview" key={turn.exercise.id}><summary>Voir un indice</summary><p>{turn.exercise.hint}</p></details>}
       </>:<p>{turn.exercise.reviewReason}</p>}
-      {turn.exercise.kind==='open_question'&&!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
+      {!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
         disabled={busy} scope={{sessionId:turn.session.id,exerciseId:turn.exercise.id,revision:turn.session.revision}}
         answer={openDraft} onUseVerifiedText={text=>{setOpenDraft(text);document.getElementById('open-question-answer')?.focus();}}/>}
       {!openReview?<form className="revision-open-response" onSubmit={event=>{event.preventDefault();submitOpen();}}>
