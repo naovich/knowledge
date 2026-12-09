@@ -75,7 +75,10 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   });
 
   const course=useMemo(()=>home?.courses.find(item=>item.id===courseId),[home,courseId]);
-  const selectedNotions=course?.notions.filter(notion=>selected.has(notion.id))??[];
+  const selectedNotions=formatPreference==='practical_case'?[...selected].flatMap(id=>{
+    const notion=course?.notions.find(item=>item.id===id);
+    return notion?[notion]:[];
+  }):course?.notions.filter(notion=>selected.has(notion.id))??[];
   const unavailableForOrdering=formatPreference==='ordered_steps'
     ?selectedNotions.filter(notion=>!notion.formats.includes('ordered_steps')):[];
   const hasQuizOption=Boolean(course?.notions.some(notion=>(notion.quizPicks?.length??0)>0));
@@ -84,7 +87,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const unavailableForQuiz=formatPreference==='quiz_single_choice'&&(selectedNotions.length!==1||!chosenQuizPick);
   const hasPracticalCase=Boolean(course?.notions.some(notion=>notion.formats.includes('practical_case')));
   const unavailableForCase=formatPreference==='practical_case'&&
-    (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('practical_case'));
+    (!selectedNotions.length||selectedNotions.some(notion=>!notion.formats.includes('practical_case')));
   const requiresCase=formatPreference!=='practical_case'&&formatPreference!=='adaptive'&&selectedNotions.some(notion=>!notion.formats.includes('flashcard'));
   const hasOpenOption=Boolean(course?.notions.some(notion=>notion.formats.includes('open_question')));
   const unavailableForOpen=formatPreference==='open_question'&&
@@ -327,7 +330,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
         <button type="button" className="primary" disabled={busy} onClick={finishOpen}>{openReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
       </div>}
     </article>:(turn.exercise.kind==='open_question'||turn.exercise.kind==='practical_case')?<article className="panel" aria-labelledby="open-question-prompt">
-      <p className="revision-progress">{turn.exercise.kind==='practical_case'?'Cas pratique':'Question ouverte · aperçu local'}</p>
+      <p className="revision-progress">{turn.exercise.kind==='practical_case'?`Cas pratique ${turn.session.nextExerciseIndex+1} sur ${turn.session.exerciseCount}`:'Question ouverte · aperçu local'}</p>
       <h2 id="open-question-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
       {turn.exercise.kind==='practical_case'?<>
         <p>{turn.exercise.context}</p><p><strong>Critères</strong></p><ul>{turn.exercise.criteria.map(criterion=><li key={criterion}>{criterion}</li>)}</ul>
@@ -401,7 +404,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
               <label><input type="radio" name="revision-format" value="flashcard" checked={formatPreference==='flashcard'} disabled={busy} onChange={()=>chooseFormat('flashcard')}/><span><strong>Flashcards uniquement</strong><br/><small>Rappel mental, carte retournée, puis auto-évaluation.</small></span></label>
               <label><input type="radio" name="revision-format" value="ordered_steps" checked={formatPreference==='ordered_steps'} disabled={busy} onChange={()=>chooseFormat('ordered_steps')}/><span><strong>Mise en ordre uniquement</strong><br/><small>Disponible uniquement pour des étapes numérotées de 1 à n dans la notion.</small></span></label>
               {hasTrueFalseOption&&<label><input type="radio" name="revision-format" value="true_false" checked={formatPreference==='true_false'} disabled={busy} onChange={()=>chooseFormat('true_false')}/><span><strong>Vrai/faux simulé</strong><br/><small>Vérifier une citation sur une notion et justifier son choix.</small></span></label>}
-              {hasPracticalCase&&<label><input type="radio" name="revision-format" value="practical_case" checked={formatPreference==='practical_case'} disabled={busy} onChange={()=>chooseFormat('practical_case')}/><span><strong>Cas pratique</strong><br/><small>Répondre à un scénario et comparer sa démarche au corrigé, sans score.</small></span></label>}
+              {hasPracticalCase&&<label><input type="radio" name="revision-format" value="practical_case" checked={formatPreference==='practical_case'} disabled={busy} onChange={()=>chooseFormat('practical_case')}/><span><strong>Cas pratique</strong><br/><small>Répondre aux cas dans l’ordre de sélection, puis comparer sa démarche aux corrigés, sans score.</small></span></label>}
               {hasOpenOption&&<label><input type="radio" name="revision-format" value="open_question" checked={formatPreference==='open_question'} disabled={busy} onChange={()=>chooseFormat('open_question')}/><span><strong>Question ouverte (aperçu local)</strong><br/><small>Réponse écrite sur une notion, puis comparaison avec le contenu de référence. Aucun score.</small></span></label>}
               {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>QCM simulé</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).</small></span></label>}
             </fieldset>
@@ -412,7 +415,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
               </label>)}
             </fieldset>}
             {unavailableForTrueFalse&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion rattachée à au moins deux passages pour le vrai/faux.</p>}
-            {unavailableForCase&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion avec un cas pratique.</p>}
+            {unavailableForCase&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Chaque notion sélectionnée doit avoir un cas pratique. Retire les autres notions ou choisis Adaptatif.</p>}
             {requiresCase&&<p className="notice notice-error" role="status">Une notion sélectionnée ne propose qu’un cas pratique. Choisis Cas pratique ou Adaptatif, ou modifie la sélection.</p>}
             {unavailableForOpen&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion éligible à la question ouverte.</p>}
             <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?'Le QCM simulé nécessite exactement une seule notion sélectionnée et un passage source choisi.':eligibleQuizPicks.length===0?`QCM simulé indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:'Choisis explicitement un passage source pour le QCM simulé.'):''}</p>

@@ -280,11 +280,13 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           support:request.support};
       }
       if(formatPreference==='practical_case'){
-        const row=selected[0];
-        const exercise=row&&authoredCase(row);
-        if(!row||selected.length!==1||!exercise)
-          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Choisis une notion avec un cas pratique rédigé.');
-        return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
+        const eligible=selected.map(row => {
+          const exercise=row&&authoredCase(row);
+          if(!row||!exercise)
+            throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Chaque notion sélectionnée doit contenir un cas pratique rédigé. La sélection est conservée.');
+          return {notion:{id:row.notion.id,name:row.notion.title||row.notion.name},exercise};
+        });
+        return {course:{id:course.id,name:course.name},notions:eligible.map(row=>row.notion),exercises:eligible.map(row=>row.exercise)};
       }
       if (formatPreference === 'open_question') {
         const row=selected[0];

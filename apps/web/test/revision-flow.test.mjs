@@ -791,6 +791,67 @@ test('Chrome mixes an authored practical case and a flashcard in the adaptive fo
   await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
 });
 
+test('Chrome chains two practical cases, aided then independent, and resumes the second',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  const {domain,mechanics:{course,notions}}=records;
+  const path='/api/domains/'+domain.id+'/courses/'+course.id+'/sections/'+notions[0].sectionId+'/notions';
+  const send=(method,url,body)=>app.inject({method,url,headers:{...localHeaders,'content-type':'application/json'},
+    ...(body===undefined?{}:{payload:JSON.stringify(body)})});
+  const first={context:'La fonction affine f vérifie f(0)=4 et f(3)=10.',
+    instruction:'Justifie le calcul de la pente de f.',criteria:['Comparer les deux variations'],
+    hint:'Repère ce qui change dans les abscisses et dans les images.',
+    referenceAnswer:'La pente vaut 2 car (10 − 4) / (3 − 0) = 2.'};
+  const second={context:'La fonction affine g vérifie g(1)=8 et g(4)=2.',
+    instruction:'Calcule la pente de g sans indice.',criteria:['Vérifier le signe du résultat'],
+    referenceAnswer:'La pente vaut −2 car (2 − 8) / (4 − 1) = −2.'};
+  const a=await send('POST',path,{name:'Pente guidée',practicalCase:first});
+  const b=await send('POST',path,{name:'Pente en autonomie',practicalCase:second});
+  assert.equal(a.statusCode,201,a.body);assert.equal(b.statusCode,201,b.body);
+  const aId=a.json().notion.id,bId=b.json().notion.id;
+  const invalid=await send('POST','/api/revision/sessions',{courseId:course.id,notionIds:[aId,notions[0].id],formatPreference:'practical_case'});
+  assert.equal(invalid.statusCode,422);
+  await page.goto(origin+'/revision?courseId='+course.id);
+  await page.getByRole('checkbox',{name:/Pente guidée/}).check();
+  await page.getByRole('checkbox',{name:/Pente en autonomie/}).check();
+  await page.getByRole('radio',{name:/Cas pratique/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  const start=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const turn=await (await start).json();
+  assert.equal(turn.session.exerciseCount,2);
+  assert.equal(turn.exercise.notionId,aId);
+  assert(!JSON.stringify(turn).includes(first.referenceAnswer));
+  assert(!JSON.stringify(turn).includes(second.instruction));
+  await page.getByText('Voir un indice',{exact:true}).click();
+  await page.getByText(first.hint,{exact:true}).waitFor();
+  await page.getByLabel('Ta réponse').fill('Je calcule 6 divisé par 3.');
+  const sent=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
+  await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  const result=await (await sent).json();
+  assert.equal(result.nextExercise.notionId,bId);
+  assert.equal(result.openQuestionFeedback.support,first.referenceAnswer);
+  assert(!JSON.stringify(result).includes(second.referenceAnswer));
+  await page.getByRole('button',{name:'Continuer',exact:true}).click();
+  await page.getByText('Cas pratique 2 sur 2',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Voir un indice',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Mettre en pause'}).click();
+  const resumed=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/resume'));
+  await page.getByRole('button',{name:/Reprendre la session « Mécanique locale »/}).click();
+  const onResume=await (await resumed).json();
+  assert.deepEqual(onResume.exercise,result.nextExercise);
+  assert(!JSON.stringify(onResume).includes(second.referenceAnswer));
+  await page.getByLabel('Ta réponse').fill('La pente est négative : moins six sur trois.');
+  await page.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  await page.getByText(second.referenceAnswer,{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Voir le bilan'}).click();
+  const history=await send('GET','/api/revision/sessions/'+turn.session.id+'/history');
+  assert.equal(history.statusCode,200,history.body);
+  assert.deepEqual(history.json().entries.map(e=>[e.notionId,e.format,e.outcome]),[
+    [aId,'practical_case','submitted'],[bId,'practical_case','submitted'],
+  ]);
+});
+
 test('Chrome saves one written answer to a local open question and reveals only the reference afterward',async t=>{
   const setup=await fixture(t,true);if(!setup)return;
   const {app,page,origin,records}=setup;

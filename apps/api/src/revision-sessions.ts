@@ -386,7 +386,7 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt)) ||
     typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt)) ||
     (value.formatPreference !== undefined && !formatPreferences.includes(value.formatPreference)) ||
-    !exercisesMatchFormat(exercises, (value.formatPreference ?? 'flashcard') as RevisionFormatPreference)) return false;
+    !exercisesMatchFormat(exercises, (value.formatPreference ?? 'flashcard') as RevisionFormatPreference, notions.map(notion=>notion.id))) return false;
   if (completed) {
     return value.status === 'completed' && value.nextExerciseIndex === exercises.length &&
       typeof value.completedAt === 'string' && Number.isFinite(Date.parse(value.completedAt));
@@ -397,10 +397,12 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
 }
 
 /** Adaptive accepts local formats and at most one opt-in simulated source exercise. */
-function exercisesMatchFormat(exercises: readonly StoredRevisionExercise[], formatPreference: RevisionFormatPreference) {
+function exercisesMatchFormat(exercises: readonly StoredRevisionExercise[], formatPreference: RevisionFormatPreference, notionIds: readonly string[]) {
   if (formatPreference === 'adaptive')
     return exercises.filter(exercise=>exercise.kind!=='flashcard'&&exercise.kind!=='ordered_steps'&&exercise.kind!=='practical_case').length<=1;
-  if ((formatPreference === 'open_question'||formatPreference==='practical_case'||formatPreference==='true_false') && exercises.length !== 1) return false;
+  if (formatPreference==='practical_case')
+    return exercises.length===notionIds.length&&exercises.every((exercise,index)=>exercise.kind==='practical_case'&&exercise.notionId===notionIds[index]);
+  if ((formatPreference === 'open_question'||formatPreference==='true_false') && exercises.length !== 1) return false;
   return exercises.every(exercise => exercise.kind === formatPreference);
 }
 
@@ -418,7 +420,7 @@ function validateMaterial(
     !Array.isArray(material.exercises) || !material.exercises.length || material.exercises.length > maxExercisesPerSession || !material.exercises.every(isExercise) ||
     new Set(material.exercises.map(exercise => exercise.id)).size !== material.exercises.length ||
     material.exercises.some(exercise => !notionIds.includes(exercise.notionId)) ||
-    !exercisesMatchFormat(material.exercises, formatPreference))
+    !exercisesMatchFormat(material.exercises, formatPreference, notionIds))
     throw new Error('La frontière de validation a renvoyé un matériel de révision invalide.');
   return material as RevisionMaterial;
 }
@@ -554,8 +556,6 @@ export async function makeRevisionSessionStore(
       const formatPreference = (input.formatPreference ?? 'flashcard') as RevisionFormatPreference;
       if (formatPreference === 'open_question' && (notionIds.length !== 1 || input.quizPick !== undefined))
         throw invalid('La question ouverte simulée porte sur une seule notion enregistrée, sans passage QCM.');
-      if(formatPreference==='practical_case'&&(notionIds.length!==1||input.quizPick!==undefined))
-        throw invalid('Choisis une seule notion qui contient un cas pratique.');
       if(formatPreference==='true_false'&&(notionIds.length!==1||input.quizPick!==undefined))
         throw invalid('Le vrai/faux simulé porte sur une seule notion enregistrée.');
       const rawPick = input.quizPick;
