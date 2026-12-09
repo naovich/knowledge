@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { syncDirectory } from './durable.ts';
 import { ApiError } from './model.ts';
+import { readPracticalCaseMaterial, type PracticalCaseMaterial } from './revision-practical-case.ts';
 
 const paragraphKinds = ['paragraph', 'heading', 'subheading', 'example', 'caution', 'quote'] as const;
 const sourceKinds = ['document', 'book', 'web', 'video', 'audio', 'excerpt', 'ai'] as const;
@@ -18,6 +19,7 @@ export type NotionSource = {
 type NotionContent = {
   name: string; title: string; definition: string; explanation: string; example: string; caution: string;
   blocks: NotionBlock[]; sources: NotionSource[];
+  practicalCase?: PracticalCaseMaterial | null;
 };
 export type NotionDetectionOrigin = {
   kind: 's2-detection';
@@ -116,7 +118,7 @@ export function readSources(value: unknown): NotionSource[] {
 function readFields(input: unknown, patch: boolean) {
   const fields: Partial<NotionContent> = {};
   if (!record(input) || Object.keys(input).some(key =>
-    !Object.hasOwn(textFields, key) && key !== 'blocks' && key !== 'sources' && !(patch && key === 'expectedRevision')))
+    !Object.hasOwn(textFields, key) && key !== 'blocks' && key !== 'sources' && key !== 'practicalCase' && !(patch && key === 'expectedRevision')))
     throw invalid('Les informations ne correspondent pas aux champs autorisés.');
   for (const [k, max] of Object.entries(textFields)) {
     const key = k as keyof typeof textFields;
@@ -128,6 +130,14 @@ function readFields(input: unknown, patch: boolean) {
   if (!patch && fields.name === undefined) throw nameRequired();
   if (Object.hasOwn(input, 'blocks')) fields.blocks = readBlocks(input.blocks);
   if (Object.hasOwn(input, 'sources')) fields.sources = readSources(input.sources);
+  if (Object.hasOwn(input, 'practicalCase')) {
+    if (input.practicalCase === null) fields.practicalCase = null;
+    else {
+      const exercise = readPracticalCaseMaterial(input.practicalCase);
+      if (!exercise) throw invalid('Le cas pratique doit contenir un contexte, une consigne, des critères distincts et un corrigé séparé.');
+      fields.practicalCase = exercise;
+    }
+  }
   if (patch && (!Object.keys(fields).length || !Number.isSafeInteger(input.expectedRevision) || Number(input.expectedRevision) < 1))
     throw invalid('Une révision connue et au moins un champ à enregistrer sont nécessaires.');
   return { fields, expectedRevision: input.expectedRevision };
@@ -170,6 +180,7 @@ function decodeNotion(data: unknown, sectionId: string): data is Notion {
   if (data.planOrigin !== undefined && (data.detectionOrigin !== undefined || !readPlanOrigin(data.planOrigin))) return false;
   try {
     const content = Object.fromEntries([...Object.keys(textFields), 'blocks', 'sources'].map(key => [key, data[key]]));
+    if (Object.hasOwn(data, 'practicalCase')) content.practicalCase = data.practicalCase;
     const { fields } = readFields(content, false);
     return JSON.stringify(fields) === JSON.stringify(content);
   } catch { return false; }
@@ -277,6 +288,7 @@ export async function makeNotionStore(
         title:fields.title??'',definition:fields.definition??'',explanation:fields.explanation??'',
         example:fields.example??'',caution:fields.caution??'',blocks:fields.blocks??[],
         sources:fields.sources??[],revision:1,createdAt:now,updatedAt:now,
+        ...(fields.practicalCase!==undefined?{practicalCase:fields.practicalCase}:{}),
         ...(detectionOrigin?{detectionOrigin}:{}),
       };
       notions.unshift(notion);
@@ -316,7 +328,8 @@ export async function makeNotionStore(
         const now=new Date().toISOString();
         const notion:Notion={id:randomUUID(),sectionId,name,title:fields.title??'',definition:fields.definition??'',
           explanation:fields.explanation??'',example:fields.example??'',caution:fields.caution??'',
-          blocks:fields.blocks??[],sources:fields.sources??[],revision:1,createdAt:now,updatedAt:now,planOrigin};
+          blocks:fields.blocks??[],sources:fields.sources??[],revision:1,createdAt:now,updatedAt:now,planOrigin,
+          ...(fields.practicalCase!==undefined?{practicalCase:fields.practicalCase}:{})};
         notions.unshift(notion);
         return {value:{notion,replayed:false},changed:true};
       });

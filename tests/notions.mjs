@@ -233,6 +233,27 @@ async function browserChecks(){
     await nameField.fill(name+' renommée');
     await expect(panel.getByText('Enregistré.',{exact:true})).toBeVisible();
     assert.equal((await json(detail,200)).notion.name,name+' renommée');
+    await panel.getByText('Cas pratique de la notion',{exact:true}).click();
+    await panel.getByRole('button',{name:'Préparer un cas pratique'}).click();
+    const practical=panel.getByRole('group',{name:'Cas pratique',exact:true});
+    const exercise={
+      context:'Dans un aquarium, deux populations changent simultanément.',
+      instruction:'Propose une démarche pour tester l’hypothèse.',
+      criteria:['Formuler une hypothèse','Décrire une comparaison'],
+      referenceAnswer:'Comparer deux aquariums en ne faisant varier qu’un facteur.',
+    };
+    await practical.getByLabel('Contexte du cas').fill(exercise.context);
+    await practical.getByLabel('Consigne du cas').fill(exercise.instruction);
+    await practical.getByLabel('Critères (un par ligne)').fill(exercise.criteria.join('\n'));
+    await practical.getByLabel('Corrigé de référence').fill(exercise.referenceAnswer);
+    await expect(panel.getByText('Enregistré.',{exact:true})).toBeVisible();
+    assert.deepEqual((await json(detail,200)).notion.practicalCase,exercise);
+    await page.reload();await openSection();
+    await panel.getByRole('button',{name:'Ouvrir l’éditeur de '+name+' renommée'}).click();
+    await expect(practical.getByLabel('Corrigé de référence')).toHaveValue(exercise.referenceAnswer);
+    await practical.getByRole('button',{name:'Retirer le cas pratique'}).click();
+    await expect(panel.getByText('Enregistré.',{exact:true})).toBeVisible();
+    assert.equal((await json(detail,200)).notion.practicalCase,null);
     console.log('Chrome notions: recovery and conflict protection; invalid draft blocks all autosave, explicit retry succeeds and duplicate rename is explained inline.');
   }finally{await session.close();await browser.close();}
 }

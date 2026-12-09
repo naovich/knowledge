@@ -6,18 +6,23 @@ export type NotionBlock={kind:Exclude<BlockKind,'list'>;text:string}|{kind:'list
 export const sourceLabels={document:'Document',book:'Livre',web:'Page web',video:'Vidéo',audio:'Audio',excerpt:'Extrait',ai:'Contenu généré par IA'} as const;
 export type SourceKind=keyof typeof sourceLabels;
 export type NotionSource={kind:SourceKind;label:string;url?:string;locator?:string};
-export type NotionFields={name:string;title:string;definition:string;explanation:string;example:string;caution:string;blocks:NotionBlock[];sources:NotionSource[]};
+export type PracticalCase={context:string;instruction:string;criteria:string[];referenceAnswer:string};
+type DraftPracticalCase=Omit<PracticalCase,'criteria'>&{criteria:string};
+export type NotionFields={name:string;title:string;definition:string;explanation:string;example:string;caution:string;blocks:NotionBlock[];sources:NotionSource[];practicalCase?:PracticalCase|null};
 export type NotionDetectionOrigin={kind:'s2-detection';mode:'mock'|'llm';sourceId:string;preparedVersion:string;candidateKey:string;blockIds:string[]};
 export type Notion=NotionFields&{detectionOrigin?:NotionDetectionOrigin;planOrigin?:{kind:'s3-model-plan';refs:readonly {sourceId:string;blockId:string;preparedVersion:string}[]};id:string;sectionId:string;revision:number;createdAt:string;updatedAt:string};
 export type DraftBlock={key:string;kind:BlockKind;value:string};
 export type DraftSource={key:string;kind:SourceKind;label:string;url:string;locator:string};
-export type NotionDraft=Omit<NotionFields,'blocks'|'sources'>&{blocks:DraftBlock[];sources:DraftSource[]};
+export type NotionDraft=Omit<NotionFields,'blocks'|'sources'|'practicalCase'>&{blocks:DraftBlock[];sources:DraftSource[];practicalCase?:DraftPracticalCase|null};
 
 export const notionCaps={name:160,title:160,definition:4000,explanation:12000,example:4000,caution:4000} as const;
 export type NotionTextKey=keyof typeof notionCaps;
 export const clean=(value:string)=>value.trim().normalize('NFC');
 const textKeys=Object.keys(notionCaps) as NotionTextKey[];
 const markers=[...textKeys,'blocks','sources'] as const;
+export const practicalCaseCaps={context:3000,instruction:1000,criteria:1805,referenceAnswer:6000} as const;
+export const blankPracticalCase=():DraftPracticalCase=>({context:'',instruction:'',criteria:'',referenceAnswer:''});
+const asDraftCase=(value:PracticalCase|undefined|null)=>value?{...value,criteria:value.criteria.join('\n')}:null;
 
 export function safeSourceUrl(input:string){
   const value=clean(input);
@@ -30,7 +35,7 @@ export function safeSourceUrl(input:string){
 
 export function asDraft(notion:NotionFields):NotionDraft{
   const {name,title,definition,explanation,example,caution}=notion;
-  return {name,title,definition,explanation,example,caution,
+  return {name,title,definition,explanation,example,caution,practicalCase:asDraftCase(notion.practicalCase),
     blocks:notion.blocks.map(block=>({key:crypto.randomUUID(),kind:block.kind,value:block.kind==='list'?block.items.join('\n'):block.text})),
     sources:notion.sources.map(source=>({...source,key:crypto.randomUUID(),url:source.url??'',locator:source.locator??''})),
   };
@@ -39,6 +44,8 @@ export function asDraft(notion:NotionFields):NotionDraft{
 export function notionChanges(base:NotionFields,values:NotionFields):Partial<NotionFields>{
   const patch:Partial<NotionFields>={};
   for(const key of markers)if(JSON.stringify(base[key])!==JSON.stringify(values[key]))Object.assign(patch,{[key]:values[key]});
+  if(JSON.stringify(base.practicalCase??null)!==JSON.stringify(values.practicalCase??null))
+    patch.practicalCase=values.practicalCase??null;
   return patch;
 }
 
@@ -82,7 +89,27 @@ export function normalizeNotion(draft:NotionDraft):{values:NotionFields;issues:R
     const href=url?safeSourceUrl(url):null;
     return [{kind:source.kind,label,...(href?{url:href}:{}),...(locator?{locator}:{})}];
   });
-  return {values:{...text,blocks,sources},issues};
+  let practicalCase:PracticalCase|null=null;
+  if(draft.practicalCase){
+    const value=draft.practicalCase;
+    const context=clean(value.context),instruction=clean(value.instruction),referenceAnswer=clean(value.referenceAnswer);
+    const criteria=value.criteria.split(/\r?\n/u).map(clean).filter(Boolean);
+    const compare=(text:string)=>text.toLocaleLowerCase('fr');
+    const invalidText=(text:string,max:number)=>!text||text.length>max||/[\uD800-\uDFFF]/u.test(text)||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(text);
+    const criteriaKeys=criteria.map(criterion=>compare(criterion).replace(/\s+/gu,' '));
+    if(invalidText(context,practicalCaseCaps.context)||invalidText(instruction,practicalCaseCaps.instruction)||
+      invalidText(referenceAnswer,practicalCaseCaps.referenceAnswer)||!criteria.length||criteria.length>6||
+      criteria.some(criterion=>invalidText(criterion,300))||new Set(criteriaKeys).size!==criteria.length){
+      issues.practicalCase='Renseigne tous les champs et 1 à 6 critères distincts (un par ligne, 300 caractères maximum).';
+    }else{
+      const visible=compare([context,instruction,...criteria].join('\n'));
+      const fragments=[referenceAnswer,...referenceAnswer.split(/\r?\n/u).map(clean).filter(line=>line.length>=12)];
+      if(fragments.some(fragment=>visible.includes(compare(fragment))))issues.practicalCase='Garde le corrigé séparé du contexte, de la consigne et des critères.';
+      else practicalCase={context,instruction,criteria,referenceAnswer};
+    }
+  }
+  return {values:{...text,blocks,sources,practicalCase},issues};
 }
 
 const path=(domain:string,course:string,section:string)=>
@@ -115,6 +142,9 @@ const validKey=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0
 function validLocal(value:unknown):value is NotionDraft {
   if(!object(value)||!textKeys.every(key=>string(value[key],notionCaps[key]))||
     !Array.isArray(value.blocks)||value.blocks.length>100||!Array.isArray(value.sources)||value.sources.length>30)return false;
+  if(value.practicalCase!==undefined&&value.practicalCase!==null&&
+    (!object(value.practicalCase)||!Object.entries(practicalCaseCaps).every(([key,max])=>string((value.practicalCase as Record<string,unknown>)[key],max))))
+    return false;
   const keys=new Set<string>();
   const rowKey=(key:unknown)=>{
     if(!validKey(key)||keys.has(key))return false;
@@ -127,6 +157,12 @@ function validLocal(value:unknown):value is NotionDraft {
 function validBaseline(value:unknown):value is NotionFields {
   if(!object(value)||!textKeys.every(key=>string(value[key],notionCaps[key]))||
     !Array.isArray(value.blocks)||value.blocks.length>100||!Array.isArray(value.sources)||value.sources.length>30)return false;
+  if(value.practicalCase!==undefined&&value.practicalCase!==null){
+    const exercise=value.practicalCase;
+    if(!object(exercise)||!string(exercise.context,practicalCaseCaps.context)||!string(exercise.instruction,practicalCaseCaps.instruction)||
+      !string(exercise.referenceAnswer,practicalCaseCaps.referenceAnswer)||!Array.isArray(exercise.criteria)||
+      exercise.criteria.length<1||exercise.criteria.length>6||!exercise.criteria.every(item=>string(item,300)))return false;
+  }
   return value.blocks.every(row=>object(row)&&known(row.kind,blockLabels)&&(row.kind==='list'
     ?Array.isArray(row.items)&&row.items.length<=40&&row.items.every(item=>string(item,1000)):string(row.text,4000)))&&
     value.sources.every(row=>object(row)&&known(row.kind,sourceLabels)&&string(row.label,160)&&
@@ -144,12 +180,13 @@ export function readNotionDraft(scope:NotionScope,notion:Notion):NotionEditDraft
       typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1||
       revision>notion.revision||!validBaseline(baseline))return null;
     const fields=Object.fromEntries(markers.map(key=>[key,baseline[key]]));
-    return {baseline:{...notion,...fields,revision},draft:value.draft};
+    return {baseline:{...notion,...fields,practicalCase:baseline.practicalCase??null,revision},draft:value.draft};
   }catch{return null;}
 }
 
 export function hasLocalNotionDraft(baseline:NotionFields,draft:NotionDraft):boolean {
   return textKeys.some(key=>baseline[key]!==draft[key])||
+    JSON.stringify(asDraftCase(baseline.practicalCase))!==JSON.stringify(draft.practicalCase??null)||
     JSON.stringify(baseline.blocks.map(block=>[block.kind,block.kind==='list'?block.items.join('\n'):block.text]))!==
       JSON.stringify(draft.blocks.map(block=>[block.kind,block.value]))||
     JSON.stringify(baseline.sources.map(source=>[source.kind,source.label,source.url??'',source.locator??'']))!==
@@ -204,7 +241,7 @@ export function relocateNotionDraft(from:NotionScope,to:NotionScope,id:string,
       const moved=result.notion,renamed=moved.name!==base.name,nameEdited=draft.name!==base.name;
       const onlyTheMove=base.revision===result.expectedRevision&&moved.revision===result.expectedRevision+1&&
         moved.id===id&&moved.sectionId===to.sectionId&&moved.createdAt===base.createdAt&&
-        markers.every(key=>key==='name'||JSON.stringify(base[key])===JSON.stringify(moved[key]));
+        markers.every(key=>key==='name'||JSON.stringify(base[key])===JSON.stringify(moved[key]))&&JSON.stringify(base.practicalCase??null)===JSON.stringify(moved.practicalCase??null);
       if(onlyTheMove&&(!renamed||!nameEdited||clean(String(draft.name))===moved.name)){
         next={draft:nameEdited?draft:{...draft,name:moved.name},
           baseline:{...base,sectionId:moved.sectionId,name:moved.name,revision:moved.revision,updatedAt:moved.updatedAt}};
@@ -224,5 +261,5 @@ export function relocateNotionDraft(from:NotionScope,to:NotionScope,id:string,
 /** Shared changes must be reconciled explicitly, not overwritten by rebasing. */
 export function notionConflictFields(base:NotionFields,mine:NotionFields,remote:NotionFields){
   const localChanges=notionChanges(base,mine),remoteChanges=notionChanges(base,remote),difference=notionChanges(remote,mine);
-  return markers.filter(key=>Object.hasOwn(localChanges,key)&&Object.hasOwn(remoteChanges,key)&&Object.hasOwn(difference,key));
+  return [...markers,'practicalCase' as const].filter(key=>Object.hasOwn(localChanges,key)&&Object.hasOwn(remoteChanges,key)&&Object.hasOwn(difference,key));
 }

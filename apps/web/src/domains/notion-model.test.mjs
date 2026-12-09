@@ -137,3 +137,21 @@ test('déplacement incertain : brouillon proposé aux deux endroits ; un brouill
   assert.equal(readNotionDraft(to,movedFrom(other)).draft.definition,'Déjà à destination');
   assert.equal(readNotionDraft(from,other).draft.definition,'Source');
 });
+
+test('cas pratique explicite, corrigé distinct et conflit indépendant des autres champs', () => {
+  const draft={...asDraft(blank),practicalCase:{
+    context:'La première mesure ne ressemble pas aux suivantes.',
+    instruction:'Justifie une méthode de vérification.',
+    criteria:'Formuler une hypothèse\nDécrire le test',
+    referenceAnswer:'Comparer les mesures contre un instrument étalonné.',
+  }};
+  const {values,issues}=normalizeNotion(draft);
+  assert.deepEqual(issues,{});
+  assert.deepEqual(values.practicalCase.criteria,['Formuler une hypothèse','Décrire le test']);
+  assert.deepEqual(Object.keys(notionChanges(blank,values)),['practicalCase']);
+  assert.deepEqual(notionChanges(values,blank),{practicalCase:null});
+  const leaked={...draft,practicalCase:{...draft.practicalCase,instruction:draft.practicalCase.referenceAnswer}};
+  assert.ok(normalizeNotion(leaked).issues.practicalCase);
+  const remote={...values,practicalCase:{...values.practicalCase,instruction:'Autre consigne.'}};
+  assert.deepEqual(notionConflictFields(blank,values,remote),['practicalCase']);
+});

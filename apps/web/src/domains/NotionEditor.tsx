@@ -2,7 +2,7 @@ import {Link} from '@tanstack/react-router';
 import { useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
 import { NotionLinks } from './NotionLinks';
 import { DomainApiError } from './domain-model';
-import { asDraft,blockLabels,getNotion,hasLocalNotionDraft,normalizeNotion,notionCaps,notionChanges,notionConflictFields,readNotionDraft,safeSourceUrl,saveNotion,shift,sourceLabels,storeNotionDraft,
+import { asDraft,blankPracticalCase,blockLabels,getNotion,hasLocalNotionDraft,normalizeNotion,notionCaps,notionChanges,notionConflictFields,practicalCaseCaps,readNotionDraft,safeSourceUrl,saveNotion,shift,sourceLabels,storeNotionDraft,
   type BlockKind,type DraftBlock,type DraftSource,type Notion,type NotionBlock,type NotionDraft,type NotionScope,type NotionSource,type NotionTextKey,
 } from './notion-model';
 
@@ -151,6 +151,30 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
         {issue&&<p id={id+'error'} className="domains-error" role="alert">{issue}</p>}
       </div>;
     })}
+    <details className="notion-preview" open={draft.practicalCase?true:undefined}>
+      <summary>Cas pratique de la notion</summary>
+      <p>Prépare un scénario, une consigne et les critères à lire avant de répondre. Le corrigé reste séparé.</p>
+      {!draft.practicalCase?<button type="button" className="secondary"
+        onClick={()=>change(current=>({...current,practicalCase:blankPracticalCase()}))}>Préparer un cas pratique</button>:
+        <fieldset className="notion-group"><legend>Cas pratique</legend>
+          {([
+            ['context','Contexte du cas'],['instruction','Consigne du cas'],['criteria','Critères (un par ligne)'],['referenceAnswer','Corrigé de référence'],
+          ] as const).map(([field,label])=>{
+            const id=prefix+'practical-'+field;
+            return <div key={field} className="notion-input">
+              <label htmlFor={id}>{label}</label>
+              <textarea id={id} rows={field==='criteria'?4:3} maxLength={practicalCaseCaps[field]} value={draft.practicalCase?.[field]??''}
+                aria-describedby={result.issues.practicalCase?prefix+'practical-error':undefined}
+                onChange={event=>{
+                  const value=event.currentTarget.value;
+                  change(current=>current.practicalCase?{...current,practicalCase:{...current.practicalCase,[field]:value}}:current);
+                }}/>
+            </div>;
+          })}
+          {result.issues.practicalCase&&<p id={prefix+'practical-error'} className="domains-error" role="alert">{result.issues.practicalCase}</p>}
+          <button type="button" className="secondary" onClick={()=>change(current=>({...current,practicalCase:null}))}>Retirer le cas pratique</button>
+        </fieldset>}
+    </details>
     <fieldset className="notion-group"><legend>Blocs de lecture</legend>
       {draft.blocks.length>0&&<ol className="notion-blocks">
         {draft.blocks.map((block,index)=>{
@@ -228,7 +252,7 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
         {checking?'Chargement…':'Voir la version enregistrée'}
       </button>:<>
         <p>Version enregistrée : <strong>{remote.name}</strong> · {remote.blocks.length} bloc(s), {remote.sources.length} source(s).</p>
-        {overlaps.length>0?<p>Modifiés des deux côtés : {overlaps.map(key=>key==='blocks'?'blocs de lecture':key==='sources'?'sources associées':fields[key]).join(', ')}.
+        {overlaps.length>0?<p>Modifiés des deux côtés : {overlaps.map(key=>key==='blocks'?'blocs de lecture':key==='sources'?'sources associées':key==='practicalCase'?'cas pratique':fields[key]).join(', ')}.
           La réapplication est bloquée pour ne pas effacer l’autre version. Tu peux copier tes saisies, garder la version enregistrée puis réunir les deux versions manuellement.</p>:
           <p>Réappliquer conserve les champs modifiés ailleurs et n’envoie que tes modifications sans conflit.</p>}
         <details><summary>Comparer avec le contenu enregistré</summary>

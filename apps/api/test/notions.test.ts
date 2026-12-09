@@ -196,3 +196,27 @@ test('model-plan notions retain exact server provenance and replay without overw
     assert.deepEqual(await restored.list(...scope),[manual]);
   } finally { await cleanup(); }
 });
+
+test('persists an explicit practical case and removes it by revision without changing the existing notion', async()=>{
+  const {root,scope,store,requireSection,cleanup}=await fixture();
+  try {
+    const authored={
+      context:'L’accélération varie entre deux mesures consécutives.',
+      instruction:'Explique comment tu vérifierais les mesures.',
+      criteria:['Proposer une vérification concrète','Identifier une hypothèse alternative'],
+      referenceAnswer:'Comparer les horodatages avant de refaire les mesures avec une seconde méthode.',
+    };
+    const notion=await store.create(...scope,{name:'Vérification',definition:'Définition conservée.',practicalCase:authored});
+    const old=await store.create(...scope,{name:'Notion préexistante'});
+    assert.equal('practicalCase' in old,false);
+    const restored=await makeNotionStore(root,requireSection);
+    assert.deepEqual((await restored.get(...scope,notion.id)).practicalCase,authored);
+    await assert.rejects(restored.update(...scope,notion.id,{expectedRevision:1,practicalCase:{...authored,criteria:[authored.referenceAnswer]}}),
+      expectError(400,'INVALID_NOTION_FIELDS'));
+    const updated=await restored.update(...scope,notion.id,{expectedRevision:1,practicalCase:null});
+    assert.equal(updated.definition,'Définition conservée.');
+    assert.equal(updated.practicalCase,null);
+    assert.equal(updated.revision,2);
+    assert.deepEqual(await store.get(...scope,notion.id),updated);
+  } finally { await cleanup(); }
+});
