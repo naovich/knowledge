@@ -3099,3 +3099,60 @@ test('Chrome OCR pilot requires separate upload and verification before replacin
   assert.equal(body.responseText,'2x - 3');
   assert.deepEqual(Object.keys(body).sort(),['exerciseId','expectedRevision','responseText','submissionId']);
 });
+test('Chrome builds one model-pilot plan from two PDFs actually extracted by native S1',{skip:!nativeS1Port},async t=>{
+  const {makePdf}=await import('../../../tests/fixtures/pdf.mjs');
+  const setup=await fixture(t,true,nativeS1Port,true);if(!setup)return;
+  const {app,page,origin,quiz,modelInputs}=setup;
+  const course=quiz.course;
+  const api='/api/domains/'+course.domainId+'/courses/'+course.id;
+  const fixtureDocs=[
+    {name:'Optique - document fictif.pdf',title:'Chapter 1 - Synthetic optics',line:'A synthetic ray crosses a liquid interface.'},
+    {name:'Miroirs - document fictif.pdf',title:'Chapter 2 - Synthetic mirrors',line:'A synthetic mirror reflects the model ray.'},
+  ];
+  const imported=[];
+  for(const sample of fixtureDocs){
+    await page.goto(origin+'/sources');
+    await page.getByRole('button',{name:'PDF',exact:true}).click();
+    await page.getByLabel('Fichier PDF',{exact:true}).setInputFiles({
+      name:sample.name,mimeType:'application/pdf',buffer:makePdf([[sample.title,sample.line]]),
+    });
+    await page.getByRole('button',{name:'Importer le PDF',exact:true}).click();
+    await page.getByRole('heading',{name:sample.name,exact:true}).waitFor();
+    await page.getByText(sample.line,{exact:false}).first().waitFor();
+    const sourceId=new URL(page.url()).pathname.split('/').at(-1);
+    const response=await app.inject({method:'GET',url:'/api/sources/'+sourceId,headers:localHeaders});
+    assert.equal(response.statusCode,200,response.body);
+    const {source}=response.json();
+    assert.equal(source.status,'ready');
+    assert.match(source.prepared.fullText,new RegExp(sample.line.slice(0,-1)));
+    assert(source.prepared.blocks.some(block=>block.sourceRef?.page===1));
+    imported.push({...sample,id:sourceId});
+  }
+  const plan=await openModelPlanPanel(page,origin,course);
+  const model=plan.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  for(const {name} of imported)await plan.getByRole('checkbox',{name:new RegExp(name.replaceAll('.','\\.'))}).check();
+  await plan.getByLabel('Niveau cible de la proposition').selectOption('intermediate');
+  const snapshot=async()=> (await app.inject({method:'GET',url:api+'/structure',headers:localHeaders})).json();
+  const baseline=await snapshot();
+  await model.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
+  assert.equal(modelInputs.length,0);
+  await model.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'}).click();
+  await model.getByRole('heading',{name:'Plan fictif de validation navigateur'}).waitFor();
+  assert.equal(modelInputs.length,1);
+  assert.deepEqual(new Set(modelInputs[0].sources.map(item=>item.sourceId)),new Set(imported.map(item=>item.id)));
+  for(const sample of imported){
+    await model.getByRole('region',{name:'Couverture des sources'}).getByRole('listitem')
+      .filter({hasText:sample.name}).getByText(/Citée dans/).waitFor();
+    await model.getByRole('link',{name:sample.name+' · page 1',exact:true}).first().waitFor();
+  }
+  assert.deepEqual(await snapshot(),baseline);
+  await model.getByRole('button',{name:'Préparer l’ajout de la structure'}).click();
+  await model.getByRole('button',{name:'Confirmer l’ajout de la structure'}).click();
+  await model.getByRole('status').filter({hasText:'Structure ajoutée au cours'}).waitFor();
+  assert.equal(modelInputs.length,1);
+  const persisted=await snapshot(),old=new Set(baseline.nodes.map(node=>node.id));
+  const created=persisted.nodes.filter(node=>!old.has(node.id));
+  const refs=created.flatMap(node=>node.origin?.refs??[]);
+  for(const sample of imported)assert(refs.some(ref=>ref.sourceId===sample.id&&ref.page===1));
+  assert(baseline.nodes.every(node=>persisted.nodes.some(candidate=>candidate.id===node.id)));
+});
