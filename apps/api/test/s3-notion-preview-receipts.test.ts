@@ -97,3 +97,21 @@ test('resolves only pairs actually suggested in the same live preview, after its
   now=120;
   assert.deepEqual(registry.resolveLink(next.id,first.id,second.id,updated),unavailable);
 });
+
+test('resolves contextual tags only by their positions in the exact preview and for eligible notions',()=>{
+  let now=100;
+  const registry=makeS3NotionPreviewReceipts({now:()=>now,ttlMs:20});
+  const first=notion(),proposal='t'.repeat(32);
+  const hidden={notionId:'notion-outside',label:'Pression',context:'Contexte hors de la sélection.'};
+  const tag={notionId:first.id,label:'Pression',context:'Pression dans un fluide.'};
+  const receipt=registry.register(scope,[first],{structureProposalId:proposal,tags:[hidden,tag]})!;
+  assert.deepEqual(registry.resolveTag(receipt.id,0,scope),unavailable);
+  assert.deepEqual(registry.resolveTag(receipt.id,1,scope),{ok:true,tag,notion:first});
+  assert.deepEqual(registry.resolveTag(receipt.id,1,{...scope,courseId:scope.domainId}),unavailable);
+  const next=registry.advanceAfterStructureApplication(proposal,scope,scope.structureRevision+1)!;
+  const updated={...scope,structureRevision:scope.structureRevision+1};
+  assert.deepEqual(registry.resolveTag(receipt.id,1,updated),unavailable);
+  assert.deepEqual(registry.resolveTag(next.id,1,updated),{ok:true,tag,notion:first});
+  now=120;
+  assert.deepEqual(registry.resolveTag(next.id,1,updated),unavailable);
+});

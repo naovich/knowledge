@@ -114,7 +114,8 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
         const [reference]=block.provenance.references;
         block.notions=[{notionId:'notion-fictive-1',label:'Gradient de pression fictif',
           definition:'Définition fictive tirée du passage cité.',references:[{sourceId:reference.sourceId,blockIds:[reference.blockIds[0]]}]}];
-        if(modelOptions.tags)result.notionTags=[{notionId:'notion-fictive-1',label:'Pression',context:'Mesure dans un fluide fictif.'}];
+        if(modelOptions.tags)result.notionTags=[{notionId:'notion-fictive-1',label:'Pression',context:'Mesure dans un fluide fictif.'},
+          {notionId:'notion-fictive-1',label:'Optique graphique',context:'Propagation de la lumière fictive.'}];
         if(modelOptions.links){
           block.notions.push({notionId:'notion-fictive-2',label:'Différence de pression fictive',
             references:[{sourceId:reference.sourceId,blockIds:[reference.blockIds[0]]}]});
@@ -1886,7 +1887,12 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   const tags=pilot.getByRole('region',{name:'Tags suggérés pour ce cours'});
   await tags.getByText('Un tag a le même libellé et le même contexte écrits.').waitFor();
   await tags.getByText(/Contexte homonyme de groupe fictif/).waitFor();
-  assert.equal(await tags.getByRole('button').count(),0);
+  const prepareReuse=tags.getByRole('button',{name:'Préparer la réutilisation'});
+  const prepareCreate=tags.getByRole('button',{name:'Préparer un nouveau tag du cours'});
+  const confirmTag=tags.getByRole('button',{name:'Confirmer l’association du tag'});
+  assert.equal(await confirmTag.count(),0);
+  await prepareReuse.click();
+  await tags.getByRole('button',{name:'Annuler le tag'}).click();
   assert.deepEqual(await tagInventory(),tagsBefore);
   const links=pilot.getByRole('region',{name:'Liens simples suggérés'});
   await links.getByText('Gradient de pression fictif ↔ Différence de pression fictive',{exact:true}).waitFor();
@@ -1924,7 +1930,8 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   assert.deepEqual(parsed.content.modules.flatMap(module=>module.items).flatMap(item=>item.suggestedNotions??[]),
     [{label:'Gradient de pression fictif',definition:'Définition fictive tirée du passage cité.'},{label:'Différence de pression fictive'}]);
   assert.deepEqual(parsed.content.linkLabels,[{from:'Gradient de pression fictif',to:'Différence de pression fictive'}]);
-  assert.deepEqual(parsed.content.tagLabels,[{notion:'Gradient de pression fictif',label:'Pression',context:'Mesure dans un fluide fictif.'}]);
+  assert.deepEqual(parsed.content.tagLabels,[{notion:'Gradient de pression fictif',label:'Pression',context:'Mesure dans un fluide fictif.'},
+    {notion:'Gradient de pression fictif',label:'Optique graphique',context:'Propagation de la lumière fictive.'}]);
   assert.doesNotMatch(report,/Contexte homonyme de groupe fictif/);
   assert.deepEqual(await tagInventory(),tagsBefore);
   assert(!report.includes('b0001')&&!report.includes('notion-fictive-1')&&!report.includes('La lumière'),
@@ -1954,6 +1961,28 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   assert.equal(modelInputs.length,1,'confirming a notion never invokes the model');
   assert.deepEqual(await snapshot(),before,'one notion does not modify the structure');
   await adoption.getByRole('button',{name:'Fermer le résultat'}).click();
+
+  const tagRows=async()=> {
+    const params=new URLSearchParams({domainId:course.domainId,courseId:course.id,sectionId:quiz.notion.sectionId});
+    const result=await app.inject({method:'GET',url:'/api/tag-associations/notion/'+adopted.id+'?'+params,headers:localHeaders});
+    assert.equal(result.statusCode,200,result.body);
+    return result.json().tags;
+  };
+  assert.deepEqual(await tagRows(),[]);
+  await prepareReuse.click();
+  assert.deepEqual(await tagRows(),[]);
+  await confirmTag.click();
+  await tags.getByRole('status').filter({hasText:'Tag associé à la notion'}).first().waitFor();
+  const exact=tagsBefore.find(tag=>tag.scope.kind==='course');
+  assert.equal((await tagRows())[0].id,exact.id);
+  assert.deepEqual(await tagInventory(),tagsBefore);
+  await prepareCreate.click();
+  await confirmTag.click();
+  await tags.getByRole('status').filter({hasText:'Tag associé à la notion'}).nth(1).waitFor();
+  const createdTag=(await tagRows()).find(tag=>tag.label==='Optique graphique');
+  assert.deepEqual(createdTag.scope,{kind:'course',domainId:course.domainId,courseId:course.id});
+  assert.equal((await tagInventory()).length,tagsBefore.length+1);
+  assert.equal(modelInputs.length,1,'confirming tags never invokes the model');
 
   const relationRows=async()=> (await app.inject({method:'GET',url:quiz.notionEndpoint+'/'+adopted.id+'/links',headers:localHeaders})).json().links;
   assert.deepEqual(await relationRows(),[]);

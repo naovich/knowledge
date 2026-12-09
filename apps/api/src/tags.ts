@@ -1,3 +1,4 @@
+import {comparePlanTag} from './s3-plan-tag-preview.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
@@ -363,6 +364,29 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
     async forTarget(target:TagTarget){
       await requireTarget(target);
       return targetTags(await read(),target);
+    },
+    async applySuggestedToNotion(target:Extract<TagTarget,{kind:'notion'}>,suggestion:{label:string;context:string},
+      choice:'reuse'|'create',expectedComparison:string,verify:()=>Promise<void>){
+      const label=text(suggestion.label,'label'),description=text(suggestion.context,'description');
+      if(!description)throw invalid('Un tag suggéré doit garder son contexte.');
+      return write(async data=>{
+        await requireTarget(target);
+        const scope={kind:'course',domainId:target.domainId,courseId:target.courseId} as const;
+        const {exact,version}=comparePlanTag({label,context:description},data.tags,target.domainId,target.courseId);
+        if(version!==expectedComparison)
+          throw new ApiError(409,'S3_PLAN_TAG_CHANGED','Les tags visibles ont changé. Vérifie les rapprochements.');
+        if(choice==='reuse'?exact.length!==1:exact.length!==0)
+          throw new ApiError(409,'S3_PLAN_TAG_CHOICE_REQUIRED','Vérifie les tags existants avant de confirmer.');
+        await verify();
+        const timestamp=new Date().toISOString();
+        const tag=choice==='reuse'?exact[0]!:checked(data,{id:randomUUID(),label,description,scope,color:null,
+          revision:1,createdAt:timestamp,updatedAt:timestamp});
+        const pair={kind:'notion' as const,targetId:target.id,tagId:tag.id};
+        const attached=data.associations.some(existing=>pairKey(existing)===pairKey(pair));
+        if(choice==='create')data.tags.push(tag);
+        if(!attached)data.associations.push(pair);
+        return {value:{tag,created:choice==='create',replayed:attached},changed:!attached||choice==='create'};
+      });
     },
     async associate(target:TagTarget,id:string,add:boolean){
       return write(async data=>{

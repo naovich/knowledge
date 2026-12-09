@@ -3,6 +3,7 @@ import {Link} from '@tanstack/react-router';
 import {sourceOriginal} from '../api';
 import {ModelPlanLinkAdoption} from './ModelPlanLinkAdoption';
 import {ModelPlanNotionAdoption} from './ModelPlanNotionAdoption';
+import {ModelPlanTagAdoption} from './ModelPlanTagAdoption';
 import {ModelPlanStructureApplication} from './ModelPlanStructureApplication';
 import {ModelPreviewReport} from './ModelPreviewReport';
 import {coursePlanLevelLabels} from './course-plan-model';
@@ -27,9 +28,9 @@ const tagScope={course:'ce cours',domain:'ce domaine',global:'la bibliothèque'}
 function tagsWithNotions(plan:S3ModelCoursePlanProposal){
   const labels=new Map(plan.modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[])
     .map(notion=>[notion.id,notion.label] as const))));
-  return (plan.suggestedTags??[]).flatMap(tag=>{
+  return (plan.suggestedTags??[]).flatMap((tag,index)=>{
     const label=labels.get(tag.notionId);
-    return label?[{...tag,notionLabel:label}]:[];
+    return label?[{...tag,index,notionLabel:label}]:[];
   });
 }
 const messages:Record<string,string>={
@@ -212,7 +213,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       </section>}
       {tags.length>0&&<section aria-labelledby={id+'tags'}>
         <h6 id={id+'tags'}>Tags suggérés pour ce cours</h6>
-        <p>Les rapprochements se basent sur le libellé et le contexte écrits. Aucun tag n’est ajouté ni fusionné.</p>
+        <p>Les rapprochements se basent sur le libellé et le contexte écrits. Il faut confirmer avant d’associer un tag ; aucune fusion n’est automatique.</p>
         <ul>{tags.map(tag=><li key={JSON.stringify([tag.notionId,tag.label,tag.context])}>
           <p><strong>{tag.label}</strong> · {tag.notionLabel} : {tag.context}</p>
           {tag.match==='none'?<p>Aucun tag visible avec ce libellé.</p>:
@@ -223,6 +224,9 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
               </li>)}</ul>
               {tag.count>tag.candidates.length&&<p>{tag.count-tag.candidates.length} autre(s) tag(s) homonyme(s) non affiché(s).</p>}
             </>}
+          {result.plan.notionReceipt&&result.selection.key===selectionKey&&!busy&&!active&&
+            <ModelPlanTagAdoption key={result.plan.notionReceipt.id+':'+tag.index} domainId={domainId} courseId={courseId}
+              receipt={result.plan.notionReceipt.id} tag={tag} index={tag.index} notionLabel={tag.notionLabel} locked={locked||adopting!==null}/>}
         </li>)}</ul>
       </section>}
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}

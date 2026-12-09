@@ -15,11 +15,14 @@ type Scope = Readonly<{
 type Passage = Readonly<{ sourceId: string; blockId: string; preparedVersion: string }>;
 export type S3NotionSuggestion = Readonly<{ id: string; label: string; definition?: string; refs: readonly Passage[] }>;
 type Link = Readonly<{fromNotionId:string;toNotionId:string}>;
-type ReceiptOptions = Readonly<{structureProposalId?:string;links?:readonly Link[]}>;
+type TagSuggestion = Readonly<{notionId:string;label:string;context:string}>;
+type ReceiptOptions = Readonly<{structureProposalId?:string;links?:readonly Link[];tags?:readonly TagSuggestion[]}>;
+
 type Receipt = Readonly<{ id: string; expiresAt: number }>;
 type Reject = Readonly<{ok:false;code:'unavailable'|'stale'}>;
 type Lookup = Readonly<{ok:true;notion:S3NotionSuggestion}>|Reject;
 type LinkLookup = Readonly<{ok:true;from:S3NotionSuggestion;to:S3NotionSuggestion}>|Reject;
+type TagLookup = Readonly<{ok:true;notion:S3NotionSuggestion;tag:TagSuggestion}>|Reject;
 const pairKey=(a:string,b:string)=>JSON.stringify([a,b].sort());
 
 const text = (value: string, limit: number) =>
@@ -39,7 +42,7 @@ export function makeS3NotionPreviewReceipts({ now = Date.now, ttlMs = 15 * 60_00
     !Number.isSafeInteger(capacity) || capacity < 1 || capacity > 64)
     throw new TypeError('Invalid S3 notion preview receipt limits.');
 
-  const entries = new Map<string, { scope: Scope; expiresAt: number; notions: Map<string, S3NotionSuggestion>; links: Set<string>; structureProposalId?: string }>();
+  const entries = new Map<string, { scope: Scope; expiresAt: number; notions: Map<string, S3NotionSuggestion>; links: Set<string>; tags: Map<number,TagSuggestion>; structureProposalId?: string }>();
 
   function prune(at: number) {
     for (const [id, entry] of entries) if (at >= entry.expiresAt) entries.delete(id);
@@ -58,7 +61,7 @@ export function makeS3NotionPreviewReceipts({ now = Date.now, ttlMs = 15 * 60_00
   return {
     /** Accept only server-built suggestions after the model preview has been validated. */
     register(scope: Scope, notions: readonly S3NotionSuggestion[], options:ReceiptOptions={}): Receipt | undefined {
-      const {structureProposalId,links=[]}=options;
+      const {structureProposalId,links=[],tags=[]}=options;
       if (!validScope(scope) || !notions.length || notions.length > 256 ||
         (structureProposalId!==undefined&&!receiptPattern.test(structureProposalId))) return;
       const snapshot = new Map<string, S3NotionSuggestion>();
@@ -91,12 +94,19 @@ export function makeS3NotionPreviewReceipts({ now = Date.now, ttlMs = 15 * 60_00
         if(fromNotionId===toNotionId||!snapshot.has(fromNotionId)||!snapshot.has(toNotionId)||linkKeys.has(key))return;
         linkKeys.add(key);
       }
+      if(tags.length>64)return;
+      const tagSnapshot=new Map<number,TagSuggestion>();
+      for(const [index,tag] of tags.entries()){
+        if(!text(tag.label,120)||/[\r\n\t]/u.test(tag.label)||!text(tag.context,1000))return;
+        if(!snapshot.has(tag.notionId))continue; // Ineligible notion: still visible but not actionable.
+        tagSnapshot.set(index,Object.freeze({notionId:tag.notionId,label:tag.label,context:tag.context}));
+      }
       const at = now();
       prune(at);
       if (entries.size >= capacity) return;
       const id = randomBytes(24).toString('base64url');
       const expiresAt = at + ttlMs;
-      entries.set(id, { scope: { ...scope }, expiresAt, notions: snapshot, links:linkKeys, structureProposalId });
+      entries.set(id, { scope: { ...scope }, expiresAt, notions: snapshot, links:linkKeys, tags:tagSnapshot, structureProposalId });
       return Object.freeze({ id, expiresAt });
     },
     /** Rotate only the receipt from the exact outline just applied. Do not extend its lifetime. */
@@ -111,7 +121,7 @@ export function makeS3NotionPreviewReceipts({ now = Date.now, ttlMs = 15 * 60_00
         const nextId=randomBytes(24).toString('base64url');
         if(entries.has(nextId))return;
         entries.delete(id);
-        entries.set(nextId,{scope:{...scope,structureRevision:nextStructureRevision},expiresAt:entry.expiresAt,notions:entry.notions,links:entry.links});
+        entries.set(nextId,{scope:{...scope,structureRevision:nextStructureRevision},expiresAt:entry.expiresAt,notions:entry.notions,links:entry.links,tags:entry.tags});
         return Object.freeze({id:nextId,expiresAt:entry.expiresAt});
       }
     },
@@ -121,6 +131,15 @@ export function makeS3NotionPreviewReceipts({ now = Date.now, ttlMs = 15 * 60_00
       if(!lookup.ok)return lookup;
       const notion=lookup.entry.notions.get(notionId);
       return notion?{ok:true,notion}:{ok:false,code:'unavailable'};
+    },
+    resolveTag(receiptId:string,suggestionIndex:number,scope:Scope):TagLookup{
+      if(!Number.isSafeInteger(suggestionIndex)||suggestionIndex<0||suggestionIndex>=64)
+        return {ok:false,code:'unavailable'};
+      const lookup=find(receiptId,scope);
+      if(!lookup.ok)return lookup;
+      const tag=lookup.entry.tags.get(suggestionIndex);
+      const notion=tag&&lookup.entry.notions.get(tag.notionId);
+      return tag&&notion?{ok:true,tag,notion}:{ok:false,code:'unavailable'};
     },
     resolveLink(receiptId:string,fromNotionId:string,toNotionId:string,scope:Scope):LinkLookup {
       if(!identifier.test(fromNotionId)||!identifier.test(toNotionId)||fromNotionId===toNotionId)

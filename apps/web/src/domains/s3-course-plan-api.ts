@@ -29,7 +29,7 @@ export type S3ModelStructureApplication=
   | {eligible:false;status:'unusable';reasonCode:'ADOPTION_PLAN_UNUSABLE';reason:string;disclosure:typeof modelStructureDisclosure};
 export type S3SuggestedNotionLink={fromNotionId:string;toNotionId:string};
 export type S3SuggestedTag={notionId:string;label:string;context:string;scope:'course';
-  match:'exact-context'|'compare'|'none';count:number;
+  match:'exact-context'|'compare'|'none';count:number;comparisonVersion:string;confirmation:'create'|'reuse'|null;
   candidates:Array<{label:string;description:string;scope:'global'|'domain'|'course';exactContext:boolean}>};
 export type S3ModelCoursePlanProposal=Omit<S3MockCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'adoption'>&{
   proposalKind:'s3-model-preview';executionMode:'model';disclosure:typeof modelDisclosure;readOnly:true;reportReceipt?:string;
@@ -203,7 +203,8 @@ function validSuggestedLinks(value:unknown,modules:PlanContent['modules']){
 function validSuggestedTags(value:unknown,modules:PlanContent['modules']){
   if(!Array.isArray(value)||!value.length||value.length>64)return false;
   const ids=new Set(modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[]).map(notion=>notion.id))));
-  return value.every(tag=>record(tag)&&Object.keys(tag).length===7&&typeof tag.notionId==='string'&&ids.has(tag.notionId)&&
+  return value.every(tag=>record(tag)&&Object.keys(tag).length===9&&typeof tag.comparisonVersion==='string'&&version.test(tag.comparisonVersion)&&
+    (tag.confirmation==='create'||tag.confirmation==='reuse'||tag.confirmation===null)&&typeof tag.notionId==='string'&&ids.has(tag.notionId)&&
     text(tag.label,120)&&!/[\r\n\t]/u.test(tag.label)&&text(tag.context,1000)&&tag.scope==='course'&&
     (tag.match==='exact-context'||tag.match==='compare'||tag.match==='none')&&Number.isSafeInteger(tag.count)&&Number(tag.count)>=0&&
     Array.isArray(tag.candidates)&&tag.candidates.length===Math.min(Number(tag.count),5)&&
@@ -341,4 +342,15 @@ export async function adoptS3ModelNotionLink(domainId:string,courseId:string,
   if(!record(body)||typeof body.linkId!=='string'||!reportIdPattern.test(body.linkId)||!endpoint(body.from)||!endpoint(body.to))
     throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   return {linkId:body.linkId};
+}
+
+export async function adoptS3ModelNotionTag(domainId:string,courseId:string,
+  input:{receipt:string;suggestionIndex:number;choice:'reuse'|'create';comparisonVersion:string;confirm:true},signal:AbortSignal){
+  const body=await request(path(domainId,courseId,'model')+'/notion-tags',signal,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),
+  });
+  if(!record(body)||typeof body.tagId!=='string'||!reportIdPattern.test(body.tagId)||typeof body.notionId!=='string'||
+    !reportIdPattern.test(body.notionId)||typeof body.created!=='boolean'||body.created!==(input.choice==='create')||
+    typeof body.replayed!=='boolean')throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  return {tagId:body.tagId,notionId:body.notionId,created:body.created,replayed:body.replayed};
 }

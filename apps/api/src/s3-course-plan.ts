@@ -1,5 +1,5 @@
 import {describePlanTagSuggestions} from './s3-plan-tag-preview.ts';
-import type {Tag} from './tags.ts';
+import type {makeTagStore} from './tags.ts';
 import type {NotionRef,NotionLinkStore} from './notion-links.ts';
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -44,6 +44,7 @@ const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-p
 const topicRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/topic$/u;
 const adoptNotionRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/from-s3-model$/u;
 const adoptLinkRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/plan-proposals\/s3-model\/notion-links$/u;
+const adoptTagRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/plan-proposals\/s3-model\/notion-tags$/u;
 const bodyLimit = 8 * 1024;
 type CourseStructureStore = Awaited<ReturnType<typeof makeCourseStructureStore>>;
 
@@ -58,7 +59,7 @@ type Dependencies = {
   modelPreviewEnabled?: boolean;
   notions: NotionStore;
   notionLinks: NotionLinkStore;
-  listTagsForPreview:()=>Promise<Tag[]>;
+  tagStore:()=>Awaited<ReturnType<typeof makeTagStore>>;
   modelPreviewReports?: Awaited<ReturnType<typeof makeModelPreviewReports>>;
 };
 
@@ -379,6 +380,48 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
     }
   }
   return async function handleS3CoursePlanRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const tagMatch=adoptTagRoute.exec(req.url??'');
+    if(tagMatch&&req.method==='POST'){
+      if(!modelBridge)throw new ApiError(503,'S3_MODEL_PREVIEW_DISABLED','L’aperçu en mode modèle est désactivé.');
+      const [,domainId,courseId]=tagMatch as unknown as [string,string,string];
+      const input=await json(req);
+      const invalid=()=>new ApiError(400,'S3_PLAN_TAG_CONFIRM_REQUIRED','Confirme la décision exacte pour ce tag.');
+      const stale=()=>new ApiError(409,'S3_PLAN_TAG_CHANGED','L’aperçu, le cours ou un passage a changé. Vérifie le plan avant de réessayer.');
+      const missing=()=>new ApiError(409,'S3_PLAN_TAG_NOTION_REQUIRED','Ajoute d’abord cette notion au cours.');
+      if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==5)throw invalid();
+      const {confirm,receipt,suggestionIndex,choice,comparisonVersion}=input as Record<string,unknown>;
+      if(confirm!==true||typeof receipt!=='string'||!/^[A-Za-z0-9_-]{32}$/u.test(receipt)||
+        typeof suggestionIndex!=='number'||!Number.isSafeInteger(suggestionIndex)||suggestionIndex<0||suggestionIndex>=64||
+        (choice!=='reuse'&&choice!=='create')||typeof comparisonVersion!=='string'||!/^[a-f0-9]{64}$/u.test(comparisonVersion))
+        throw invalid();
+
+      const {scope,structure}=await currentScope(domainId,courseId);
+      const resolved=notionReceipts.resolveTag(receipt,suggestionIndex,scope);
+      if(!resolved.ok)throw stale();
+      const identity=notionIdentity(resolved.notion);
+      const sections=structure.nodes.filter(n=>n.kind==='section');
+      if(sections.length>200)throw new ApiError(422,'S3_PLAN_TAG_NOT_ADOPTABLE','Ce cours dépasse la taille du pilote local.');
+      const matches:Array<{sectionId:string;id:string;revision:number}>=[];
+      for(const section of sections){
+        for(const notion of await dependencies.notions.list(domainId,courseId,section.id)){
+          if(notion.planOrigin?.adoptionKey===identity.adoptionKey)matches.push({sectionId:section.id,id:notion.id,revision:notion.revision});
+        }
+      }
+      if(!matches.length)throw missing();
+      if(matches.length!==1)throw stale();
+      const {sectionId,id,revision}=matches[0]!;
+      const saved=await dependencies.tagStore().applySuggestedToNotion({kind:'notion',domainId,courseId,sectionId,id},
+        resolved.tag,choice,comparisonVersion,async()=>{
+          await verifyCitedPassages(identity.refs,stale);
+          const latest=await dependencies.notions.get(domainId,courseId,sectionId,id).catch(()=>{throw stale();});
+          if(latest.revision!==revision||latest.planOrigin?.adoptionKey!==identity.adoptionKey||
+            latest.name!==resolved.notion.label.normalize('NFC').trim()||
+            latest.definition!==(resolved.notion.definition?.normalize('NFC').trim()??''))throw stale();
+          if(!notionReceipts.resolveTag(receipt,suggestionIndex,(await currentScope(domainId,courseId)).scope).ok)throw stale();
+        });
+      send(res,saved.created?201:200,{tagId:saved.tag.id,notionId:id,created:saved.created,replayed:saved.replayed});
+      return true;
+    }
     const linkMatch=adoptLinkRoute.exec(req.url??'');
     if(linkMatch&&req.method==='POST'){
       if(!modelBridge)throw new ApiError(503,'S3_MODEL_PREVIEW_DISABLED','L’aperçu en mode modèle est désactivé.');
@@ -716,7 +759,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       const suggestedLinks=model?generated.result.notionLinks:undefined;
       const generatedTags=model?generated.result.notionTags:undefined;
       const suggestedTags=generatedTags?.length?
-        describePlanTagSuggestions(generatedTags,await dependencies.listTagsForPreview(),domainId!,courseId!):undefined;
+        describePlanTagSuggestions(generatedTags,await dependencies.tagStore().list(),domainId!,courseId!):undefined;
       const preview={...proposal,...(suggestedLinks?.length?{suggestedLinks}:{}),...(suggestedTags?{suggestedTags}:{})};
       const reportReceipt=model&&generated.executionMode==='model'?
         dependencies.modelPreviewReports?.register({domainId:domainId!,courseId:courseId!},preview):undefined;
@@ -726,7 +769,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       const adoptableLinks=(suggestedLinks??[]).filter(link=>adoptableIds.has(link.fromNotionId)&&adoptableIds.has(link.toNotionId));
       const notionReceipt=suggestions.length?notionReceipts.register({domainId:domainId!,courseId:courseId!,
         courseRevision:currentCourse.revision,structureRevision:currentStructure.structureRevision},suggestions,
-        {structureProposalId:model&&adoption?.eligible?adoption.proposalId:undefined,links:adoptableLinks}):undefined;
+        {structureProposalId:model&&adoption?.eligible?adoption.proposalId:undefined,links:adoptableLinks,tags:generatedTags}):undefined;
       send(res,200,{proposal:{...preview,...(reportReceipt?{reportReceipt}:{}),
         ...(notionReceipt?{notionReceipt}:{})}});
       return true;
