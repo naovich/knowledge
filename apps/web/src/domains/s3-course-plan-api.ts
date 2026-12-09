@@ -25,7 +25,7 @@ export type S3ModelCoursePlanProposal=Omit<S3MockCoursePlanProposal,'proposalKin
 type PlanContent=Omit<S3ModelCoursePlanProposal,'proposalKind'|'executionMode'|'disclosure'|'readOnly'>;
 export type S3MockCoursePlanApplied={
   proposalId:string;courseId:string;courseRevision:number;structureRevision:number;
-  replayed:boolean;createdCount:number;disclosure:'S3 mock — pas une IA';
+  replayed:boolean;createdCount:number;firstSectionId?:string;disclosure:'S3 mock — pas une IA';
 };
 export type S3Capability={enabled:boolean;mode:'mock'|'off';disclosure:'S3 mock — pas une IA'};
 
@@ -193,7 +193,11 @@ function appliedProposal(value:unknown,proposalId:string,courseId:string):S3Mock
     !Number.isSafeInteger(value.structureRevision)||Number(value.structureRevision)<1||
     typeof value.replayed!=='boolean'||!Number.isSafeInteger(value.createdCount)||Number(value.createdCount)<0||
     value.disclosure!=='S3 mock — pas une IA')throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
+  const firstSection=Array.isArray(value.nodes)?value.nodes.find(node=>
+    record(node)&&node.kind==='section'&&typeof node.id==='string'&&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(node.id)):undefined;
   return {
+    ...(firstSection?{firstSectionId:firstSection.id as string}:{}),
     proposalId:value.proposalId,courseId:value.courseId,courseRevision:Number(value.courseRevision),
     structureRevision:Number(value.structureRevision),replayed:value.replayed,createdCount:Number(value.createdCount),
     disclosure:value.disclosure,

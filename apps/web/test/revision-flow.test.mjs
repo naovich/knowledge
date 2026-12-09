@@ -1775,6 +1775,23 @@ test('Chrome invalidates plan adoption consent after changing the selected scope
   assert.equal(await integration.isDisabled(),true);
   assert.deepEqual(apply,[]);
   assert.deepEqual(await snapshot(),before);
+  await source.check();
+  await panel.getByRole('button',{name:'Créer avec S3 mock'}).click();
+  await integration.click();
+  const applying=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/s3-mock/apply'));
+  await confirm.click();
+  const response=await applying;
+  const payload=await response.json();
+  assert.equal(response.status(),200,JSON.stringify(payload));
+  assert.equal(apply.length,1);
+  const added=payload.applied.nodes.find(node=>node.kind==='section');
+  assert(added,'the fictitious source must yield an attested section');
+  const open=panel.getByRole('link',{name:'Ouvrir la première section ajoutée',exact:true});
+  assert.equal(new URL(await open.getAttribute('href'),origin).searchParams.get('sectionId'),added.id);
+  await open.click();
+  await assertFocused(page,page.locator('#reader-section'),'the newly added section receives focus');
+  assert.equal(await page.locator('#reader-section').textContent(),added.name);
+  await page.getByRole('list',{name:'Passages sources de la section'}).waitFor();
 });
 
 test('Chrome saves study preferences and suggests, but never silently chooses, a review format',async t=>{
