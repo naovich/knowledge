@@ -136,7 +136,9 @@ nécessaire avant de basculer une installation fichier déjà peuplée.
 Le test d’intégration n’utilise jamais une base applicative existante. Il reçoit
 uniquement une URL d’administration, crée une base `knowledge_test_<uuid>`, y
 applique les migrations avec des fixtures synthétiques, vérifie concurrence,
-révisions, unicité et clé étrangère, puis détruit cette base :
+révisions, unicité et clé étrangère, puis détruit cette base. GitHub Actions
+exécute ce test dans une instance PostgreSQL 17 éphémère, sans secret ni
+connexion à une base utilisateur. Pour le lancer sur une fixture locale :
 
 ```sh
 KNOWLEDGE_TEST_POSTGRES_ADMIN_URL='postgresql://postgres:mot-de-passe@127.0.0.1/postgres' \

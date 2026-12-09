@@ -15,6 +15,24 @@ const adminConnectionString = process.env.KNOWLEDGE_TEST_POSTGRES_ADMIN_URL;
 const expectedError = (status: number, code: string) =>
   (error: unknown) => error instanceof ApiError && error.status === status && error.code === code;
 
+function isolatedPostgresAdminUrl(value: string) {
+  let url: URL;
+  try { url = new URL(value); }
+  catch { throw new Error('URL PostgreSQL de test locale invalide.'); }
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !['127.0.0.1','[::1]','localhost'].includes(url.hostname)
+    || url.pathname !== '/postgres' || url.search || url.hash)
+    throw new Error('Le test requiert une fixture PostgreSQL locale et une connexion à /postgres.');
+  return url;
+}
+
+test('the destructive integration fixture accepts only the local maintenance database', () => {
+  for (const value of ['not-a-url','https://127.0.0.1/postgres','postgresql://example.test/postgres','postgresql://127.0.0.1/knowledge',
+    'postgresql://127.0.0.1/postgres?options=unused','postgresql://127.0.0.1/postgres#unused'])
+    assert.throws(() => isolatedPostgresAdminUrl(value), /PostgreSQL.*locale/);
+  assert.equal(isolatedPostgresAdminUrl('postgresql://fixture@127.0.0.1:49152/postgres').port,'49152');
+});
+
+
 test('keeps the file driver as the default persistence', async () => {
   assert.deepEqual(persistenceConfigFromEnv({}), { driver: 'file' });
   assert.throws(() => persistenceConfigFromEnv({ KNOWLEDGE_POSTGRES_URL: 'postgresql://localhost/knowledge' }));
@@ -97,9 +115,7 @@ test('rejects applied PostgreSQL migrations that are missing locally', async () 
 test('persists domains and courses in a fresh isolated PostgreSQL database',
   { skip: adminConnectionString ? false : 'KNOWLEDGE_TEST_POSTGRES_ADMIN_URL non définie' }, async () => {
     const { Pool } = await import('pg');
-    const adminUrl = new URL(adminConnectionString!);
-    if (!['postgres:', 'postgresql:'].includes(adminUrl.protocol))
-      throw new Error('La fixture PostgreSQL exige une URL postgres:// ou postgresql://.');
+    const adminUrl = isolatedPostgresAdminUrl(adminConnectionString!);
     const database = 'knowledge_test_' + randomUUID().replaceAll('-', '');
     assert.match(database, /^knowledge_test_[a-f0-9]{32}$/);
     const targetUrl = new URL(adminUrl);

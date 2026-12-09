@@ -29,3 +29,34 @@ jobs:
         env:
           KNOWLEDGE_TEST_S2_MODE: llm
           KNOWLEDGE_ACCEPTANCE_S2_ONLY: '1'
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: knowledge-fixture-ci
+          POSTGRES_DB: postgres
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @knowledge/api test:postgres
+        env:
+          KNOWLEDGE_TEST_POSTGRES_ADMIN_URL: postgresql://postgres:knowledge-fixture-ci@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
