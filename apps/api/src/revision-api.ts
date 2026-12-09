@@ -6,6 +6,7 @@ import type { CourseStructureStore, StructureNode } from './course-structure.ts'
 import type { CourseStore } from './courses.ts';
 import type { DomainStore } from './domains.ts';
 import { ApiError } from './model.ts';
+import { readPracticalCaseMaterial } from './revision-practical-case.ts';
 import { resolveRevisionQuizMaterial, trueFalseContext } from './revision-quiz-material.ts';
 import { type makeLoopbackTrueFalseTransport } from './s3-revision-true-false-transport.ts';
 import { prepareRevisionQuiz } from './revision-quiz-generation.ts';
@@ -30,7 +31,7 @@ export type RevisionCatalogNotion = {
   name: string;
   sectionId: string;
   sectionName: string;
-  formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'true_false'>;
+  formats: Array<'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'practical_case' | 'true_false'>;
   adaptiveSourcedFormat?: 'true_false' | 'quiz_single_choice' | 'open_question';
   quizPicks?: Array<{sourceId:string;blockId:string;sourceName:string}>;
 };
@@ -152,13 +153,13 @@ async function usableNotions(stores: MaterialStores, domainId: string, courseId:
     notion: Notion;
     section: StructureNode;
     parent: StructureNode | undefined;
-    card: { prompt: string; answer: string };
+    card: { prompt: string; answer: string } | null;
     orderedSteps: string[] | null;
   }> = [];
   for (const section of sections) {
     for (const notion of await stores.notions.list(domainId, courseId, section.id)) {
       const card = revisionCard(notion);
-      if (card) rows.push({ notion, section, parent:byId.get(section.parentId), card, orderedSteps: numberedSteps(notion) });
+      if (card||notion.practicalCase) rows.push({ notion, section, parent:byId.get(section.parentId), card, orderedSteps: numberedSteps(notion) });
     }
   }
   return rows;
@@ -193,11 +194,13 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             domainName: domain.name,
             notions: rows.map(row => {
               const {notion,section,parent,orderedSteps}=row;
+              if(!row.card)return {id:notion.id,name:notion.title||notion.name,sectionId:section.id,sectionName:section.name,formats:['practical_case']};
               const quizPicks=stores.quiz ? availableQuizPicks(notion,section) : [];
               const formats: RevisionCatalogNotion['formats']=['flashcard', ...(orderedSteps ? ['ordered_steps'] as const : [])];
               if (quizPicks.length) formats.push('quiz_single_choice');
               if (stores.trueFalse && trueFalsePicks(notion,section,parent).length>=2) formats.push('true_false');
               if (stores.openQuestion && openQuestionSupport(notion)) formats.push('open_question');
+              if (notion.practicalCase) formats.push('practical_case');
               const adaptiveFormat=adaptiveSourcedFormat(stores,row);
               return { id:notion.id, name:notion.title||notion.name, sectionId:section.id, sectionName:section.name, formats,
                 ...(quizPicks.length ? {quizPicks} : {}),...(adaptiveFormat?{adaptiveSourcedFormat:adaptiveFormat}:{}) };
@@ -213,6 +216,8 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       const rows = await usableNotions(stores, domain.id, course.id);
       const selected = notionIds.map(id => rows.find(row => row.notion.id === id));
       if (selected.some(row => !row)) throw missingMaterial();
+      if(formatPreference!=='practical_case'&&selected.some(row=>!row?.card))
+        throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Cette notion ne propose pour l’instant qu’un cas pratique.');
       async function generateQuiz(row:UsableNotion,{sourceId,blockId}:{sourceId:string;blockId:string}){
         const quiz=stores.quiz;
         if(!quiz||!availableQuizPicks(row.notion,row.section).some(ref=>ref.sourceId===sourceId&&ref.blockId===blockId))
@@ -268,6 +273,14 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           reviewReason:adaptive?'Rappel actif proposé à partir de la définition ou de l’explication de cette notion.':openQuestionReviewReason,
           support:request.support};
       }
+      if(formatPreference==='practical_case'){
+        const row=selected[0];
+        const material=row&&readPracticalCaseMaterial(row.notion.practicalCase);
+        if(!row||selected.length!==1||!material)
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Choisis une notion avec un cas pratique rédigé.');
+        return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],
+          exercises:[{id:randomUUID(),notionId:row.notion.id,kind:'practical_case',prompt:material.instruction,material}]};
+      }
       if (formatPreference === 'open_question') {
         const row=selected[0];
         if(!stores.openQuestion||!row||selected.length!==1)
@@ -311,15 +324,15 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             id: row!.notion.id,
             notionId: row!.notion.id,
             kind: 'flashcard' as const,
-            prompt: row!.card.prompt,
-            answer: row!.card.answer,
+            prompt: row!.card!.prompt,
+            answer: row!.card!.answer,
           };
           const sourceSteps = row!.orderedSteps!.map(text => ({ id: randomUUID(), text }));
           return {
             id: randomUUID(),
             notionId: row!.notion.id,
             kind: 'ordered_steps' as const,
-            prompt: row!.card.prompt,
+            prompt: row!.card!.prompt,
             steps: shuffledDifferently(sourceSteps),
             correctOrder: sourceSteps.map(step => step.id),
           };

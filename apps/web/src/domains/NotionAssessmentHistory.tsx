@@ -3,10 +3,10 @@ import {Link} from '@tanstack/react-router';
 import {domainRequest} from './domain-model';
 import {type NotionIdentity} from './notion-links-model';
 
-const formatLabels={flashcard:'Flashcard',ordered_steps:'Mise en ordre',quiz_single_choice:'QCM',open_question:'Question ouverte'} as const;
+const formatLabels={flashcard:'Flashcard',ordered_steps:'Mise en ordre',quiz_single_choice:'QCM',open_question:'Question ouverte',practical_case:'Cas pratique',true_false:'Vrai/faux'} as const;
 const outcomeLabels={remembered:'Retenu selon toi',hesitated:'Avec hésitation selon toi',missed:'Pas retenu selon toi',
   correct:'Réponse correcte pour cet exercice',incorrect:'Réponse à revoir',submitted:'Réponse enregistrée, non notée'} as const;
-const modeLabels={'self-reported':'Déclaration personnelle','recorded-order':'Ordre enregistré dans la notion',simulated:'Exercice simulé'} as const;
+const modeLabels={'self-reported':'Déclaration personnelle','recorded-order':'Ordre enregistré dans la notion',simulated:'Exercice simulé',written:'Réponse écrite sans note'} as const;
 type Format=keyof typeof formatLabels;
 type Item={attemptId:string;format:Format;outcome:keyof typeof outcomeLabels;submittedAt:string;mode:keyof typeof modeLabels};
 type Result={courseId:string;notionId:string;total:number;items:Item[]};

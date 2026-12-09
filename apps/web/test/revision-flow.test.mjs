@@ -670,6 +670,75 @@ test('Chrome shows observed recall changes from two stored flashcard attempts wi
   await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
 });
 
+test('Chrome runs an authored practical case and withholds its correction until a written answer',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  const {domain,mechanics:{course,notions}}=records;
+  const stored={
+    context:'Deux personnes chronomètrent un trajet avec des résultats différents.',
+    instruction:'Justifie une méthode de comparaison.',
+    criteria:['Décrire une mesure reproductible','Comparer les incertitudes'],
+    referenceAnswer:'Faire plusieurs essais avec les mêmes repères et comparer la dispersion.',
+  };
+  const path='/api/domains/'+domain.id+'/courses/'+course.id+'/sections/'+notions[0].sectionId+'/notions';
+  const send=(method,url,body)=>app.inject({method,url,headers:{...localHeaders,'content-type':'application/json'},
+    ...(body===undefined?{}:{payload:JSON.stringify(body)})});
+  const create=await send('POST',path,{name:'Expérience de chronométrage',practicalCase:stored});
+  assert.equal(create.statusCode,201,create.body);
+  const notion=create.json().notion;
+  await page.goto(origin+'/revision?courseId='+course.id);
+  await page.getByRole('checkbox',{name:/Expérience de chronométrage/}).check();
+  await page.getByRole('radio',{name:/Cas pratique/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const turn=await (await started).json();
+  assert.equal(turn.exercise.kind,'practical_case');
+  assert.equal(turn.exercise.context,stored.context);
+  assert.deepEqual(turn.exercise.criteria,stored.criteria);
+  assert(!JSON.stringify(turn).includes(stored.referenceAnswer));
+  await page.getByText(stored.context,{exact:true}).waitFor();
+  await page.getByText(stored.criteria[0],{exact:true}).waitFor();
+  const panel=page.getByRole('article',{name:stored.instruction});
+  await panel.getByRole('button',{name:'Enregistrer ma réponse'}).waitFor();
+  assert.equal(await panel.getByRole('button',{name:'Enregistrer ma réponse'}).isDisabled(),true);
+  await page.getByRole('button',{name:'Mettre en pause'}).click();
+  const resumed=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/resume'));
+  await page.getByRole('button',{name:/Reprendre la session « Mécanique locale »/}).click();
+  const resume=await (await resumed).json();
+  assert.deepEqual(resume.exercise,turn.exercise);
+  assert(!JSON.stringify(resume).includes(stored.referenceAnswer));
+  const attempts='/api/revision/sessions/'+turn.session.id+'/attempts';
+  const invalid=await send('POST',attempts,{submissionId:randomUUID(),exerciseId:turn.exercise.id,
+    expectedRevision:resume.session.revision,responseText:'   '});
+  assert.equal(invalid.statusCode,400);
+  assert(!invalid.body.includes(stored.referenceAnswer));
+  await panel.getByLabel('Ta réponse').fill('Je partirais des mêmes repères sur plusieurs essais.');
+  const resultPromise=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
+  await panel.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+  const resultResponse=await resultPromise;
+  const result=await resultResponse.json();
+  assert.equal(resultResponse.status(),200,JSON.stringify(result));
+  assert.equal(result.attempt.kind,'practical_case');
+  assert.equal(result.attempt.outcome,'submitted');
+  assert.equal('correct' in result.attempt,false);
+  assert.equal(result.openQuestionFeedback.mode,'authored');
+  assert.equal(result.openQuestionFeedback.support,stored.referenceAnswer);
+  await panel.getByRole('heading',{name:'Corrigé de référence'}).waitFor();
+  await panel.getByText(stored.referenceAnswer,{exact:true}).waitFor();
+  const replay=await send('POST',attempts,resultResponse.request().postDataJSON());
+  assert.equal(replay.statusCode,200,replay.body);
+  assert.equal(replay.json().replayed,true);
+  assert.equal(replay.json().session.attempts.length,1);
+  const history=await send('GET','/api/revision/sessions/'+turn.session.id+'/history');
+  assert.equal(history.json().entries[0].format,'practical_case');
+  assert.equal(history.json().entries[0].outcome,'submitted');
+  assert(!history.body.includes(stored.referenceAnswer));
+  const notionHistory=await send('GET',path+'/'+notion.id+'/revision-attempts');
+  assert.equal(notionHistory.statusCode,200,notionHistory.body);
+  assert.equal(notionHistory.json().items[0].mode,'written');
+});
+
 test('Chrome saves one written answer to a local open question and reveals only the reference afterward',async t=>{
   const setup=await fixture(t,true);if(!setup)return;
   const {app,page,origin,records}=setup;

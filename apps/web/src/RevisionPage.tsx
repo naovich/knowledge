@@ -82,6 +82,10 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   const eligibleQuizPicks=formatPreference==='quiz_single_choice'&&selectedNotions.length===1?selectedNotions[0]!.quizPicks??[]:[];
   const chosenQuizPick=eligibleQuizPicks.find(pick=>pick.sourceId===quizPick?.sourceId&&pick.blockId===quizPick?.blockId)??null;
   const unavailableForQuiz=formatPreference==='quiz_single_choice'&&(selectedNotions.length!==1||!chosenQuizPick);
+  const hasPracticalCase=Boolean(course?.notions.some(notion=>notion.formats.includes('practical_case')));
+  const unavailableForCase=formatPreference==='practical_case'&&
+    (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('practical_case'));
+  const requiresCase=formatPreference!=='practical_case'&&selectedNotions.some(notion=>!notion.formats.includes('flashcard'));
   const hasOpenOption=Boolean(course?.notions.some(notion=>notion.formats.includes('open_question')));
   const unavailableForOpen=formatPreference==='open_question'&&
     (selectedNotions.length!==1||!selectedNotions[0]?.formats.includes('open_question'));
@@ -155,7 +159,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
   }
   function continueSession(session:RevisionSession){void run(signal=>openSession(session,signal));}
   function begin(){
-    if(!course||!selectedNotions.length||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse)return;
+    if(!course||!selectedNotions.length||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase)return;
     if(!creationId.current)creationId.current=crypto.randomUUID();
     void run(async signal=>{
       const session=await prepareRevision(
@@ -220,7 +224,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
     else if(quizReview.nextExercise)showTurn({session:quizReview.session,exercise:quizReview.nextExercise});
   }
   function submitOpen(){
-    if(!turn||turn.exercise.kind!=='open_question'||openReview||!openDraft.trim())return;
+    if(!turn||(turn.exercise.kind!=='open_question'&&turn.exercise.kind!=='practical_case')||openReview||!openDraft.trim())return;
     if(!submissionId.current)submissionId.current=crypto.randomUUID();
     void run(async signal=>{
       try{
@@ -322,11 +326,13 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
         <p>La justification est enregistrée, mais pas évaluée. Aucun score de maîtrise.</p>
         <button type="button" className="primary" disabled={busy} onClick={finishOpen}>{openReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
       </div>}
-    </article>:turn.exercise.kind==='open_question'?<article className="panel" aria-labelledby="open-question-prompt">
-      <p className="revision-progress">Question ouverte · aperçu local</p>
+    </article>:(turn.exercise.kind==='open_question'||turn.exercise.kind==='practical_case')?<article className="panel" aria-labelledby="open-question-prompt">
+      <p className="revision-progress">{turn.exercise.kind==='practical_case'?'Cas pratique':'Question ouverte · aperçu local'}</p>
       <h2 id="open-question-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
-      <p>{turn.exercise.reviewReason}</p>
-      {!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
+      {turn.exercise.kind==='practical_case'?<>
+        <p>{turn.exercise.context}</p><p><strong>Critères</strong></p><ul>{turn.exercise.criteria.map(criterion=><li key={criterion}>{criterion}</li>)}</ul>
+      </>:<p>{turn.exercise.reviewReason}</p>}
+      {turn.exercise.kind==='open_question'&&!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
         disabled={busy} scope={{sessionId:turn.session.id,exerciseId:turn.exercise.id,revision:turn.session.revision}}
         answer={openDraft} onUseVerifiedText={text=>{setOpenDraft(text);document.getElementById('open-question-answer')?.focus();}}/>}
       {!openReview?<form className="revision-open-response" onSubmit={event=>{event.preventDefault();submitOpen();}}>
@@ -336,7 +342,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
         <p>Ton texte est enregistré localement uniquement après envoi. Un brouillon non envoyé n’est pas repris après une pause.</p>
         <button type="submit" className="primary" disabled={busy||!openDraft.trim()}>Enregistrer ma réponse</button>
       </form>:<div className="flashcard-answer">
-        <h3 ref={answerHeading} tabIndex={-1}>Contenu de référence</h3>
+        <h3 ref={answerHeading} tabIndex={-1}>{turn.exercise.kind==='practical_case'?'Corrigé de référence':'Contenu de référence'}</h3>
         <p>{openReview.openQuestionFeedback?.support}</p>
         <p>{openReview.openQuestionFeedback?.nextAction}</p>
         <p>Compare ta réponse à la notion. Aucun score de maîtrise n’est attribué.</p>
@@ -394,6 +400,7 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
               <label><input type="radio" name="revision-format" value="flashcard" checked={formatPreference==='flashcard'} disabled={busy} onChange={()=>chooseFormat('flashcard')}/><span><strong>Flashcards uniquement</strong><br/><small>Rappel mental, carte retournée, puis auto-évaluation.</small></span></label>
               <label><input type="radio" name="revision-format" value="ordered_steps" checked={formatPreference==='ordered_steps'} disabled={busy} onChange={()=>chooseFormat('ordered_steps')}/><span><strong>Mise en ordre uniquement</strong><br/><small>Disponible uniquement pour des étapes numérotées de 1 à n dans la notion.</small></span></label>
               {hasTrueFalseOption&&<label><input type="radio" name="revision-format" value="true_false" checked={formatPreference==='true_false'} disabled={busy} onChange={()=>chooseFormat('true_false')}/><span><strong>Vrai/faux simulé</strong><br/><small>Vérifier une citation sur une notion et justifier son choix.</small></span></label>}
+              {hasPracticalCase&&<label><input type="radio" name="revision-format" value="practical_case" checked={formatPreference==='practical_case'} disabled={busy} onChange={()=>chooseFormat('practical_case')}/><span><strong>Cas pratique</strong><br/><small>Répondre à un scénario et comparer sa démarche au corrigé, sans score.</small></span></label>}
               {hasOpenOption&&<label><input type="radio" name="revision-format" value="open_question" checked={formatPreference==='open_question'} disabled={busy} onChange={()=>chooseFormat('open_question')}/><span><strong>Question ouverte (aperçu local)</strong><br/><small>Réponse écrite sur une notion, puis comparaison avec le contenu de référence. Aucun score.</small></span></label>}
               {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>QCM simulé</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).</small></span></label>}
             </fieldset>
@@ -404,13 +411,15 @@ export function RevisionPage({initialCourseId}:{initialCourseId?:string}){
               </label>)}
             </fieldset>}
             {unavailableForTrueFalse&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion rattachée à au moins deux passages pour le vrai/faux.</p>}
+            {unavailableForCase&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion avec un cas pratique.</p>}
+            {requiresCase&&<p className="notice notice-error" role="status">Une notion sélectionnée ne propose qu’un cas pratique. Choisis ce format ou modifie la sélection.</p>}
             {unavailableForOpen&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion éligible à la question ouverte.</p>}
             <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?'Le QCM simulé nécessite exactement une seule notion sélectionnée et un passage source choisi.':eligibleQuizPicks.length===0?`QCM simulé indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:'Choisis explicitement un passage source pour le QCM simulé.'):''}</p>
-            {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
+            {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
               <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference)}</p>
               {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>QCM simulé · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
               <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>
-              <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
+              <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>
                 <button type="button" className="secondary" disabled={busy} onClick={()=>setRecap(false)}>Modifier</button></div>
             </div>}
           </>}
@@ -443,7 +452,7 @@ function AnswerHistory({session}:{session:RevisionSession}){
     {open&&error&&<p role="alert">{error} <button type="button" className="secondary" onClick={()=>setReload(value=>value+1)}>Réessayer</button></p>}
     {open&&!error&&!history&&<p role="status">Chargement des réponses…</p>}
     {open&&history&&(history.entries.length?<ul>
-      {history.entries.map(entry=><li key={entry.attemptId}><strong>{entry.notionName}</strong> · {entry.format==='flashcard'?'Flashcard':entry.format==='ordered_steps'?'Mise en ordre':entry.format==='open_question'?'Question ouverte':entry.format==='true_false'?'Vrai/faux simulé':'QCM simulé'} · {(entry.format==='quiz_single_choice'||entry.format==='true_false')?(entry.outcome==='correct'?'Réponse correcte':'Réponse à revoir'):attemptLabels[entry.outcome]} · <time dateTime={entry.submittedAt}>{dateFormat.format(new Date(entry.submittedAt))}</time></li>)}
+      {history.entries.map(entry=><li key={entry.attemptId}><strong>{entry.notionName}</strong> · {entry.format==='flashcard'?'Flashcard':entry.format==='ordered_steps'?'Mise en ordre':entry.format==='open_question'?'Question ouverte':entry.format==='practical_case'?'Cas pratique':entry.format==='true_false'?'Vrai/faux simulé':'QCM simulé'} · {(entry.format==='quiz_single_choice'||entry.format==='true_false')?(entry.outcome==='correct'?'Réponse correcte':'Réponse à revoir'):attemptLabels[entry.outcome]} · <time dateTime={entry.submittedAt}>{dateFormat.format(new Date(entry.submittedAt))}</time></li>)}
     </ul>:<p>Aucune réponse enregistrée pour cette session.</p>)}
     {open&&history&&<p>{history.status==='completed'?'Pour revoir des notions, prépare une nouvelle session.':'Tu peux reprendre cette session sans refaire les réponses déjà enregistrées.'}</p>}
   </details>;
@@ -471,5 +480,5 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
 }
 
 function formatLabel(value:RevisionFormatPreference){
-  return value==='adaptive'?'Adaptatif':value==='flashcard'?'Flashcards uniquement':value==='ordered_steps'?'Mise en ordre uniquement':value==='open_question'?'Question ouverte':value==='true_false'?'Vrai/faux simulé':'QCM simulé';
+  return value==='adaptive'?'Adaptatif':value==='flashcard'?'Flashcards uniquement':value==='ordered_steps'?'Mise en ordre uniquement':value==='open_question'?'Question ouverte':value==='practical_case'?'Cas pratique':value==='true_false'?'Vrai/faux simulé':'QCM simulé';
 }

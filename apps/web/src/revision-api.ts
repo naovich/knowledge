@@ -1,13 +1,13 @@
-export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'true_false';
+export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
 export type RevisionQuizPick={sourceId:string;blockId:string;sourceName:string};
-export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'true_false'>;quizPicks?:RevisionQuizPick[];adaptiveSourcedFormat?:'true_false'|'quiz_single_choice'|'open_question'};
+export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false'>;quizPicks?:RevisionQuizPick[];adaptiveSourcedFormat?:'true_false'|'quiz_single_choice'|'open_question'};
 export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[]};
 export type RevisionAttempt=
   |{id:string;exerciseId:string;selfAssessment:'remembered'|'hesitated'|'missed';submittedAt:string}
   |{id:string;exerciseId:string;kind:'ordered_steps';orderedStepIds:string[];correct:boolean;submittedAt:string}
   |{id:string;exerciseId:string;kind:'quiz_single_choice';selectedChoiceId:string;correct:boolean;submittedAt:string}
   |{id:string;exerciseId:string;kind:'true_false';answer:{choice:boolean;justification:string};correct:boolean;submittedAt:string}
-  |{id:string;exerciseId:string;kind:'open_question';responseText:string;submittedAt:string};
+  |{id:string;exerciseId:string;kind:'open_question'|'practical_case';responseText:string;submittedAt:string};
 export type RevisionStatus='preparation'|'active'|'paused'|'completed';
 export type RevisionSession={
   id:string;
@@ -28,7 +28,8 @@ export type OrderedStepsExercise={id:string;notionId:string;kind:'ordered_steps'
 export type QuizSingleChoiceExercise={id:string;notionId:string;kind:'quiz_single_choice';prompt:string;choices:Array<{id:string;text:string}>};
 export type OpenQuestionExercise={id:string;notionId:string;kind:'open_question';prompt:string;reviewReason:string};
 export type TrueFalseExercise={id:string;notionId:string;kind:'true_false';prompt:string;passage:{sourceId:string;blockId:string}};
-export type RevisionExercise=FlashcardExercise|OrderedStepsExercise|QuizSingleChoiceExercise|OpenQuestionExercise|TrueFalseExercise;
+export type PracticalCaseExercise={id:string;notionId:string;kind:'practical_case';prompt:string;context:string;instruction:string;criteria:string[]};
+export type RevisionExercise=PracticalCaseExercise|FlashcardExercise|OrderedStepsExercise|QuizSingleChoiceExercise|OpenQuestionExercise|TrueFalseExercise;
 export type ExerciseTurn={session:RevisionSession;exercise:RevisionExercise};
 export type RevisionQuizFeedback={
   correct:boolean;
@@ -39,7 +40,7 @@ export type RevisionQuizFeedback={
   references:Array<{sourceId:string;blockIds:string[]}>;
 };
 export type TrueFalseFeedback={expected:boolean;correct:boolean;explanation:string;primaryQuote:string;reference:{sourceId:string;blockId:string};improvementHint:string;justificationAssessed:false;establishesMastery:false};
-export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};quizFeedback?:RevisionQuizFeedback;trueFalseFeedback?:TrueFalseFeedback;openQuestionFeedback?:{support:string;nextAction:string;mode:'mock'};replayed:boolean};
+export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};quizFeedback?:RevisionQuizFeedback;trueFalseFeedback?:TrueFalseFeedback;openQuestionFeedback?:{support:string;nextAction:string;mode:'mock'|'authored'};replayed:boolean};
 export type RevisionDashboard={openSessions:RevisionSession[];completedSessions:RevisionSession[]};
 
 export class RevisionApiError extends Error{
@@ -113,7 +114,7 @@ export function submitTrueFalseRevision(session:RevisionSession,exerciseId:strin
     submissionId,exerciseId,trueFalseAnswer:{choice,justification},expectedRevision:session.revision,
   });
 }
-export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'true_false';
+export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
   submittedAt:string;outcome:'remembered'|'hesitated'|'missed'|'correct'|'incorrect'|'submitted'};
 export type RevisionSessionHistory={sessionId:string;status:RevisionStatus;entries:RevisionHistoryEntry[]};
 export function readRevisionHistory(sessionId:string,signal:AbortSignal){

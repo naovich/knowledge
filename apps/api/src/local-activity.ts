@@ -23,7 +23,7 @@ type Activity={
 };
 const maximum=50, maxSections=40, maxNotions=160;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const modes={flashcard:'Flashcard, rappel déclaré',ordered_steps:'Mise en ordre',quiz_single_choice:'QCM simulé',open_question:'Question ouverte simulée',true_false:'Vrai/faux simulé'} as const;
+const modes={flashcard:'Flashcard, rappel déclaré',ordered_steps:'Mise en ordre',quiz_single_choice:'QCM simulé',open_question:'Question ouverte simulée',practical_case:'Cas pratique sans score',true_false:'Vrai/faux simulé'} as const;
 
 export function makeLocalActivity(stores:Stores){
   async function catalog(){
