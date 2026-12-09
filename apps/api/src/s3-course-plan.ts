@@ -173,13 +173,14 @@ function registryApiError(error: S3CourseProposalRegistryError): ApiError {
   return new ApiError(status, code, message);
 }
 
-function readApplyPayload(body: unknown): { proposalId: string; confirm: true } {
+function readApplyPayload(body: unknown, isModel:boolean): { proposalId: string; confirm: true; omitUnsourcedChapters:boolean } {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new ApiError(400, 'INVALID_S3_APPLY_REQUEST', 'Envoie uniquement proposalId et confirm: true au format JSON.');
   const keys = Object.keys(body);
   const record = body as Record<string, unknown>;
+  const omitUnsourcedChapters=isModel&&Object.hasOwn(record,'omitUnsourcedChapters')&&record.omitUnsourcedChapters===true;
   if (
-    keys.length !== 2 ||
+    keys.length !== (omitUnsourcedChapters?3:2) ||
     !Object.hasOwn(record, 'proposalId') ||
     !Object.hasOwn(record, 'confirm') ||
     typeof record.proposalId !== 'string' ||
@@ -190,7 +191,7 @@ function readApplyPayload(body: unknown): { proposalId: string; confirm: true } 
   ) {
     throw new ApiError(400, 'INVALID_S3_APPLY_REQUEST', 'Envoie uniquement proposalId et confirm: true sans révision ni contenu.');
   }
-  return { proposalId: record.proposalId, confirm: true };
+  return { proposalId: record.proposalId, confirm: true, omitUnsourcedChapters };
 }
 
 function unusableAdoptionReason(code: S3CourseAdoptionPlanErrorCode): string {
@@ -586,7 +587,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       if (!(isModel?modelBridge:bridge) || !registry)
         throw new ApiError(503,isModel?'S3_MODEL_PREVIEW_DISABLED':'S3_DISABLED','Ce mode S3 est désactivé sur ce serveur.');
 
-      const payload = readApplyPayload(await json(req));
+      const payload = readApplyPayload(await json(req),isModel);
       const currentCourse = await dependencies.courses.get(domainId!, courseId!);
       const currentStructure = await dependencies.courseStructure.snapshot(domainId!, courseId!);
 
@@ -629,7 +630,15 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
         }
         throw new ApiError(409, 'S3_SOURCE_CHANGED', 'Une source a changé depuis la prévisualisation. Recharge une nouvelle prévisualisation avant d’appliquer.');
       }
-      const applied = await dependencies.courseStructure.applyS3Candidate(domainId!, courseId!, registered.candidate);
+      // Explicit exclusion only: preserve every citation, order and scope from the registered plan.
+      const candidate=payload.omitUnsourcedChapters?{...registered.candidate,
+        modules:registered.candidate.modules.flatMap(module=>{
+          const chapters=module.chapters.filter(chapter=>chapter.origin.provenance.kind==='source');
+          return chapters.length?[{...module,chapters}]:[];
+        }),
+      }:registered.candidate;
+      if(!candidate.modules.length)throw new ApiError(422,'S3_PLAN_NO_SOURCED_CHAPTERS','Aucun chapitre de cet aperçu ne cite une source. Rien n’a été ajouté.');
+      const applied = await dependencies.courseStructure.applyS3Candidate(domainId!, courseId!, candidate);
       // Scope was validated before the write; expiry or eviction during the write does not change its result.
       registry.invalidate(domainId!, courseId!, registered.proposalId);
       const notionReceipt=isModel&&!applied.replayed?notionReceipts.advanceAfterStructureApplication(registered.proposalId,{

@@ -105,7 +105,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   const dataDir=await mkdtemp(join(tmpdir(),'knowledge-revision-browser-'));
   const modelInputs=[];
   // Synthetic only: when set, the fake model attaches one source-bound notion to the first source block.
-  const modelOptions={notions:false,links:false,tags:false,generatedChapter:false};
+  const modelOptions={notions:false,links:false,tags:false,generatedChapter:false,generatedOnly:false};
   const visualFeedbackInputs=[];
   const s3=withQuiz||withVisualFeedback?buildS3Service({revisionTrueFalseMockEnabled:withTrueFalse,revisionQuizEnabled:withQuiz,revisionQuizGenerator:revisionQuizMockGenerator,
     ...(withVisualFeedback?{visualFeedbackEvaluator:{async evaluate(input){
@@ -118,6 +118,11 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
       modelInputs.push(structuredClone(request));
       const result={...await new DeterministicMockLearningPlanGenerator().generate(request),title:'Plan fictif de validation navigateur'};
       const block=result.modules.flatMap(module=>module.blocks).find(candidate=>candidate.provenance.kind==='source');
+      if(modelOptions.generatedOnly){
+        result.modules[0].blocks=[];
+        result.warnings=request.sources.map(source=>({code:'SOURCE_UNUSED',sourceId:source.sourceId,
+          message:'Source fictive volontairement non citée dans cet aperçu.'}));
+      }
       if(modelOptions.generatedChapter)result.modules[0].blocks.push({
         blockId:'fictitious-generated-transition',title:'Transition fictive générée',
         learningObjective:'Préparer une transition explicitement sans source.',
@@ -1985,6 +1990,70 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   await pilot.getByRole('heading',{name:'Aperçu S3 en mode modèle'}).waitFor();
   assert.equal(await output.count(),0,'a reload does not retain the preview');
   assert.equal(await confirm.count(),0);
+});
+
+test('Chrome can exclude unsourced generated chapters without losing the sourced structure',async t=>{
+  const setup=await fixture(t,true,1,true);if(!setup)return;
+  const {app,page,origin,quiz,modelOptions,modelInputs}=setup;
+  modelOptions.generatedChapter=true;
+  const course=quiz.course,root='/api/domains/'+course.domainId+'/courses/'+course.id;
+  const reading=async()=> (await app.inject({method:'GET',url:root+'/structure',headers:localHeaders})).json();
+  const baseline=await reading(),writes=[];
+  page.on('request',req=>{
+    if(req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/s3-model/apply'))writes.push(req.postDataJSON());
+  });
+  const panel=await openModelPlanPanel(page,origin,course);
+  const model=panel.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  await panel.getByRole('checkbox',{name:/Manuel fictif : Optique/}).check();
+  await panel.getByLabel('Niveau cible de la proposition').selectOption('beginner');
+  const generate=async()=>{
+    await model.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
+    const waiting=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/s3-model'));
+    await model.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'}).click();
+    const got=await waiting;
+    assert.equal(got.status(),200,await got.text());
+    return (await got.json()).proposal.structureApplication.proposalId;
+  };
+  const prepare=model.getByRole('button',{name:'Préparer l’ajout de la structure'});
+  const confirm=model.getByRole('button',{name:'Confirmer l’ajout de la structure'});
+  const exclude=model.getByRole('checkbox',{name:'Exclure les chapitres sans référence source'});
+  const tree=model.getByRole('list',{name:'Plan exact à ajouter'});
+  modelOptions.generatedOnly=true;
+  const noSources=await generate();
+  await prepare.click();
+  await exclude.check();
+  await model.getByText('Il ne reste aucun chapitre à ajouter.',{exact:true}).waitFor();
+  assert.equal(await confirm.isDisabled(),true);
+  assert.deepEqual(writes,[]);
+  const direct=await app.inject({method:'POST',url:root+'/plan-proposals/s3-model/apply',
+    headers:{...localHeaders,'content-type':'application/json'},
+    payload:{proposalId:noSources,confirm:true,omitUnsourcedChapters:true}});
+  assert.equal(direct.statusCode,422,direct.body);
+  assert.equal(direct.json().error.code,'S3_PLAN_NO_SOURCED_CHAPTERS');
+  assert.deepEqual(await reading(),baseline);
+  await model.getByRole('button',{name:'Annuler l’ajout de la structure'}).click();
+  modelOptions.generatedOnly=false;
+  await generate();
+  await prepare.click();
+  assert.equal(await exclude.isChecked(),false,'cancelling never carries an exclusion to a new proposal');
+  await tree.getByText('Chapitre : Transition fictive générée',{exact:true}).waitFor();
+  await exclude.check();
+  assert.equal(await tree.getByText('Chapitre : Transition fictive générée',{exact:true}).count(),0);
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(await reading(),baseline);
+  const submitted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/s3-model/apply'));
+  await confirm.click();
+  const result=await submitted;
+  assert.equal(result.status(),200,await result.text());
+  await model.getByRole('status').filter({hasText:'Structure ajoutée au cours'}).waitFor();
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].omitUnsourcedChapters,true);
+  assert.equal(modelInputs.length,2,'filter and apply never call the model');
+  const {nodes}=await reading(),old=new Set(baseline.nodes.map(node=>node.id));
+  const added=nodes.filter(node=>!old.has(node.id));
+  assert.equal(added.filter(node=>node.kind==='chapter').length,1);
+  assert(added.some(node=>node.kind==='section'&&node.origin.refs.some(ref=>ref.sourceId===quiz.sourceId&&ref.blockId==='b0001')));
+  assert(!added.some(node=>node.name==='Transition fictive générée'));
 });
 
 test('Chrome adds the model plan structure only on confirmation and keeps exact citations',async t=>{

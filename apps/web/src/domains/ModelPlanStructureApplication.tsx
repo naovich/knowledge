@@ -8,6 +8,7 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
   const id=useId(),review=useRef<HTMLHeadingElement>(null),prepare=useRef<HTMLButtonElement>(null);
   const write=useRef<AbortController|null>(null);
   const [confirming,setConfirming]=useState(false),[busy,setBusy]=useState(false);
+  const [omitUnsourced,setOmitUnsourced]=useState(false);
   const [added,setAdded]=useState<{count:number;firstSectionId?:string}|null>(null),[error,setError]=useState(''),[stale,setStale]=useState(false);
   useEffect(()=>()=>{write.current?.abort();},[]);
   useEffect(()=>{if(confirming)review.current?.focus();},[confirming]);
@@ -17,7 +18,7 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
     const abort=new AbortController();write.current=abort;
     setBusy(true);setError('');
     try{
-      const result=await applyS3ModelStructure(domainId,courseId,application.proposalId,abort.signal);
+      const result=await applyS3ModelStructure(domainId,courseId,application.proposalId,abort.signal,omitUnsourced);
       if(!abort.signal.aborted){
         setAdded({count:result.createdCount,firstSectionId:result.firstSectionId});setConfirming(false);onApplied(result.notionReceipt);
         window.dispatchEvent(new CustomEvent('knowledge:course-structure-changed',{detail:{domainId,courseId}}));
@@ -35,7 +36,15 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
   }
 
   if(!application.eligible)return <p>{application.reason}</p>;
-  const {modules,chapters,sections}=application.counts;
+  const canOmit=Boolean(application.outline?.some(module=>module.chapters.some(chapter=>chapter.origin==='generated')));
+  const outline=omitUnsourced?application.outline?.flatMap(module=>{
+    const chapters=module.chapters.filter(chapter=>chapter.origin==='source');
+    return chapters.length?[{...module,chapters}]:[];
+  }):application.outline;
+  const {modules,chapters,sections}=outline?{
+    modules:outline.length,chapters:outline.reduce((sum,module)=>sum+module.chapters.length,0),
+    sections:outline.reduce((sum,module)=>sum+module.chapters.reduce((n,chapter)=>n+chapter.sections.length,0),0),
+  }:application.counts;
   return <section className="domains-conflict" aria-label="Ajout de la structure au cours" aria-busy={busy}>
     {added!==null?<div>
       <p role="status">Structure ajoutée au cours : {added.count} élément(s). Aucune notion ajoutée.</p>
@@ -51,8 +60,11 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
       </button>}
     {confirming&&<aside aria-labelledby={id}>
       <h6 id={id} ref={review} tabIndex={-1}>Vérifier la structure à ajouter</h6>
+      {canOmit&&<label><input type="checkbox" checked={omitUnsourced} disabled={busy||locked}
+        onChange={event=>setOmitUnsourced(event.currentTarget.checked)}/> Exclure les chapitres sans référence source</label>}
       <p>{modules} module(s), {chapters} chapitre(s), {sections} section(s) repérée(s) dans les sources.</p>
-      {application.outline&&<ol aria-label="Plan exact à ajouter">{application.outline.map((module,m)=><li key={m}>
+      {omitUnsourced&&chapters===0&&<p role="status">Il ne reste aucun chapitre à ajouter.</p>}
+      {!!outline?.length&&<ol aria-label="Plan exact à ajouter">{outline.map((module,m)=><li key={m}>
         <strong>Module : {module.name}</strong>
         {!!module.chapters.length&&<ol>{module.chapters.map((chapter,c)=><li key={c}>
           <span>Chapitre : {chapter.name}</span>
@@ -62,8 +74,8 @@ export function ModelPlanStructureApplication({domainId,courseId,application,loc
       </li>)}</ol>}
       <p>La structure existante et le niveau du cours restent inchangés. Les notions, tags et liens ne sont pas ajoutés.</p>
       <div className="domains-actions">
-        <button type="button" className="primary" disabled={locked||busy} onClick={()=>void apply()}>{busy?'Ajout en cours…':'Confirmer l’ajout de la structure'}</button>
-        <button type="button" disabled={busy} onClick={()=>{setConfirming(false);requestAnimationFrame(()=>prepare.current?.focus());}}>Annuler l’ajout de la structure</button>
+        <button type="button" className="primary" disabled={locked||busy||(omitUnsourced&&chapters===0)} onClick={()=>void apply()}>{busy?'Ajout en cours…':'Confirmer l’ajout de la structure'}</button>
+        <button type="button" disabled={busy} onClick={()=>{setConfirming(false);setOmitUnsourced(false);requestAnimationFrame(()=>prepare.current?.focus());}}>Annuler l’ajout de la structure</button>
       </div>
     </aside>}
     {error&&<p role="alert" className="domains-error">{error}</p>}

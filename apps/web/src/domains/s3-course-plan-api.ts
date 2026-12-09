@@ -340,10 +340,10 @@ export async function applyS3MockCoursePlan(domainId:string,courseId:string,prop
   return appliedProposal(body.applied,proposalId,courseId,'S3 mock — pas une IA');
 }
 
-export async function applyS3ModelStructure(domainId:string,courseId:string,proposalId:string,signal:AbortSignal){
+export async function applyS3ModelStructure(domainId:string,courseId:string,proposalId:string,signal:AbortSignal,omitUnsourcedChapters=false){
   if(!proposalIdPattern.test(proposalId))throw new S3CoursePlanApiError(400,'INVALID_S3_ADOPTION');
   const body=await request(path(domainId,courseId,'model')+'/apply',signal,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true}),
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true,...(omitUnsourcedChapters?{omitUnsourcedChapters:true}:{})}),
   });
   const raw=record(body)?body.applied:undefined;
   const applied=appliedProposal(raw,proposalId,courseId,modelStructureDisclosure);
