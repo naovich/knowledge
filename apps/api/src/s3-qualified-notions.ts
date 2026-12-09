@@ -16,21 +16,28 @@ type Dependencies={
   decisions:Pick<Decisions,'read'>;
   port?:number;
   readAnalysis:(sourceId:string)=>Promise<{analysis?:ConceptAnalysis|null}>;
-  readCourseContext:(domainId:string,courseId:string)=>Promise<{notions:Notion[];nodes:StructureNode[]}>;
+  readCourseContext:(domainId:string,courseId:string)=>Promise<{notions:Notion[];nodes:StructureNode[];structureRevision:number}>;
   readReferences:(sourceId:string,ids:string[])=>Promise<{preparedVersion:string;blocks:ReadonlyArray<{blockId:string;sourceRef?:{page?:number}}> }>;
 };
-// A placement hint requires a shared, current passage, not a title or a model claim.
-export function findSourcedSectionHints(nodes:readonly StructureNode[], sourceId:string, preparedVersion:string, blockIds:readonly string[]){
-  const wanted=new Set(blockIds);
+function courseDestinations(nodes:readonly StructureNode[]){
   const items=new Map(nodes.map(node=>[node.id,node]));
-  const hints=nodes.flatMap(section=>{
-    if(section.kind!=='section'||section.origin?.kind!=='s3-learning-plan'||section.origin.provenanceKind!=='source')return [];
+  return nodes.flatMap(section=>{
+    if(section.kind!=='section')return [];
     const chapter=items.get(section.parentId);
     const module=chapter&&items.get(chapter.parentId);
     if(chapter?.kind!=='chapter'||module?.kind!=='module')return [];
+    return [{section,destination:{sectionId:section.id,sectionName:section.name,chapterName:chapter.name,moduleName:module.name}}];
+  });
+}
+
+// A placement hint requires a shared, current passage, not a title or a model claim.
+export function findSourcedSectionHints(nodes:readonly StructureNode[], sourceId:string, preparedVersion:string, blockIds:readonly string[]){
+  const wanted=new Set(blockIds);
+  const hints=courseDestinations(nodes).flatMap(({section,destination})=>{
+    if(section.origin?.kind!=='s3-learning-plan'||section.origin.provenanceKind!=='source')return [];
     const matched=[...new Set(section.origin.refs.filter(ref=>ref.sourceId===sourceId&&
       ref.preparedVersion===preparedVersion&&wanted.has(ref.blockId)).map(ref=>ref.blockId))].sort();
-    return matched.length?[{sectionId:section.id,sectionName:section.name,chapterName:chapter.name,moduleName:module.name,matchedBlockIds:matched}]:[];
+    return matched.length?[{...destination,matchedBlockIds:matched}]:[];
   });
   return hints.sort((a,b)=>b.matchedBlockIds.length-a.matchedBlockIds.length||a.sectionId.localeCompare(b.sectionId)).slice(0,5);
 }
@@ -83,7 +90,7 @@ export function makeQualifiedNotions(deps:Dependencies){
     const freshRefs=await deps.readReferences(sourceId,[]);
     const freshContext=await deps.readCourseContext(domainId,courseId);
     const freshNotions=freshContext.notions;
-    if(JSON.stringify(fresh.analysis)!==JSON.stringify(analysis)||freshRefs.preparedVersion!==refs.preparedVersion||
+    if(JSON.stringify(fresh.analysis)!==JSON.stringify(analysis)||freshRefs.preparedVersion!==refs.preparedVersion||freshContext.structureRevision!==context.structureRevision||
       JSON.stringify(freshNotions.map(n=>[n.id,n.sectionId,n.revision,n.name]))!==JSON.stringify(notionRows.map(n=>[n.id,n.sectionId,n.revision,n.name])))throw stale();
     if(!record(result)||result.contract!=='concept_qualification.v1'||result.executionMode!=='mock'||result.sourceId!==sourceId||
       result.courseId!==courseId||result.status!==(candidates.length?'ready':'empty')||!Array.isArray(result.notions)||
@@ -112,6 +119,7 @@ export function makeQualifiedNotions(deps:Dependencies){
     });
     const unique=[...new Map(qualified.map(row=>[row.candidateKey,row])).values()];
     return {mode:'mock',detectionMode:analysis.executionMode,sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,
+      structureRevision:freshContext.structureRevision,destinations:courseDestinations(freshContext.nodes).map(row=>row.destination),
       notions:await Promise.all(unique.map(async row=>({...row,decision:await deps.decisions.read(row.candidateKey)}))),
       partial:analysis.status==='partial'};
   };
@@ -131,12 +139,14 @@ export function makeDetectedNotionActions(qualify:ReturnType<typeof makeQualifie
   }
   return {
     async adopt(sourceId:string,input:unknown){
-      if(!record(input)||Object.keys(input).length!==6||typeof input.domainId!=='string'||!id.test(input.domainId)||
+      if(!record(input)||Object.keys(input).length!==8||typeof input.domainId!=='string'||!id.test(input.domainId)||
         typeof input.courseId!=='string'||!id.test(input.courseId)||typeof input.sectionId!=='string'||!id.test(input.sectionId)||
         !validKey(input.candidateKey)||input.confirm!==true||typeof input.expectedDecisionRevision!=='number'||
-        !Number.isSafeInteger(input.expectedDecisionRevision)||input.expectedDecisionRevision<0)
+        !Number.isSafeInteger(input.expectedDecisionRevision)||input.expectedDecisionRevision<0||
+        (input.placement!=='suggested'&&input.placement!=='manual')||
+        typeof input.expectedStructureRevision!=='number'||!Number.isSafeInteger(input.expectedStructureRevision)||input.expectedStructureRevision<0)
         throw new ApiError(400,'INVALID_DETECTION_ADOPTION','Confirme la notion et sa section dans le cours.');
-      const {domainId,courseId,sectionId,candidateKey,expectedDecisionRevision}=input;
+      const {domainId,courseId,sectionId,candidateKey,expectedDecisionRevision,placement,expectedStructureRevision}=input;
       return locked(domainId,courseId,async()=>{
         const latest=await qualify(sourceId,{domainId,courseId});
         const item=latest.notions.find(n=>n.candidateKey===candidateKey);
@@ -147,8 +157,12 @@ export function makeDetectedNotionActions(qualify:ReturnType<typeof makeQualifie
           throw new ApiError(409,'DETECTION_ALREADY_PRESENT','Une notion correspondante existe déjà dans le cours.');
         if(item.decision.status!=='undecided'||item.decision.revision!==expectedDecisionRevision)
           throw new ApiError(409,'DETECTION_DECISION_CHANGED','La décision a changé. Relance le rapprochement et vérifie la suggestion avant de l’ajouter.');
-        if(!item.placements.some(p=>p.sectionId===sectionId))
-          throw new ApiError(409,'DETECTION_PLACEMENT_CHANGED','Le passage commun ne permet plus de proposer cette section. Relance le rapprochement.');
+        if(latest.structureRevision!==expectedStructureRevision||
+          !latest.destinations.some(p=>p.sectionId===sectionId)||
+          (placement==='suggested'&&!item.placements.some(p=>p.sectionId===sectionId)))
+          throw new ApiError(409,'DETECTION_PLACEMENT_CHANGED','Le choix de section n’est plus valide. Relance le rapprochement.');
+        if(!item.references.length)
+          throw new ApiError(409,'DETECTION_SOURCE_REQUIRED','Aucun passage source vérifié ne permet d’ajouter cette notion.');
         return store.createFromDetection(domainId,courseId,sectionId,{
           name:item.title,title:item.title,...(item.description!==item.title?{definition:item.description}:{}),
         },{

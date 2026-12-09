@@ -213,7 +213,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readAnalysis: sourceId => semanticAnalysis.readConcepts(sourceId),
     readReferences: (sourceId, ids) => store.preparedReferences(sourceId, ids),
     async readCourseContext(domainId, courseId) {
-      const nodes = await courseStructure.list(domainId, courseId);
+      const { nodes, structureRevision } = await courseStructure.snapshot(domainId, courseId);
       const sections = nodes.filter(node => node.kind === 'section');
       if (sections.length > 200) throw new ApiError(413, 'QUALIFICATION_TOO_LARGE', 'Ce cours dépasse la taille du pilote local.');
       const rows = [];
@@ -221,7 +221,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         rows.push(...await notions.list(domainId, courseId, section.id));
         if (rows.length > 200) throw new ApiError(413, 'QUALIFICATION_TOO_LARGE', 'Ce cours dépasse la taille du pilote local.');
       }
-      return { notions: rows, nodes };
+      return { notions: rows, nodes, structureRevision };
     },
   });
   const detectedNotionActions = makeDetectedNotionActions(qualifiedNotions, notions, detectionDecisions);

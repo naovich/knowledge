@@ -1824,10 +1824,20 @@ test('Chrome suggests a section and creates one sourced notion only after confir
     headers:{...localHeaders,'content-type':'application/json'},payload:'{}'});
   assert.equal(analysis.statusCode,200,analysis.body);
   const structure='/api/domains/'+domainId+'/courses/'+courseId+'/structure';
-  const snapshot=async()=>Promise.all([structure,quiz.notionEndpoint].map(async url=>
-    (await app.inject({method:'GET',url,headers:localHeaders})).json()));
-  const before=await snapshot(),section=before[0].nodes.find(n=>n.id===sectionId);
+  const json=async url=>(await app.inject({method:'GET',url,headers:localHeaders})).json();
+  const section=(await json(structure)).nodes.find(n=>n.id===sectionId);
   assert(section);
+  const add=async name=>{
+    const response=await app.inject({method:'POST',url:structure,headers:{...localHeaders,'content-type':'application/json'},
+      payload:{kind:'section',parentId:section.parentId,name}});
+    assert.equal(response.statusCode,201,response.body);
+    return response.json().node;
+  };
+  const alternate=await add('Section choisie');
+  const other=await add('Autre destination possible');
+  const alternateEndpoint=structure.replace('/structure','/sections/'+alternate.id+'/notions');
+  const snapshot=async()=>Promise.all([structure,quiz.notionEndpoint,alternateEndpoint].map(json));
+  const before=await snapshot();
   const writes=[];
   page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname!==sourcePath+'/qualified-notions')writes.push(req.url());});
   await page.goto(origin+'/sources/'+sourceId);
@@ -1848,12 +1858,15 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   assert.deepEqual(writes,[]);
   assert.deepEqual(await snapshot(),before);
 
-  const command={domainId,courseId,sectionId,candidateKey:payload.notions[0].candidateKey,confirm:true,expectedDecisionRevision:0};
+  const command={domainId,courseId,sectionId,candidateKey:payload.notions[0].candidateKey,confirm:true,expectedDecisionRevision:0,
+    placement:'suggested',expectedStructureRevision:payload.structureRevision};
   const adoptPath=sourcePath+'/qualified-notions/adopt';
   const post=fields=>app.inject({method:'POST',url:adoptPath,headers:{...localHeaders,'content-type':'application/json'},payload:fields});
   assert.equal((await post({...command,confirm:false})).statusCode,400);
   assert.equal((await post({...command,candidateKey:'f'.repeat(64)})).statusCode,409);
-  assert.equal((await post({...command,sectionId:randomUUID()})).statusCode,409);
+  assert.equal((await post({...command,sectionId:randomUUID(),placement:'manual'})).statusCode,409);
+  assert.equal((await post({...command,sectionId:alternate.id})).statusCode,409,'manual section cannot masquerade as suggestion');
+  assert.equal((await post({...command,sectionId:alternate.id,placement:'manual',expectedStructureRevision:0})).statusCode,409);
   assert.deepEqual(await snapshot(),before);
   await page.goBack();
   await page.getByRole('button',{name:'Choisir un cours à comparer'}).click();
@@ -1885,20 +1898,32 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   assert.deepEqual(await snapshot(),before);
   await page.getByRole('button',{name:'Annuler l’ajout'}).click();
   assert.equal(await confirm.count(),0);
-  await prepare.click();
+  await page.getByRole('button',{name:'Choisir une autre section'}).click();
+  const pick=page.getByLabel('Autre section du cours');
+  assert.equal(await pick.locator('option[value="'+sectionId+'"]').count(),0,'the suggested section is not listed as an alternative');
+  await pick.selectOption(other.id);
+  await page.getByRole('button',{name:'Vérifier ce choix'}).click();
+  await confirm.waitFor();
+  await pick.selectOption(alternate.id);
+  assert.equal(await confirm.count(),0,'changing the destination invalidates confirmation');
+  assert.deepEqual(await snapshot(),before);
+  await page.getByRole('button',{name:'Vérifier ce choix'}).click();
+  await page.getByRole('group',{name:'Vérifier l’ajout de la notion'}).getByText(/Section choisie/).waitFor();
   const creation=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(adoptPath));
   await confirm.click();
   const created=await creation;
   const receipt=await created.json();
   assert.equal(created.status(),201,JSON.stringify(receipt));
+  assert.equal(receipt.notion.sectionId,alternate.id);
   assert.equal(receipt.notion.detectionOrigin.preparedVersion,payload.preparedVersion);
   assert.deepEqual(receipt.notion.detectionOrigin.blockIds,['b0001']);
-  const replay=await post({...command,expectedDecisionRevision:4});
+  const replay=await post({...command,sectionId:alternate.id,placement:'manual',expectedDecisionRevision:4});
   assert.equal(replay.statusCode,200,replay.body);
   assert.equal(replay.json().notion.id,receipt.notion.id);
   const after=await snapshot();
   assert.deepEqual(after[0],before[0]);
-  assert.equal(after[1].notions.length,before[1].notions.length+1);
+  assert.deepEqual(after[1],before[1]);
+  assert.equal(after[2].notions.length,before[2].notions.length+1);
   await page.getByRole('link',{name:'Ouvrir la notion ajoutée'}).click();
   await page.getByRole('heading',{name:'Changement de milieu',exact:true}).waitFor();
   const cite=page.getByRole('list',{name:'Passages d’origine'}).getByRole('link',{name:'Bloc b0001'});
