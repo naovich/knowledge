@@ -5,9 +5,10 @@ import {listDomains,type Domain} from '../domains/domain-model';
 import {listCourses,type Course} from '../domains/course-model';
 import {notionCreatedEvent} from '../domains/notion-model';
 
+type Decision={status:'undecided'|'pending'|'ignored';revision:number};
 type Result = {
   mode:'mock';partial:boolean;notions:Array<{
-    candidateKey:string;adopted:Array<{id:string;sectionId:string}>;
+    candidateKey:string;decision:Decision;adopted:Array<{id:string;sectionId:string}>;
     title:string;description:string;status:'already_present'|'close_to_existing'|'new_to_course'|'unqualified';
     matches:Array<{id:string;sectionId:string;name:string;matchKind:'exact_folded'|'token_overlap'}>;
     references:Array<{blockId:string;page?:number}>;
@@ -67,10 +68,12 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
   async function adopt(){
     if(!confirm||!result||!domainId||!courseId||running.current)return;
     const {key,sectionId}=confirm;
+    const expectedDecisionRevision=result.notions.find(n=>n.candidateKey===key)?.decision?.revision;
+    if(expectedDecisionRevision===undefined)return;
     const c=new AbortController();running.current=c;setAdopting(true);setError('');setNotice('');
     try{
       const response=await fetch('/api/sources/'+encodeURIComponent(sourceId)+'/qualified-notions/adopt',{method:'POST',
-        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,sectionId,candidateKey:key,confirm:true})});
+        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,sectionId,candidateKey:key,confirm:true,expectedDecisionRevision})});
       const data=await response.json();
       if(!response.ok)throw new Error(data?.error?.message??'Impossible de créer la notion.');
       if(data?.notion?.sectionId!==sectionId||typeof data.notion.id!=='string')throw new Error('Résultat d’intégration invalide.');
@@ -82,6 +85,24 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
         setConfirm(null);setNotice(data.replayed?'Cette notion était déjà ajoutée.':'Notion ajoutée avec ses passages d’origine.');
       }
     }catch(cause){if(!c.signal.aborted){setConfirm(null);setError(message(cause));}}
+    finally{if(running.current===c){running.current=null;if(!c.signal.aborted)setAdopting(false);}}
+  }
+  async function decide(item:Result['notions'][number],status:Decision['status']){
+    if(!item.decision||!domainId||!courseId||running.current)return;
+    const c=new AbortController();running.current=c;setAdopting(true);setError('');setNotice('');setConfirm(null);
+    const {candidateKey,decision}=item;
+    try{
+      const response=await fetch('/api/sources/'+encodeURIComponent(sourceId)+'/qualified-notions/decision',{method:'POST',
+        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,candidateKey,status,expectedRevision:decision.revision})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data?.error?.message??'Impossible d’enregistrer la décision.');
+      if(data?.decision?.status!==status||!Number.isSafeInteger(data.decision.revision))throw new Error('Résultat de décision invalide.');
+      if(!c.signal.aborted){
+        setResult(current=>current?{...current,notions:current.notions.map(row=>row.candidateKey===candidateKey?
+          {...row,decision:data.decision}:row)}:null);
+        setNotice(status==='pending'?'Suggestion mise en attente.':status==='ignored'?'Suggestion ignorée.':'Suggestion remise à traiter.');
+      }
+    }catch(cause){if(!c.signal.aborted)setError(message(cause));}
     finally{if(running.current===c){running.current=null;if(!c.signal.aborted)setAdopting(false);}}
   }
   return <section aria-labelledby={heading} aria-busy={busy||pendingList||adopting}>
@@ -117,8 +138,14 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
       {notice&&<p role="status">{notice}</p>}
       {result.partial&&<p>Le résultat S2 est partiel.</p>}
       {!result.notions.length?<p>Aucune notion candidate à comparer.</p>:<ul className="candidate-list" aria-label="Notions rapprochées">
-        {result.notions.map((item,index)=><li key={index}>
-          <h5>{item.title}</h5>{item.description!==item.title&&<p>{item.description}</p>}
+        {result.notions.map((item,index)=><li key={item.candidateKey||index}>
+          <h5>{item.title}</h5>
+          {item.decision?.status&&item.decision.status!=='undecided'?<>
+            <p>{item.decision.status==='pending'?'En attente':'Ignorée'}</p>
+            <button type="button" className="secondary" disabled={adopting}
+              onClick={()=>void decide(item,'undecided')}>Remettre à traiter</button>
+          </>:<>
+          {item.description!==item.title&&<p>{item.description}</p>}
           <p>{statusLabel[item.status]}</p>
           {!!item.matches.length&&<ul aria-label="Intitulés existants">{item.matches.map(match=><li key={match.id}>
             <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
@@ -152,6 +179,11 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
               {ref.page!==undefined?'Page '+ref.page+' · ':''}Bloc {ref.blockId}
             </a>
           </li>)}</ul>}
+          {!item.adopted?.length&&item.decision&&<div className="domains-actions">
+            <button type="button" className="secondary" disabled={adopting} onClick={()=>void decide(item,'pending')}>Garder en attente</button>
+            <button type="button" className="secondary" disabled={adopting} onClick={()=>void decide(item,'ignored')}>Ignorer</button>
+          </div>}
+          </>}
         </li>)}
       </ul>}
     </div>}

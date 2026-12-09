@@ -14,7 +14,8 @@ import { makeReadingMarkStore } from './reading-marks.ts';
 import {makeLearningPreferences} from './learning-preferences.ts';
 import { defaultWorkspaceName, makeLocalWorkspace } from './local-workspace.ts';
 import { learningNoteScope, makeLearningNoteStore } from './learning-notes.ts';
-import { makeAdoptDetectedNotion, makeQualifiedNotions } from './s3-qualified-notions.ts';
+import { makeDetectedNotionActions, makeQualifiedNotions } from './s3-qualified-notions.ts';
+import { makeDetectionDecisionStore } from './detection-decisions.ts';
 import { makeSourceAttachmentStore, parseAttachmentTarget, type AttachmentTarget } from './source-attachments.ts';
 import { handleDomainRequest } from './domains.ts';
 import { handleCourseRequest } from './courses.ts';
@@ -205,7 +206,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     if (!section) throw new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
     return section;
   });
+  const detectionDecisions = await makeDetectionDecisionStore(config.dataDir);
   const qualifiedNotions = makeQualifiedNotions({
+    decisions: detectionDecisions,
     port: config.s3Port,
     readAnalysis: sourceId => semanticAnalysis.readConcepts(sourceId),
     readReferences: (sourceId, ids) => store.preparedReferences(sourceId, ids),
@@ -221,7 +224,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       return { notions: rows, nodes };
     },
   });
-  const adoptDetectedNotion = makeAdoptDetectedNotion(qualifiedNotions, notions);
+  const detectedNotionActions = makeDetectedNotionActions(qualifiedNotions, notions, detectionDecisions);
   const learningNotes = await makeLearningNoteStore(config.dataDir);
   const readingMarks = await makeReadingMarkStore(config.dataDir);
   const learningPreferences = await makeLearningPreferences(config.dataDir);
@@ -506,7 +509,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         }
         return;
       }
-      const qualificationMatch = /^\/api\/sources\/([a-f0-9-]{36})\/qualified-notions(\/adopt)?$/.exec(target);
+      const qualificationMatch = /^\/api\/sources\/([a-f0-9-]{36})\/qualified-notions(?:\/(adopt|decision))?$/.exec(target);
       if (req.method === 'POST' && qualificationMatch) {
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
           throw new ApiError(415, 'JSON_REQUIRED', 'Envoie le cours au format JSON.');
@@ -515,9 +518,11 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         let input: unknown;
         try { input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
         catch { throw new ApiError(400, 'INVALID_QUALIFICATION_SCOPE', 'Le JSON du cours est invalide.'); }
-        if (qualificationMatch[2]) {
-          const result = await adoptDetectedNotion(qualificationMatch[1]!, input);
+        if (qualificationMatch[2] === 'adopt') {
+          const result = await detectedNotionActions.adopt(qualificationMatch[1]!, input);
           sendJson(res, result.replayed ? 200 : 201, result);
+        } else if (qualificationMatch[2] === 'decision') {
+          sendJson(res, 200, await detectedNotionActions.decide(qualificationMatch[1]!, input));
         } else sendJson(res, 200, await qualifiedNotions(qualificationMatch[1]!, input));
         return;
       }

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { makeDetectionDecisionStore } from './detection-decisions.ts';
 import { ApiError } from './model.ts';
 import type { ConceptAnalysis } from './semantic-analysis.ts';
 import type { Notion, NotionStore } from './notions.ts';
@@ -10,7 +11,9 @@ const record = (x:unknown):x is Record<string,unknown> => !!x && typeof x==='obj
 const invalid = () => new ApiError(502,'S3_QUALIFICATION_FAILED','S3 n’a pas renvoyé un rapprochement local vérifiable.');
 const stale = () => new ApiError(409,'S3_QUALIFICATION_STALE','Les notions ou la source ont changé. Relance le rapprochement.');
 const maxBytes=160*1024;
+type Decisions=Awaited<ReturnType<typeof makeDetectionDecisionStore>>;
 type Dependencies={
+  decisions:Pick<Decisions,'read'>;
   port?:number;
   readAnalysis:(sourceId:string)=>Promise<{analysis?:ConceptAnalysis|null}>;
   readCourseContext:(domainId:string,courseId:string)=>Promise<{notions:Notion[];nodes:StructureNode[]}>;
@@ -107,40 +110,65 @@ export function makeQualifiedNotions(deps:Dependencies){
         placements:expected==='already_present'?[]:findSourcedSectionHints(freshContext.nodes,sourceId,refs.preparedVersion,candidate.blockIds),
         references:candidate.blockIds.map(blockId=>({blockId,page:blocks.get(blockId)?.sourceRef?.page}))};
     });
-    return {mode:'mock',detectionMode:analysis.executionMode,sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,notions:[...new Map(qualified.map(row=>[row.candidateKey,row])).values()],
+    const unique=[...new Map(qualified.map(row=>[row.candidateKey,row])).values()];
+    return {mode:'mock',detectionMode:analysis.executionMode,sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,
+      notions:await Promise.all(unique.map(async row=>({...row,decision:await deps.decisions.read(row.candidateKey)}))),
       partial:analysis.status==='partial'};
   };
 }
 
 
 // Explicit single adoption in an attested section. No provider call or source text transmission.
-export function makeAdoptDetectedNotion(qualify:ReturnType<typeof makeQualifiedNotions>,store:Pick<NotionStore,'get'|'createFromDetection'>){
+export function makeDetectedNotionActions(qualify:ReturnType<typeof makeQualifiedNotions>,store:Pick<NotionStore,'get'|'createFromDetection'>,decisions:Decisions){
   const active=new Set<string>();
-  return async (sourceId:string,input:unknown)=>{
-    if(!record(input)||Object.keys(input).length!==5||typeof input.domainId!=='string'||!id.test(input.domainId)||
-      typeof input.courseId!=='string'||!id.test(input.courseId)||typeof input.sectionId!=='string'||!id.test(input.sectionId)||
-      typeof input.candidateKey!=='string'||!/^[a-f0-9]{64}$/u.test(input.candidateKey)||input.confirm!==true)
-      throw new ApiError(400,'INVALID_DETECTION_ADOPTION','Confirme la notion et sa section dans le cours.');
-    const {domainId,courseId,sectionId,candidateKey}=input;
+  const validKey=(key:unknown):key is string=>typeof key==='string'&&/^[a-f0-9]{64}$/u.test(key);
+  async function locked<T>(domainId:string,courseId:string,run:()=>Promise<T>){
     const scope=domainId+':'+courseId;
-    if(active.has(scope))throw new ApiError(409,'DETECTION_ADOPTION_BUSY','Une intégration est en cours. Réessaie dans un instant.');
+    if(active.has(scope))throw new ApiError(409,'DETECTION_ADOPTION_BUSY','Une action est en cours pour ce cours. Réessaie dans un instant.');
     active.add(scope);
-    try{
-      const latest=await qualify(sourceId,{domainId,courseId});
-      const item=latest.notions.find(n=>n.candidateKey===candidateKey);
-      if(!item)throw stale();
-      const previous=item.adopted.find(n=>n.sectionId===sectionId);
-      if(previous)return {notion:await store.get(domainId,courseId,sectionId,previous.id),replayed:true};
-      if(item.adopted.length||item.status==='already_present')
-        throw new ApiError(409,'DETECTION_ALREADY_PRESENT','Une notion correspondante existe déjà dans le cours.');
-      if(!item.placements.some(p=>p.sectionId===sectionId))
-        throw new ApiError(409,'DETECTION_PLACEMENT_CHANGED','Le passage commun ne permet plus de proposer cette section. Relance le rapprochement.');
-      return await store.createFromDetection(domainId,courseId,sectionId,{
-        name:item.title,title:item.title,...(item.description!==item.title?{definition:item.description}:{}),
-      },{
-        kind:'s2-detection',mode:latest.detectionMode,sourceId,preparedVersion:latest.preparedVersion,candidateKey,
-        blockIds:item.references.map(r=>r.blockId),
+    try{return await run();}
+    finally{active.delete(scope);}
+  }
+  return {
+    async adopt(sourceId:string,input:unknown){
+      if(!record(input)||Object.keys(input).length!==6||typeof input.domainId!=='string'||!id.test(input.domainId)||
+        typeof input.courseId!=='string'||!id.test(input.courseId)||typeof input.sectionId!=='string'||!id.test(input.sectionId)||
+        !validKey(input.candidateKey)||input.confirm!==true||typeof input.expectedDecisionRevision!=='number'||
+        !Number.isSafeInteger(input.expectedDecisionRevision)||input.expectedDecisionRevision<0)
+        throw new ApiError(400,'INVALID_DETECTION_ADOPTION','Confirme la notion et sa section dans le cours.');
+      const {domainId,courseId,sectionId,candidateKey,expectedDecisionRevision}=input;
+      return locked(domainId,courseId,async()=>{
+        const latest=await qualify(sourceId,{domainId,courseId});
+        const item=latest.notions.find(n=>n.candidateKey===candidateKey);
+        if(!item)throw stale();
+        const previous=item.adopted.find(n=>n.sectionId===sectionId);
+        if(previous)return {notion:await store.get(domainId,courseId,sectionId,previous.id),replayed:true};
+        if(item.adopted.length||item.status==='already_present')
+          throw new ApiError(409,'DETECTION_ALREADY_PRESENT','Une notion correspondante existe déjà dans le cours.');
+        if(item.decision.status!=='undecided'||item.decision.revision!==expectedDecisionRevision)
+          throw new ApiError(409,'DETECTION_DECISION_CHANGED','La décision a changé. Relance le rapprochement et vérifie la suggestion avant de l’ajouter.');
+        if(!item.placements.some(p=>p.sectionId===sectionId))
+          throw new ApiError(409,'DETECTION_PLACEMENT_CHANGED','Le passage commun ne permet plus de proposer cette section. Relance le rapprochement.');
+        return store.createFromDetection(domainId,courseId,sectionId,{
+          name:item.title,title:item.title,...(item.description!==item.title?{definition:item.description}:{}),
+        },{
+          kind:'s2-detection',mode:latest.detectionMode,sourceId,preparedVersion:latest.preparedVersion,candidateKey,
+          blockIds:item.references.map(r=>r.blockId),
+        });
       });
-    }finally{active.delete(scope);}
+    },
+    async decide(sourceId:string,input:unknown){
+      if(!record(input)||Object.keys(input).length!==5||typeof input.domainId!=='string'||!id.test(input.domainId)||
+        typeof input.courseId!=='string'||!id.test(input.courseId)||!validKey(input.candidateKey))
+        throw new ApiError(400,'INVALID_DETECTION_DECISION','Choisis une décision pour cette suggestion dans ce cours.');
+      const {domainId,courseId,candidateKey,status,expectedRevision}=input;
+      return locked(domainId,courseId,async()=>{
+        const latest=await qualify(sourceId,{domainId,courseId});
+        const item=latest.notions.find(n=>n.candidateKey===candidateKey);
+        if(!item)throw stale();
+        if(item.adopted.length)throw new ApiError(409,'DETECTION_ALREADY_PRESENT','Cette suggestion est déjà ajoutée au cours.');
+        return {decision:await decisions.set(candidateKey,status,expectedRevision)};
+      });
+    },
   };
 }

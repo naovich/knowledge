@@ -1848,7 +1848,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   assert.deepEqual(writes,[]);
   assert.deepEqual(await snapshot(),before);
 
-  const command={domainId,courseId,sectionId,candidateKey:payload.notions[0].candidateKey,confirm:true};
+  const command={domainId,courseId,sectionId,candidateKey:payload.notions[0].candidateKey,confirm:true,expectedDecisionRevision:0};
   const adoptPath=sourcePath+'/qualified-notions/adopt';
   const post=fields=>app.inject({method:'POST',url:adoptPath,headers:{...localHeaders,'content-type':'application/json'},payload:fields});
   assert.equal((await post({...command,confirm:false})).statusCode,400);
@@ -1861,9 +1861,27 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   await page.getByLabel('Cours de comparaison').selectOption(courseId);
   await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
   const prepare=page.getByRole('button',{name:'Préparer l’ajout dans cette section'});
+  await page.getByRole('button',{name:'Garder en attente'}).click();
+  await page.getByText('En attente',{exact:true}).waitFor();
+  assert.equal(await prepare.count(),0);
+  assert.equal((await post(command)).statusCode,409,'cannot adopt an intentionally deferred candidate');
+  const decisionPath=sourcePath+'/qualified-notions/decision';
+  const wrongRevision=await app.inject({method:'POST',url:decisionPath,headers:{...localHeaders,'content-type':'application/json'},
+    payload:{domainId,courseId,candidateKey:command.candidateKey,status:'ignored',expectedRevision:0}});
+  assert.equal(wrongRevision.statusCode,409);
+  await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
+  await page.getByText('En attente',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Remettre à traiter'}).click();
+  await page.getByRole('button',{name:'Ignorer',exact:true}).click();
+  await page.getByText('Ignorée',{exact:true}).waitFor();
+  assert.equal(await prepare.count(),0);
+  await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
+  await page.getByText('Ignorée',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Remettre à traiter'}).click();
   await prepare.click();
   const confirm=page.getByRole('button',{name:'Confirmer l’ajout'});
   await assertFocused(page,confirm,'creation requires a separate confirmation');
+  assert.equal((await post(command)).statusCode,409,'old confirmation cannot authorize creation after restoring a decision');
   assert.deepEqual(await snapshot(),before);
   await page.getByRole('button',{name:'Annuler l’ajout'}).click();
   assert.equal(await confirm.count(),0);
@@ -1875,7 +1893,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   assert.equal(created.status(),201,JSON.stringify(receipt));
   assert.equal(receipt.notion.detectionOrigin.preparedVersion,payload.preparedVersion);
   assert.deepEqual(receipt.notion.detectionOrigin.blockIds,['b0001']);
-  const replay=await post(command);
+  const replay=await post({...command,expectedDecisionRevision:4});
   assert.equal(replay.statusCode,200,replay.body);
   assert.equal(replay.json().notion.id,receipt.notion.id);
   const after=await snapshot();
