@@ -3,10 +3,9 @@ info:
   title: Knowledge local API
   version: 0.1.0
   description: >-
-    First OpenAPI-first slice of the existing local API. Read operations are
-    mounted by fastify-openapi-glue. Import operations remain documented here
-    but use the hardened raw-body adapter while their byte-level guards are
-    migrated without changing client-visible errors.
+    Contract for the documented portion of the local API. Operations marked
+    x-no-fastify-config are documented here but served by the guarded local
+    adapter. Other documented operations are mounted by fastify-openapi-glue.
 servers:
   - url: /
 security: []
@@ -310,6 +309,86 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         default:
           $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}/sections/{sectionId}/notions/{notionId}/learning-evidence:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: sectionId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: notionId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getNotionLearningEvidence
+      summary: Read observed learning signals without creating progress.
+      description: The read mark and flashcard recall are learner declarations, not validated comprehension, application or mastery.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      responses:
+        '200':
+          description: The learning signals for the notion in its current section.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotionLearningEvidence'
+        '404':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}/sections/{sectionId}/notions/{notionId}/reading-mark:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: sectionId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: notionId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      operationId: setNotionReadingMark
+      summary: Explicitly mark or unmark a notion as read.
+      description: >-
+        Requires current notion membership and the latest reading-mark revision
+        from learning-evidence. Revision zero means no stored mark. Repeating
+        the current value at its current revision adds no event. A move inside
+        the same course keeps the mark; use the current section after a move.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      requestBody:
+        required: true
+        description: UTF-8 JSON, at most 1024 bytes.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotionReadingMarkCommand'
+      responses:
+        '200':
+          description: The current learner-declared reading mark.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotionReadingMarkResult'
+        '400':
+          description: INVALID_READING_MARK (invalid JSON, fields or revision).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: READING_MARK_CHANGED (reload current evidence) or READING_MARK_HISTORY_FULL (no events discarded).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          $ref: '#/components/responses/Error'
+        '415':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
 components:
   parameters:
     SourceId:
@@ -551,6 +630,91 @@ components:
             links: { type: integer, minimum: 0 }
             attachments: { type: integer, minimum: 0 }
             notes: { type: integer, minimum: 0 }
+    NotionReadingMarkCommand:
+      type: object
+      additionalProperties: false
+      required: [read, expectedRevision]
+      properties:
+        read: { type: boolean }
+        expectedRevision: { type: integer, minimum: 0 }
+    NotionReadingMarkResult:
+      type: object
+      additionalProperties: false
+      required: [courseId, notionId, reading]
+      properties:
+        courseId: { type: string, format: uuid }
+        notionId: { type: string, format: uuid }
+        reading:
+          $ref: '#/components/schemas/NotionReadingMark'
+    NotionReadingMark:
+      type: object
+      additionalProperties: false
+      required: [nature, status, revision, since, history]
+      properties:
+        nature: { type: string, enum: [learner-declared] }
+        status: { type: string, enum: [read, not-marked] }
+        revision: { type: integer, minimum: 0, maximum: 200 }
+        since: { type: string, format: date-time, nullable: true }
+        history:
+          type: object
+          additionalProperties: false
+          required: [total, recent]
+          properties:
+            total: { type: integer, minimum: 0, maximum: 200 }
+            recent:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                additionalProperties: false
+                required: [kind, at]
+                properties:
+                  kind: { type: string, enum: [marked-read, unmarked-read] }
+                  at: { type: string, format: date-time }
+    NotionLearningEvidence:
+      type: object
+      additionalProperties: false
+      required: [courseId, notionId, targetLevel, mastery, recall, reading, comprehension, application]
+      properties:
+        courseId: { type: string, format: uuid }
+        notionId: { type: string, format: uuid }
+        targetLevel: { type: string, enum: [beginner, intermediate, advanced, expert] }
+        mastery:
+          type: object
+          additionalProperties: false
+          required: [state, score]
+          properties:
+            state: { type: string, enum: [limited-evidence, no-confirmed-assessment] }
+            score: { type: number, nullable: true, enum: [null] }
+        recall:
+          type: object
+          additionalProperties: false
+          required: [nature, total, recent]
+          properties:
+            nature: { type: string, enum: [self-assessed-flashcard] }
+            total: { type: integer, minimum: 0 }
+            recent:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                additionalProperties: false
+                required: [occurredAt, outcome]
+                properties:
+                  occurredAt: { type: string, format: date-time }
+                  outcome: { type: string, enum: [remembered, hesitated, missed] }
+        reading:
+          $ref: '#/components/schemas/NotionReadingMark'
+        comprehension:
+          $ref: '#/components/schemas/NoVerifiedLearningSignal'
+        application:
+          $ref: '#/components/schemas/NoVerifiedLearningSignal'
+    NoVerifiedLearningSignal:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [no-verified-signal] }
     ErrorResponse:
       type: object
       additionalProperties: false
