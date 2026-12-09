@@ -170,7 +170,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   }
   t.after(async()=>{await browser.close();await app.close();await rm(dataDir,{recursive:true,force:true});});
   const page=await browser.newPage();
-  await page.route('http://127.0.0.1:41731/**',async route=>{
+  await page.context().route('http://127.0.0.1:41731/**',async route=>{
     const request=route.request(),url=new URL(request.url());
     if(url.pathname.startsWith('/api/')){
       const payload=request.postDataBuffer();
@@ -1899,14 +1899,27 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
   await model.getByRole('heading',{name:'Plan fictif de validation navigateur'}).waitFor();
   const original=model.getByRole('link',{name:title+' · page 1',exact:true}).first();
   assert.match(await original.getAttribute('href'),/#page=1$/);
-  const passage=model.getByRole('link',{name:title+' · bloc b0001',exact:true}).first();
-  await passage.click();
-  const focus=page.locator('#source-block-b0001');
-  await assertFocused(page,focus,'the model preview focuses the exact PDF block, not the original page');
-  assert.match(await focus.textContent(),/Passage cité.*rayon fictif traverse/);
-  const citedUrl=page.url();
-  await page.reload();
-  await assertFocused(page,focus,'the PDF block link survives a refresh');
+  const openCitation=async region=>{
+    const passage=region.getByRole('link',{name:title+' · bloc b0001 (nouvel onglet)',exact:true}).first();
+    assert.equal(await passage.getAttribute('target'),'_blank');
+    assert.match(await passage.getAttribute('rel'),/noopener/);
+    const opened=page.context().waitForEvent('page');
+    await passage.click();
+    return opened;
+  };
+  const pageBefore=page.url();
+  const modelCitation=await openCitation(model);
+  const modelFocus=modelCitation.locator('#source-block-b0001');
+  await assertFocused(modelCitation,modelFocus,'the new tab focuses the exact PDF block, not the original page');
+  assert.match(await modelFocus.textContent(),/Passage cité.*rayon fictif traverse/);
+  const citedUrl=modelCitation.url();
+  await modelCitation.reload();
+  await assertFocused(modelCitation,modelFocus,'the PDF block link survives a refresh');
+  await modelCitation.close();
+  assert.equal(page.url(),pageBefore,'the preview remains open in the original tab');
+  await model.getByRole('heading',{name:'Plan fictif de validation navigateur'}).waitFor();
+  await model.getByRole('button',{name:'Préparer l’ajout de la structure'}).click();
+  await model.getByRole('button',{name:'Confirmer l’ajout de la structure'}).waitFor();
   assert.equal(modelInputs.length,1,'navigation never reruns S3');
   const localPlan=await openModelPlanPanel(page,origin,course);
   await localPlan.getByRole('checkbox',{name:new RegExp(title)}).check();
@@ -1914,9 +1927,14 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
   await localPlan.getByRole('button',{name:'Créer avec S3 mock',exact:true}).click();
   const localResult=localPlan.getByRole('region',{name:'Résultat S3 mock modifiable'});
   assert.match(await localResult.getByRole('link',{name:'· page 1',exact:true}).first().getAttribute('href'),/#page=1$/);
-  await localResult.getByRole('link',{name:title+' · bloc b0001',exact:true}).first().click();
-  await assertFocused(page,focus,'the default local S3 preview also opens the exact block');
+  const draftTitle=localResult.getByLabel('Titre du plan S3 mock');
+  await draftTitle.fill('Titre ajusté avant consultation');
+  const localCitation=await openCitation(localResult);
+  await assertFocused(localCitation,localCitation.locator('#source-block-b0001'),'the local preview also opens the exact block separately');
+  await localCitation.close();
+  assert.equal(await draftTitle.inputValue(),'Titre ajusté avant consultation');
   assert.equal(modelInputs.length,1,'local preview and citation navigation do not contact the model');
+  const focus=page.locator('#source-block-b0001');
   const root='/api/domains/'+course.domainId+'/courses/'+course.id;
   const post=async(path,payload)=>{
     const resp=await app.inject({method:'POST',url:path,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});

@@ -148,8 +148,9 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   }
 
   const refLink=(ref:PlanRef)=><>
-    <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>
-      {ref.sourceName} · bloc {ref.blockId}
+    <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}
+      target="_blank" rel="noopener noreferrer">
+      {ref.sourceName} · bloc {ref.blockId} (nouvel onglet)
     </Link>
     {ref.page?<> · <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">{ref.sourceName} · page {ref.page}</a></>:null}
   </>;

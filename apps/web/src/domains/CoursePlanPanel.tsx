@@ -26,8 +26,9 @@ function Provenance({refs}:{refs:CoursePlanDraft['modules'][number]['refs']}){
 }
 function S3Provenance({refs,domainId,courseId}:{refs:S3MockCoursePlanProposal['modules'][number]['items'][number]['refs'];domainId:string;courseId:string}){
   return <p className="course-plan-provenance"><strong>Provenance S3 vérifiée :</strong> {refs.length?refs.map((ref,index)=><span key={ref.sourceId+'-'+ref.blockId}>{index?', ':''}
-    <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>
-      {ref.sourceName} · bloc {ref.blockId}
+    <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}
+      target="_blank" rel="noopener noreferrer">
+      {ref.sourceName} · bloc {ref.blockId} (nouvel onglet)
     </Link>
     {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}
   </span>):'contenu simulé sans source'}</p>;
