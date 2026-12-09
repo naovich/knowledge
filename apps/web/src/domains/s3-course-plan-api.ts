@@ -340,6 +340,23 @@ export async function applyS3MockCoursePlan(domainId:string,courseId:string,prop
   return appliedProposal(body.applied,proposalId,courseId,'S3 mock — pas une IA');
 }
 
+export type AppliedModelSection={sectionId:string;moduleId:string;blockId:string};
+function appliedModelSections(value:unknown):AppliedModelSection[]{
+  if(!record(value)||!Array.isArray(value.nodes)||value.nodes.length!==value.createdCount)return [];
+  return value.nodes.flatMap(node=>{
+    if(!record(node)||node.kind!=='section'||typeof node.id!=='string'||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(node.id)||
+      !record(node.origin)||node.origin.kind!=='s3-learning-plan'||node.origin.proposalKind!=='s3-model-preview'||
+      node.origin.executionMode!=='model'||node.origin.provenanceKind!=='source'||
+      typeof node.origin.planModuleId!=='string'||typeof node.origin.planBlockId!=='string')return [];
+    return [{sectionId:node.id,moduleId:node.origin.planModuleId,blockId:node.origin.planBlockId}];
+  });
+}
+export function suggestedAppliedSection(sections:readonly AppliedModelSection[]|undefined,moduleId:string,blockId:string){
+  const matches=sections?.filter(section=>section.moduleId===moduleId&&section.blockId===blockId);
+  return matches?.length===1?matches[0]?.sectionId:undefined;
+}
+
 export async function applyS3ModelStructure(domainId:string,courseId:string,proposalId:string,signal:AbortSignal,omitUnsourcedChapters=false){
   if(!proposalIdPattern.test(proposalId))throw new S3CoursePlanApiError(400,'INVALID_S3_ADOPTION');
   const body=await request(path(domainId,courseId,'model')+'/apply',signal,{
@@ -349,7 +366,7 @@ export async function applyS3ModelStructure(domainId:string,courseId:string,prop
   const applied=appliedProposal(raw,proposalId,courseId,modelStructureDisclosure);
   const next=record(raw)?raw.notionReceipt:undefined;
   if(next!==undefined&&!validNotionReceipt(next))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
-  return {...applied,notionReceipt:next};
+  return {...applied,notionReceipt:next,sections:next&&!applied.replayed?appliedModelSections(raw):[]};
 }
 
 export async function adoptS3ModelNotionLink(domainId:string,courseId:string,

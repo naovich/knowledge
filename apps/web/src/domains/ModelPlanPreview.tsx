@@ -9,7 +9,7 @@ import {ModelPreviewReport} from './ModelPreviewReport';
 import {coursePlanLevelLabels} from './course-plan-model';
 import {describePlanSourceCoverage} from './plan-source-coverage';
 import type {TargetLevel} from './course-model';
-import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,type S3ModelCoursePlanProposal,type S3SuggestedNotion} from './s3-course-plan-api';
+import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,suggestedAppliedSection,type AppliedModelSection,type S3ModelCoursePlanProposal,type S3SuggestedNotion} from './s3-course-plan-api';
 
 type SourceChoice={id:string;name:string};
 type PlanRef=S3ModelCoursePlanProposal['modules'][number]['items'][number]['refs'][number];
@@ -57,7 +57,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   const request=useRef<AbortController|null>(null),prepareButton=useRef<HTMLButtonElement>(null);
   const [enabled,setEnabled]=useState(false),[confirmed,setConfirmed]=useState<Selection|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [result,setResult]=useState<{plan:S3ModelCoursePlanProposal;selection:Selection}|null>(null);
+  const [result,setResult]=useState<{plan:S3ModelCoursePlanProposal;selection:Selection;appliedSections?:AppliedModelSection[]}|null>(null);
   const [adopting,setAdopting]=useState<S3SuggestedNotion|null>(null);
   const selectionKey=JSON.stringify([targetLevel,sources.map(source=>[source.id,source.name])]);
   const active=confirmed?.key===selectionKey?confirmed:null;
@@ -209,7 +209,8 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
                   onClick={()=>setAdopting(notion)}>Préparer l’ajout de « {notion.label} »</button>}
               {adopting?.id===notion.id&&result.plan.notionReceipt&&result.selection.key===selectionKey&&
                 <ModelPlanNotionAdoption key={result.plan.notionReceipt.id+':'+notion.id} domainId={domainId} courseId={courseId}
-                  notion={notion} receipt={result.plan.notionReceipt.id} locked={locked||busy} onCancel={()=>setAdopting(null)}/>}
+                  notion={notion} receipt={result.plan.notionReceipt.id}
+                  suggestedSectionId={suggestedAppliedSection(result.appliedSections,module.id,item.id)} locked={locked||busy} onCancel={()=>setAdopting(null)}/>}
 
             </li>)}</ul>
           </section>}
@@ -219,8 +220,8 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
         <ModelPlanStructureApplication
           key={result.plan.structureApplication.eligible?result.plan.structureApplication.proposalId:'unusable'}
           domainId={domainId} courseId={courseId} application={result.plan.structureApplication} locked={locked||adopting!==null}
-          onApplied={receipt=>setResult(current=>current&&current.plan.structureApplication===result.plan.structureApplication?
-            {...current,plan:{...current.plan,notionReceipt:receipt}}:current)}/>}
+          onApplied={(receipt,appliedSections)=>setResult(current=>current&&current.plan.structureApplication===result.plan.structureApplication?
+            {...current,appliedSections,plan:{...current.plan,notionReceipt:receipt}}:current)}/>}
       {links.length>0&&<section aria-labelledby={id+'links'}>
         <h6 id={id+'links'}>Liens simples suggérés</h6>
         <p>Tu peux confirmer un lien simple après avoir ajouté les deux notions. Aucun prérequis n’est créé.</p>

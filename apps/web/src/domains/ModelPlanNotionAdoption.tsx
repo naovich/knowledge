@@ -4,11 +4,11 @@ import {notionCreatedEvent} from './notion-model';
 import {listStructure,type StructureNode} from './structure-model';
 import {adoptS3ModelNotion,S3CoursePlanApiError,type S3SuggestedNotion} from './s3-course-plan-api';
 
-export function ModelPlanNotionAdoption({domainId,courseId,notion,receipt,locked,onCancel}:{
-  domainId:string;courseId:string;notion:S3SuggestedNotion;receipt:string;locked:boolean;onCancel:()=>void;
+export function ModelPlanNotionAdoption({domainId,courseId,notion,receipt,suggestedSectionId,locked,onCancel}:{
+  domainId:string;courseId:string;notion:S3SuggestedNotion;receipt:string;suggestedSectionId?:string;locked:boolean;onCancel:()=>void;
 }){
   const id=useId(),heading=useRef<HTMLHeadingElement>(null),write=useRef<AbortController|null>(null);
-  const [nodes,setNodes]=useState<StructureNode[]|null>(null),[sectionId,setSectionId]=useState('');
+  const [nodes,setNodes]=useState<StructureNode[]|null>(null),[chosenSectionId,setSectionId]=useState<string|undefined>();
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [added,setAdded]=useState<{sectionId:string;notionId:string}|null>(null);
   useEffect(()=>{
@@ -20,6 +20,8 @@ export function ModelPlanNotionAdoption({domainId,courseId,notion,receipt,locked
     return ()=>{read.abort();write.current?.abort();};
   },[domainId,courseId]);
   const sections=nodes?.filter(node=>node.kind==='section')??[];
+  const suggested=sections.find(node=>node.id===suggestedSectionId);
+  const sectionId=chosenSectionId??suggested?.id??'';
   const selected=sections.find(node=>node.id===sectionId);
   const label=(node:StructureNode)=>{
     const parent=nodes?.find(item=>item.id===node.parentId);
@@ -49,7 +51,7 @@ export function ModelPlanNotionAdoption({domainId,courseId,notion,receipt,locked
       to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
       params={{domainId,courseId,sectionId:added.sectionId,notionId:added.notionId}}>Ouvrir la notion</Link></p>:
       <>
-        <p>Choisis une section existante. Seule cette notion et ses références seront ajoutées ; le plan restera inchangé.</p>
+        <p>Vérifie la section de destination. Seule cette notion et ses références seront ajoutées ; le plan restera inchangé.</p>
         {nodes===null&&!error?<p role="status">Chargement des sections…</p>:null}
         {nodes&&sections.length===0?<p>Ajoute d’abord une section à ton cours, puis génère un nouvel aperçu.</p>:null}
         {sections.length>0&&<label>Section de destination
@@ -58,7 +60,7 @@ export function ModelPlanNotionAdoption({domainId,courseId,notion,receipt,locked
             {sections.map(section=><option key={section.id} value={section.id}>{label(section)}</option>)}
           </select>
         </label>}
-        {selected&&<p>Destination : {label(selected)}.</p>}
+        {selected&&<p>{selected===suggested?'Section issue du plan proposée':'Destination'} : {label(selected)}.</p>}
         <button type="button" className="primary" disabled={!selected||busy||locked} onClick={()=>void confirm()}>Confirmer l’ajout de cette notion</button>
       </>}
     {error&&<p role="alert">{error}</p>}

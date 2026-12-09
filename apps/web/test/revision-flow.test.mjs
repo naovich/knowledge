@@ -2136,7 +2136,14 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
 
   await pilot.getByRole('button',{name:'Préparer l’ajout de « Gradient de pression fictif »'}).click();
   const notionForm=pilot.getByRole('complementary',{name:'Préparer l’ajout de « Gradient de pression fictif »'});
-  await notionForm.getByLabel('Section de destination').selectOption(section.id);
+  const destination=notionForm.getByLabel('Section de destination');
+  await notionForm.getByText('Section issue du plan proposée', {exact:false}).waitFor();
+  assert.equal(await destination.inputValue(),section.id,'the exact section created from the matching plan block is proposed');
+  const beforeConfirmation=await app.inject({method:'GET',url:url.replace('/structure','/sections/'+section.id+'/notions'),headers:localHeaders});
+  assert.deepEqual(beforeConfirmation.json().notions,[],'the proposed destination does not add a notion');
+  await destination.selectOption('');
+  assert(await notionForm.getByRole('button',{name:'Confirmer l’ajout de cette notion'}).isDisabled(),'the learner may clear the suggested section');
+  await destination.selectOption(section.id);
   await notionForm.getByRole('button',{name:'Confirmer l’ajout de cette notion'}).click();
   await notionForm.getByRole('link',{name:'Ouvrir la notion'}).waitFor();
   const afterNotion=await app.inject({method:'GET',url:url.replace('/structure','/sections/'+section.id+'/notions'),headers:localHeaders});
