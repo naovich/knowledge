@@ -1878,6 +1878,58 @@ async function openModelPlanPanel(page,origin,course){
   return card.getByRole('region',{name:'Préparer un plan depuis des sources'});
 }
 
+test('Chrome opens the exact versioned PDF block and retains the original page link',async t=>{
+  const setup=await fixture(t,true,1,true);if(!setup)return;
+  const {app,page,origin,quiz,dataDir,modelInputs}=setup;
+  const {makePdf}=await import('../../../tests/fixtures/pdf.mjs');
+  const store=await makeSourceStore(dataDir);
+  const title='trajectoire.pdf';
+  const text='Le rayon fictif traverse la surface.';
+  const stored=await store.create(title,'',makePdf([['Synthetic trajectory',text]]),{kind:'pdf',title});
+  await store.save({...stored,status:'ready',prepared:{fullText:text,
+    blocks:[{blockId:'b0001',kind:'paragraph',text,sourceRef:{page:1},
+      fullTextRange:{start:0,end:text.length,unit:'character',format:'plain'}}]}});
+  const course=quiz.course;
+  const plan=await openModelPlanPanel(page,origin,course);
+  const model=plan.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  await plan.getByRole('checkbox',{name:new RegExp(title)}).check();
+  await plan.getByLabel('Niveau cible de la proposition').selectOption('intermediate');
+  await model.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
+  await model.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'}).click();
+  await model.getByRole('heading',{name:'Plan fictif de validation navigateur'}).waitFor();
+  const original=model.getByRole('link',{name:title+' · page 1',exact:true}).first();
+  assert.match(await original.getAttribute('href'),/#page=1$/);
+  const passage=model.getByRole('link',{name:title+' · bloc b0001',exact:true}).first();
+  await passage.click();
+  const focus=page.locator('#source-block-b0001');
+  await assertFocused(page,focus,'the model preview focuses the exact PDF block, not the original page');
+  assert.match(await focus.textContent(),/Passage cité.*rayon fictif traverse/);
+  const citedUrl=page.url();
+  await page.reload();
+  await assertFocused(page,focus,'the PDF block link survives a refresh');
+  assert.equal(modelInputs.length,1,'navigation never reruns S3');
+  const root='/api/domains/'+course.domainId+'/courses/'+course.id;
+  const post=async(path,payload)=>{
+    const resp=await app.inject({method:'POST',url:path,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
+    assert.equal(resp.statusCode,200,resp.body);return resp.json();
+  };
+  const proposal=(await post(root+'/plan-proposals/s3-mock',{sourceIds:[stored.id],targetLevel:'beginner'})).proposal;
+  await post(root+'/plan-proposals/s3-mock/apply',{proposalId:proposal.adoption.proposalId,confirm:true});
+  await page.goto(origin+'/domains?'+new URLSearchParams({domainId:course.domainId,courseId:course.id}));
+  const card=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
+    .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
+  await card.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
+  await page.getByRole('link',{name:'Ouvrir le passage b0001 dans trajectoire.pdf',exact:true}).first().click();
+  await assertFocused(page,focus,'the adopted chapter also opens the exact block');
+  const changed='Ce nouveau texte ne doit pas être présenté comme la citation.';
+  const current=await store.get(stored.id);
+  await store.save({...current,prepared:{fullText:changed,blocks:[{...current.prepared.blocks[0],text:changed,
+    fullTextRange:{start:0,end:changed.length,unit:'character',format:'plain'}}]}});
+  await page.goto(citedUrl);
+  await page.getByText('Ce passage ne peut plus être vérifié dans la version actuelle.',{exact:false}).waitFor();
+  assert.equal(await page.getByText('Passage cité',{exact:true}).count(),0);
+});
+
 test('Chrome keeps S3 model preview hidden by default even if the simulator is available',async t=>{
   const setup=await fixture(t,true);if(!setup)return;
   const {page,origin,quiz,modelInputs}=setup;

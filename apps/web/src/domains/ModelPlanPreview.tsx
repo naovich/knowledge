@@ -147,11 +147,12 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
     window.setTimeout(()=>URL.revokeObjectURL(url),30_000);
   }
 
-  const refLink=(ref:PlanRef)=>ref.page?
-    <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">{ref.sourceName} · page {ref.page}</a>:
+  const refLink=(ref:PlanRef)=><>
     <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>
       {ref.sourceName} · bloc {ref.blockId}
-    </Link>;
+    </Link>
+    {ref.page?<> · <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">{ref.sourceName} · page {ref.page}</a></>:null}
+  </>;
 
   if(!enabled)return null;
   const coverage=result?describePlanSourceCoverage(result.selection.sources,result.plan):[];
