@@ -1908,6 +1908,15 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
   await page.reload();
   await assertFocused(page,focus,'the PDF block link survives a refresh');
   assert.equal(modelInputs.length,1,'navigation never reruns S3');
+  const localPlan=await openModelPlanPanel(page,origin,course);
+  await localPlan.getByRole('checkbox',{name:new RegExp(title)}).check();
+  await localPlan.getByLabel('Niveau cible de la proposition').selectOption('intermediate');
+  await localPlan.getByRole('button',{name:'Créer avec S3 mock',exact:true}).click();
+  const localResult=localPlan.getByRole('region',{name:'Résultat S3 mock modifiable'});
+  assert.match(await localResult.getByRole('link',{name:'· page 1',exact:true}).first().getAttribute('href'),/#page=1$/);
+  await localResult.getByRole('link',{name:title+' · bloc b0001',exact:true}).first().click();
+  await assertFocused(page,focus,'the default local S3 preview also opens the exact block');
+  assert.equal(modelInputs.length,1,'local preview and citation navigation do not contact the model');
   const root='/api/domains/'+course.domainId+'/courses/'+course.id;
   const post=async(path,payload)=>{
     const resp=await app.inject({method:'POST',url:path,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});

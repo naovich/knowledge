@@ -24,8 +24,13 @@ const basis={
 function Provenance({refs}:{refs:CoursePlanDraft['modules'][number]['refs']}){
   return <p className="course-plan-provenance"><strong>Provenance :</strong> {refs.length?refs.map((ref,index)=><span key={ref.sourceId+'-'+ref.blockId}>{index?', ':''}{ref.sourceName} · bloc {ref.blockId}{ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}</span>):'aucun bloc vérifié — à contrôler avant toute intégration'}</p>;
 }
-function S3Provenance({refs}:{refs:S3MockCoursePlanProposal['modules'][number]['items'][number]['refs']}){
-  return <p className="course-plan-provenance"><strong>Provenance S3 vérifiée :</strong> {refs.length?refs.map((ref,index)=><span key={ref.sourceId+'-'+ref.blockId}>{index?', ':''}{ref.sourceName} · bloc {ref.blockId}{ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}</span>):'contenu simulé sans source'}</p>;
+function S3Provenance({refs,domainId,courseId}:{refs:S3MockCoursePlanProposal['modules'][number]['items'][number]['refs'];domainId:string;courseId:string}){
+  return <p className="course-plan-provenance"><strong>Provenance S3 vérifiée :</strong> {refs.length?refs.map((ref,index)=><span key={ref.sourceId+'-'+ref.blockId}>{index?', ':''}
+    <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>
+      {ref.sourceName} · bloc {ref.blockId}
+    </Link>
+    {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}
+  </span>):'contenu simulé sans source'}</p>;
 }
 
 export function CoursePlanPanel({domainId,course,active}:{domainId:string;course:Course;active:boolean}){
@@ -256,7 +261,7 @@ export function CoursePlanPanel({domainId,course,active}:{domainId:string;course
           <label><strong>Partie S3 {itemIndex+1}</strong><input disabled={applyingS3} value={item.title} maxLength={240} onChange={event=>changeS3Item(module.id,item.id,'title',event.currentTarget.value)}/></label>
           <label>Objectif<textarea disabled={applyingS3} rows={2} value={item.description} maxLength={4000} onChange={event=>changeS3Item(module.id,item.id,'description',event.currentTarget.value)}/></label>
           <p>{item.provenance==='source'?'Contenu S3 mock relié aux blocs persistés ci-dessous.':'Contenu mock déclaré sans source par S3.'}</p>
-          <S3Provenance refs={item.refs}/>
+          <S3Provenance refs={item.refs} domainId={domainId} courseId={course.id}/>
         </li>)}</ol>
       </section>)}
       {s3Draft.warnings.length>0&&<p className="domains-warning">S3 mock signale {s3Draft.warnings.length} avertissement(s) borné(s). Vérifie les sources avant toute réutilisation.</p>}
