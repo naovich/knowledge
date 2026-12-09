@@ -913,6 +913,47 @@ test('Chrome saves one written answer to a local open question and reveals only 
   await past.getByRole('listitem').filter({hasText:/Question ouverte · Réponse enregistrée/}).waitFor();
 });
 
+test('Chrome prepares two open questions and keeps their answers isolated',async t=>{
+  const setup=await fixture(t,true);if(!setup)return;
+  const {app,page,origin,records}=setup,{course,notions}=records.optics;
+  const two=notions.slice(0,2);
+  assert(two.every(notion=>Boolean(notion.definition)));
+  const four=await app.inject({method:'POST',url:'/api/revision/sessions',headers:{...localHeaders,'content-type':'application/json'},
+    payload:{courseId:course.id,notionIds:[...two.map(notion=>notion.id),randomUUID(),randomUUID()],formatPreference:'open_question'}});
+  assert.equal(four.statusCode,400);
+  const illegalPick=await app.inject({method:'POST',url:'/api/revision/sessions',headers:{...localHeaders,'content-type':'application/json'},
+    payload:{courseId:course.id,notionIds:two.map(notion=>notion.id),formatPreference:'open_question',openQuestionPick:{sourceId:randomUUID(),blockId:'b0001'}}});
+  assert.equal(illegalPick.statusCode,400);
+  await page.goto(origin+'/revision?courseId='+course.id);
+  const form=page.getByRole('region',{name:'Choisir les notions'});
+  for(const name of ['Loi de la réflexion','Réfraction'])await form.getByRole('checkbox',{name:new RegExp(name)}).check();
+  await form.getByRole('radio',{name:/Question ouverte/}).check();
+  await form.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  assert.equal(await page.getByRole('article',{name:/Explique/}).count(),0);
+  const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
+  await form.getByRole('button',{name:'Démarrer',exact:true}).click();
+  const turn=await (await started).json();
+  assert.equal(turn.session.exerciseCount,2);
+  assert.equal(turn.exercise.kind,'open_question');
+  const first=two.find(notion=>notion.id===turn.exercise.notionId),second=two.find(notion=>notion.id!==turn.exercise.notionId);
+  assert(first&&second);
+  assert(!JSON.stringify(turn).includes(first.definition));
+  assert(!JSON.stringify(turn).includes(second.definition));
+  for(const [index,notion] of [first,second].entries()){
+    const panel=page.getByRole('article',{name:new RegExp('Explique.*'+notion.title)});
+    await panel.waitFor();
+    await panel.getByLabel('Ta réponse').fill('Ma réponse à cet exercice.');
+    await panel.getByRole('button',{name:'Enregistrer ma réponse'}).click();
+    await panel.getByText(notion.definition,{exact:true}).waitFor();
+    if(index===0) assert.equal(await panel.getByText(second.definition,{exact:true}).count(),0);
+    await panel.getByRole('button',{name:index===0?'Continuer':'Voir le bilan',exact:true}).click();
+  }
+  await page.getByRole('region',{name:'Après la question ouverte'}).waitFor();
+  const history=await app.inject({method:'GET',url:'/api/revision/sessions/'+turn.session.id+'/history',headers:localHeaders});
+  assert.deepEqual(history.json().entries.map(entry=>[entry.notionId,entry.format,entry.outcome]),
+    [[first.id,'open_question','submitted'],[second.id,'open_question','submitted']]);
+});
+
 test('adaptive revision mixes an open question and a flashcard without exposing the answer early',async t=>{
   const setup=await fixture(t,true,1,false,false,true);if(!setup)return;
   const {page,origin,records}=setup;

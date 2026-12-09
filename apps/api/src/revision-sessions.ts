@@ -1,3 +1,4 @@
+import {maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
@@ -422,7 +423,10 @@ function exercisesMatchFormat(exercises: readonly StoredRevisionExercise[], form
     return exercises.filter(exercise=>exercise.kind!=='flashcard'&&exercise.kind!=='ordered_steps'&&exercise.kind!=='practical_case').length<=1;
   if (formatPreference==='practical_case')
     return exercises.length===notionIds.length&&exercises.every((exercise,index)=>exercise.kind==='practical_case'&&exercise.notionId===notionIds[index]);
-  if ((formatPreference === 'open_question'||formatPreference==='true_false') && exercises.length !== 1) return false;
+  if (formatPreference==='open_question')
+    return exercises.length<=maxOpenQuestionNotions&&exercises.length===notionIds.length&&exercises.every((exercise,index)=>
+      exercise.kind==='open_question'&&exercise.notionId===notionIds[index]&&(exercises.length===1||!exercise.explicitSourcePick));
+  if (formatPreference==='true_false' && exercises.length !== 1) return false;
   return exercises.every(exercise => exercise.kind === formatPreference);
 }
 
@@ -575,8 +579,8 @@ export async function makeRevisionSessionStore(
       const sessionId = typeof input.sessionId === 'string' ? input.sessionId : randomUUID();
       // Requests predating format selection omitted this field and must keep their flashcard-only behavior.
       const formatPreference = (input.formatPreference ?? 'flashcard') as RevisionFormatPreference;
-      if (formatPreference === 'open_question' && (notionIds.length !== 1 || input.quizPick !== undefined))
-        throw invalid('La question ouverte simulée porte sur une seule notion enregistrée, sans passage QCM.');
+      if (formatPreference === 'open_question' && (notionIds.length > maxOpenQuestionNotions || input.quizPick !== undefined))
+        throw invalid('Choisis jusqu’à '+maxOpenQuestionNotions+' notions, sans passage QCM.');
       if(formatPreference==='true_false'&&(notionIds.length!==1||input.quizPick!==undefined))
         throw invalid('Le vrai/faux simulé porte sur une seule notion enregistrée.');
       const rawPick = input.quizPick;
@@ -590,7 +594,7 @@ export async function makeRevisionSessionStore(
       const rawOpenPick=input.openQuestionPick;
       let openQuestionPick:RevisionQuizPick|undefined;
       if(rawOpenPick!==undefined){
-        if(formatPreference!=='open_question'||!record(rawOpenPick)||Object.keys(rawOpenPick).length!==2||
+        if(formatPreference!=='open_question'||notionIds.length!==1||!record(rawOpenPick)||Object.keys(rawOpenPick).length!==2||
           !uuid(rawOpenPick.sourceId)||typeof rawOpenPick.blockId!=='string'||!/^b[0-9]{4,30}$/u.test(rawOpenPick.blockId))
           throw invalid('Choisis un passage cité pour la question ouverte.');
         openQuestionPick={sourceId:rawOpenPick.sourceId,blockId:rawOpenPick.blockId};
@@ -602,7 +606,7 @@ export async function makeRevisionSessionStore(
       };
       const matchesPick = (session: StoredSession) => {
         const exercise = session.exercises[0];
-        if(formatPreference==='open_question')return matchesOpenPick(exercise);
+        if(formatPreference==='open_question')return session.exercises.every(matchesOpenPick);
         if (!quizPick) return true;
         if (exercise?.kind !== 'quiz_single_choice') return false;
         const [{sourceId, blocks} = {sourceId:'',blocks:[]}] = exercise.request.support;
@@ -634,7 +638,7 @@ export async function makeRevisionSessionStore(
           throw new Error('Le support QCM renvoyé ne correspond pas à la sélection.');
       }
       if (formatPreference === 'open_question' &&
-        (material.exercises.length !== 1 || material.exercises[0]!.notionId !== notionIds[0]||!matchesOpenPick(material.exercises[0])))
+        !material.exercises.every(matchesOpenPick))
         throw new Error('La question ouverte renvoyée ne correspond pas à la sélection.');
       return await write(snapshot => {
         const replay = [...snapshot.openSessions, ...snapshot.completedSessions].find(session => session.id === sessionId);
