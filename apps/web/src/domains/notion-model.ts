@@ -6,7 +6,7 @@ export type NotionBlock={kind:Exclude<BlockKind,'list'>;text:string}|{kind:'list
 export const sourceLabels={document:'Document',book:'Livre',web:'Page web',video:'Vidéo',audio:'Audio',excerpt:'Extrait',ai:'Contenu généré par IA'} as const;
 export type SourceKind=keyof typeof sourceLabels;
 export type NotionSource={kind:SourceKind;label:string;url?:string;locator?:string};
-export type PracticalCase={context:string;instruction:string;criteria:string[];referenceAnswer:string};
+export type PracticalCase={context:string;instruction:string;criteria:string[];referenceAnswer:string;hint?:string};
 type DraftPracticalCase=Omit<PracticalCase,'criteria'>&{criteria:string};
 export type NotionFields={name:string;title:string;definition:string;explanation:string;example:string;caution:string;blocks:NotionBlock[];sources:NotionSource[];practicalCase?:PracticalCase|null};
 export type NotionDetectionOrigin={kind:'s2-detection';mode:'mock'|'llm';sourceId:string;preparedVersion:string;candidateKey:string;blockIds:string[]};
@@ -20,7 +20,7 @@ export type NotionTextKey=keyof typeof notionCaps;
 export const clean=(value:string)=>value.trim().normalize('NFC');
 const textKeys=Object.keys(notionCaps) as NotionTextKey[];
 const markers=[...textKeys,'blocks','sources'] as const;
-export const practicalCaseCaps={context:3000,instruction:1000,criteria:1805,referenceAnswer:6000} as const;
+export const practicalCaseCaps={context:3000,instruction:1000,criteria:1805,referenceAnswer:6000,hint:500} as const;
 export const blankPracticalCase=():DraftPracticalCase=>({context:'',instruction:'',criteria:'',referenceAnswer:''});
 const asDraftCase=(value:PracticalCase|undefined|null)=>value?{...value,criteria:value.criteria.join('\n')}:null;
 
@@ -93,6 +93,7 @@ export function normalizeNotion(draft:NotionDraft):{values:NotionFields;issues:R
   if(draft.practicalCase){
     const value=draft.practicalCase;
     const context=clean(value.context),instruction=clean(value.instruction),referenceAnswer=clean(value.referenceAnswer);
+    const hint=clean(value.hint??'');
     const criteria=value.criteria.split(/\r?\n/u).map(clean).filter(Boolean);
     const compare=(text:string)=>text.toLocaleLowerCase('fr');
     const invalidText=(text:string,max:number)=>!text||text.length>max||/[\uD800-\uDFFF]/u.test(text)||
@@ -102,11 +103,13 @@ export function normalizeNotion(draft:NotionDraft):{values:NotionFields;issues:R
       invalidText(referenceAnswer,practicalCaseCaps.referenceAnswer)||!criteria.length||criteria.length>6||
       criteria.some(criterion=>invalidText(criterion,300))||new Set(criteriaKeys).size!==criteria.length){
       issues.practicalCase='Renseigne tous les champs et 1 à 6 critères distincts (un par ligne, 300 caractères maximum).';
+    }else if(hint&&invalidText(hint,practicalCaseCaps.hint)){
+      issues.practicalCase='L’indice doit faire 500 caractères maximum.';
     }else{
-      const visible=compare([context,instruction,...criteria].join('\n'));
+      const visible=compare([context,instruction,...criteria,hint].join('\n'));
       const fragments=[referenceAnswer,...referenceAnswer.split(/\r?\n/u).map(clean).filter(line=>line.length>=12)];
-      if(fragments.some(fragment=>visible.includes(compare(fragment))))issues.practicalCase='Garde le corrigé séparé du contexte, de la consigne et des critères.';
-      else practicalCase={context,instruction,criteria,referenceAnswer};
+      if(fragments.some(fragment=>visible.includes(compare(fragment))))issues.practicalCase='Garde le corrigé séparé du contexte, de la consigne, des critères et de l’indice.';
+      else practicalCase={context,instruction,criteria,referenceAnswer,...(hint?{hint}:{})};
     }
   }
   return {values:{...text,blocks,sources,practicalCase},issues};
@@ -143,7 +146,10 @@ function validLocal(value:unknown):value is NotionDraft {
   if(!object(value)||!textKeys.every(key=>string(value[key],notionCaps[key]))||
     !Array.isArray(value.blocks)||value.blocks.length>100||!Array.isArray(value.sources)||value.sources.length>30)return false;
   if(value.practicalCase!==undefined&&value.practicalCase!==null&&
-    (!object(value.practicalCase)||!Object.entries(practicalCaseCaps).every(([key,max])=>string((value.practicalCase as Record<string,unknown>)[key],max))))
+    (!object(value.practicalCase)||!Object.entries(practicalCaseCaps).every(([key,max])=>{
+      const field=(value.practicalCase as Record<string,unknown>)[key];
+      return (key==='hint'&&field===undefined)||string(field,max);
+    })))
     return false;
   const keys=new Set<string>();
   const rowKey=(key:unknown)=>{
@@ -160,7 +166,8 @@ function validBaseline(value:unknown):value is NotionFields {
   if(value.practicalCase!==undefined&&value.practicalCase!==null){
     const exercise=value.practicalCase;
     if(!object(exercise)||!string(exercise.context,practicalCaseCaps.context)||!string(exercise.instruction,practicalCaseCaps.instruction)||
-      !string(exercise.referenceAnswer,practicalCaseCaps.referenceAnswer)||!Array.isArray(exercise.criteria)||
+      !string(exercise.referenceAnswer,practicalCaseCaps.referenceAnswer)||
+      (exercise.hint!==undefined&&!string(exercise.hint,practicalCaseCaps.hint))||!Array.isArray(exercise.criteria)||
       exercise.criteria.length<1||exercise.criteria.length>6||!exercise.criteria.every(item=>string(item,300)))return false;
   }
   return value.blocks.every(row=>object(row)&&known(row.kind,blockLabels)&&(row.kind==='list'

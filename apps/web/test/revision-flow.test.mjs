@@ -678,11 +678,14 @@ test('Chrome runs an authored practical case and withholds its correction until 
     context:'Deux personnes chronomètrent un trajet avec des résultats différents.',
     instruction:'Justifie une méthode de comparaison.',
     criteria:['Décrire une mesure reproductible','Comparer les incertitudes'],
+    hint:'Réfléchis à ce qui pourrait varier entre les deux personnes.',
     referenceAnswer:'Faire plusieurs essais avec les mêmes repères et comparer la dispersion.',
   };
   const path='/api/domains/'+domain.id+'/courses/'+course.id+'/sections/'+notions[0].sectionId+'/notions';
   const send=(method,url,body)=>app.inject({method,url,headers:{...localHeaders,'content-type':'application/json'},
     ...(body===undefined?{}:{payload:JSON.stringify(body)})});
+  const leaked=await send('POST',path,{name:'Cas qui révèle la réponse',practicalCase:{...stored,hint:stored.referenceAnswer}});
+  assert.equal(leaked.statusCode,400);
   const create=await send('POST',path,{name:'Expérience de chronométrage',practicalCase:stored});
   assert.equal(create.statusCode,201,create.body);
   const notion=create.json().notion;
@@ -696,10 +699,16 @@ test('Chrome runs an authored practical case and withholds its correction until 
   assert.equal(turn.exercise.kind,'practical_case');
   assert.equal(turn.exercise.context,stored.context);
   assert.deepEqual(turn.exercise.criteria,stored.criteria);
+  assert.equal(turn.exercise.hint,stored.hint);
   assert(!JSON.stringify(turn).includes(stored.referenceAnswer));
   await page.getByText(stored.context,{exact:true}).waitFor();
   await page.getByText(stored.criteria[0],{exact:true}).waitFor();
   const panel=page.getByRole('article',{name:stored.instruction});
+  const hint=panel.getByText(stored.hint,{exact:true});
+  assert.equal(await hint.isVisible(),false);
+  await panel.getByText('Voir un indice',{exact:true}).click();
+  await hint.waitFor({state:'visible'});
+  assert.equal(await panel.getByText(stored.referenceAnswer,{exact:true}).count(),0);
   await panel.getByRole('button',{name:'Enregistrer ma réponse'}).waitFor();
   assert.equal(await panel.getByRole('button',{name:'Enregistrer ma réponse'}).isDisabled(),true);
   await page.getByRole('button',{name:'Mettre en pause'}).click();
@@ -707,6 +716,8 @@ test('Chrome runs an authored practical case and withholds its correction until 
   await page.getByRole('button',{name:/Reprendre la session « Mécanique locale »/}).click();
   const resume=await (await resumed).json();
   assert.deepEqual(resume.exercise,turn.exercise);
+  await panel.getByText('Voir un indice',{exact:true}).waitFor();
+  assert.equal(await hint.isVisible(),false);
   assert(!JSON.stringify(resume).includes(stored.referenceAnswer));
   const attempts='/api/revision/sessions/'+turn.session.id+'/attempts';
   const invalid=await send('POST',attempts,{submissionId:randomUUID(),exerciseId:turn.exercise.id,

@@ -158,7 +158,7 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
         onClick={()=>change(current=>({...current,practicalCase:blankPracticalCase()}))}>Préparer un cas pratique</button>:
         <fieldset className="notion-group"><legend>Cas pratique</legend>
           {([
-            ['context','Contexte du cas'],['instruction','Consigne du cas'],['criteria','Critères (un par ligne)'],['referenceAnswer','Corrigé de référence'],
+            ['context','Contexte du cas'],['instruction','Consigne du cas'],['criteria','Critères (un par ligne)'],['hint','Indice facultatif'],['referenceAnswer','Corrigé de référence'],
           ] as const).map(([field,label])=>{
             const id=prefix+'practical-'+field;
             return <div key={field} className="notion-input">

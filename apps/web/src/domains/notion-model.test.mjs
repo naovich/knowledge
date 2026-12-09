@@ -152,6 +152,12 @@ test('cas pratique explicite, corrigé distinct et conflit indépendant des autr
   assert.deepEqual(notionChanges(values,blank),{practicalCase:null});
   const leaked={...draft,practicalCase:{...draft.practicalCase,instruction:draft.practicalCase.referenceAnswer}};
   assert.ok(normalizeNotion(leaked).issues.practicalCase);
+  assert.equal(values.practicalCase.hint,undefined);
+  const hinted={...draft,practicalCase:{...draft.practicalCase,hint:'  Songe à la répétabilité de la mesure. ' }};
+  assert.deepEqual(normalizeNotion(hinted).issues,{});
+  assert.equal(normalizeNotion(hinted).values.practicalCase.hint,'Songe à la répétabilité de la mesure.');
+  const leakedHint={...draft,practicalCase:{...draft.practicalCase,hint:draft.practicalCase.referenceAnswer}};
+  assert.ok(normalizeNotion(leakedHint).issues.practicalCase);
   const remote={...values,practicalCase:{...values.practicalCase,instruction:'Autre consigne.'}};
   assert.deepEqual(notionConflictFields(blank,values,remote),['practicalCase']);
 });
