@@ -1931,6 +1931,13 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.equal(modelInputs.length,3);
   assert.equal(modelInputs[2].sources.length,2);
   assert.deepEqual(new Set(modelInputs[2].sources.map(item=>item.sourceId)),new Set([stored.id,quiz.sourceId]));
+  const coverage=pilot.getByRole('region',{name:'Couverture des sources'});
+  const cited=coverage.getByRole('listitem').filter({hasText:title});
+  await cited.getByText('Citée dans une partie.',{exact:false}).waitFor();
+  await coverage.getByRole('listitem').filter({hasText:'Manuel fictif : Optique'}).getByText(/Citée dans/).waitFor();
+  await coverage.getByRole('button',{name:'Voir la première citation de '+title}).click();
+  const part=pilot.locator('li[id*="part-"]').filter({has:page.getByRole('link',{name:new RegExp(title+' · bloc b0001')})}).first();
+  await assertFocused(page,part,'coverage jumps to the first actual citation without another model call');
   const download=page.waitForEvent('download');
   await exportButton.click();
   const file=await download;
@@ -1939,6 +1946,8 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.match(exported,/Plan fictif de validation navigateur/);
   assert.match(exported,/Source : Manuel fictif : Optique · bloc b0001/);
   assert.match(exported,/Source : Source de remplacement fictive · bloc b0001/);
+  assert.match(exported,/Couverture des sources :/);
+  assert.match(exported,/Source de remplacement fictive : Citée dans une partie\./);
   assert.match(exported,/aucun ajout au cours/);
   assert.equal(modelInputs.length,3,'export sends nothing to the model');
   assert.deepEqual(await snapshot(),before);

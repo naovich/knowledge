@@ -7,6 +7,7 @@ import {ModelPlanTagAdoption} from './ModelPlanTagAdoption';
 import {ModelPlanStructureApplication} from './ModelPlanStructureApplication';
 import {ModelPreviewReport} from './ModelPreviewReport';
 import {coursePlanLevelLabels} from './course-plan-model';
+import {describePlanSourceCoverage} from './plan-source-coverage';
 import type {TargetLevel} from './course-model';
 import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,type S3ModelCoursePlanProposal,type S3SuggestedNotion} from './s3-course-plan-api';
 
@@ -15,6 +16,11 @@ type PlanRef=S3ModelCoursePlanProposal['modules'][number]['items'][number]['refs
 const refKey=(ref:PlanRef)=>JSON.stringify([ref.sourceId,ref.blockId]);
 const refText=(ref:PlanRef)=>`${ref.sourceName} · bloc ${ref.blockId}${ref.page?` · page ${ref.page}`:''}`;
 type Selection={key:string;sources:SourceChoice[];targetLevel:TargetLevel};
+function coverageLabel(source:ReturnType<typeof describePlanSourceCoverage>[number]){
+  if(source.status==='cited')return source.citation.count===1?'Citée dans une partie.':`Citée dans ${source.citation.count} parties.`;
+  return source.status==='not_cited'?'Aucune partie ne cite cette source.':'Source non exploitable pour cet aperçu.';
+}
+
 function linkLabels(plan:S3ModelCoursePlanProposal){
   const notions=new Map(plan.modules.flatMap(module=>module.items.flatMap(item=>(item.suggestedNotions??[])
     .map(notion=>[notion.id,notion] as const))));
@@ -102,6 +108,8 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
     const lines=[plan.title,'',`Aperçu de plan · Niveau ${coursePlanLevelLabels[plan.targetLevel]}`,
       'Sources sélectionnées : '+selection.sources.map(source=>source.name).join(', '),'',
       'Aperçu uniquement : aucun ajout au cours.',''];
+    lines.push('Couverture des sources :',...describePlanSourceCoverage(selection.sources,plan)
+      .map(source=>`  - ${source.name} : ${coverageLabel(source)}`),'');
     for(const [index,module] of plan.modules.entries()){
       lines.push(`${index+1}. ${module.title}`);
       for(const [itemIndex,item] of module.items.entries()){
@@ -146,6 +154,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
     </Link>;
 
   if(!enabled)return null;
+  const coverage=result?describePlanSourceCoverage(result.selection.sources,result.plan):[];
   const links=result?linkLabels(result.plan):[];
   const tags=result?tagsWithNotions(result.plan):[];
   return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
@@ -171,10 +180,21 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       <h6 id={id+'result'} tabIndex={-1} ref={resultHeading}>{result.plan.title}</h6>
       <p>Résultat en lecture seule · Niveau {coursePlanLevelLabels[result.plan.targetLevel]}.</p>
       {result.selection.key!==selectionKey&&<p role="status">Cet aperçu correspond à une sélection précédente. Vérifie la sélection actuelle et autorise un nouvel aperçu pour l’actualiser.</p>}
-      <p>Sources envoyées pour cet aperçu : {result.selection.sources.map(source=>source.name).join(', ')}.</p>
-      {result.plan.modules.map(module=><section key={module.id} className="course-plan-module">
+      <section aria-labelledby={id+'source-coverage'}>
+        <h6 id={id+'source-coverage'}>Couverture des sources</h6>
+        <p>Chaque ligne indique si cet aperçu cite la source dans une partie du plan. Une source non citée a pu contribuer à l’aperçu.</p>
+        <ul>{coverage.map(source=><li key={source.id}>
+          <strong>{source.name}</strong> · {coverageLabel(source)}{source.status==='cited'?<>
+            {' '}<button type="button" aria-label={'Voir la première citation de '+source.name}
+              onClick={()=>document.getElementById(id+'part-'+source.citation.first)?.focus()}>
+              Voir la première citation
+            </button>
+          </>:null}
+        </li>)}</ul>
+      </section>
+      {result.plan.modules.map((module,moduleIndex)=><section key={module.id} className="course-plan-module">
         <p><strong>{module.title}</strong></p>
-        <ol>{module.items.map(item=><li key={item.id}>
+        <ol>{module.items.map((item,itemIndex)=><li key={item.id} id={id+'part-'+moduleIndex+'-'+itemIndex} tabIndex={-1}>
           <p><strong>{item.title}</strong> : {item.description}</p>
           {item.provenance==='generated'?<p>Contenu proposé sans référence source.</p>:
             <ul aria-label="Passages cités">{item.refs.map(ref=><li key={refKey(ref)}>{refLink(ref)}</li>)}</ul>}
@@ -230,8 +250,6 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
         </li>)}</ul>
       </section>}
       {!!result.plan.warnings.length&&<p role="status">{result.plan.warnings.length} avertissement(s) de préparation : vérifie les sources avant utilisation.</p>}
-      {!!result.plan.unusableSources.length&&<p>Sources non utilisables : {result.plan.unusableSources.map(item=>
-        result.selection.sources.find(source=>source.id===item.sourceId)?.name??item.sourceId).join(', ')}.</p>}
       <div className="domains-actions">
         <button type="button" disabled={result.selection.key!==selectionKey} onClick={downloadPreview}>Télécharger l’aperçu en texte</button>
         <button type="button" onClick={()=>{setAdopting(null);setResult(null);}}>Fermer l’aperçu en mode modèle</button>
