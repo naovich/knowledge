@@ -528,7 +528,12 @@ function AnswerHistory({session}:{session:RevisionSession}){
     {open&&error&&<p role="alert">{error} <button type="button" className="secondary" onClick={()=>setReload(value=>value+1)}>Réessayer</button></p>}
     {open&&!error&&!history&&<p role="status">Chargement des réponses…</p>}
     {open&&history&&(history.entries.length?<ul>
-      {history.entries.map(entry=><li key={entry.attemptId}><strong>{entry.notionName}</strong> · {entry.format==='flashcard'?'Flashcard':entry.format==='ordered_steps'?'Mise en ordre':entry.format==='open_question'?'Question ouverte':entry.format==='practical_case'?'Cas pratique':entry.format==='true_false'?'Vrai/faux simulé':'QCM simulé'} · {(entry.format==='quiz_single_choice'||entry.format==='true_false')?(entry.outcome==='correct'?'Réponse correcte':'Réponse à revoir'):attemptLabels[entry.outcome]} · <time dateTime={entry.submittedAt}>{dateFormat.format(new Date(entry.submittedAt))}</time></li>)}
+      {history.entries.map(entry=>{
+        const source=entry.format==='open_question'&&entry.sourceReference?.courseId===session.course.id?entry.sourceReference:undefined;
+        return <li key={entry.attemptId}><strong>{entry.notionName}</strong> · {entry.format==='flashcard'?'Flashcard':entry.format==='ordered_steps'?'Mise en ordre':entry.format==='open_question'?'Question ouverte':entry.format==='practical_case'?'Cas pratique':entry.format==='true_false'?'Vrai/faux simulé':'QCM simulé'} · {(entry.format==='quiz_single_choice'||entry.format==='true_false')?(entry.outcome==='correct'?'Réponse correcte':'Réponse à revoir'):attemptLabels[entry.outcome]} · <time dateTime={entry.submittedAt}>{dateFormat.format(new Date(entry.submittedAt))}</time>{source&&<> · <Link to="/sources/$sourceId" params={{sourceId:source.sourceId}}
+          search={{domainId:source.domainId,courseId:source.courseId,block:source.blockId,version:source.preparedVersion}}>
+          Relire le passage cité dans cet exercice
+        </Link></>}</li>;})}
     </ul>:<p>Aucune réponse enregistrée pour cette session.</p>)}
     {open&&history&&<p>{history.status==='completed'?'Pour revoir des notions, prépare une nouvelle session.':'Tu peux reprendre cette session sans refaire les réponses déjà enregistrées.'}</p>}
   </details>;

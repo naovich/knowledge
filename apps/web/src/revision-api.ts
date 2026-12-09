@@ -43,7 +43,8 @@ export type RevisionQuizFeedback={
   references:Array<{sourceId:string;blockIds:string[]}>;
 };
 export type TrueFalseFeedback={expected:boolean;correct:boolean;explanation:string;primaryQuote:string;reference:{sourceId:string;blockId:string};improvementHint:string;justificationAssessed:false;establishesMastery:false};
-export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};quizFeedback?:RevisionQuizFeedback;trueFalseFeedback?:TrueFalseFeedback;openQuestionFeedback?:{support:string;nextAction:string;mode:'mock'|'authored';sourceReference?:{domainId:string;courseId:string;sourceId:string;blockId:string;preparedVersion:string}};replayed:boolean};
+export type RevisionSourceReference={domainId:string;courseId:string;sourceId:string;blockId:string;preparedVersion:string};
+export type SubmissionResult={session:RevisionSession;attempt:RevisionAttempt;nextExercise?:RevisionExercise;feedback?:{correct:boolean;correctSteps:string[]};quizFeedback?:RevisionQuizFeedback;trueFalseFeedback?:TrueFalseFeedback;openQuestionFeedback?:{support:string;nextAction:string;mode:'mock'|'authored';sourceReference?:RevisionSourceReference};replayed:boolean};
 export type RevisionDashboard={openSessions:RevisionSession[];completedSessions:RevisionSession[]};
 
 export class RevisionApiError extends Error{
@@ -126,7 +127,7 @@ export function submitTrueFalseRevision(session:RevisionSession,exerciseId:strin
   });
 }
 export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
-  submittedAt:string;outcome:'remembered'|'hesitated'|'missed'|'correct'|'incorrect'|'submitted'};
+  submittedAt:string;outcome:'remembered'|'hesitated'|'missed'|'correct'|'incorrect'|'submitted';sourceReference?:RevisionSourceReference};
 export type RevisionSessionHistory={sessionId:string;status:RevisionStatus;entries:RevisionHistoryEntry[]};
 export function readRevisionHistory(sessionId:string,signal:AbortSignal){
   return request<RevisionSessionHistory>(sessionPath(sessionId)+'/history',signal);

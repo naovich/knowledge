@@ -166,6 +166,7 @@ export type RevisionReviewHistoryEntry = {
   outcome: RevisionReviewOutcome;
   /** Present only for open questions: the prompt came from the local S3 mock, never a real provider. */
   origin?: 's3_mock';
+  sourceReference?:OpenQuestionSourceReference;
 };
 export type RevisionSessionHistory = {
   sessionId: string;
@@ -195,7 +196,8 @@ export function collectPlanningEvidence(
 }
 
 function collectSessionHistory(
-  session: Pick<StoredSession, 'id' | 'status' | 'notions' | 'exercises' | 'attempts'>,
+  session: Pick<StoredSession, 'id' | 'status' | 'course' | 'notions' | 'exercises' | 'attempts'>,
+  includeSources=false,
 ): RevisionSessionHistory {
   const seenAttemptIds = new Set<string>();
   const entries = session.attempts.flatMap<RevisionReviewHistoryEntry>(attempt => {
@@ -205,7 +207,10 @@ function collectSessionHistory(
       exercise.kind === expectedKind && exercise.id === attempt.exerciseId,
     );
     if (matches.length !== 1) return [];
-    const notion = session.notions.find(candidate => candidate.id === matches[0]!.notionId);
+    const exercise=matches[0]!;
+    const notion = session.notions.find(candidate => candidate.id === exercise.notionId);
+    const sourceReference=includeSources&&exercise.kind==='open_question'&&
+      exercise.sourceReference?.courseId===session.course.id?exercise.sourceReference:undefined;
     if (!notion) return [];
     seenAttemptIds.add(attempt.id);
     return [{
@@ -218,6 +223,7 @@ function collectSessionHistory(
         : (attempt.kind === 'open_question'||attempt.kind==='practical_case') ? attempt.outcome
           : attempt.correct ? 'correct' : 'incorrect',
       ...('kind' in attempt && (attempt.kind === 'open_question'||attempt.kind==='true_false') ? { origin: 's3_mock' as const } : {}),
+      ...(sourceReference?{sourceReference}:{}),
     }];
   });
   return {
@@ -725,7 +731,7 @@ export async function makeRevisionSessionStore(
       const snapshot = await read();
       const session = [...snapshot.openSessions, ...snapshot.completedSessions].find(candidate => candidate.id === sessionId);
       if (!session) throw missing();
-      return collectSessionHistory(session);
+      return collectSessionHistory(session,true);
     },
 
     async start(sessionId: string, revision: unknown): Promise<RevisionExerciseTurn> {
