@@ -489,6 +489,10 @@ test('Chrome starts true/false explicitly, resumes it, then persists one justifi
   const validate=page.getByRole('button',{name:'Valider le vrai/faux'});
   assert.equal(await validate.isDisabled(),true);
   await page.getByLabel('Pourquoi ?',{exact:true}).fill('Je compare l’énoncé au passage qui traite de la réfraction.');
+  await page.getByRole('button',{name:'Mettre en pause',exact:true}).click();
+  await page.getByRole('button',{name:/Reprendre la session « Cours pilote QCM »/}).click();
+  assert.equal(await page.getByRole('radio',{name:turn.exercise.prompt.includes(quiz.text)?'Vrai':'Faux',exact:true}).isChecked(),true);
+  assert.equal(await page.getByLabel('Pourquoi ?',{exact:true}).inputValue(),'Je compare l’énoncé au passage qui traite de la réfraction.');
   const submitted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/attempts'));
   await validate.click();
   const response=await submitted,result=await response.json();
@@ -984,7 +988,7 @@ test('Chrome prepares two open questions and keeps their answers isolated',async
 
 test('adaptive revision mixes an open question and a flashcard without exposing the answer early',async t=>{
   const setup=await fixture(t,true,1,false,false,true);if(!setup)return;
-  const {page,origin,records}=setup;
+  const {app,page,origin,records}=setup;
   page.setDefaultTimeout(5000);
   await page.goto(origin+'/revision?courseId='+records.optics.course.id);
   await page.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
@@ -1006,7 +1010,24 @@ test('adaptive revision mixes an open question and a flashcard without exposing 
   assert(remaining);
   assert(!JSON.stringify(turn).includes(tested.definition));
   const panel=page.getByRole('article',{name:turn.exercise.prompt,exact:true});
-  await panel.getByLabel('Ta réponse').fill('Ma réponse à la question sur cette notion.');
+  const draft='Ma réponse à la question sur cette notion.';
+  await panel.getByLabel('Ta réponse').fill(draft);
+  const pauseResponse=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/pause'));
+  await page.getByRole('button',{name:'Mettre en pause',exact:true}).click();
+  assert.equal((await pauseResponse).status(),200);
+  const paused=await app.inject({method:'GET',url:'/api/revision/sessions/'+turn.session.id,headers:localHeaders});
+  assert.equal(paused.json().session.attempts.length,0);
+  assert(!paused.body.includes(draft));
+  await page.getByRole('button',{name:/Reprendre la session « Optique locale »/}).click();
+  await panel.getByLabel('Ta réponse').waitFor();
+  assert.equal(await panel.getByLabel('Ta réponse').inputValue(),draft);
+  assert.equal(await panel.getByText(tested.definition,{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Mettre en pause',exact:true}).click();
+  await page.getByRole('button',{name:/Reprendre la session « Optique locale »/}).waitFor();
+  await page.reload();
+  await page.getByRole('button',{name:/Reprendre la session « Optique locale »/}).click();
+  assert.equal(await panel.getByLabel('Ta réponse').inputValue(),'');
+  await panel.getByLabel('Ta réponse').fill(draft);
   await panel.getByRole('button',{name:'Enregistrer ma réponse'}).click();
   await panel.getByText(tested.definition,{exact:true}).waitFor();
   await panel.getByText(/Aucun score de maîtrise/).waitFor();

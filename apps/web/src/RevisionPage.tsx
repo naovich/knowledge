@@ -19,6 +19,8 @@ import './revision.css';
 type Home=RevisionDashboard&{courses:RevisionCatalogCourse[]};
 type FocusTarget='landing'|'prompt'|'answer'|'recap';
 type RevisionDraft={selected:ReadonlySet<string>;formatPreference:RevisionFormatPreference};
+type PausedAnswer={exerciseId:string;text:string;choice:boolean|null};
+const maxPausedAnswers=10;
 type QuizPickSelection={sourceId:string;blockId:string};
 type CompletedOpenQuestion={
   courseId:string;notionId:string;name:string;
@@ -44,6 +46,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   const [completedOpen,setCompletedOpen]=useState<CompletedOpenQuestion|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
+  const pausedAnswers=useRef(new Map<string,PausedAnswer>());
   const verifiedPhoto=useRef<{sessionId:string;exerciseId:string;text:string}|null>(null);
   const routeKey=JSON.stringify([initialCourseId,initialNotionId]);
   const previousRoute=useRef(routeKey),prefilledRoute=useRef<string|null>(null),focusTarget=useRef<FocusTarget|null>(null),drafts=useRef(new Map<string,RevisionDraft>());
@@ -52,6 +55,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
 
   function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
+    pausedAnswers.current.clear();
     verifiedPhoto.current=null;
     request.current?.abort();request.current=null;drafts.current.clear();setCompletedRecall(null);setCompletedOpen(null);setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
@@ -156,9 +160,12 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     finally{if(request.current===abort){request.current=null;if(!abort.signal.aborted)setBusy(false);}}
   }
   function showTurn(next:ExerciseTurn){
+    const paused=pausedAnswers.current.get(next.session.id);
+    pausedAnswers.current.delete(next.session.id);
+    const draft=paused?.exerciseId===next.exercise.id?paused:null;
     verifiedPhoto.current=null;
     setCompletedRecall(null);setCompletedOpen(null);
-    focusTarget.current=next.exercise.kind==='quiz_single_choice'?null:'prompt';setTurn(next);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);
+    focusTarget.current=next.exercise.kind==='quiz_single_choice'?null:'prompt';setTurn(next);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft(draft?.text??'');setTrueFalseChoice(draft?.choice??null);
     setOrderAnnouncement('');
     setOrderedStepIds(next.exercise.kind==='ordered_steps'?next.exercise.steps.map(step=>step.id):[]);
     submissionId.current=crypto.randomUUID();
@@ -292,9 +299,25 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   }
   function pause(){
     const session=orderedReview?.session??quizReview?.session??openReview?.session??turn?.session;if(!session||session.status!=='active')return;
+    const draft=turn&&!openReview&&
+      (turn.exercise.kind==='open_question'||turn.exercise.kind==='practical_case'||turn.exercise.kind==='true_false')&&
+      (openDraft||trueFalseChoice!==null)
+      ?{exerciseId:turn.exercise.id,text:openDraft,choice:trueFalseChoice}:null;
     void run(async signal=>{
-      try{await pauseRevision(session,signal);leaveTurn('Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.');}
-      catch(cause){await recoverAfterFailure(session.id,cause,signal);}
+      try{
+        await pauseRevision(session,signal);
+        if(signal.aborted)return;
+        if(draft){
+          if(pausedAnswers.current.size>=maxPausedAnswers){
+            const oldest=pausedAnswers.current.keys().next().value;
+            if(oldest!==undefined)pausedAnswers.current.delete(oldest);
+          }
+          pausedAnswers.current.set(session.id,draft);
+        }
+        leaveTurn(draft
+          ?'Session mise en pause. Reprends-la depuis cette page pour retrouver ton brouillon.'
+          :'Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.');
+      }catch(cause){await recoverAfterFailure(session.id,cause,signal);}
     });
   }
   function retryCurrentState(){if(turn)void run(signal=>recoverAfterFailure(turn.session.id,new Error('Lecture demandée.'),signal));}
@@ -356,6 +379,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         <label htmlFor="true-false-justification">Pourquoi ?</label>
         <textarea id="true-false-justification" value={openDraft} maxLength={3000} rows={4} disabled={busy}
           onChange={event=>setOpenDraft(event.currentTarget.value)}/>
+        <p>En pause, le brouillon reste disponible jusqu’à ce que tu quittes ou recharges cette page.</p>
         <button type="submit" className="primary" disabled={busy||trueFalseChoice===null||!openDraft.trim()}>Valider le vrai/faux</button>
       </form>:<div className="flashcard-answer">
         <h3 ref={answerHeading} tabIndex={-1}>{openReview.trueFalseFeedback.correct?'Choix correct':'Choix à revoir'}</h3>
@@ -384,7 +408,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         <label htmlFor="open-question-answer">Ta réponse</label>
         <textarea id="open-question-answer" value={openDraft} maxLength={3000} rows={6} disabled={busy}
           onChange={event=>{verifiedPhoto.current=null;setOpenDraft(event.currentTarget.value);}}/>
-        <p>Ton texte est enregistré localement uniquement après envoi. Un brouillon non envoyé n’est pas repris après une pause.</p>
+        <p>En pause, seul le texte du brouillon est gardé sur cette page, sans envoi. Quitter ou recharger la page efface ce brouillon.</p>
         <button type="submit" className="primary" disabled={busy||!openDraft.trim()}>Enregistrer ma réponse</button>
       </form>:<div className="flashcard-answer">
         <h3 ref={answerHeading} tabIndex={-1}>{turn.exercise.kind==='practical_case'?'Corrigé de référence':'Contenu de référence'}</h3>
