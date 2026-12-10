@@ -11,11 +11,19 @@ const record = (x:unknown):x is Record<string,unknown> => !!x && typeof x==='obj
 const invalid = () => new ApiError(502,'S3_QUALIFICATION_FAILED','S3 n’a pas renvoyé un rapprochement local vérifiable.');
 const stale = () => new ApiError(409,'S3_QUALIFICATION_STALE','Les notions ou la source ont changé. Relance le rapprochement.');
 const maxBytes=160*1024;
+const partPattern=/^[a-z]+-\d{1,6}$/u;
+// The optional `partId` key: absent for the whole source, or the id of a book chapter.
+function readPart(input:Record<string,unknown>,expectedKeys:number){
+  const keys=Object.keys(input).length;
+  if(!Object.hasOwn(input,'partId'))return keys===expectedKeys?{ok:true as const}:{ok:false as const};
+  return keys===expectedKeys+1&&typeof input.partId==='string'&&partPattern.test(input.partId)?{ok:true as const,partId:input.partId}:{ok:false as const};
+}
 type Decisions=Awaited<ReturnType<typeof makeDetectionDecisionStore>>;
 type Dependencies={
   decisions:Pick<Decisions,'read'>;
   port?:number;
-  readAnalysis:(sourceId:string)=>Promise<{analysis?:ConceptAnalysis|null}>;
+  // `partId` reads the notions of one book chapter (E11-US07) instead of the whole source.
+  readAnalysis:(sourceId:string,partId?:string)=>Promise<{analysis?:ConceptAnalysis|null}>;
   readCourseContext:(domainId:string,courseId:string)=>Promise<{notions:Notion[];nodes:StructureNode[];structureRevision:number}>;
   readReferences:(sourceId:string,ids:string[])=>Promise<{preparedVersion:string;blocks:ReadonlyArray<{blockId:string;sourceRef?:{page?:number}}> }>;
 };
@@ -62,13 +70,15 @@ export function qualificationAnalysisRevision(analysis:ConceptAnalysis){
 }
 export function makeQualifiedNotions(deps:Dependencies){
   return async (sourceId:string,input:unknown)=>{
-    if(!record(input)||Object.keys(input).length!==2||typeof input.domainId!=='string'||!id.test(input.domainId)||
+    const part=record(input)?readPart(input,2):{ok:false as const};
+    if(!record(input)||!part.ok||typeof input.domainId!=='string'||!id.test(input.domainId)||
       typeof input.courseId!=='string'||!id.test(input.courseId))
       throw new ApiError(400,'INVALID_QUALIFICATION_SCOPE','Choisis un domaine et un cours existants.');
     const {domainId,courseId}=input;
+    const partId=part.partId;
     const port=deps.port;
     if(!port||!Number.isSafeInteger(port)||port<1||port>65535)throw new ApiError(503,'S3_QUALIFICATION_DISABLED','Le rapprochement local S3 est indisponible.');
-    const {analysis}=await deps.readAnalysis(sourceId);
+    const {analysis}=await deps.readAnalysis(sourceId,partId);
     if(!analysis)throw new ApiError(409,'S2_CONCEPTS_REQUIRED','Détecte d’abord les notions candidates avec S2.');
     const context=await deps.readCourseContext(domainId,courseId);
     const notionRows=context.notions;
@@ -91,7 +101,7 @@ export function makeQualifiedNotions(deps:Dependencies){
       if(!response.ok||response.headers.get('x-knowledge-s3-mode')!=='mock'){await response.body?.cancel();throw invalid();}
       result=await readJson(response);
     }catch(error){if(error instanceof ApiError)throw error;throw invalid();}
-    const fresh=await deps.readAnalysis(sourceId);
+    const fresh=await deps.readAnalysis(sourceId,partId);
     const freshRefs=await deps.readReferences(sourceId,[]);
     const freshContext=await deps.readCourseContext(domainId,courseId);
     const freshNotions=freshContext.notions;
@@ -119,6 +129,8 @@ export function makeQualifiedNotions(deps:Dependencies){
       if(exact>1||(exact&&uncertain))throw invalid();
       const expected= !notionRows.length?'unqualified':exact?'already_present':uncertain?'uncertain':matches.length?'close_to_existing':'new_to_course';
       if(row.noveltyStatus!==expected)throw invalid();
+      // The key ignores the chapter: the same candidate (title, description, passages) found on the whole source or on its
+      // chapter shares one decision and one adoption, so a suggestion ignored once is not offered again.
       const candidateKey=createHash('sha256').update(JSON.stringify([domainId,courseId,sourceId,refs.preparedVersion,analysis.executionMode,candidate])).digest('hex');
       return {candidateKey,title:candidate.title,description:candidate.description||candidate.title,status:expected,matches,
         adopted: freshNotions.filter(n=>n.detectionOrigin?.candidateKey===candidateKey).map(n=>({id:n.id,sectionId:n.sectionId})),
@@ -126,7 +138,7 @@ export function makeQualifiedNotions(deps:Dependencies){
         references:candidate.blockIds.map(blockId=>({blockId,page:blocks.get(blockId)?.sourceRef?.page}))};
     });
     const unique=[...new Map(qualified.map(row=>[row.candidateKey,row])).values()];
-    return {mode:'mock' as const,detectionMode:analysis.executionMode,sourceId,domainId,courseId,preparedVersion:refs.preparedVersion,
+    return {mode:'mock' as const,detectionMode:analysis.executionMode,sourceId,domainId,courseId,...(partId?{partId}:{}),preparedVersion:refs.preparedVersion,
       analysisRevision:qualificationAnalysisRevision(analysis),
       structureRevision:freshContext.structureRevision,destinations:courseDestinations(freshContext.nodes).map(row=>row.destination),
       notions:await Promise.all(unique.map(async row=>({...row,decision:await deps.decisions.read(row.candidateKey)}))),
@@ -148,7 +160,8 @@ export function makeDetectedNotionActions(qualify:ReturnType<typeof makeQualifie
   }
   return {
     async adopt(sourceId:string,input:unknown){
-      if(!record(input)||Object.keys(input).length!==8||typeof input.domainId!=='string'||!id.test(input.domainId)||
+      const part=record(input)?readPart(input,8):{ok:false as const};
+      if(!record(input)||!part.ok||typeof input.domainId!=='string'||!id.test(input.domainId)||
         typeof input.courseId!=='string'||!id.test(input.courseId)||typeof input.sectionId!=='string'||!id.test(input.sectionId)||
         !validKey(input.candidateKey)||input.confirm!==true||typeof input.expectedDecisionRevision!=='number'||
         !Number.isSafeInteger(input.expectedDecisionRevision)||input.expectedDecisionRevision<0||
@@ -157,7 +170,7 @@ export function makeDetectedNotionActions(qualify:ReturnType<typeof makeQualifie
         throw new ApiError(400,'INVALID_DETECTION_ADOPTION','Confirme la notion et sa section dans le cours.');
       const {domainId,courseId,sectionId,candidateKey,expectedDecisionRevision,placement,expectedStructureRevision}=input;
       return locked(domainId,courseId,async()=>{
-        const latest=await qualify(sourceId,{domainId,courseId});
+        const latest=await qualify(sourceId,{domainId,courseId,...(part.partId?{partId:part.partId}:{})});
         const item=latest.notions.find(n=>n.candidateKey===candidateKey);
         if(!item)throw stale();
         const previous=item.adopted.find(n=>n.sectionId===sectionId);
@@ -176,17 +189,18 @@ export function makeDetectedNotionActions(qualify:ReturnType<typeof makeQualifie
           name:item.title,title:item.title,...(item.description!==item.title?{definition:item.description}:{}),
         },{
           kind:'s2-detection',mode:latest.detectionMode,sourceId,preparedVersion:latest.preparedVersion,candidateKey,
-          blockIds:item.references.map(r=>r.blockId),
+          blockIds:item.references.map(r=>r.blockId),...(part.partId?{partId:part.partId}:{}),
         });
       });
     },
     async decide(sourceId:string,input:unknown){
-      if(!record(input)||Object.keys(input).length!==5||typeof input.domainId!=='string'||!id.test(input.domainId)||
+      const part=record(input)?readPart(input,5):{ok:false as const};
+      if(!record(input)||!part.ok||typeof input.domainId!=='string'||!id.test(input.domainId)||
         typeof input.courseId!=='string'||!id.test(input.courseId)||!validKey(input.candidateKey))
         throw new ApiError(400,'INVALID_DETECTION_DECISION','Choisis une décision pour cette suggestion dans ce cours.');
       const {domainId,courseId,candidateKey,status,expectedRevision}=input;
       return locked(domainId,courseId,async()=>{
-        const latest=await qualify(sourceId,{domainId,courseId});
+        const latest=await qualify(sourceId,{domainId,courseId,...(part.partId?{partId:part.partId}:{})});
         const item=latest.notions.find(n=>n.candidateKey===candidateKey);
         if(!item)throw stale();
         if(item.adopted.length)throw new ApiError(409,'DETECTION_ALREADY_PRESENT','Cette suggestion est déjà ajoutée au cours.');

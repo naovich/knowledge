@@ -256,7 +256,10 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const qualifiedNotions = makeQualifiedNotions({
     decisions: detectionDecisions,
     port: config.s3Port,
-    readAnalysis: sourceId => semanticAnalysis.readConcepts(sourceId),
+    readAnalysis: async (sourceId, partId) => {
+      if (partId === undefined) return semanticAnalysis.readConcepts(sourceId);
+      return semanticAnalysis.readPartConcepts(sourceId, partId);
+    },
     readReferences: (sourceId, ids) => store.preparedReferences(sourceId, ids),
     async readCourseContext(domainId, courseId) {
       const { nodes, structureRevision } = await courseStructure.snapshot(domainId, courseId);

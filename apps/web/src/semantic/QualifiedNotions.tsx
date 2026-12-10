@@ -110,7 +110,9 @@ function CourseAlternatives({sourceId,domainId,courseId,courseName,domains}:{
 
 function message(error:unknown){return error instanceof Error?error.message:'Impossible de comparer les notions.';}
 
-export function QualifiedNotions({sourceId}:{sourceId:string}){
+/** `partId` (E11-US07): compare and add the notions of one book chapter instead of the whole source. */
+export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:string;partId?:string;partTitle?:string}){
+  const partId=rawPart||undefined,part=partId?{partId}:{};
   const domainSelect=useId(),courseSelect=useId(),heading=useId();
   const [open,setOpen]=useState(false),[domains,setDomains]=useState<Domain[]>([]),[courses,setCourses]=useState<Course[]>([]);
   const [domainId,setDomainId]=useState(''),[courseId,setCourseId]=useState(''),[error,setError]=useState('');
@@ -146,10 +148,10 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
     const c=new AbortController();running.current=c;setBusy(true);setError('');setResult(null);setConfirm(null);setManual(null);setNotice('');
     try{
       const response=await fetch('/api/sources/'+encodeURIComponent(sourceId)+'/qualified-notions',{method:'POST',
-        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId})});
+        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,...part})});
       const data=await response.json();
       if(!response.ok)throw new Error(data?.error?.message??'Le rapprochement local est indisponible.');
-      if(data?.mode!=='mock'||data?.sourceId!==sourceId||data?.domainId!==domainId||data?.courseId!==courseId||!Array.isArray(data.notions)||
+      if(data?.mode!=='mock'||data?.sourceId!==sourceId||data?.domainId!==domainId||data?.courseId!==courseId||data?.partId!==partId||!Array.isArray(data.notions)||
         !Number.isSafeInteger(data.structureRevision)||!Array.isArray(data.destinations))
         throw new Error('Résultat du rapprochement local invalide.');
       if(!c.signal.aborted)setResult(data as Result);
@@ -164,7 +166,7 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
     const c=new AbortController();running.current=c;setAdopting(true);setError('');setNotice('');
     try{
       const response=await fetch('/api/sources/'+encodeURIComponent(sourceId)+'/qualified-notions/adopt',{method:'POST',
-        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,sectionId,candidateKey:key,confirm:true,expectedDecisionRevision,placement,expectedStructureRevision:result.structureRevision})});
+        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,sectionId,candidateKey:key,confirm:true,expectedDecisionRevision,placement,expectedStructureRevision:result.structureRevision,...part})});
       const data=await response.json();
       if(!response.ok)throw new Error(data?.error?.message??'Impossible de créer la notion.');
       if(data?.notion?.sectionId!==sectionId||typeof data.notion.id!=='string')throw new Error('Résultat d’intégration invalide.');
@@ -184,7 +186,7 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
     const {candidateKey,decision}=item;
     try{
       const response=await fetch('/api/sources/'+encodeURIComponent(sourceId)+'/qualified-notions/decision',{method:'POST',
-        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,candidateKey,status,expectedRevision:decision.revision})});
+        headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,candidateKey,status,expectedRevision:decision.revision,...part})});
       const data=await response.json();
       if(!response.ok)throw new Error(data?.error?.message??'Impossible d’enregistrer la décision.');
       if(data?.decision?.status!==status||!Number.isSafeInteger(data.decision.revision))throw new Error('Résultat de décision invalide.');
@@ -197,9 +199,9 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
     finally{if(running.current===c){running.current=null;if(!c.signal.aborted)setAdopting(false);}}
   }
   return <section aria-labelledby={heading} aria-busy={busy||pendingList||adopting}>
-    <h4 id={heading}>Rapprocher des notions d’un cours</h4>
+    <h4 id={heading}>{partId?'Rapprocher les notions du chapitre'+(partTitle?' « '+partTitle+' »':'')+' d’un cours':'Rapprocher des notions d’un cours'}</h4>
     <p className="assist-note">Simulation locale S3 : comparaison d’intitulés, pas de validation sémantique. Aucun modèle externe n’est appelé.</p>
-    {!open?<button type="button" className="secondary" onClick={()=>setOpen(true)}>Choisir un cours à comparer</button>:<>
+    {!open?<button type="button" className="secondary" onClick={()=>setOpen(true)}>{partId?'Choisir un cours pour les notions du chapitre':'Choisir un cours à comparer'}</button>:<>
       <div className="field">
         <label htmlFor={domainSelect}>Domaine de comparaison</label>
         <select id={domainSelect} value={domainId} disabled={busy||adopting||!domains.length} onChange={event=>{
@@ -221,7 +223,7 @@ export function QualifiedNotions({sourceId}:{sourceId:string}){
       <button type="button" className="secondary" disabled={!courseId||pendingList||busy||adopting} onClick={()=>void compare()}>
         {busy?'Comparaison en cours…':'Comparer les intitulés (simulation S3)'}
       </button>
-      {courseId&&<CourseAlternatives key={sourceId+':'+domainId+':'+courseId} sourceId={sourceId} domainId={domainId}
+      {courseId&&!partId&&<CourseAlternatives key={sourceId+':'+domainId+':'+courseId} sourceId={sourceId} domainId={domainId}
         courseId={courseId} courseName={courses.find(course=>course.id===courseId)?.name??'Cours sélectionné'} domains={domains}/>}
 
       {error&&<div role="alert" className="notice notice-error"><p>{error}</p>

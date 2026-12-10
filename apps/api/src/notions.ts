@@ -28,6 +28,8 @@ export type NotionDetectionOrigin = {
   preparedVersion: string;
   candidateKey: string;
   blockIds: string[];
+  /** E11-US07: the book chapter whose notions were compared, when it was not the whole source. */
+  partId?: string;
 };
 export type NotionPlanOrigin = Readonly<{
   kind: 's3-model-plan';
@@ -147,7 +149,8 @@ function readFields(input: unknown, patch: boolean) {
 
 const hexKey = (value:unknown):value is string => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
 function validDetectionOrigin(value: unknown):value is NotionDetectionOrigin {
-  return record(value) && Object.keys(value).length === 6 && value.kind === 's2-detection' &&
+  return record(value) && Object.keys(value).length === (Object.hasOwn(value, 'partId') ? 7 : 6) && value.kind === 's2-detection' &&
+    (!Object.hasOwn(value, 'partId') || (typeof value.partId === 'string' && /^[a-z]+-\d{1,6}$/u.test(value.partId))) &&
     (value.mode === 'mock' || value.mode === 'llm') && uuid(value.sourceId) &&
     hexKey(value.preparedVersion) && hexKey(value.candidateKey) &&
     Array.isArray(value.blockIds) && value.blockIds.length > 0 && value.blockIds.length <= 8 &&
