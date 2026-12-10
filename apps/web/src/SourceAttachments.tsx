@@ -1,6 +1,6 @@
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
-import {listSources,sourceOriginal,type Source} from './api';
+import {listSources,sourceDisplayName,sourceOriginal,type Source} from './api';
 import {SourceAttachmentForm,type AttachmentRole,type AttachmentTarget} from './SourceAttachmentForm';
 import {
   attachmentError,attachmentKindLabels,attachmentRoleLabels,attachmentsChangedEvent,AttachmentApiError,createSourceAttachment,
@@ -16,7 +16,7 @@ type Load<T>={state:'idle'}|{state:'loading'}|{state:'ready';value:T}|{state:'er
 const blockPattern=/^b[0-9]{4,30}$/u;
 const maxExcerpt=90;
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{year:'numeric',month:'short',day:'numeric'});
-const sourceName=(source:Source)=>source.kind==='text'?source.title||'Texte sans titre':source.filename;
+const sourceName=sourceDisplayName;
 const aborted=(signal:AbortSignal)=>signal.aborted;
 const publishChange=()=>window.dispatchEvent(new Event(attachmentsChangedEvent));
 const pathJoin=(parts:Array<string|undefined>)=>parts.filter(Boolean).join(' › ');

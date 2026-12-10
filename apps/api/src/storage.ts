@@ -3,14 +3,14 @@ import { lstat, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from 'nod
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
-import { ApiError, imageMime, isLegacyWord, type Source, wordMime } from './model.ts';
+import { ApiError, imageMime, isLegacyWord, isStoredWebUrl, type Source, wordMime } from './model.ts';
 import { isPrepared } from './prepared-schema.ts';
 
 export const sourceIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const versionPattern = /^[a-f0-9]{64}$/;
 const metadataLimit = 32 * 1024;
 const preparedLimit = 36 * 1024 * 1024; // Includes JSON encoding overhead and projected block text.
-const originalName = (source: Source) => source.kind === 'text' ? 'original.txt' : source.kind === 'docx' ? (isLegacyWord(source.filename) ? 'original.doc' : 'original.docx') : source.kind === 'image' ? 'original.image' : 'original.pdf';
+const originalName = (source: Source) => source.kind === 'text' ? 'original.txt' : source.kind === 'docx' ? (isLegacyWord(source.filename) ? 'original.doc' : 'original.docx') : source.kind === 'image' ? 'original.image' : source.kind === 'web' ? 'original.url' : 'original.pdf';
 const missing = () => new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source n’existe pas.');
 const corrupt = () => new ApiError(422, 'SOURCE_UNREADABLE', 'Les données locales de cette source sont illisibles.');
 const isMissing = (error: unknown) =>
@@ -26,7 +26,7 @@ function validateMetadata(input: unknown, id: string): Metadata {
   if (entry.id !== id || typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt)) ||
     typeof filename !== 'string' || typeof context !== 'string' || !status ||
     !['ready', 'partial', 'empty', 'error'].includes(status) || (error !== undefined && typeof error !== 'string') ||
-    (kind !== undefined && kind !== 'pdf' && kind !== 'text' && kind !== 'docx' && kind !== 'image') || (kind==='image'&&!imageMime(filename)) || (title !== undefined && typeof title !== 'string'))
+    (kind !== undefined && kind !== 'pdf' && kind !== 'text' && kind !== 'docx' && kind !== 'image' && kind !== 'web') || (kind==='image'&&!imageMime(filename)) || (kind === 'web' && !isStoredWebUrl(filename)) || (title !== undefined && typeof title !== 'string'))
     throw corrupt();
   return {
     id, filename, context, status, createdAt, ...(error !== undefined ? { error } : {}),
@@ -204,6 +204,8 @@ export async function makeSourceStore(root: string) {
         status: 'error', prepared: null,
         error: description.kind === 'text'
           ? 'Le texte est conservé. La préparation n’a pas abouti ; tu peux la relancer.'
+          : description.kind === 'web'
+          ? 'L’adresse de la page est conservée. La préparation n’a pas abouti ; tu peux la relancer.'
           : 'Le fichier est conservé. La préparation n’a pas abouti ; tu peux la relancer.',
       };
       const temp = await mkdtemp(join(root, '.source-'));
