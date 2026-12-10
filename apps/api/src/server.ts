@@ -199,6 +199,8 @@ export type ApiConfig = {
   /** Real correction of written answers by the model through S3 (KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL=1). */
   s3AnswerFeedbackModelEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
+  /** Real course outline from a topic alone; S3 needs KNOWLEDGE_S3_TOPIC_MODEL=1 too. */
+  s3TopicModelEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
   /** Integration-test pilot only: the production entrypoint never enables simulated grading. */
   revisionVisualFeedbackMockEnabled?: boolean;
@@ -243,6 +245,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     timeoutMs: config.s3TimeoutMs,
     modelTimeoutMs: config.s3ModelTimeoutMs,
     modelPreviewEnabled: config.s3ModelPreviewEnabled,
+    topicModelEnabled: config.s3TopicModelEnabled === true,
     ...(config.s3ModelPreviewEnabled&&config.s3Port!==undefined ? {modelPreviewReports:await makeModelPreviewReports(config.dataDir)} : {}),
   });
   const detectionDecisions = await makeDetectionDecisionStore(config.dataDir);

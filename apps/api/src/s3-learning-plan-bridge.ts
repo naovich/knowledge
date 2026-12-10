@@ -384,6 +384,10 @@ export type MockTopicLearningPlanProposal = {
   input: TopicLearningPlanInput;
   result: TopicLearningPlanResultV2;
 };
+export type ModelTopicLearningPlanProposal = Omit<MockTopicLearningPlanProposal, 'executionMode'|'disclosure'> & {
+  executionMode: 'model';
+  disclosure: 'S3 model — read-only preview';
+};
 
 export type S3TopicLearningPlanBridgeErrorCode =
   | 'INVALID_TOPIC_REQUEST'
@@ -442,12 +446,19 @@ export function parseTopicLearningPlanInput(value: unknown): TopicLearningPlanIn
  * carries an empty corpus, and the validated result may only contain
  * generated_without_source blocks.
  */
-export function makeS3TopicLearningPlanBridge(dependencies: { transport: {contextualize(request: TopicLearningPlanRequestV2, signal: AbortSignal): Promise<unknown>}; timeoutMs: number }) {
+export function makeS3TopicLearningPlanBridge(dependencies: { transport: {contextualize(request: TopicLearningPlanRequestV2, signal: AbortSignal): Promise<unknown>}; timeoutMs: number }): {
+  generate(inputValue: unknown): Promise<MockTopicLearningPlanProposal>;
+};
+export function makeS3TopicLearningPlanBridge(dependencies: { transport: {contextualize(request: TopicLearningPlanRequestV2, signal: AbortSignal): Promise<unknown>}; timeoutMs: number }, mode: 'model'): {
+  generate(inputValue: unknown): Promise<ModelTopicLearningPlanProposal>;
+};
+export function makeS3TopicLearningPlanBridge(dependencies: { transport: {contextualize(request: TopicLearningPlanRequestV2, signal: AbortSignal): Promise<unknown>}; timeoutMs: number }, mode: PlanMode = 'mock') {
+  const service = mode === 'mock' ? 'S3 mock' : 'S3 model';
   if (!Number.isSafeInteger(dependencies.timeoutMs) || dependencies.timeoutMs < 1 || dependencies.timeoutMs > 180_000)
     throw new Error('S3 bridge timeout must be between 1 and 180000 milliseconds.');
 
   return {
-    async generate(inputValue: unknown): Promise<MockTopicLearningPlanProposal> {
+    async generate(inputValue: unknown): Promise<MockTopicLearningPlanProposal|ModelTopicLearningPlanProposal> {
       const input = parseTopicLearningPlanInput(inputValue);
       let authoritativeRequest: TopicLearningPlanRequestV2;
       try {
@@ -468,11 +479,13 @@ export function makeS3TopicLearningPlanBridge(dependencies: { transport: {contex
         const transportRequest = parseTopicLearningPlanRequestV2(authoritativeRequest);
         payload = await withTimeout(dependencies.timeoutMs, signal => dependencies.transport.contextualize(transportRequest, signal));
       } catch (error) {
-        if (error instanceof S3LearningPlanBridgeError && error.code === 'S3_TIMEOUT')
-          topicError('S3_TIMEOUT', 'The configured S3 mock did not answer before the timeout.', error);
+        // Operator diagnostic: the transport message carries only an HTTP status and a stable code.
+        if (mode === 'model') console.error('S3 model topic plan request failed: ' + (error instanceof Error ? error.message : typeof error));
+        if ((error instanceof S3LearningPlanBridgeError && error.code === 'S3_TIMEOUT') || error instanceof S3TransportTimeoutError)
+          topicError('S3_TIMEOUT', `The configured ${service} did not answer before the timeout.`, error);
         if (error instanceof S3TransportInvalidResponseError)
-          topicError('S3_INVALID_RESPONSE', 'The configured S3 mock returned an unreadable response.', error);
-        topicError('S3_UNAVAILABLE', 'The configured S3 mock is unavailable.', error);
+          topicError('S3_INVALID_RESPONSE', `The configured ${service} returned an unreadable response.`, error);
+        topicError('S3_UNAVAILABLE', `The configured ${service} is unavailable.`, error);
       }
 
       let result: TopicLearningPlanResultV2;
@@ -485,7 +498,9 @@ export function makeS3TopicLearningPlanBridge(dependencies: { transport: {contex
         result.modules.some(module => module.blocks.some(block => block.provenance.kind !== 'generated')))
         topicError('S3_INVALID_RESPONSE', 'A topic-only S3 result cannot cite or account for sources.');
 
-      return { executionMode: 'mock', disclosure: 'S3 mock — not AI', input, result };
+      return mode === 'mock'
+        ? { executionMode: 'mock', disclosure: 'S3 mock — not AI', input, result }
+        : { executionMode: 'model', disclosure: 'S3 model — read-only preview', input, result };
     },
   };
 }
@@ -541,15 +556,23 @@ export function makeAuthorizedLoopbackS3ModelTransport(options: LoopbackPlanOpti
   return makeLoopbackPlanTransport(options, 'model');
 }
 
-function makeLoopbackPlanTransport(options: LoopbackPlanOptions, mode: PlanMode) {
+/** Model outline from a topic alone: sends only the topic, the objective and the level, never a source. */
+export function makeLoopbackS3TopicModelTransport(options: LoopbackPlanOptions) {
+  const transport = makeLoopbackPlanTransport(options, 'model', true);
+  return { contextualize: (request: TopicLearningPlanRequestV2, signal: AbortSignal) => transport.contextualize(request, signal) };
+}
+
+function makeLoopbackPlanTransport(options: LoopbackPlanOptions, mode: PlanMode, topicModel = false) {
   if (!Number.isSafeInteger(options.port) || options.port < 1 || options.port > 65_535)
     throw new Error('A configured loopback S3 port is required.');
   const fetchImplementation = options.fetch ?? globalThis.fetch;
   return {
     async contextualize(request: LearningPlanRequestV1|TopicLearningPlanRequestV2, signal: AbortSignal) {
       const topic = request.contractVersion === topicLearningPlanContractVersion;
-      if (topic && mode === 'model')
-        throw new S3TransportInvalidResponseError('The authorized model transport only supports source-based plans.');
+      if (topic !== topicModel && mode === 'model')
+        throw new S3TransportInvalidResponseError(topicModel
+          ? 'The topic model transport only supports topic-only plans.'
+          : 'The authorized model transport only supports source-based plans.');
       let response: Response;
       try {
         response = await fetchImplementation(`http://127.0.0.1:${options.port}/learning/${topic ? 'topic-preview' : 'contextualize'}`, {
@@ -561,7 +584,7 @@ function makeLoopbackPlanTransport(options: LoopbackPlanOptions, mode: PlanMode)
             'content-type': 'application/json',
             ...(mode === 'model' ? {
               'x-knowledge-s3-mode': 'model',
-              'x-knowledge-s3-authorize-source-text': 'true',
+              ...(topic ? {} : {'x-knowledge-s3-authorize-source-text': 'true'}),
             } : {'x-execution-mode': 'mock'}),
           },
           body: JSON.stringify(request),
