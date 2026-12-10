@@ -1,8 +1,9 @@
 import {useEffect,useId,useRef,useState} from 'react';
+import {Link} from '@tanstack/react-router';
 import {DomainApiError,domainRequest} from './domain-model';
 import type {NotionIdentity} from './notion-links-model';
 
-type Mode='free'|'simple'|'level'|'analogy'|'questions'|'socratic';
+type Mode='free'|'simple'|'level'|'analogy'|'questions'|'socratic'|'diagnose';
 type Level='beginner'|'intermediate'|'advanced'|'expert';
 type Message={role:'user'|'assistant';content:string};
 const modes:Array<{mode:Mode;label:string;prompt:string}>=[
@@ -83,9 +84,13 @@ export function NotionTutor({identity,notionName,onNoteChanged}:{identity:Notion
           :<button type="button" className="secondary" disabled={busy||adding!==null} onClick={()=>void addToNote(index)}>{adding===index?'Ajout en cours…':'Ajouter à ma note'}</button>)}
       </li>)}
     </ol>}
+    {messages.some(message=>message.role==='user')&&<div className="notion-tutor-actions">
+      <button type="button" className="secondary" disabled={busy} onClick={()=>void send('Quelles incompréhensions vois-tu dans mes réponses, et que me conseilles-tu ensuite ?','diagnose')}>Mes incompréhensions et la suite</button>
+      {mode==='diagnose'&&messages[messages.length-1]?.role==='assistant'&&<Link className="secondary" to="/revision" search={{courseId:identity.courseId,notionId:identity.notionId}}>Me tester sur cette notion</Link>}
+    </div>}
     {busy&&<p role="status">L’assistant rédige sa réponse…</p>}
     {error&&<p role="alert">{error}</p>}
-    <form onSubmit={event=>{event.preventDefault();void send(draft,mode==='level'?'free':mode);}}>
+    <form onSubmit={event=>{event.preventDefault();void send(draft,mode==='level'||mode==='diagnose'?'free':mode);}}>
       <label htmlFor={id+'-message'}>Ta question ou ta réponse</label>
       <textarea id={id+'-message'} rows={3} maxLength={4000} value={draft} disabled={busy} onChange={event=>setDraft(event.currentTarget.value)}/>
       <button type="submit" className="primary" disabled={busy||!draft.trim()}>Envoyer</button>

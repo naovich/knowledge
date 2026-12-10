@@ -1,5 +1,5 @@
 /** Contextual AI tutor (E5): one reply about the active notion, in a chosen teaching mode. */
-export const tutorModes = ['free', 'simple', 'level', 'analogy', 'questions', 'socratic'] as const;
+export const tutorModes = ['free', 'simple', 'level', 'analogy', 'questions', 'socratic', 'diagnose'] as const;
 export type TutorMode = typeof tutorModes[number];
 export const tutorLevels = ['beginner', 'intermediate', 'advanced', 'expert'] as const;
 export type TutorLevel = typeof tutorLevels[number];
@@ -58,6 +58,7 @@ const modeRules: Record<TutorMode, string> = {
   level: 'Rephrase the explanation for the requested level only, keeping it accurate.',
   analogy: 'Give one or two concrete analogies and one or two worked examples that make the notion click, and say where each analogy stops working.',
   questions: 'Ask 3 numbered comprehension questions of increasing difficulty about the notion, without giving the answers. When the learner answers, correct them: what is right, what is wrong, what is missing, how to improve.',
+  diagnose: 'Review the learner\'s own messages in this conversation (not yours). List the misunderstandings you detect: repeated errors, confusions between ideas, recurring questions; for each, say what is wrong and the correct idea from the saved text. If there is too little to judge, say so. End with exactly one line starting with « Suite conseillée : » that recommends ONE next step among: revoir la notion (re-read), te tester (start a revision session), lire la source (read the original passage), and why.',
   socratic: 'Guide the learner with ONE question at a time so that they find the answer themselves. Never give the full answer directly; react to their last message, then ask the next guiding question.',
 };
 

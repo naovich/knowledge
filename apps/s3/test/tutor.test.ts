@@ -19,6 +19,7 @@ test('tutor input: known mode and level, alternating messages ending with the le
   assert.equal(readTutorInput({ ...input, messages: [{ role: 'user', content: 'a' }, { role: 'user', content: 'b' }] }), null);
   assert.ok(readTutorInput({ ...input, messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }] }));
   assert.match(tutorInstructions(readTutorInput(input)!), /ONE question at a time/u);
+  assert.match(tutorInstructions(readTutorInput({ ...input, mode: 'diagnose' })!), /Suite conseillée/u);
 });
 
 test('the model reply is cleaned of headings, and the route answers only in model mode', async t => {
