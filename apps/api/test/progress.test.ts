@@ -134,6 +134,8 @@ test('progress routes report a flashcard recall for the course and the domain', 
   const later = (await call('GET', '/api/progress/xp')).json();
   assert.ok(later.activity.length >= 1 && later.activity.length <= 2, 'one action per half hour at most');
   assert.ok(Date.parse(later.activity[0]) >= Date.parse(xp.json().activity[0]), 'newest first');
+  // E14-US03: today's actions for the daily quests: the remembered answer and the read marking.
+  assert.deepEqual(later.lastActions.map((action: { kind: string }) => action.kind).sort(), ['read', 'success']);
   assert.equal((await call('GET', '/api/progress/xp?t=1')).statusCode, 400);
 });
 

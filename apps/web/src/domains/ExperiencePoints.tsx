@@ -1,6 +1,7 @@
 import {useEffect,useId,useState} from 'react';
 import {domainRequest} from './domain-model';
 import {softStreak,streakPause} from './streak-model';
+import {badges,dailyQuests,type LastAction,type RuleCounts} from './gamification-model';
 
 /** E14-US01: what /api/progress/xp returns (derived from real activity, never stored). */
 export type ExperiencePointsData={
@@ -9,6 +10,8 @@ export type ExperiencePointsData={
   recent:{at:string;notionId:string;title:string;xp:number}[];
   /** E14-US05: dates of the actions that count, for the soft streak. */
   activity:string[];
+  /** E14-US03: the actions of the last 48 hours, for today's quests. */
+  lastActions:LastAction[];
 };
 const date=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
 const stamp=(value:string)=>{const parsed=new Date(value);return Number.isFinite(parsed.getTime())?date.format(parsed):'Date indisponible';};
@@ -41,6 +44,9 @@ export function ExperiencePoints(){
   });
   const remaining=data?data.perLevel-data.intoLevel:0;
   const streak=data?softStreak(data.activity??[]):null;
+  const counts=data?Object.fromEntries(data.rules.map(rule=>[rule.id,rule.count])) as RuleCounts:null;
+  const earned=counts&&streak?badges(counts,streak):[];
+  const quests=data?dailyQuests(data.lastActions??[]):[];
   return <section className="domains-card" aria-labelledby={id+'title'}><h2 id={id+'title'}>Points d’expérience</h2>
     {!data&&!error&&<p role="status">Calcul des points d’expérience…</p>}
     {error&&<><p role="alert">{error}</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>Réessayer</button></>}
@@ -69,6 +75,17 @@ export function ExperiencePoints(){
             Les jours de pause ne s’ajoutent pas au compteur. Supprimer une notion n’efface pas tes jours de révision.</p>
         </details>
       </div>}
+      <div className="learning-quests">
+        <h3>Quêtes du jour</h3>
+        <ul>{quests.map(quest=><li key={quest.id}>{quest.done?'Accomplie · ':''}{quest.label} : {quest.value} / {quest.target}</li>)}</ul>
+        <p>{quests.every(quest=>quest.done)?'Toutes les quêtes du jour sont accomplies. Reviens demain pour de nouvelles quêtes.'
+          :'Les quêtes comptent tes actions d’aujourd’hui (heure locale) et repartent de zéro à minuit.'}</p>
+      </div>
+      <div className="learning-badges">
+        <h3>Badges</h3>
+        <p>{earned.filter(badge=>badge.earned).length} badge{earned.filter(badge=>badge.earned).length>1?'s':''} obtenu{earned.filter(badge=>badge.earned).length>1?'s':''} sur {earned.length}.</p>
+        <ul>{earned.map(badge=><li key={badge.id}><strong>{badge.name}</strong> · {badge.earned?'obtenu':'à obtenir ('+badge.value+' / '+badge.target+')'} · {badge.rule}</li>)}</ul>
+      </div>
       {data.recent.length>0?<details><summary>Derniers gains ({data.recent.length})</summary>
         <ul>{data.recent.map((gain,index)=><li key={gain.notionId+gain.at+index}>+{gain.xp} XP · {gain.title} · {stamp(gain.at)}</li>)}</ul>
       </details>:<p>Termine un premier exercice de révision pour gagner tes premiers XP.</p>}
