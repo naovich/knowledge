@@ -183,7 +183,8 @@ function adaptiveSourcedFormat(stores:MaterialStores,row:UsableNotion){
   // true/false pilot. Do not select among several sources for a QCM.
   if(!stores.trueFalse||row.orderedSteps)return null;
   if(trueFalsePicks(row.notion,row.section,row.parent).length>=2)return 'true_false' as const;
-  if(stores.quiz&&availableQuizPicks(row.notion,row.section).length===1)return 'quiz_single_choice' as const;
+  // A real model QCM sends the passage to the provider: only when the learner picks the QCM format explicitly.
+  if(stores.quiz&&stores.quiz.generation!=='model'&&availableQuizPicks(row.notion,row.section).length===1)return 'quiz_single_choice' as const;
   if(stores.openQuestion&&openQuestionSupport(row.notion)&&
     (row.notion.planOrigin?.kind!=='s3-model-plan'||row.notion.planOrigin.refs.length===1))return 'open_question' as const;
   return null;

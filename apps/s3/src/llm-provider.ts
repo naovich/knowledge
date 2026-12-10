@@ -101,7 +101,7 @@ export async function generateJsonText(
     // In JSON mode DeepSeek occasionally returns an empty or non-JSON reply (seen about once in ten plans):
     // one immediate second attempt, within the same deadline, instead of failing the user's request.
     if (first.finishReason === 'length' || parses(first.text) || args.abortSignal?.aborted) return first;
-    log(`${label}: reply was not JSON, retrying once.`);
+    log('S3 model reply was not JSON: retrying once.');
     return await once();
   } catch (error) {
     if (!args.abortSignal?.aborted) {

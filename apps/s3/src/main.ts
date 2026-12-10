@@ -20,7 +20,8 @@ const modelGenerator = llm
   : undefined;
 // Revision quizzes: real model questions in model mode, otherwise the explicit simulated pilot opt-in.
 const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
-const quizModel = llm ? makeModelRevisionQuizGenerator(createLlmModel(llm)) : undefined;
+// A real model QCM sends the cited passage to the provider: it needs its own opt-in, on top of model mode.
+const quizModel = llm && process.env.KNOWLEDGE_S3_QUIZ_MODEL === '1' ? makeModelRevisionQuizGenerator(createLlmModel(llm)) : undefined;
 const app = buildS3Service({
   modelModeEnabled:modelGenerator !== undefined,
   ...(modelGenerator ? { modelGenerator, modelTimeoutMs:maximumS3ModelTimeoutMs } : {}),
@@ -30,5 +31,5 @@ const app = buildS3Service({
 });
 const address = await listenOnLoopback(app, localPort());
 console.log(llm
-  ? `Knowledge S3: ${address} (loopback only; learning plans and revision quizzes via ${llm.provider} ${llm.model}; plans need explicit model requests)`
+  ? `Knowledge S3: ${address} (loopback only; learning plans${quizModel ? ' and revision quizzes' : ''} via ${llm.provider} ${llm.model}; plans need explicit model requests)`
   : `Knowledge S3 mock: ${address} (loopback only; model mode off, not a production generator)`);

@@ -47,7 +47,15 @@ Output is capped at 16,384 tokens (`LLM_MAX_OUTPUT_TOKENS` changes it); a reply
 cut at that limit fails as `MODEL_RESPONSE_TRUNCATED`. A failed provider call
 logs only the error class and HTTP status on stderr, never the prompt, the output
 or the key.
-Quizzes, true/false and open questions remain mock-only for now.
+Revision QCM can also be written by the model: start S3 with both
+`KNOWLEDGE_S3_MODEL_MODE=1` and `KNOWLEDGE_S3_QUIZ_MODEL=1`, and the Knowledge API
+with `KNOWLEDGE_S3_QUIZ_MODEL=1`. The model writes the stem, the choices with one
+correct answer, an explanation per choice and an improvement hint from the cited
+passage; S3 assigns the identifiers, shuffles the choices, tags the response
+`X-Knowledge-S3-Mode: model` and still validates it with the revision_quiz v1
+contract. The API refuses any quiz reply not tagged `model` in that mode, never
+selects a model QCM in the adaptive session and labels it « QCM » instead of
+« QCM simulé ». True/false and open questions remain mock-only for now.
 
 ## Inactive injectable model seam
 

@@ -286,6 +286,7 @@ export function buildS3CourseAdoptionCandidate(
   let adoptedChildren = 0;
   let chaptersWithoutSections = 0;
   let chaptersWithChapterSection = 0;
+  const chapterSections = new Set<S3CourseAdoptionSection>();
   const preview=s3StructurePreview[mode];
   const origin = baseOrigin(result.targetLevel,preview);
   const modules: S3CourseAdoptionModule[] = result.modules.map(module => {
@@ -299,10 +300,12 @@ export function buildS3CourseAdoptionCandidate(
       // Real model plans cite paragraphs far more often than section titles. Without a section, the notions the
       // model suggests for this source-backed chapter could never be added, so model mode gives the chapter one
       // section named after it, attested by the chapter's first reference (announced by a notice).
-      if (!sections.length && mode === 'model' && resolved) {
-        sections.push({ kind: 'section', name: storeText(block.title, 'name'), description: '',
+      if (!sections.length && mode === 'model' && resolved && resolved.refs.length > 0) {
+        const section: S3CourseAdoptionSection = { kind: 'section', name: storeText(block.title, 'name'), description: '',
           origin: { ...origin, planModuleId: module.moduleId, planBlockId: block.blockId,
-            provenance: { kind: 'source', refs: [resolved.refs[0]!] } } });
+            provenance: { kind: 'source', refs: [resolved.refs[0]!] } } };
+        sections.push(section);
+        chapterSections.add(section);
         chaptersWithChapterSection += 1;
       }
       if (!sections.length) chaptersWithoutSections += 1;
@@ -320,6 +323,15 @@ export function buildS3CourseAdoptionCandidate(
       origin: { ...origin, planModuleId: module.moduleId },
     };
   });
+  // The chapter-named sections are a convenience: drop them rather than refuse a plan that fits without them.
+  if (adoptedChildren > maximumAdoptedChildren && chaptersWithChapterSection &&
+    adoptedChildren - chaptersWithChapterSection <= maximumAdoptedChildren) {
+    for (const module of modules) for (const chapter of module.chapters)
+      if (chapter.sections.length === 1 && chapterSections.has(chapter.sections[0]!)) (chapter.sections as S3CourseAdoptionSection[]).length = 0;
+    adoptedChildren -= chaptersWithChapterSection;
+    chaptersWithoutSections += chaptersWithChapterSection;
+    chaptersWithChapterSection = 0;
+  }
   if (adoptedChildren > maximumAdoptedChildren)
     fail('STORE_LIMIT_EXCEEDED', `At most ${maximumAdoptedChildren} chapters and matched sections can be adopted at once.`);
 
@@ -334,7 +346,9 @@ export function buildS3CourseAdoptionCandidate(
   });
   if (chaptersWithoutSections) notices.push({
     code: 'SECTIONS_PARTIAL',
-    message: 'Aucune section n’est inventée : seules les références résolues vers un bloc section_title deviennent des sections.',
+    message: chaptersWithChapterSection
+      ? 'Les chapitres sans source citée n’ont pas de section.'
+      : 'Aucune section n’est inventée : seules les références résolues vers un bloc section_title deviennent des sections.',
   });
   notices.push(
     // S3 v1 may now carry optional, source-bound notions on blocks (validated by the contract), but this
