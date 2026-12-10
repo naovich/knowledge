@@ -288,13 +288,10 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     sections: (domainId, courseId) => courseStructure.list(domainId, courseId),
     notions, links: notionLinks, attachments, notes: learningNotes, reading: readingMarks,
     structure: courseStructure, sectionFiles: notions, structureAttachments: attachments,
-    // `tags` is created just below; a move only runs once the API serves requests.
+    courses, courseFiles: courseStructure,
+    courseTags: { relocateCourseScope: (courseId, from, to) => tags.relocateCourseScope(courseId, from, to) },
+    // `tags` is created just below; journals are only replayed after that (see the recover call).
     tags: { notionTagsOutside: (notionId, to) => tags.notionTagsOutside(notionId, to), tagsOutside: targets => tags.tagsOutside(targets) },
-  });
-  // Finish a move interrupted by a crash before serving requests. On failure the journal is kept, affected requests
-  // get a retryable 503 and each of them retries the replay; unrelated routes keep working.
-  await notionMoves.recover().catch(() => {
-    console.error('Knowledge : un déplacement de notion interrompu reste à finaliser.');
   });
   const tags = await makeTagStore(config.dataDir, async target => {
     if (target.kind === 'domain') return await domains.get(target.id);
@@ -310,6 +307,12 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     if (!node) throw new ApiError(404, 'TAG_TARGET_NOT_FOUND', 'Cet élément n’existe pas dans ce cours.');
     return node;
   }, { domains, courses, structure: courseStructure, notions });
+  // Finish a move interrupted by a crash before serving requests (once the tag store,
+  // which a course move rescopes, exists). On failure the journal is kept, affected requests
+  // get a retryable 503 and each of them retries the replay; unrelated routes keep working.
+  await notionMoves.recover().catch(() => {
+    console.error('Knowledge : un déplacement de notion interrompu reste à finaliser.');
+  });
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
   const jobs = new Map<string, Promise<Source>>();
@@ -368,6 +371,17 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
         catch{throw new ApiError(400,'INVALID_STRUCTURE_MOVE','Le JSON du déplacement est invalide.');}
         sendJson(res,200,await notionMoves.moveStructure(structureMove[1]!,structureMove[2]!,input));
+        return;
+      }
+      const courseMove=/^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/move-to-domain$/u.exec(req.url??'');
+      if(courseMove&&req.method==='POST'){
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie le déplacement au format JSON.');
+        const bytes=await bodyBuffer(req,4096,()=>new ApiError(413,'COURSE_MOVE_TOO_LARGE','La commande de déplacement est trop longue.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_COURSE_MOVE','Le JSON du déplacement est invalide.');}
+        sendJson(res,200,await notionMoves.moveCourse(courseMove[1]!,courseMove[2]!,input));
         return;
       }
       // Reads and writes keyed by a notion's section wait while a move runs, and get a retryable 503 while an

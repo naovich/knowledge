@@ -28,3 +28,13 @@ export async function createCourse(domainId:string,fields:CourseFields,signal:Ab
     name,level:fields.level,...(description?{description}:{}),...(goal?{goal}:{}),
   })).course;
 }
+
+export async function getCourse(domainId:string,courseId:string,signal:AbortSignal){
+  return (await domainRequest<{course:Course}>(coursesPath(domainId)+'/'+encodeURIComponent(courseId),signal)).course;
+}
+/** E1-US07: moves a course, with everything it holds, to another domain (same course ID). */
+export async function moveCourseToDomain(domainId:string,courseId:string,command:{destinationDomainId:string;expectedRevision:number;name?:string},signal:AbortSignal){
+  return (await domainRequest<{course:Course}>(coursesPath(domainId)+'/'+encodeURIComponent(courseId)+'/move-to-domain',signal,'POST',{...command,confirm:true})).course;
+}
+export const courseMovedEvent='knowledge:course-moved';
+export type CourseMovedDetail={courseId:string;from:string;to:string};

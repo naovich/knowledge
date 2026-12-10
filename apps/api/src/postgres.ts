@@ -209,6 +209,28 @@ function makePostgresCourseStore(pool: Pool): CourseStore {
         throw error;
       }
     },
+    async relocate(fromDomainId, id, toDomainId, options) {
+      if (!idPattern.test(id)) throw courseMissing();
+      try {
+        return await transaction(pool, async client => {
+          await requireDomain(client, fromDomainId);
+          await requireDomain(client, toDomainId);
+          const row = (await client.query<CourseRow>(`SELECT ${courseColumns} FROM knowledge.courses WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+          if (row && options.recover && row.domain_id === toDomainId) return courseFromRow(row);
+          if (!row || row.domain_id !== fromDomainId) throw courseMissing();
+          const current = courseFromRow(row);
+          if (!options.recover && current.revision !== options.expectedRevision) throw staleCourse();
+          const name = options.name ?? current.name;
+          const result = await client.query<CourseRow>(`UPDATE knowledge.courses SET domain_id = $2, name = $3, name_key = $4,
+            revision = revision + 1, updated_at = $5 WHERE id = $1 RETURNING ${courseColumns}`,
+          [id, toDomainId, name, courseNameKey(name), new Date().toISOString()]);
+          return courseFromRow(result.rows[0]!);
+        });
+      } catch (error) {
+        if ((error as PgError).code === '23505') throw duplicateCourse();
+        throw error;
+      }
+    },
   };
 }
 
