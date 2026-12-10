@@ -112,6 +112,7 @@ export type S3CourseAdoptionNotice = Readonly<{
   code:
     | 'COURSE_LEVEL_PRESERVED'
     | 'SECTIONS_PARTIAL'
+    | 'SECTION_FROM_CHAPTER'
     | 'NO_NOTIONS_PROPOSED'
     | 'NO_TAGS_PROPOSED'
     | 'NO_LINKS_PROPOSED'
@@ -284,6 +285,7 @@ export function buildS3CourseAdoptionCandidate(
 
   let adoptedChildren = 0;
   let chaptersWithoutSections = 0;
+  let chaptersWithChapterSection = 0;
   const preview=s3StructurePreview[mode];
   const origin = baseOrigin(result.targetLevel,preview);
   const modules: S3CourseAdoptionModule[] = result.modules.map(module => {
@@ -294,6 +296,15 @@ export function buildS3CourseAdoptionCandidate(
         origin: { ...origin, planModuleId: module.moduleId, planBlockId: block.blockId,
           provenance: { kind: 'source', refs: [ref] } },
       }));
+      // Real model plans cite paragraphs far more often than section titles. Without a section, the notions the
+      // model suggests for this source-backed chapter could never be added, so model mode gives the chapter one
+      // section named after it, attested by the chapter's first reference (announced by a notice).
+      if (!sections.length && mode === 'model' && resolved) {
+        sections.push({ kind: 'section', name: storeText(block.title, 'name'), description: '',
+          origin: { ...origin, planModuleId: module.moduleId, planBlockId: block.blockId,
+            provenance: { kind: 'source', refs: [resolved.refs[0]!] } } });
+        chaptersWithChapterSection += 1;
+      }
       if (!sections.length) chaptersWithoutSections += 1;
       adoptedChildren += 1 + sections.length;
       return {
@@ -316,6 +327,10 @@ export function buildS3CourseAdoptionCandidate(
   if (context.course.level !== result.targetLevel) notices.push({
     code: 'COURSE_LEVEL_PRESERVED',
     message: 'Le niveau cible S3 est conservé dans l’origine ; le niveau actuel du cours ne sera pas modifié implicitement.',
+  });
+  if (chaptersWithChapterSection) notices.push({
+    code: 'SECTION_FROM_CHAPTER',
+    message: 'Quand la source citée n’a pas de titre de section, le chapitre reçoit une section du même nom pour accueillir ses notions.',
   });
   if (chaptersWithoutSections) notices.push({
     code: 'SECTIONS_PARTIAL',

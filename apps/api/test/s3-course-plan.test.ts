@@ -368,7 +368,9 @@ test('model preview is off by default, requires per-request consent and makes no
   assert.equal(application.eligible,true);
   assert.equal(application.disclosure,'Plan proposé par IA (S3)');
   assert.equal(application.counts.modules,1);
-  assert.equal(application.counts.sections,0,'a paragraph is not a section title');
+  // A cited paragraph is not a section title: model mode gives each source-backed chapter one section named
+  // after it, so the notions suggested for that chapter can be added.
+  assert.equal(application.counts.sections,application.counts.chapters,'one section per source-backed chapter');
   assert.deepEqual(await trial.snapshot(),latestBefore);
   const structurePayload={proposalId:application.proposalId,confirm:true};
   assert.equal((await trial.post(trial.model+'/apply',{...structurePayload,confirm:false})).statusCode,400);
@@ -378,7 +380,7 @@ test('model preview is off by default, requires per-request consent and makes no
   const adoptedStructure=await trial.post(trial.model+'/apply',structurePayload);
   assert.equal(adoptedStructure.statusCode,200,adoptedStructure.body);
   const adopted=adoptedStructure.json().applied;
-  assert.equal(adopted.createdCount,application.counts.modules+application.counts.chapters);
+  assert.equal(adopted.createdCount,application.counts.modules+application.counts.chapters+application.counts.sections);
   assert.equal(adopted.disclosure,application.disclosure);
   assert(adopted.nodes.every((node:{origin:{executionMode:string}})=>node.origin.executionMode==='model'));
   assert(adopted.nodes.some((node:{origin:{refs:Array<{sourceId:string;blockId:string}>}})=>

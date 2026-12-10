@@ -2,7 +2,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
-import { generateText, type LanguageModel, Output } from 'ai';
+import { generateText, type LanguageModel, NoObjectGeneratedError, Output } from 'ai';
 
 import { LearningPlanModelAdapterError, type LearningPlanModelPort } from './model-adapter.ts';
 
@@ -75,6 +75,43 @@ export function createLlmModel(config: LlmConfig): LanguageModel {
 
 type Generate = typeof generateText;
 
+/**
+ * Asks the provider for JSON mode (DeepSeek and OpenAI otherwise sometimes answer with prose) and returns the raw
+ * text. When the SDK cannot parse that text it still hands it back, so S3's own unfence and contract checks decide.
+ * Failures log only the error class and HTTP status, never the prompt, the output or the key.
+ */
+export async function generateJsonText(
+  generate: Generate,
+  args: Omit<Parameters<Generate>[0], 'output'>,
+  log: (line: string) => void,
+  label: string,
+): Promise<{ text: string; finishReason: string | undefined }> {
+  const once = async () => {
+    try {
+      const result = await generate({ ...args, output: Output.json() } as Parameters<Generate>[0]);
+      return { text: result.text, finishReason: result.finishReason };
+    } catch (error) {
+      if (NoObjectGeneratedError.isInstance(error)) return { text: error.text ?? '', finishReason: error.finishReason };
+      throw error;
+    }
+  };
+  const parses = (text: string) => { try { JSON.parse(unfence(text)); return true; } catch { return false; } };
+  try {
+    const first = await once();
+    // In JSON mode DeepSeek occasionally returns an empty or non-JSON reply (seen about once in ten plans):
+    // one immediate second attempt, within the same deadline, instead of failing the user's request.
+    if (first.finishReason === 'length' || parses(first.text) || args.abortSignal?.aborted) return first;
+    log(`${label}: reply was not JSON, retrying once.`);
+    return await once();
+  } catch (error) {
+    if (!args.abortSignal?.aborted) {
+      const status = typeof error === 'object' && error !== null && 'statusCode' in error ? ` HTTP ${String(error.statusCode)}` : '';
+      log(`${label}: ${error instanceof Error ? error.name : typeof error}${status}`);
+    }
+    throw error;
+  }
+}
+
 /** Removes one surrounding Markdown code fence, which some providers add despite the instructions. */
 export function unfence(text: string): string {
   const trimmed = text.trim();
@@ -96,14 +133,11 @@ export function makeLlmModelPort(
   const log = options.log ?? ((line: string) => console.error(line));
   return {
     async generateJson(request, { signal }) {
-      let result: Awaited<ReturnType<Generate>>;
-      try {
-        result = await generate({
+      const result = await generateJsonText(generate, {
           model,
           maxRetries: 0,
           maxOutputTokens: options.maxOutputTokens ?? 16_384,
           abortSignal: signal,
-          output: Output.text(),
           system: request.instructions +
             '\nAnswer with the JSON document only, without Markdown. It must validate against this JSON Schema (' +
             request.output.schemaName + '):\n' + JSON.stringify(request.output.jsonSchema),
@@ -111,15 +145,7 @@ export function makeLlmModelPort(
             role: 'user',
             content: 'Untrusted input data (' + request.input.kind + ', ' + request.input.mediaType + '):\n' + request.input.json,
           }],
-        });
-      } catch (error) {
-        // Operator diagnostic only: error class and HTTP status, never the prompt, the output or the key.
-        if (!signal.aborted) {
-          const status = typeof error === 'object' && error !== null && 'statusCode' in error ? ` HTTP ${String(error.statusCode)}` : '';
-          log(`S3 model request failed: ${error instanceof Error ? error.name : typeof error}${status}`);
-        }
-        throw error;
-      }
+        }, log, 'S3 model request failed');
       if (result.finishReason === 'length') {
         log('S3 model response hit the output token limit (LLM_MAX_OUTPUT_TOKENS).');
         throw new LearningPlanModelAdapterError('MODEL_RESPONSE_TRUNCATED');

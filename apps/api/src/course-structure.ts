@@ -369,7 +369,7 @@ function readS3Candidate(input: unknown): { candidate: S3CourseAdoptionCandidate
   if (children > 256 || referencedSources.size !== citedSourceIds.length || citedSourceIds.some(sourceId => !referencedSources.has(sourceId)))
     throw invalid('La proposition S3 dépasse les limites du stockage ou ses sources citées ne correspondent pas aux attestations.');
 
-  const noticeCodes = new Set(['COURSE_LEVEL_PRESERVED', 'SECTIONS_PARTIAL', 'NO_NOTIONS_PROPOSED', 'NO_TAGS_PROPOSED', 'NO_LINKS_PROPOSED',
+  const noticeCodes = new Set(['COURSE_LEVEL_PRESERVED', 'SECTIONS_PARTIAL', 'SECTION_FROM_CHAPTER', 'NO_NOTIONS_PROPOSED', 'NO_TAGS_PROPOSED', 'NO_LINKS_PROPOSED',
     'S3_WARNING', 'S3_UNUSABLE_SOURCE']);
   if (!Array.isArray(input.notices) || input.notices.length > 64) throw invalid('Les avis de la proposition S3 sont invalides.');
   const notices = input.notices.map(raw => {
