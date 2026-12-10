@@ -226,9 +226,13 @@ export function makeModelNotionEnrichment(
     let value: unknown;
     try { value = JSON.parse(unfence(result.text)); } catch { throw new RevisionQuizModelError('MODEL_RESPONSE_NOT_JSON'); }
     // Trim every string and keep paragraph breaks only where the field allows several lines.
-    // Plain text only: the notion blocks and the note do not render Markdown emphasis.
+    // Lessons are plain prose saved as notion blocks, which do not render Markdown: drop heading markers and bold
+    // around words. Other kinds are left alone, since `a**2` in a code or maths answer is not emphasis.
+    const lesson = input.kind.startsWith('lesson_');
+    const plain = (value: string) => lesson
+      ? value.replace(/^#{1,6}[ \t]+/gmu, '').replace(/(?<![\w*])\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*(?![\w*])/gu, '$1') : value;
     const tidy = (item: unknown, multiline: boolean): unknown => typeof item === 'string'
-      ? (multiline ? item.replace(/\r\n?/gu, '\n').replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n') : item.replace(/\s+/gu, ' ')).replace(/\*\*([^*\n]+)\*\*/gu, '$1').trim()
+      ? plain(multiline ? item.replace(/\r\n?/gu, '\n').replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n') : item.replace(/\s+/gu, ' ')).trim()
       : Array.isArray(item) ? item.map(entry => tidy(entry, multiline))
         : item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).map(([key, entry]) =>
           [key, tidy(entry, multiline || ['text', 'context', 'instruction', 'referenceAnswer', 'hint'].includes(key))])) : item;
@@ -236,10 +240,13 @@ export function makeModelNotionEnrichment(
     if (!proposal) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
     return proposal;
   };
-  // A proposal that breaks a rule (for example a case that reveals its answer) gets one more attempt.
+  // A proposal that breaks a rule (for example a case that reveals its answer) gets one more attempt, but only when
+  // the first one was quick enough for a second to fit in the route's deadline (45 s, 75 s for a lesson).
   return async (input, signal) => {
+    const started = Date.now(), retryWithinMs = input.kind.startsWith('lesson_') ? 35_000 : 20_000;
     try { return await attempt(input, signal); } catch (error) {
-      if (!(error instanceof RevisionQuizModelError) || error.code !== 'MODEL_RESPONSE_SHAPE' || signal.aborted) throw error;
+      if (!(error instanceof RevisionQuizModelError) || error.code !== 'MODEL_RESPONSE_SHAPE' || signal.aborted ||
+        Date.now() - started > retryWithinMs) throw error;
       log('S3 model notion enrichment broke a content rule: retrying once.');
       return await attempt(input, signal);
     }

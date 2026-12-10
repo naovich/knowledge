@@ -22,11 +22,12 @@ const kinds:Array<[Kind,string]>=[['examples','Générer des exemples'],['sheet'
 const tierLabel:Record<Tier,string>={essentiel:'Essentiel',utile:'Utile',approfondissement:'Pour aller plus loin'};
 const isLesson=(proposal:Proposal):proposal is Extract<Proposal,{kind:LessonKind}>=>proposal.kind.startsWith('lesson_');
 const kindName=(kind:Kind)=>kind==='examples'?'exemples':kind==='sheet'?'fiche':kind==='practical_case'?'cas pratique':lessons.find(item=>item[0]===kind)![2];
-/** A section becomes a subheading and one paragraph per blank-line-separated part. */
+/** A section becomes a subheading and one paragraph (which keeps its line breaks): 14 blocks at most. */
+const lessonBlockRoom=14;
 function lessonBlocks(lesson:Extract<Proposal,{kind:LessonKind}>){
   return lesson.sections.flatMap(section=>[
     {kind:'subheading' as const,text:(section.tier?tierLabel[section.tier]+' · ':'')+section.heading},
-    ...section.text.split(/\n{2,}/u).map(part=>part.trim()).filter(Boolean).map(part=>({kind:'paragraph' as const,text:part})),
+    {kind:'paragraph' as const,text:section.text},
   ]);
 }
 const levels:Array<[Level,string]>=[['beginner','Débutant'],['intermediate','Intermédiaire'],['advanced','Avancé'],['expert','Expert']];
@@ -96,6 +97,7 @@ export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{iden
   }
   if(!enabled)return null;
   const proposal=result?.proposal;
+  const lessonFull=notion.blocks.length>100-lessonBlockRoom;
   return <section className="notion-tutor" aria-labelledby={id} aria-busy={busy}>
     <h2 id={id}>Compléter avec l’IA</h2>
     <p>Le contenu enregistré de la notion est envoyé au modèle d’IA configuré sur ce serveur. Rien n’est ajouté sans ton accord ; le contenu ajouté est marqué comme venant de l’IA.</p>
@@ -106,8 +108,9 @@ export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{iden
       </select>
     </label>
     <div className="notion-tutor-actions" role="group" aria-label="Rédiger un cours sur cette notion">
-      {lessons.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy} onClick={()=>void generate(kind)}>{label}</button>)}
+      {lessons.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy||lessonFull} onClick={()=>void generate(kind)}>{label}</button>)}
     </div>
+    {lessonFull&&<p>La notion a trop de blocs pour recevoir un cours ({100-lessonBlockRoom} au plus avant l’ajout) : retires-en dans l’éditeur.</p>}
     <div className="notion-tutor-actions">{kinds.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy} onClick={()=>void generate(kind)}>{label}</button>)}</div>
     {busy&&!proposal&&<p role="status">L’IA prépare sa proposition…</p>}
     {error&&<p role="alert">{error}</p>}

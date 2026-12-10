@@ -59,4 +59,9 @@ test('a model lesson loses Markdown bold markers', async () => {
   const enrich = makeModelNotionEnrichment(model(JSON.stringify(lesson)), undefined, () => {});
   const proposal = await enrich(readEnrichmentInput({ context, level: 'expert', kind: 'lesson_deep' })!, new AbortController().signal);
   assert.equal(proposal.kind === 'lesson_deep' && proposal.sections[0]!.text, 'Le NADPH porte des électrons.');
+  const code = { kind: 'practical_case', context: 'Calcule une aire.', instruction: 'Écris la formule.', criteria: ['Formule juste'],
+    referenceAnswer: 'aire = a**2 + b**2', hint: 'Pense aux carrés.' };
+  const kept = await makeModelNotionEnrichment(model(JSON.stringify(code)), undefined, () => {})(
+    readEnrichmentInput({ context, level: 'expert', kind: 'practical_case' })!, new AbortController().signal);
+  assert.equal(kept.kind === 'practical_case' && kept.referenceAnswer, 'aire = a**2 + b**2', 'only lessons are cleaned');
 });

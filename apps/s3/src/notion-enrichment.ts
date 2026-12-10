@@ -10,8 +10,8 @@ export const lessonKinds = ['lesson_initial', 'lesson_essentials', 'lesson_deep'
 export type LessonKind = typeof lessonKinds[number];
 export type LessonTier = 'essentiel' | 'utile' | 'approfondissement';
 export type LessonSection = { heading: string; text: string; tier?: LessonTier };
-/** A lesson becomes at most 2 blocks per section in the notion (subheading + text), well under its 100 blocks. */
-export const lessonLimits = Object.freeze({ sectionsMin: 3, sectionsMax: 7, heading: 120, text: 1_800, total: 9_000 });
+/** A lesson becomes 2 blocks per section in the notion (subheading + one multiline paragraph), 14 at most. */
+export const lessonLimits = Object.freeze({ sectionsMin: 3, sectionsMax: 7, heading: 120, text: 1_800, total: 12_000 });
 export type EnrichmentKind = typeof enrichmentKinds[number];
 export type EnrichmentInput = Readonly<{ context: TutorInput['context']; level: TutorLevel; kind: EnrichmentKind }>;
 export type ExampleKind = 'concret' | 'analogie' | 'contre-exemple' | 'application';
