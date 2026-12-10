@@ -20,3 +20,9 @@
 .semantic-warnings{color:var(--warn);font-size:.86rem}
 .semantic-warnings li::before{content:'— ';}
 @media(max-width:480px){.summary-length{grid-template-columns:1fr}.summary-length .assist-note{grid-column:auto}}
+
+/* E11-US12/13: chapter notions sorted by what the learner already knows. */
+.book-known-group h4{margin:.75rem 0 .25rem}
+.book-known-group ul{margin:.25rem 0;padding-left:1.25rem}
+.book-known-absent h4,.book-known-fragile h4{color:var(--warn)}
+.book-known-mastered h4{color:var(--success)}

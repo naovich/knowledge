@@ -1,6 +1,7 @@
 import {answerPhotoMaxBytes,inspectAnswerPhoto} from '../../../packages/revision-photo/inspection.mts';
 import {makeLocalActivity} from './local-activity.ts';
 import {makeProgress} from './progress.ts';
+import {classifyBookNotions} from './book-known-notions.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -748,6 +749,19 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           });
           sendJson(res, 200, result);
         } else sendJson(res, 200, await qualifiedNotions(qualificationMatch[1]!, input));
+        return;
+      }
+      // E11-US12 and E11-US13: the chapter's candidate notions set against the learner's observed mastery. Read-only.
+      const knownMatch = /^\/api\/sources\/([a-f0-9-]+)\/book-parts\/([a-z]+-\d{1,6})\/known-notions$/.exec(target);
+      if (knownMatch && req.method === 'GET') {
+        const state = await semanticAnalysis.readPartConcepts(knownMatch[1]!, knownMatch[2]!);
+        const analysis = 'analysis' in state ? state.analysis : null;
+        if (!analysis) {
+          sendJson(res, 200, { model: 'book-known-notions-v1', status: 'concepts_required', canGenerate: state.canGenerate === true,
+            ...(state.reason ? { reason: state.reason } : {}) });
+          return;
+        }
+        sendJson(res, 200, { status: 'ready', generatedAt: analysis.generatedAt, ...classifyBookNotions(analysis, await progress.libraryNotions()) });
         return;
       }
       // E11-US04 and E11-US06: summary and candidate notions of one part (chapter) of a book.

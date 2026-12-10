@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {sourceOriginal,type PreparedDocument} from './api';
 import {domainRequest} from './domains/domain-model';
+import {BookKnownNotions} from './BookKnownNotions';
 import {BookPartQuestions} from './domains/ChapterBoss';
 import {ConceptPanel,SummaryPanel} from './semantic/SemanticPanels';
 
@@ -102,6 +103,7 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
             {analysedPart===part.id&&<div className="book-part-analysis">
               <SummaryPanel key={'summary-'+book.preparedVersion+part.id} id={sourceId} prepared={prepared} part={{id:part.id,title:part.title}}/>
               <ConceptPanel key={'concepts-'+book.preparedVersion+part.id} source={{id:sourceId}} prepared={prepared} part={{id:part.id,title:part.title}}/>
+              <BookKnownNotions key={'known-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
               <BookPartQuestions key={'questions-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
             </div>}
           </li>)}</ol></>:
