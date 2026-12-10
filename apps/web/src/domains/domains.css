@@ -87,3 +87,15 @@
 .local-dashboard-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap: .75rem; }
 .local-dashboard-grid > section { overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 700px) { .local-dashboard-grid { grid-template-columns: minmax(0,1fr); } }
+
+.notion-tutor { display: grid; gap: .6rem; margin-block: 1rem; }
+.notion-tutor h2, .notion-tutor p { margin: 0; }
+.notion-tutor-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.notion-tutor-messages { display: grid; gap: .6rem; padding: 0; list-style: none; margin: 0; }
+.notion-tutor-messages li { display: grid; gap: .3rem; padding: .6rem .8rem; border-radius: .6rem; }
+.notion-tutor-messages .tutor-user { background: rgba(127,127,127,.12); }
+.notion-tutor-messages .tutor-assistant { border: 1px solid rgba(127,127,127,.3); }
+.notion-tutor-messages p { white-space: pre-wrap; }
+.notion-tutor-messages li > button { justify-self: start; }
+.notion-tutor form { display: grid; gap: .4rem; }
+.notion-tutor form button { justify-self: start; }

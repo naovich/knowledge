@@ -73,7 +73,11 @@ the back as the reference, and a failed batch keeps its saved cards. Written ans
 `KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL=1` (`POST /revision/answer-feedback`): the
 model compares the saved answer with the saved reference and returns a verdict
 (complete, partial, incorrect or uncertain), what is right, the errors, what is
-missing and one next step, with no score. Every
+missing and one next step, with no score. The notion page's AI tutor uses
+`KNOWLEDGE_S3_TUTOR_MODEL=1` (`POST /tutor/reply`): free questions, simple
+explanation, rephrasing for a level, analogies and examples, comprehension
+questions and a Socratic mode, from the notion's saved text; the conversation
+stays in the browser and a reply can be added to the personal note. Every
 model opt-in must be set on S3 and on the API together: the API flag alone
 announces the model to the learner while S3 would refuse the requests.
 

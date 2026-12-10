@@ -1,7 +1,7 @@
 import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeConfig } from './llm-provider.ts';
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
-import { makeModelAnswerFeedback, makeModelFlashcards, makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
+import { makeModelTutor, makeModelAnswerFeedback, makeModelFlashcards, makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
 import { makeModelTrueFalse } from './revision-true-false-model.ts';
 import { buildS3Service, listenOnLoopback, maximumS3ModelTimeoutMs } from './server.ts';
 
@@ -31,7 +31,10 @@ const trueFalseModel = llm && process.env.KNOWLEDGE_S3_TRUE_FALSE_MODEL === '1' 
 const flashcardModel = llm && process.env.KNOWLEDGE_S3_FLASHCARD_MODEL === '1' ? makeModelFlashcards(createLlmModel(llm)) : undefined;
 // And for correcting written answers: the question, the saved reference and the learner's answer go to the provider.
 const answerFeedbackModel = llm && process.env.KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL === '1' ? makeModelAnswerFeedback(createLlmModel(llm)) : undefined;
+// And for the contextual tutor: the active notion's saved text and the conversation go to the provider.
+const tutorModel = llm && process.env.KNOWLEDGE_S3_TUTOR_MODEL === '1' ? makeModelTutor(createLlmModel(llm)) : undefined;
 const app = buildS3Service({
+  ...(tutorModel ? { tutorModel } : {}),
   ...(answerFeedbackModel ? { answerFeedbackModel } : {}),
   ...(flashcardModel ? { flashcardModel } : {}),
   ...(trueFalseModel ? { trueFalseModel } : {}),
