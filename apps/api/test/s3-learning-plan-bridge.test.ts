@@ -286,3 +286,12 @@ test('an authorized model transport still validates a 200 response against the s
   const bridge=makeS3ModelLearningPlanBridge({...dependencies(),transport});
   await bridgeFailure(bridge.generate({sourceIds:['source-alpha'],targetLevel:'beginner'}),'S3_INVALID_RESPONSE');
 });
+
+test('model mode reports an S3 model deadline as a timeout and a rejected model result as invalid, not as unavailable', async () => {
+  for (const [status, code] of [[504, 'S3_TIMEOUT'], [500, 'S3_INVALID_RESPONSE'], [503, 'S3_UNAVAILABLE']] as const) {
+    const transport=makeAuthorizedLoopbackS3ModelTransport({port:4333,fetch:async()=>
+      new Response(JSON.stringify({error:{code:'X',message:'x'}}),{status,headers:{'x-knowledge-s3-mode':'model'}})});
+    const bridge=makeS3ModelLearningPlanBridge({...dependencies(),transport});
+    await bridgeFailure(bridge.generate({sourceIds:['source-alpha'],targetLevel:'beginner'}),code);
+  }
+});

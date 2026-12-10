@@ -52,8 +52,8 @@ if(s3QuizMockEnabled&&s3Port===undefined)throw new Error('Le QCM simulé exige u
 // The real S3 plan preview is an explicit opt-in; S3 itself needs KNOWLEDGE_S3_MODEL_MODE=1 and an LLM key (same configuration as S2).
 const s3ModelPreviewEnabled = process.env.KNOWLEDGE_S3_MODEL_PREVIEW === '1';
 if(s3ModelPreviewEnabled&&s3Port===undefined)throw new Error('L’aperçu de plan par le modèle S3 exige un port S3 explicite.');
-// S3 gives the model up to 30 s after receiving the request: the API waits longer so S3's own timeout is reported.
-const server = await makeApi({ s3QuizMockEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled, ...(s3ModelPreviewEnabled ? { s3TimeoutMs: 40_000 } : {}), revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
+// S3 gives the model up to 120 s after receiving the request: the API waits longer so S3's own timeout is reported.
+const server = await makeApi({ s3QuizMockEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled, ...(s3ModelPreviewEnabled ? { s3TimeoutMs: 130_000 } : {}), revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });
