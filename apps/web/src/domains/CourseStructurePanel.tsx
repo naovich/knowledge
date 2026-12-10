@@ -167,7 +167,7 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
               if(!snapshot.nodes.some(item=>item.id===node.id))throw new DomainApiError('STRUCTURE_NODE_NOT_FOUND','Cet élément n’existe plus.');
               return snapshot;
             })}
-            describe={snapshot=>affectedText(descendants(snapshot.nodes,node.id),true)}
+            describe={snapshot=>affectedText(descendants(snapshot.nodes,node.id),true)||(node.kind==='section'?'ses notions':'')}
             remove={(snapshot,signal)=>deleteStructureNode(domainId,courseId,node.id,snapshot.structureRevision,signal)}
             onMissing={()=>{setLoading(true);setReload(n=>n+1);}}
             onDeleted={result=>{

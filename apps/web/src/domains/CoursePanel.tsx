@@ -120,10 +120,10 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
           <DeleteElement label={'le cours « '+course.name+' »'} disabled={editing===course.id}
             check={async signal=>{
               const [fresh,snapshot]=await Promise.all([getCourse(domainId,course.id,signal),readStructureSnapshot(domainId,course.id,signal)]);
-              return {course:fresh,nodes:snapshot.nodes};
+              return {course:fresh,nodes:snapshot.nodes,structureRevision:snapshot.structureRevision};
             }}
             describe={({nodes})=>{const counts=descendants(nodes,course.id);return counts.modules?'toute sa structure ('+affectedText(counts,true)+')':'';}}
-            remove={({course:fresh},signal)=>deleteCourse(domainId,fresh.id,fresh.revision,signal)}
+            remove={({course:fresh,structureRevision},signal)=>deleteCourse(domainId,fresh.id,fresh.revision,structureRevision,signal)}
             onMissing={()=>setReload(n=>n+1)}
             onDeleted={result=>{
               setCourses(current=>current.filter(item=>item.id!==result.deleted.id));

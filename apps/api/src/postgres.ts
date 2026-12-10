@@ -343,10 +343,16 @@ function makePostgresReadingMarks(pool:Pool):ReadingMarkStore&{hasAny():Promise<
         const before=await load(client,id);
         const next=nextReadingMark(before,command);
         if(next===before)return readingMarkView(before);
-        await client.query(
-          `INSERT INTO knowledge.reading_marks(course_id,notion_id,revision,events) VALUES ($1,$2,$3,$4)
-           ON CONFLICT (course_id,notion_id) DO UPDATE SET revision=EXCLUDED.revision,events=EXCLUDED.events`,
-          [id.courseId,id.notionId,next.revision,JSON.stringify(next.events)]);
+        try{
+          await client.query(
+            `INSERT INTO knowledge.reading_marks(course_id,notion_id,revision,events) VALUES ($1,$2,$3,$4)
+             ON CONFLICT (course_id,notion_id) DO UPDATE SET revision=EXCLUDED.revision,events=EXCLUDED.events`,
+            [id.courseId,id.notionId,next.revision,JSON.stringify(next.events)]);
+        }catch(error){
+          // E1-US08: the course was deleted meanwhile; answer as for any missing course.
+          if((error as PgError).code==='23503')throw courseMissing();
+          throw error;
+        }
         return readingMarkView(next);
       }));
       tail=pending.then(()=>{},()=>{});

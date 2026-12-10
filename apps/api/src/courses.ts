@@ -236,6 +236,19 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
         return { value, changed: true };
       });
     },
+    /**
+     * E1-US08: after its domain was deleted, drops the domain's courses snapshot so that no orphan snapshot remains
+     * (the PostgreSQL migration preflight refuses those). The domain no longer exists, so its scope is not checked.
+     */
+    async forgetDomain(domainId: string) {
+      if (!idPattern.test(domainId)) throw missing();
+      const snapshot = join(dir, domainId + '.json');
+      const pending = (writes.get(snapshot) ?? Promise.resolve()).then(() => rm(snapshot, { force: true }));
+      const tail = pending.then(() => undefined, () => undefined);
+      writes.set(snapshot, tail);
+      try { await pending; }
+      finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
+    },
     /** E1-US08: removes the course from its domain; its structure and notions become unreachable. */
     async remove(domainId: string, id: string, expectedRevision: number) {
       return await write(domainId, courses => {
@@ -255,6 +268,8 @@ export type CourseStore = {
   update(domainId: string, id: string, input: unknown): Promise<Course>;
   /** E1-US08: removes the course after a revision check; callers hold the move gate exclusively. */
   remove(domainId: string, id: string, expectedRevision: number): Promise<Course>;
+  /** E1-US08: file store only, drops the courses snapshot of a deleted domain. */
+  forgetDomain?(domainId: string): Promise<void>;
   /** E1-US07: moves a course to another domain (see the file store). */
   relocate?(fromDomainId: string, id: string, toDomainId: string,
     options: { expectedRevision?: number; name?: string; recover?: boolean }): Promise<Course>;

@@ -625,15 +625,20 @@ test('E1-US08: deletes a chapter with its sections and notions; siblings close t
 });
 
 test('E1-US08: deletes a course, then a domain, with confirmation; scoped tags go, global tags stay', async t => {
-  const s = await seed(await tempDir(t));
+  const dir = await tempDir(t);
+  const s = await seed(dir);
   closing(t, s.app);
   const { call } = s;
   const courseTag = (await call('POST', '/api/tags', { label: 'Propre au cours', scope: { kind: 'course', domainId: s.domain.id, courseId: s.course.id } }, 201)).body.tag;
   const domainTag = (await call('POST', '/api/tags', { label: 'Propre au domaine', scope: { kind: 'domain', domainId: s.domain.id } }, 201)).body.tag;
   const url = '/api/domains/' + s.domain.id + '/courses/' + s.course.id;
-  assert.equal((await call('DELETE', url, { expectedRevision: 1 }, 400)).body.error.code, 'INVALID_DELETE');
-  assert.equal((await call('DELETE', url, { expectedRevision: 9, confirm: true }, 409)).body.error.code, 'STALE_REVISION');
-  const course = (await call('DELETE', url, { expectedRevision: s.course.revision, confirm: true }, 200)).body;
+  const structureRevision = (await call('GET', url + '/structure', undefined, 200)).body.structureRevision;
+  assert.equal((await call('DELETE', url, { expectedRevision: 1, expectedStructureRevision: structureRevision }, 400)).body.error.code, 'INVALID_DELETE');
+  assert.equal((await call('DELETE', url, { expectedRevision: 1, confirm: true }, 400)).body.error.code, 'INVALID_DELETE');
+  assert.equal((await call('DELETE', url, { expectedRevision: 9, expectedStructureRevision: structureRevision, confirm: true }, 409)).body.error.code, 'STALE_REVISION');
+  // Structure added after the confirmation was shown is never removed unseen.
+  assert.equal((await call('DELETE', url, { expectedRevision: s.course.revision, expectedStructureRevision: structureRevision - 1, confirm: true }, 409)).body.error.code, 'DELETE_SCOPE_CHANGED');
+  const course = (await call('DELETE', url, { expectedRevision: s.course.revision, expectedStructureRevision: structureRevision, confirm: true }, 200)).body;
   assert.deepEqual(course.deleted, { kind: 'course', id: s.course.id, name: 'Cours synthétique', domainId: s.domain.id });
   assert.deepEqual(course.removed, { courses: 1, modules: 1, chapters: 2, sections: 3, notions: 2 });
   const remaining = (await call('GET', '/api/domains/' + s.domain.id + '/courses', undefined, 200)).body.courses;
@@ -643,11 +648,17 @@ test('E1-US08: deletes a course, then a domain, with confirmation; scoped tags g
   assert.deepEqual([tags.includes(s.tag.id), tags.includes(courseTag.id), tags.includes(domainTag.id)], [true, false, true]);
 
   const domain = (await call('GET', '/api/domains/' + s.domain.id, undefined, 200)).body.domain;
-  const removed = (await call('DELETE', '/api/domains/' + s.domain.id, { expectedRevision: domain.revision, confirm: true }, 200)).body;
+  const domainUrl = '/api/domains/' + s.domain.id;
+  assert.equal((await call('DELETE', domainUrl, { expectedRevision: domain.revision, confirm: true }, 400)).body.error.code, 'INVALID_DELETE');
+  // A course created after the confirmation was shown makes the deletion stop.
+  assert.equal((await call('DELETE', domainUrl, { expectedRevision: domain.revision, expectedCourseIds: [], confirm: true }, 409)).body.error.code, 'DELETE_SCOPE_CHANGED');
+  const removed = (await call('DELETE', domainUrl, { expectedRevision: domain.revision, expectedCourseIds: [s.other.id], confirm: true }, 200)).body;
   assert.deepEqual(removed.deleted, { kind: 'domain', id: s.domain.id, name: 'Domaine synthétique' });
   assert.deepEqual(removed.removed, { courses: 1, modules: 1, chapters: 1, sections: 1, notions: 0 });
   assert.deepEqual((await call('GET', '/api/domains', undefined, 200)).body.domains, []);
   assert.equal((await call('GET', '/api/domains/' + s.domain.id + '/courses')).status, 404);
+  // No orphan courses snapshot is left for the PostgreSQL migration preflight to refuse.
+  assert.equal((await readdir(join(dir, 'courses'))).some(file => file.startsWith(s.domain.id)), false);
   tags = (await call('GET', '/api/tags', undefined, 200)).body.tags.map((tag: any) => tag.id);
   assert.deepEqual([tags.includes(s.tag.id), tags.includes(domainTag.id)], [true, false]);
   await call('GET', '/api/sources/' + s.sourceId, undefined, 200);

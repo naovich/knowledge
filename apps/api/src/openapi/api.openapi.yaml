@@ -595,7 +595,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ElementDeleteCommand'
+              $ref: '#/components/schemas/CourseDeleteCommand'
       responses:
         '200':
           description: Element and its descendants removed from the active library.
@@ -610,7 +610,9 @@ paths:
           description: COURSE_NOT_FOUND or DOMAIN_NOT_FOUND. Nothing changed.
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
         '409':
-          description: STALE_REVISION (the revision is stale; reload before confirming). Nothing changed.
+          description: >-
+            STALE_REVISION (the revision is stale) or DELETE_SCOPE_CHANGED (content was added or removed
+            since the confirmation); reload before confirming. Nothing changed.
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
         '413':
           description: DELETE_TOO_LARGE. Nothing changed.
@@ -644,7 +646,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ElementDeleteCommand'
+              $ref: '#/components/schemas/DomainDeleteCommand'
       responses:
         '200':
           description: Element and its descendants removed from the active library.
@@ -659,7 +661,9 @@ paths:
           description: DOMAIN_NOT_FOUND. Nothing changed.
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
         '409':
-          description: STALE_REVISION (the revision is stale; reload before confirming). Nothing changed.
+          description: >-
+            STALE_REVISION (the revision is stale) or DELETE_SCOPE_CHANGED (content was added or removed
+            since the confirmation); reload before confirming. Nothing changed.
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
         '413':
           description: DELETE_TOO_LARGE. Nothing changed.
@@ -1039,12 +1043,25 @@ components:
           type: object
           additionalProperties: true
         error: { type: string }
-    ElementDeleteCommand:
+    CourseDeleteCommand:
       type: object
       additionalProperties: false
-      required: [expectedRevision, confirm]
+      required: [expectedRevision, expectedStructureRevision, confirm]
       properties:
-        expectedRevision: { type: integer, minimum: 1, description: Revision of the course or domain shown in the confirmation. }
+        expectedRevision: { type: integer, minimum: 1, description: Revision of the course shown in the confirmation. }
+        expectedStructureRevision: { type: integer, minimum: 0, description: Structure revision the confirmation counted. }
+        confirm: { type: boolean, enum: [true] }
+    DomainDeleteCommand:
+      type: object
+      additionalProperties: false
+      required: [expectedRevision, expectedCourseIds, confirm]
+      properties:
+        expectedRevision: { type: integer, minimum: 1, description: Revision of the domain shown in the confirmation. }
+        expectedCourseIds:
+          type: array
+          maxItems: 5000
+          description: Exactly the courses the confirmation counted.
+          items: { type: string, format: uuid }
         confirm: { type: boolean, enum: [true] }
     StructureDeleteCommand:
       type: object
