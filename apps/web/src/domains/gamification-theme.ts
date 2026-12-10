@@ -46,7 +46,7 @@ export const themes:Readonly<Record<GamificationTheme,ThemeWords>>={
     grades:['Graine','Pousse','Bouture','Arbuste','Arbre','Forêt'],gradeEvery,
     boss:'Grande ronce',bossesBeaten:'Ronces arrachées',bossWon:'Ronce arrachée !',map:'Plan du jardin',openMap:'Ouvrir le plan du jardin',bossFlag:'Ronce arrachée',validated:'Parterre en fleurs',bossResists:'La ronce résiste',quests:'Soins du jour',badges:'Fleurs',
     badgeNames:{'first-step':'Première graine',diligent:'Jardinier assidu',sharp:'Taille précise',reader:'Herbier',
-      master:'Floraison','boss-slayer':'Ronce arrachée','boss-hunter':'Jardin dégagé',regular:'Arrosage régulier'}},
+      master:'Floraison','boss-slayer':'Désherbeur','boss-hunter':'Jardin dégagé',regular:'Arrosage régulier'}},
 };
 export const themeIds=Object.keys(themes) as GamificationTheme[];
 

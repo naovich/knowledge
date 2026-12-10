@@ -23,6 +23,10 @@ E14 habille la progression sans remplacer la mesure pédagogique.
 - La gamification reste distincte de la maîtrise.
 - Les décorations sont cosmétiques.
 
+## Épiques par thème
+
+Les fiches d’épique de chaque thème (univers, récompenses, carte, boss, décorations, règles narratives) sont dans [themes/](./themes/README.md) (E14-US09).
+
 ## Découpage détaillé
 
 | ID | User story détaillée | Source backlog | Priorité | Module externe |
