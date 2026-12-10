@@ -15,6 +15,14 @@ ni à un déploiement multi-utilisateur.
 | `KNOWLEDGE_WEB_PORT` | `5173` |
 | `KNOWLEDGE_DATA_DIR` | `.knowledge-data` à la racine du dépôt |
 
+Génération réelle par l’IA via S3 (chaque option vaut `1`, exige `KNOWLEDGE_S3_PORT`,
+et doit aussi être posée sur S3 avec `KNOWLEDGE_S3_MODEL_MODE=1` et une clé de fournisseur) :
+`KNOWLEDGE_S3_MODEL_PREVIEW` (plan depuis des sources), `KNOWLEDGE_S3_TOPIC_MODEL` (plan depuis un sujet),
+`KNOWLEDGE_S3_QUIZ_MODEL`, `KNOWLEDGE_S3_OPEN_QUESTION_MODEL`, `KNOWLEDGE_S3_TRUE_FALSE_MODEL`,
+`KNOWLEDGE_S3_FLASHCARD_MODEL`, `KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL` (correction des réponses écrites),
+`KNOWLEDGE_S3_TUTOR_MODEL` (assistant d’une notion) et `KNOWLEDGE_S3_ENRICHMENT_MODEL`
+(exemples, fiche, cas pratique et cours d’une notion). Aucune n’est utilisée en séance adaptative.
+
 Le proxy Vite doit viser le port API avec `changeOrigin: true`. La passerelle
 serveur n’accepte qu’un port S1 local, sans URL fournie par le client, toujours
 vers `POST /v1/document/prepare`, mode natif, multipart et segmentation
