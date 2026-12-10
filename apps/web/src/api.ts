@@ -25,7 +25,7 @@ export type Source={
 export type S2Citation={blockId:string;page?:number};
 export type S2ExecutionMode='mock'|'llm'|'off';
 export type SummaryLength={unit:'source_percent'|'characters'|'words';value:number;tolerancePercent:number};
-type S2State={enabled:boolean;mode:S2ExecutionMode;simulated:boolean;canGenerate:boolean;reason:'disabled'|'not_prepared'|'too_large'|null};
+type S2State={enabled:boolean;mode:S2ExecutionMode;simulated:boolean;canGenerate:boolean;reason:'disabled'|'not_prepared'|'too_large'|'part_empty'|null};
 export type SummaryState=S2State&{summary:null|{
   status:'ready'|'partial'|'empty';text:string;citations:S2Citation[];warnings:string[];generatedAt:string;executionMode:Exclude<S2ExecutionMode,'off'>;
   requestedLength?:SummaryLength;
@@ -76,8 +76,9 @@ async function request<T>(path:string,init?:RequestInit):Promise<T>{
 }
 
 function sourcePath(id:string){return '/api/sources/'+encodeURIComponent(id);}
-function semanticPath(id:string,capability:'summary'|'concept-candidates'){
-  return sourcePath(id)+'/'+capability;
+/** With `partId`, the analysis of one part (chapter) of a book only (E11-US04, E11-US06). */
+function semanticPath(id:string,capability:'summary'|'concept-candidates',partId?:string){
+  return sourcePath(id)+(partId?'/book-parts/'+encodeURIComponent(partId):'')+'/'+capability;
 }
 export function sourceOriginal(id:string,page?:number){
   return sourcePath(id)+'/original'+(typeof page==='number'&&Number.isSafeInteger(page)&&page>0?'#page='+page:'');
@@ -122,20 +123,20 @@ export async function readOriginalText(id:string,signal:AbortSignal){
 export function prepareSource(id:string,signal?:AbortSignal){
   return requestSource(sourcePath(id)+'/prepare',{method:'POST',signal});
 }
-export function readSummary(id:string,signal:AbortSignal){
-  return request<SummaryState>(semanticPath(id,'summary'),{signal});
+export function readSummary(id:string,signal:AbortSignal,partId?:string){
+  return request<SummaryState>(semanticPath(id,'summary',partId),{signal});
 }
 function s2GenerationBody(authorizePreparedTextTransmission:boolean,summaryLength?:SummaryLength){
   return JSON.stringify({...(authorizePreparedTextTransmission?{authorizePreparedTextTransmission:true}:{}),...(summaryLength?{summaryLength}:{})});
 }
-export function generateSummary(id:string,authorizePreparedTextTransmission:boolean,summaryLength:SummaryLength|undefined,signal:AbortSignal){
-  return request<SummaryState>(semanticPath(id,'summary'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:s2GenerationBody(authorizePreparedTextTransmission,summaryLength)});
+export function generateSummary(id:string,authorizePreparedTextTransmission:boolean,summaryLength:SummaryLength|undefined,signal:AbortSignal,partId?:string){
+  return request<SummaryState>(semanticPath(id,'summary',partId),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:s2GenerationBody(authorizePreparedTextTransmission,summaryLength)});
 }
-export function readConceptCandidates(id:string,signal:AbortSignal){
-  return request<ConceptState>(semanticPath(id,'concept-candidates'),{signal});
+export function readConceptCandidates(id:string,signal:AbortSignal,partId?:string){
+  return request<ConceptState>(semanticPath(id,'concept-candidates',partId),{signal});
 }
-export function generateConceptCandidates(id:string,authorizePreparedTextTransmission:boolean,signal:AbortSignal){
-  return request<ConceptState>(semanticPath(id,'concept-candidates'),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:s2GenerationBody(authorizePreparedTextTransmission)});
+export function generateConceptCandidates(id:string,authorizePreparedTextTransmission:boolean,signal:AbortSignal,partId?:string){
+  return request<ConceptState>(semanticPath(id,'concept-candidates',partId),{method:'POST',signal,headers:{'Content-Type':'application/json'},body:s2GenerationBody(authorizePreparedTextTransmission)});
 }
 export function errorMessage(error:unknown){
   return error instanceof ApiError?error.message:'Une erreur inattendue s’est produite. Réessaie dans un instant.';

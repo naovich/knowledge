@@ -86,6 +86,11 @@ test('legacy progress is retained, invalid bookmark IDs are refused, and moving 
     const [first,second]=initial.parts;
     const path=join(root,'book-study',createHash('sha256').update(JSON.stringify([id,preparedVersion])).digest('hex')+'.json');
     await writeFile(path,JSON.stringify({sourceId:id,preparedVersion,revision:1,completedIds:[first!.id]}),{mode:0o600});
+    // Ids of an older reading of the outline (page markers before S1 chapters were recognised) are dropped, not fatal.
+    await writeFile(path,JSON.stringify({sourceId:id,preparedVersion,revision:1,completedIds:['page-1',first!.id],resumePartId:'page-6',selection:['page-1']}),{mode:0o600});
+    const stale=await study.read(id);
+    assert.deepEqual([stale.completedIds,stale.resumePartId,stale.selection,stale.revision],[[first!.id],null,null,1]);
+    await writeFile(path,JSON.stringify({sourceId:id,preparedVersion,revision:1,completedIds:[first!.id]}),{mode:0o600});
     const legacy=await study.read(id);
     assert.equal(legacy.resumePartId,null);
     assert.deepEqual(legacy.completedIds,[first!.id]);

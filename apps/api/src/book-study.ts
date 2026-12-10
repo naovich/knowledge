@@ -18,19 +18,27 @@ const storageError=()=>new ApiError(422,'BOOK_STUDY_UNREADABLE','La progression 
 const writes=new Map<string,Promise<void>>();
 
 export function bookParts(prepared:Prepared):{mode:BookMode;parts:BookPart[];truncated:boolean}{
+  const all=allBookParts(prepared);
+  return {mode:all.mode,parts:all.parts.slice(0,maxParts),truncated:all.parts.length>maxParts};
+}
+
+/** Every part of the book, without the display cap: a part's end is the next part's start, listed or not. */
+function allBookParts(prepared:Prepared):{mode:BookMode;parts:BookPart[]}{
   const blocks=prepared.blocks??[],byId=new Map(blocks.map(block=>[block.blockId,block]));
-  const usable=(kind:string)=>(prepared.tableOfContents??[]).flatMap((entry,i)=>{
+  // S1's contract names outline entries `chapter` and `section`; `chapter_title`/`section_title` (block kinds) are kept for
+  // preparations saved before.
+  const usable=(...kinds:string[])=>(prepared.tableOfContents??[]).flatMap((entry,i)=>{
     const title=entry.title?.trim();
-    if(!title||entry.kind!==kind)return [];
+    if(!title||!kinds.includes(entry.kind))return [];
     const block=entry.blockId?byId.get(entry.blockId):undefined;
     const page=entry.sourceRef?.page??block?.sourceRef?.page;
     if(!validPage(page)&&!block)return [];
     return [{id:'outline-'+i,title,...(validPage(page)?{page}:{}),...(block?{blockId:block.blockId}:{})}];
   });
-  const chapters=usable('chapter_title');
-  if(chapters.length)return {mode:'chapters',parts:chapters.slice(0,maxParts),truncated:chapters.length>maxParts};
-  const sections=usable('section_title');
-  if(sections.length)return {mode:'sections',parts:sections.slice(0,maxParts),truncated:sections.length>maxParts};
+  const chapters=usable('chapter','chapter_title');
+  if(chapters.length)return {mode:'chapters',parts:chapters};
+  const sections=usable('section','section_title');
+  if(sections.length)return {mode:'sections',parts:sections};
   const pages=new Map<number,string>();
   for(const block of blocks){
     const page=block.sourceRef?.page;
@@ -38,15 +46,49 @@ export function bookParts(prepared:Prepared):{mode:BookMode;parts:BookPart[];tru
   }
   if(pages.size){
     const chunks=[...pages.entries()].sort((a,b)=>a[0]-b[0]).filter((_,index)=>index%5===0);
-    return {mode:'pages',parts:chunks.slice(0,maxParts).map(([page,blockId])=>({id:'page-'+page,title:'Repère page '+page,page,blockId})),
-      truncated:chunks.length>maxParts};
+    return {mode:'pages',parts:chunks.map(([page,blockId])=>({id:'page-'+page,title:'Repère page '+page,page,blockId}))};
   }
   if(blocks.length){
     const chunks=blocks.filter((_,index)=>index%10===0);
-    return {mode:'blocks',parts:chunks.slice(0,maxParts).map((block,index)=>({id:'segment-'+index,title:'Repère de lecture '+(index+1),blockId:block.blockId})),
-      truncated:chunks.length>maxParts};
+    return {mode:'blocks',parts:chunks.map((block,index)=>({id:'segment-'+index,title:'Repère de lecture '+(index+1),blockId:block.blockId}))};
   }
-  return {mode:'unavailable',parts:[],truncated:false};
+  return {mode:'unavailable',parts:[]};
+}
+
+/**
+ * E11-US04 to E11-US06: the prepared document limited to one part of the book (from the part's first block to the next
+ * part's), so S2 only gets the chapter the learner chose. Null when the part does not exist or holds no text.
+ */
+export function bookPartPrepared(prepared:Prepared|null,partId:string):{prepared:Prepared;title:string}|null{
+  if(!prepared)return null;
+  const {parts:visible}=bookParts(prepared),{parts}=allBookParts(prepared),blocks=prepared.blocks??[];
+  if(!visible.some(part=>part.id===partId))return null;
+  const index=parts.findIndex(part=>part.id===partId);
+  const startOf=(part:BookPart)=>{
+    if(part.blockId){const at=blocks.findIndex(block=>block.blockId===part.blockId);if(at>=0)return at;}
+    if(part.page!==undefined){const at=blocks.findIndex(block=>(block.sourceRef?.page??0)>=part.page!);if(at>=0)return at;}
+    return -1;
+  };
+  const start=startOf(parts[index]!);
+  if(start<0)return null;
+  let end=blocks.length;
+  // A later part starting on the same block leaves this one empty: its text belongs to that part, not to both.
+  for(const next of parts.slice(index+1)){const at=startOf(next);if(at>=start){end=at;break;}}
+  const kept=blocks.slice(start,end);
+  if(!kept.some(block=>block.text.trim()))return null;
+  const ids=new Set(kept.map(block=>block.blockId));
+  // Only the limits of this part's pages (and those of the whole document) make its result partial.
+  const pages=kept.flatMap(block=>validPage(block.sourceRef?.page)?[block.sourceRef!.page!]:[]);
+  const limits=(prepared.processingLimits??[]).filter(limit=>{
+    const page=limit.sourceRef?.page;
+    return !validPage(page)||(pages.length>0&&page>=Math.min(...pages)&&page<=Math.max(...pages));
+  });
+  return {title:parts[index]!.title,prepared:{
+    ...(prepared.metadata?{metadata:{...(prepared.metadata.title?{title:prepared.metadata.title}:{})}}:{}),
+    blocks:kept,
+    tableOfContents:(prepared.tableOfContents??[]).filter(entry=>entry.blockId!==undefined&&ids.has(entry.blockId)),
+    ...(limits.length?{processingLimits:limits}:{}),
+  }};
 }
 
 export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'preparedSnapshot'>){
@@ -74,13 +116,17 @@ export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'pre
         if(!record(value)||value.sourceId!==plan.sourceId||value.preparedVersion!==plan.preparedVersion||
           !rev(value.revision)||value.revision<1||!Array.isArray(value.completedIds)||
           new Set(value.completedIds).size!==value.completedIds.length||
-          !value.completedIds.every(id=>typeof id==='string'&&valid.has(id))||
-          (value.resumePartId!==undefined&&value.resumePartId!==null&&
-            (typeof value.resumePartId!=='string'||!valid.has(value.resumePartId)))||
+          !value.completedIds.every(id=>typeof id==='string')||
+          (value.resumePartId!==undefined&&value.resumePartId!==null&&typeof value.resumePartId!=='string')||
           (value.selection!==undefined&&value.selection!==null&&(!Array.isArray(value.selection)||
             new Set(value.selection).size!==value.selection.length||
-            !value.selection.every(id=>typeof id==='string'&&valid.has(id)))))throw storageError();
-        return {revision:value.revision,completedIds:value.completedIds as string[],resumePartId:value.resumePartId??null,selection:(value.selection??null) as string[]|null};
+            !value.selection.every(id=>typeof id==='string'))))throw storageError();
+        // Part ids that no longer exist (the outline is now read as chapters instead of page markers) are dropped, not
+        // fatal: the learner keeps what still applies, and the next save rewrites the file.
+        const selection=value.selection?(value.selection as string[]).filter(id=>valid.has(id)):null;
+        return {revision:value.revision,completedIds:(value.completedIds as string[]).filter(id=>valid.has(id)),
+          resumePartId:typeof value.resumePartId==='string'&&valid.has(value.resumePartId)?value.resumePartId:null,
+          selection:selection?.length?selection:null};
       }finally{await handle.close();}
     }catch(error){if(record(error)&&error.code==='ENOENT')return {revision:0,completedIds:[],resumePartId:null,selection:null};throw storageError();}
   }
