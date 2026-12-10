@@ -55,7 +55,7 @@ export type OpenQuestionExercise = {
   generation?: 'model';
 };
 type TrueFalsePrompt={id:string;notionId:string;kind:'true_false';prompt:string};
-export type TrueFalseExercise=TrueFalsePrompt & {passage:{sourceId:string;blockId:string}};
+export type TrueFalseExercise=TrueFalsePrompt & {passage:{sourceId:string;blockId:string};generation?:'model'};
 type TrueFalseAnswer={choice:boolean;justification:string};
 type StoredTrueFalseExercise=TrueFalsePrompt & {
   request:RevisionQuizRequestV1;
@@ -171,8 +171,10 @@ export type RevisionReviewHistoryEntry = {
   format: 'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'practical_case' | 'true_false';
   submittedAt: string;
   outcome: RevisionReviewOutcome;
-  /** Present only for open questions: the prompt came from the local S3 mock, never a real provider. */
+  /** Present only for simulated open questions and true/false: the prompt came from the local S3 mock. */
   origin?: 's3_mock';
+  /** Present when the exercise (QCM, open question, true/false) was written by the real model. */
+  generation?: 'model';
   sourceReference?:OpenQuestionSourceReference;
 };
 export type RevisionSessionHistory = {
@@ -225,6 +227,8 @@ function collectSessionHistory(
     const sourceReference=includeSources&&exercise.kind==='open_question'&&
       exercise.sourceReference?.courseId===session.course.id?exercise.sourceReference:undefined;
     if (!notion) return [];
+    const model=exercise.kind==='true_false'?exercise.question.generation==='model':
+      (exercise.kind==='open_question'||exercise.kind==='quiz_single_choice')&&exercise.generation==='model';
     seenAttemptIds.add(attempt.id);
     return [{
       attemptId: attempt.id,
@@ -235,7 +239,8 @@ function collectSessionHistory(
       outcome: !('kind' in attempt) ? attempt.selfAssessment
         : (attempt.kind === 'open_question'||attempt.kind==='practical_case') ? attempt.outcome
           : attempt.correct ? 'correct' : 'incorrect',
-      ...('kind' in attempt && (attempt.kind === 'open_question'||attempt.kind==='true_false') ? { origin: 's3_mock' as const } : {}),
+      ...(model ? { generation: 'model' as const } :
+        'kind' in attempt && (attempt.kind === 'open_question'||attempt.kind==='true_false') ? { origin: 's3_mock' as const } : {}),
       ...(sourceReference?{sourceReference}:{}),
     }];
   });
@@ -474,7 +479,8 @@ function publicExercise(exercise: StoredRevisionExercise): RevisionExercise {
   if (exercise.kind === 'flashcard') return structuredClone(exercise);
   if(exercise.kind==='true_false'){
     const {sourceId,blockId}=exercise.question.prompt.passage;
-    return {id:exercise.id,notionId:exercise.notionId,kind:exercise.kind,prompt:exercise.prompt,passage:{sourceId,blockId}};
+    return {id:exercise.id,notionId:exercise.notionId,kind:exercise.kind,prompt:exercise.prompt,passage:{sourceId,blockId},
+      ...(exercise.question.generation==='model'?{generation:'model' as const}:{})};
   }
   if(exercise.kind==='practical_case')return {id:exercise.id,notionId:exercise.notionId,kind:exercise.kind,prompt:exercise.prompt,...practicalCasePrompt(exercise.material)};
   if (exercise.kind === 'open_question') {

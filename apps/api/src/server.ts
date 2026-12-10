@@ -184,6 +184,8 @@ export type ApiConfig = {
   /** Real open revision questions from S3 model mode (KNOWLEDGE_S3_OPEN_QUESTION_MODEL=1). */
   s3OpenQuestionModelEnabled?: boolean;
   s3TrueFalseMockEnabled?: boolean;
+  /** Real true/false statements written by the model through S3 (KNOWLEDGE_S3_TRUE_FALSE_MODEL=1); wins over the mock. */
+  s3TrueFalseModelEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
   /** Integration-test pilot only: the production entrypoint never enables simulated grading. */
@@ -261,8 +263,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:28_000,expectedMode:'model'})} :
     config.s3QuizMockEnabled===true ? {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})} :
     undefined;
-  const trueFalse=config.s3TrueFalseMockEnabled===true&&config.s3Port!==undefined ?
-    {sources:store,transport:makeLoopbackTrueFalseTransport(config.s3Port,8_000)}:undefined;
+  const trueFalse=config.s3Port===undefined?undefined:
+    config.s3TrueFalseModelEnabled===true?{sources:store,generation:'model' as const,transport:makeLoopbackTrueFalseTransport(config.s3Port,22_000,'model')}:
+    config.s3TrueFalseMockEnabled===true?{sources:store,transport:makeLoopbackTrueFalseTransport(config.s3Port,8_000)}:undefined;
   const openQuestion = config.s3Port===undefined ? undefined :
     {sources:store,transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000}),
       ...(config.s3OpenQuestionModelEnabled===true?{modelTransport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:14_000,mode:'model'})}:{})};

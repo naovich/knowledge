@@ -30,6 +30,7 @@ import {
 } from './revision-quiz.ts';
 
 import { prepareMockTrueFalse } from './revision-true-false-mock.ts';
+import type { TrueFalseModel } from './revision-true-false-mock.ts';
 
 export const s3LoopbackHost = '127.0.0.1' as const;
 export const s3RevisionTrueFalseRoute = '/internal/revision/true-false' as const;
@@ -74,6 +75,8 @@ export type S3ServiceOptions = Readonly<{
   revisionQuizTimeoutMs?: number;
   /** Registers a loopback-only simulated true/false pilot; off by default. */
   revisionTrueFalseMockEnabled?: boolean;
+  /** Real true/false statements, used only for requests tagged X-Knowledge-S3-Mode: model. Registers the route too. */
+  trueFalseModel?: TrueFalseModel;
   /** A test seam only. Normal S3 startup never supplies an evaluator. */
   visualFeedbackEvaluator?: VisualFeedbackEvaluator;
 }>;
@@ -579,15 +582,17 @@ export function buildS3Service(
     }
   });
 
-  if (options.revisionTrueFalseMockEnabled === true) app.post(s3RevisionTrueFalseRoute, {
+  if (options.revisionTrueFalseMockEnabled === true || options.trueFalseModel) app.post(s3RevisionTrueFalseRoute, {
     bodyLimit: revisionQuizLimitsV1.requestBytes,
     onRequest: async (request, reply) => {
       if (hasBrowserFetchMetadata(request))
         return reply.status(403).send(errorBody('LOCAL_SERVER_REQUIRED', 'Use a local server-to-server request.'));
       if (request.headers[s3TrueFalseAuthorizationHeader] !== 'true')
         return reply.status(403).send(errorBody('TRUE_FALSE_AUTHORIZATION_REQUIRED', 'Explicit authorization is required.'));
-      if (request.headers[s3ModeHeader] !== 'mock')
-        return reply.status(400).send(errorBody('INVALID_GENERATION_MODE', 'This pilot only accepts explicit mock mode.'));
+      const mode = request.headers[s3ModeHeader];
+      if (!(mode === 'mock' && options.revisionTrueFalseMockEnabled === true) && !(mode === 'model' && options.trueFalseModel))
+        return reply.status(400).send(errorBody('INVALID_GENERATION_MODE', 'This route only accepts the generation mode that S3 enables.'));
+      reply.header(s3ModeHeader, mode);
       if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
         return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
     },
@@ -605,6 +610,18 @@ export function buildS3Service(
     } catch (error) {
       if (error instanceof RevisionQuizValidationError) return invalid();
       throw error;
+    }
+    if (request.headers[s3ModeHeader] === 'model') {
+      const controller = new AbortController();
+      const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
+      reply.raw.once('close', closed);
+      const timer = setTimeout(() => controller.abort(), 20_000);
+      try {
+        const prepared = await options.trueFalseModel!(candidate.target, candidate.support, controller.signal);
+        return prepared ? { status: 'prepared', prepared } : { status: 'insufficient_support' };
+      } catch {
+        return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('TRUE_FALSE_GENERATION_FAILED', 'The model could not write a true/false statement.'));
+      } finally { clearTimeout(timer); reply.raw.off('close', closed); }
     }
     const prepared = prepareMockTrueFalse(candidate.target, candidate.support);
     // This is a server-only response. A Knowledge API must project only the
