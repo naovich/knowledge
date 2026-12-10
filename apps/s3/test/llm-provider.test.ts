@@ -31,7 +31,7 @@ test('reads the same LLM configuration as S2 and stays mock-only without a key',
   assert.equal(readLlmConfig({ LLM_PROVIDER: 'openai', ANTHROPIC_API_KEY: 'k' }), null, 'the key must belong to the chosen provider');
   assert.deepEqual(readLlmConfig({ ANTHROPIC_API_KEY: ' k ' }), { provider: 'anthropic', apiKey: 'k', model: defaultLlmModels.anthropic });
   assert.deepEqual(readLlmConfig({ LLM_PROVIDER: 'XAI', XAI_API_KEY: 'k', LLM_MODEL: 'custom' }), { provider: 'grok', apiKey: 'k', model: 'custom' });
-  assert.equal(readLlmConfig({ LLM_PROVIDER: 'google', GOOGLE_GENERATIVE_AI_API_KEY: 'k' })?.model, 'gemini-3.1-pro');
+  assert.equal(readLlmConfig({ LLM_PROVIDER: 'google', GOOGLE_GENERATIVE_AI_API_KEY: 'k' })?.model, 'gemini-3.1-pro-preview');
   assert.throws(() => readLlmConfig({ LLM_PROVIDER: 'other' }), /Invalid LLM_PROVIDER/u);
 });
 

@@ -6,7 +6,7 @@ import { generateText, type LanguageModel, Output } from 'ai';
 
 import { LearningPlanModelAdapterError, type LearningPlanModelPort } from './model-adapter.ts';
 
-/** Same providers and variables as S2 (s2-semantic-analysis-api, src/shared). */
+/** Same providers, variables and default models as S2 (s2-semantic-analysis-api, src/shared, AT-200). */
 export type LlmProviderId = 'anthropic' | 'openai' | 'deepseek' | 'google' | 'grok';
 export type LlmConfig = Readonly<{ provider: LlmProviderId; model: string; apiKey: string }>;
 
@@ -20,9 +20,9 @@ export const llmApiKeyVariables: Record<LlmProviderId, string> = {
 
 export const defaultLlmModels: Record<LlmProviderId, string> = {
   anthropic: 'claude-sonnet-5-5',
-  deepseek: 'deepseek-v4-flash',
-  google: 'gemini-3.1-pro',
-  grok: 'grok-4.20-beta-2',
+  deepseek: 'deepseek-flash',
+  google: 'gemini-3.1-pro-preview',
+  grok: 'grok-4.7',
   openai: 'gpt-5.6-sol',
 };
 
