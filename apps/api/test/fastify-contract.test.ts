@@ -156,11 +156,11 @@ test('course draft application endpoint is atomic, revision-guarded and idempote
 
 test('contract documents guarded imports separately from glue-mounted reads', async () => {
   const contract = await readFile(new URL('../src/openapi/api.openapi.yaml', import.meta.url), 'utf8');
-  for (const operationId of ['getHealth', 'listSources', 'getSource', 'getSourceOriginal', 'importPdf', 'importText', 'importDocx', 'importImage', 'importWebPage', 'prepareSource',
+  for (const operationId of ['getHealth', 'listSources', 'getSource', 'getSourceOriginal', 'importPdf', 'importText', 'importDocx', 'importImage', 'importWebPage', 'importMedia', 'prepareSource',
     'getSourceSummary', 'generateSourceSummary', 'getSourceConceptCandidates', 'generateSourceConceptCandidates']) {
     assert.match(contract, new RegExp('operationId: ' + operationId + '\\b'));
   }
-  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 22);
+  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 23);
   // E1-US07: the raw notion move is documented, with its body and the refusal/uncertain statuses clients must handle.
   assert.match(contract, /operationId: moveNotionWithinCourse\b/);
   const move = contract.slice(contract.indexOf('operationId: moveNotionWithinCourse'), contract.indexOf('\ncomponents:'));

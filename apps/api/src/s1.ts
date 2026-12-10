@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { Readable } from 'node:stream';
 
-import { imageMime, isLegacyWord, isPublicIp, webPageUrl, wordMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
+import { imageMime, isLegacyWord, isMediaKind, isPublicIp, mediaMime, webPageUrl, wordMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
 import { isBlockKind } from './prepared-schema.ts';
 import type { SourceStore } from './storage.ts';
 
@@ -12,9 +12,12 @@ const object = (value: unknown) => typeof value === 'object' && value !== null &
   ? value as Record<string, unknown> : null;
 const list = (value: unknown) => Array.isArray(value) ? value as unknown[] : [];
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value);
-const ref = (value: unknown): PageRef | undefined => {
-  const page = object(value)?.page;
-  return integer(page) && page > 0 ? { page } : undefined;
+const second = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const ref = (value: unknown, timed = false): PageRef | undefined => {
+  const row = object(value), page = row?.page, start = row?.timestampStartSec, end = row?.timestampEndSec;
+  if (integer(page) && page > 0) return { page };
+  // E2-US11: transcript segments keep their time span so the passage can be replayed.
+  return timed && second(start) ? { startSec: start, ...(second(end) && end >= start ? { endSec: end } : {}) } : undefined;
 };
 
 async function readS1Json(response: Response): Promise<unknown> {
@@ -41,8 +44,8 @@ async function readS1Json(response: Response): Promise<unknown> {
 
 export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf', fileFormat: string = kind): Prepared {
   const row = object(raw);
-  if (!row || row.sourceKind !== (kind === 'text'||kind==='image' ? kind : kind === 'web' ? 'url' : 'file') ||
-    (kind !== 'text' && kind!=='image' && kind !== 'web' && row.fileFormat !== fileFormat) || !Array.isArray(row.processingLimits))
+  if (!row || row.sourceKind !== (kind === 'text'||kind==='image'||kind==='audio'||kind==='video' ? kind : kind === 'web' ? 'url' : 'file') ||
+    (kind !== 'text' && kind!=='image' && kind !== 'web' && !isMediaKind(kind) && row.fileFormat !== fileFormat) || !Array.isArray(row.processingLimits))
     throw new Error('Contrat de préparation S1 non reconnu.');
   const fullText = typeof row.fullText === 'string' ? kind==='image'
     ?row.fullText.replace(/^[ \t]*\[asset:image:[a-z0-9._-]+\][ \t]*$/gim,marker=>' '.repeat(marker.length))
@@ -60,7 +63,7 @@ export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf', fileForm
     const rangedText = verifiedRange ? fullText!.slice(verifiedRange.start, verifiedRange.end) : '';
     const text = rangedText.trim();
     if(kind==='image'&&!text)return [];
-    const sourceRef = ref(block.sourceRef);
+    const sourceRef = ref(block.sourceRef, isMediaKind(kind));
     normalizedSize += Buffer.byteLength(text);
     if (normalizedSize > normalizedLimit) throw new Error('Extrait S1 trop volumineux.');
     return [{
@@ -74,7 +77,7 @@ export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf', fileForm
   const tableOfContents = list(row.tableOfContents).flatMap(value => {
     const entry = object(value);
     if (!entry || typeof entry.kind !== 'string') return [];
-    const sourceRef = ref(entry.sourceRef);
+    const sourceRef = ref(entry.sourceRef, isMediaKind(kind));
     return [{
       kind: entry.kind,
       ...(typeof entry.title === 'string' ? { title: entry.title } : {}),
@@ -86,13 +89,14 @@ export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf', fileForm
   const processingLimits = row.processingLimits.flatMap(value => {
     const item = object(value);
     if (!item || typeof item.code !== 'string' || typeof item.message !== 'string') return [];
-    const sourceRef = ref(item.sourceRef);
+    const sourceRef = ref(item.sourceRef, isMediaKind(kind));
     return [{ code: item.code, message: item.message, ...(sourceRef ? { sourceRef } : {}) }];
   });
   const sourceMeta = kind !== 'pdf' ? object(row.metadata) : null;
   const metadata = sourceMeta ? {
     ...(typeof sourceMeta.title === 'string' ? { title: sourceMeta.title } : {}),
     ...(integer(sourceMeta.wordCount) && sourceMeta.wordCount >= 0 ? { wordCount: sourceMeta.wordCount } : {}),
+    ...(isMediaKind(kind) && second(sourceMeta.durationSec) ? { durationSec: sourceMeta.durationSec } : {}),
   } : undefined;
   return { ...(fullText !== undefined ? { fullText } : {}), ...(metadata ? { metadata } : {}), blocks, tableOfContents, processingLimits };
 }
@@ -128,14 +132,14 @@ async function sendToS1(store: SourceStore, source: Source, port: number, timeou
     });
   }
   const blob = await store.blob(source);
-  const mimeType = source.kind === 'docx' ? wordMime(source.filename) : source.kind==='image'?imageMime(source.filename)!:'application/pdf';
-  const uploadName = source.kind === 'docx' ? (isLegacyWord(source.filename) ? 'source.doc' : 'source.docx') : mimeType==='image/png'?'source.png':mimeType==='image/jpeg'?'source.jpg':'source.pdf';
+  const mimeType = isMediaKind(source.kind) ? mediaMime(source.filename)! : source.kind === 'docx' ? wordMime(source.filename) : source.kind==='image'?imageMime(source.filename)!:'application/pdf';
+  const uploadName = source.kind === 'docx' ? (isLegacyWord(source.filename) ? 'source.doc' : 'source.docx') : mimeType==='image/png'?'source.png':mimeType==='image/jpeg'?'source.jpg':isMediaKind(source.kind)?'source.'+source.filename.split('.').pop()!.toLowerCase():'source.pdf';
   const boundary = 'knowledge-' + randomBytes(18).toString('hex');
   const json = (name: string, value: object) =>
     '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n' +
     'Content-Type: application/json\r\n\r\n' + JSON.stringify(value) + '\r\n';
   const prefix = Buffer.from(
-    json('source', { kind: source.kind==='image'?'image':'file', filename: source.filename, mimeType }) +
+    json('source', { kind: source.kind==='image'||isMediaKind(source.kind)?source.kind:'file', filename: source.filename, mimeType }) +
     json('options', source.kind==='image'?{...preparationOptions,scannedDocumentMode:'ocr'}:preparationOptions) +
     '--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + uploadName + '"\r\n' +
     'Content-Type: ' + mimeType + '\r\n\r\n',
@@ -197,7 +201,7 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
       ...source, status: 'error',
       error: source.kind === 'web'
         ? 'Préparation S1 indisponible ou impossible. L’adresse de la page'+(source.prepared?' et le dernier résultat sont conservés.':' est conservée ; tu peux réessayer.')
-        : 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':source.kind==='image'?'Le fichier image':'Le PDF')+
+        : 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':source.kind==='image'?'Le fichier image':isMediaKind(source.kind)?'Le fichier '+(source.kind==='audio'?'audio':'vidéo'):'Le PDF')+
         (source.prepared?' original et le dernier résultat sont conservés.':' original est conservé ; tu peux réessayer.'),
     };
   }

@@ -16,8 +16,9 @@ const id = (value: unknown): value is string => typeof value === 'string' && /^b
 const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
 const rows = (value: unknown, validate: (entry: Record<string, unknown>) => boolean) =>
   value === undefined || (Array.isArray(value) && value.every(entry => record(entry) && validate(entry)));
+const seconds = (value: unknown) => value === undefined || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
 const ref = (value: unknown) => value === undefined || (record(value) &&
-  (value.page === undefined || (count(value.page) && value.page > 0)));
+  (value.page === undefined || (count(value.page) && value.page > 0)) && seconds(value.startSec) && seconds(value.endSec));
 
 function range(value: unknown, fullText: unknown) {
   return value === undefined || (record(value) && typeof fullText === 'string' &&
@@ -26,7 +27,7 @@ function range(value: unknown, fullText: unknown) {
 }
 function metadata(value: unknown) {
   return value === undefined || (record(value) && optionalString(value.title) &&
-    (value.wordCount === undefined || count(value.wordCount)));
+    (value.wordCount === undefined || count(value.wordCount)) && seconds(value.durationSec));
 }
 
 /** Validate all fields consumed by current PDF and text detail views. Legacy

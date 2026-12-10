@@ -133,6 +133,24 @@ paths:
           $ref: '#/components/responses/ImportedSource'
         default:
           $ref: '#/components/responses/Error'
+  /api/sources/media:
+    post:
+      operationId: importMedia
+      description: Imports an audio (MP3, M4A, WAV) or video (MP4, WebM) file; S1 returns a timestamped transcript. The original is served with byte ranges.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FileImport'
+      responses:
+        '201':
+          $ref: '#/components/responses/ImportedSource'
+        default:
+          $ref: '#/components/responses/Error'
   /api/sources/{sourceId}:
     parameters:
       - $ref: '#/components/parameters/SourceId'
@@ -1121,7 +1139,7 @@ components:
       properties:
         id: { type: string }
         filename: { type: string }
-        kind: { type: string, enum: [pdf, text, docx, image, web] }
+        kind: { type: string, enum: [pdf, text, docx, image, web, audio, video] }
         title: { type: string }
         context: { type: string }
         createdAt: { type: string, format: date-time }

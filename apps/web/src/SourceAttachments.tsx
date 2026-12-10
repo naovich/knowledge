@@ -188,7 +188,9 @@ export function SourceAttachmentsPanel({source}:{source:Source}){
 
   const passages=useMemo(()=>(source.prepared?.blocks??[]).filter(block=>blockPattern.test(block.blockId)).map(block=>{
     const text=block.text?.trim().replace(/\s+/g,' ')??'';
-    const page=validReferencePage(block.sourceRef?.page)?'page '+block.sourceRef!.page:'';
+    const start=block.sourceRef?.startSec;
+    const page=validReferencePage(block.sourceRef?.page)?'page '+block.sourceRef!.page
+      :typeof start==='number'&&Number.isFinite(start)&&start>=0?'à '+Math.floor(start/60)+':'+String(Math.floor(start)%60).padStart(2,'0'):'';
     return {blockId:block.blockId,label:[block.blockId,page,text.length>maxExcerpt?text.slice(0,maxExcerpt)+'…':text].filter(Boolean).join(' · ')};
   }),[source.prepared]);
 
