@@ -132,3 +132,16 @@
 .shop-items li{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
 .shop-glyph{font-size:1.4rem}
 .decorations{display:flex;gap:.5rem;list-style:none;padding:0;margin:.4rem 0;font-size:1.8rem}
+
+/* E9: critical annotations (S4). */
+.critical-annotation { display: grid; gap: .4rem; padding: .7rem .9rem; border-radius: .6rem; border-left: 4px solid var(--warn, #b26b00); background: var(--surface-alt, #f6f6f6); }
+.critical-annotation[data-type='contradiction'] { border-left-color: var(--danger, #b3261e); }
+.critical-annotation[data-type='nuance'] { border-left-color: var(--accent, #2f5fd0); }
+.critical-annotation h3, .critical-annotation p, .critical-annotation blockquote { margin: 0; }
+.critical-annotation blockquote { padding-left: .7rem; border-left: 2px solid var(--muted, #999); font-style: italic; }
+.critical-comparison { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .8rem; margin: 0; }
+.critical-comparison dt { font-weight: 650; }
+.critical-comparison dd { margin: 0; }
+.critical-badge.critical-contradiction { color: var(--danger); background: var(--danger-bg); }
+.critical-badge.critical-obsolete, .critical-badge.critical-outdated_practice { color: var(--warn); background: var(--warn-bg); }
+.reader-annotations { display: grid; gap: .4rem; margin-block: .6rem; }
