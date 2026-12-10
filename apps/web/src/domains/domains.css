@@ -127,3 +127,8 @@
 .progress-map h2{font-size:1.2rem;margin:0 0 .5rem}
 .progress-map h3{font-size:1.05rem;margin:0 0 .4rem}
 .map-legend{margin:.5rem 0 1rem}
+/* E14-US11 to US13: coins, shop and decorations */
+.shop-items,.shop-owned{list-style:none;padding:0;display:grid;gap:.4rem}
+.shop-items li{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.shop-glyph{font-size:1.4rem}
+.decorations{display:flex;gap:.5rem;list-style:none;padding:0;margin:.4rem 0;font-size:1.8rem}

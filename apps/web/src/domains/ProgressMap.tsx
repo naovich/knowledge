@@ -2,6 +2,7 @@ import {Link,useNavigate} from '@tanstack/react-router';
 import {useEffect,useState} from 'react';
 import {domainRequest} from './domain-model';
 import {themeOf,themes,type GamificationTheme} from './gamification-theme';
+import {Decorations} from './Shop';
 import {masteryStates,type MasteryState} from './learning-evidence-model';
 import {onPreferencesSaved,readLearningPreferences} from './learning-preferences-model';
 import {mapStateOrder,progressShare,type MapSummary,type ProgressMapData} from './progress-map-model';
@@ -44,6 +45,7 @@ export function ProgressMap({focus}:{focus:MapFocus}){
   const chapter=course?.chapters.find(item=>item.chapterId===focus.chapterId);
   return <section className="panel progress-map" aria-labelledby="progress-map-title">
     <h1 id="progress-map-title">{words.map}</h1>
+    <Decorations where="la carte"/>
     <p>Choisis un domaine, puis un cours et un chapitre pour voir où en est chaque notion. Clique sur une notion pour l’ouvrir.</p>
     <details className="map-legend"><summary>Règle de la carte</summary>
       <ul className="map-states">{mapStateOrder.map(state=><li key={state}><span className={'map-dot map-'+state} aria-hidden="true"/>{masteryStates[state]}</li>)}</ul>
