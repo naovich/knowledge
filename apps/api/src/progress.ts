@@ -1,7 +1,7 @@
 import type { CourseStructureStore } from './course-structure.ts';
 import type { CourseStore } from './courses.ts';
 import type { DomainStore } from './domains.ts';
-import { type AssessmentEntry, assessNotion, chapterValidated, type FragilityReason, masteryRules, type NotionProgress, summarize } from './mastery.ts';
+import { type AssessmentEntry, assessNotion, chapterValidated, type FragilityReason, type NotionProgress, summarize } from './mastery.ts';
 import { ApiError } from './model.ts';
 import type { NotionStore } from './notions.ts';
 import type { makeReadingMarkStore } from './reading-marks.ts';
@@ -21,7 +21,6 @@ export type FragileNotion = {
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 /** E14-US01: visible, fixed rules; a level every `perLevel` points. */
 export const xpRules = { exercise: 10, success: 5, read: 5, mastered: 20, perLevel: 100 } as const;
-const masteryRulesFrom = masteryRules.masteredFrom;
 
 /** Mastery progression aggregated by chapter, course and domain (E10-US07, E10-US09). Read-only. */
 export function makeProgress(stores: Stores) {
@@ -141,16 +140,17 @@ export function makeProgress(stores: Stores) {
             if (row.mastery.state === 'mastered' || row.mastery.state === 'advanced') mastered++;
           }
         }
-      // Only answers to notions still in the library count; a deleted notion takes its points with it.
-      const answers = entries.filter(entry => titles.has(entry.notionId));
-      // A simulated exercise earns its points but no success bonus: like E10, only a recorded success counts.
-      const succeeded = (entry: AssessmentEntry) => entry.mode !== 'simulated' && (entry.outcome === 'remembered' || entry.outcome === 'correct');
+      // Only real, dated answers to notions still in the library count, as in mastery v1: a simulated exercise earns
+      // nothing, and a deleted notion takes its points with it.
+      const answers = entries.filter(entry => titles.has(entry.notionId) && entry.mode !== 'simulated' &&
+        Number.isFinite(Date.parse(entry.submittedAt)));
+      const succeeded = (entry: AssessmentEntry) => entry.outcome === 'remembered' || entry.outcome === 'correct';
       const successes = answers.filter(succeeded).length;
       const rules = [
         { id: 'exercise', label: 'Exercice de révision terminé', points: xpRules.exercise, count: answers.length },
         { id: 'success', label: 'Réponse juste ou rappel « Retenu » (bonus)', points: xpRules.success, count: successes },
         { id: 'read', label: 'Notion marquée comme lue', points: xpRules.read, count: read },
-        { id: 'mastered', label: 'Notion maîtrisée (score de maîtrise ≥ ' + masteryRulesFrom + ')', points: xpRules.mastered, count: mastered },
+        { id: 'mastered', label: 'Notion à l’état « maîtrisée » ou « avancée » (modèle de maîtrise)', points: xpRules.mastered, count: mastered },
       ].map(rule => ({ ...rule, xp: rule.points * rule.count }));
       const total = rules.reduce((sum, rule) => sum + rule.xp, 0);
       const recent = [...answers].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt) || b.attemptId.localeCompare(a.attemptId)).slice(0, 10).map(entry => ({

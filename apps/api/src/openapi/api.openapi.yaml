@@ -681,9 +681,9 @@ paths:
       operationId: getExperiencePoints
       summary: E14-US01 — experience points earned by real learning activity, with the rules that grant them.
       description: >-
-        Read-only and derived, never stored: recorded exercises (10), recorded successes (5 bonus, not for
-        simulated exercises), notions marked read (5) and notions mastered or advanced in mastery model v1
-        (20). Only notions of the active library count. A level every 100 points.
+        Read-only and derived, never stored: recorded, non-simulated exercises (10), recorded successes
+        (5 bonus), notions marked read (5) and notions mastered or advanced in mastery model v1 (20). Only
+        notions of the active library count. A level every 100 points. No query parameter is accepted.
       x-no-fastify-config: true
       x-contract-enforcement: hardened-raw-body-adapter
       tags: [Notions]
@@ -693,6 +693,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ExperiencePoints' }
+        '400':
+          description: INVALID_PROGRESS_SCOPE when a query string is sent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '503':
           description: NOTION_MOVE_UNFINISHED while an interrupted move is unresolved.
           content:
