@@ -20,8 +20,10 @@ et doit aussi être posée sur S3 avec `KNOWLEDGE_S3_MODEL_MODE=1` et une clé d
 `KNOWLEDGE_S3_MODEL_PREVIEW` (plan depuis des sources), `KNOWLEDGE_S3_TOPIC_MODEL` (plan depuis un sujet),
 `KNOWLEDGE_S3_QUIZ_MODEL`, `KNOWLEDGE_S3_OPEN_QUESTION_MODEL`, `KNOWLEDGE_S3_TRUE_FALSE_MODEL`,
 `KNOWLEDGE_S3_FLASHCARD_MODEL`, `KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL` (correction des réponses écrites),
-`KNOWLEDGE_S3_TUTOR_MODEL` (assistant d’une notion) et `KNOWLEDGE_S3_ENRICHMENT_MODEL`
-(exemples, fiche, cas pratique et cours d’une notion). Aucune n’est utilisée en séance adaptative.
+`KNOWLEDGE_S3_TUTOR_MODEL` (assistant d’une notion), `KNOWLEDGE_S3_ENRICHMENT_MODEL`
+(exemples, fiche, cas pratique, exercice guidé et cours d’une notion) et `KNOWLEDGE_S3_BOSS_MODEL`
+(boss de chapitre : QCM exigeant sur les notions du chapitre, corrigé par l’API, 80 % pour le vaincre, rien n’est enregistré).
+Aucune n’est utilisée en séance adaptative.
 
 Le proxy Vite doit viser le port API avec `changeOrigin: true`. La passerelle
 serveur n’accepte qu’un port S1 local, sans URL fournie par le client, toujours

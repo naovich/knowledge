@@ -8,6 +8,7 @@ import {listNotions,safeSourceUrl,sourceLabels,type Notion} from './notion-model
 import {LibraryTree} from './LibraryTree';
 import {SectionMindMap} from './SectionMindMap';
 import {SectionAudio} from './SectionAudio';
+import {ChapterBoss} from './ChapterBoss';
 import {sourceOriginal} from '../api';
 import './course-reader.css';
 
@@ -167,6 +168,7 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
             {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id,mode}}>Section précédente</Link>}
             {index+1<sections.length&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index+1]!.section.id,mode}}>Section suivante</Link>}
           </nav>}
+          {active&&!focused&&!mindMap&&<ChapterBoss key={active.chapter.id} domainId={domainId} courseId={courseId} chapter={active.chapter}/>}
         </div>
       </div>}
     </>}

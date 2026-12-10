@@ -37,6 +37,7 @@ import { makeRevisionApi } from './revision-api.ts';
 import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
 import { makeRevisionVisualFeedback } from './revision-visual-feedback.ts';
 import { makePracticeAnswerFeedback, makeRevisionAnswerFeedback } from './revision-answer-feedback.ts';
+import { makeChapterBoss } from './chapter-boss.ts';
 import { makeNotionTutor } from './notion-tutor.ts';
 import { makeNotionEnrichment } from './notion-enrichment.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
@@ -196,6 +197,7 @@ export type ApiConfig = {
   s3TutorModelEnabled?: boolean;
   /** Course content proposals for a notion through S3 (KNOWLEDGE_S3_ENRICHMENT_MODEL=1). */
   s3EnrichmentModelEnabled?: boolean;
+  s3BossModelEnabled?: boolean;
   /** Real correction of written answers by the model through S3 (KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL=1). */
   s3AnswerFeedbackModelEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
@@ -308,6 +310,19 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     busy:answerFeedbackBusy,
     port:config.s3AnswerFeedbackModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,32*1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
+  });
+  const chapterBoss=makeChapterBoss({
+    port:config.s3BossModelEnabled===true?config.s3Port:undefined,
+    readBody:req=>bodyBuffer(req,4*1024,()=>new ApiError(413,'BOSS_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
+    readChapter:async(domainId,courseId,chapterId)=>{
+      const course=await courses.get(domainId,courseId),nodes=await courseStructure.list(domainId,courseId);
+      const chapter=nodes.find(node=>node.id===chapterId&&node.kind==='chapter');
+      if(!chapter)throw new ApiError(404,'CHAPTER_NOT_FOUND','Ce chapitre n’existe pas dans ce cours.');
+      const sections=nodes.filter(node=>node.kind==='section'&&node.parentId===chapter.id).sort((a,b)=>a.position-b.position);
+      const found=[];
+      for(const section of sections)for(const notion of await notions.list(domainId,courseId,section.id))found.push({notion,sectionName:section.name});
+      return {course:course.name,chapter:chapter.name,level:course.level,notions:found};
+    },
   });
   const readNotionContext=async(domainId:string,courseId:string,sectionId:string,notionId:string)=>{
       const domain=await domains.get(domainId),course=await courses.get(domainId,courseId);
@@ -547,6 +562,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(enrichment){sendJson(res,200,enrichment);return;}
       const tutor=await notionTutor(req,res,()=>{release?.();release=undefined;});
       if(tutor){sendJson(res,200,tutor);return;}
+      const boss=await chapterBoss(req,res,()=>{release?.();release=undefined;});
+      if(boss){sendJson(res,200,boss);return;}
       const answerFeedback=await revisionAnswerFeedback(req,res);
       if(answerFeedback){sendJson(res,200,answerFeedback);return;}
       const practiceFeedback=await practiceAnswerFeedback(req,res);

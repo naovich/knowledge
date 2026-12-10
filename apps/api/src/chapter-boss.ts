@@ -1,0 +1,137 @@
+import http from 'node:http';
+import { randomUUID } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import { bossLimits, checkBossQuestions, readBossInput, type BossInput, type BossQuestion } from '../../s3/src/chapter-boss.ts';
+import { ApiError } from './model.ts';
+import { notionTutorText } from './notion-tutor.ts';
+import type { Notion } from './notions.ts';
+
+const createRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/chapters\/([a-f0-9-]{36})\/boss$/u;
+const submitRoute = /^\/api\/chapter-boss\/([a-f0-9-]{36})\/answers$/u;
+const capability = '/api/chapter-boss';
+const responseLimit = 128 * 1024;
+/** A boss must be answered with at least 80 % of right answers to be beaten. */
+export const bossPassRatio = 0.8;
+const keepMs = 3 * 60 * 60 * 1000, keepMax = 20;
+const line = (text: string) => { const cut = text.replace(/\s+/gu, ' ').trim().slice(0, bossLimits.name); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
+const clip = (text: string, max: number) => { const cut = text.slice(0, max); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
+
+function post(port: number, input: BossInput, signal: AbortSignal, deadlineMs: number) {
+  return new Promise<BossQuestion[]>((resolve, reject) => {
+    const body = JSON.stringify(input);
+    const time = AbortSignal.timeout(deadlineMs);
+    const req = http.request({
+      host: '127.0.0.1', family: 4, port, method: 'POST', path: '/chapter/boss', agent: false, signal: AbortSignal.any([signal, time]),
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-knowledge-s3-mode': 'model' },
+    });
+    const fail = (code: string) => { reject(Object.assign(new Error(code), { code })); req.destroy(); };
+    req.on('error', () => fail(time.aborted ? 'TIMEOUT' : 'UNAVAILABLE'));
+    req.on('response', res => {
+      res.on('error', () => fail('UNAVAILABLE'));
+      if (res.statusCode === 504) return fail('TIMEOUT');
+      if (res.statusCode !== 200) return fail('UNAVAILABLE');
+      if (res.headers['x-knowledge-s3-mode'] !== 'model' ||
+        res.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') return fail('INVALID_RESPONSE');
+      const chunks: Buffer[] = []; let total = 0;
+      res.on('data', (chunk: Buffer) => { total += chunk.byteLength; if (total > responseLimit) { res.destroy(); fail('INVALID_RESPONSE'); } else chunks.push(chunk); });
+      res.on('end', () => {
+        try {
+          const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total))) as Record<string, unknown>;
+          const questions = value && typeof value === 'object' && Object.keys(value).length === 2 && value.mode === 'model'
+            ? checkBossQuestions(value.questions, input) : null;
+          if (!questions) return fail('INVALID_RESPONSE');
+          resolve(questions);
+        } catch { fail('INVALID_RESPONSE'); }
+      });
+    });
+    req.end(body);
+  });
+}
+
+type ChapterNotion = { notion: Notion; sectionName: string };
+type Options = {
+  port?: number;
+  readBody: (req: IncomingMessage) => Promise<Buffer>;
+  readChapter: (domainId: string, courseId: string, chapterId: string) =>
+    Promise<{ course: string; chapter: string; level: BossInput['level']; notions: ChapterNotion[] }>;
+};
+type Boss = { id: string; created: number; chapterId: string; chapter: string; questions: BossQuestion[]; names: Map<string, string>; result?: unknown };
+
+/**
+ * Chapter boss (E6-US10). `POST /api/domains/:d/courses/:c/chapters/:ch/boss` asks S3's model for 5 to 10 demanding
+ * questions over the chapter's notions; the right answers stay on this server. `POST /api/chapter-boss/:id/answers` with
+ * `{answers: (0..3 | null)[]}` grades them once: a blank counts as wrong, and 80 % beats the boss. Nothing is saved to
+ * the mastery model: the boss stays in memory for 3 hours (20 at most) so that its result can be shown again.
+ */
+export function makeChapterBoss({ port, readBody, readChapter }: Options) {
+  const bosses = new Map<string, Boss>();
+  let inFlight = false;
+  const prune = () => {
+    const now = Date.now();
+    for (const [id, boss] of bosses) if (now - boss.created > keepMs) bosses.delete(id);
+    while (bosses.size >= keepMax) bosses.delete(bosses.keys().next().value!);
+  };
+  const json = async (req: IncomingMessage) => {
+    if (!/^application\/json(?:\s*;|$)/iu.test(req.headers['content-type'] ?? ''))
+      throw new ApiError(415, 'JSON_REQUIRED', 'Envoie la demande au format JSON.');
+    try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBody(req))) as unknown; }
+    catch (error) { if (error instanceof ApiError) throw error; return null; }
+  };
+  return async (req: IncomingMessage, res: ServerResponse, contextRead?: () => void) => {
+    if (req.method === 'GET' && req.url === capability) return { enabled: port !== undefined };
+    const submit = submitRoute.exec(req.url ?? '');
+    if (req.method === 'POST' && submit) {
+      const body = await json(req) as { answers?: unknown } | null;
+      const boss = bosses.get(submit[1]!);
+      if (!boss || Date.now() - boss.created > keepMs) throw new ApiError(404, 'BOSS_NOT_FOUND', 'Ce boss n’existe plus : relance-le depuis le chapitre.');
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || !Array.isArray(body.answers) ||
+        body.answers.length !== boss.questions.length || !body.answers.every(item => item === null || (Number.isInteger(item) && item >= 0 && item < 4)))
+        throw new ApiError(400, 'INVALID_BOSS_ANSWERS', 'Envoie une réponse (ou rien) pour chaque question du boss.');
+      if (boss.result) return boss.result;
+      const answers = body.answers as Array<number | null>;
+      const corrections = boss.questions.map((question, index) => ({
+        notionId: question.notionId, notionName: boss.names.get(question.notionId) ?? '', chosen: answers[index] ?? null,
+        answerIndex: question.answerIndex, correct: answers[index] === question.answerIndex, explanation: question.explanation,
+      }));
+      const score = corrections.filter(item => item.correct).length, total = corrections.length;
+      const toReview = [...new Map(corrections.filter(item => !item.correct).map(item => [item.notionId, { notionId: item.notionId, name: item.notionName }])).values()];
+      boss.result = { bossId: boss.id, chapter: boss.chapter, score, total, passed: score >= Math.ceil(total * bossPassRatio), corrections, toReview };
+      return boss.result;
+    }
+    const scope = createRoute.exec(req.url ?? '');
+    if (req.method !== 'POST' || !scope) return null;
+    if (port === undefined) throw new ApiError(503, 'BOSS_UNAVAILABLE', 'Le boss de chapitre par l’IA n’est pas activé sur ce serveur.');
+    const body = await json(req);
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0)
+      throw new ApiError(400, 'INVALID_BOSS_REQUEST', 'La demande de boss doit être un objet JSON vide.');
+    const chapter = await readChapter(scope[1]!, scope[2]!, scope[3]!);
+    contextRead?.();
+    // The chapter's notions with saved content, in course order; a long text is cut so that every notion fits.
+    const filled = chapter.notions.map(item => ({ item, text: notionTutorText(item.notion) })).filter(entry => entry.text).slice(0, bossLimits.notionsMax);
+    if (filled.length < bossLimits.notionsMin)
+      throw new ApiError(422, 'BOSS_NOT_ENOUGH_CONTENT', 'Ce chapitre n’a pas assez de matière pour un boss : ajoute du contenu à au moins une de ses notions.');
+    const share = Math.min(bossLimits.notionText, Math.floor(bossLimits.totalText / filled.length));
+    const input = readBossInput({
+      course: line(chapter.course), chapter: line(chapter.chapter), level: chapter.level,
+      notions: filled.map(({ item, text }) => ({ id: item.notion.id, name: line(item.notion.title || item.notion.name), text: clip(text, share).trim() })),
+    });
+    if (!input) throw new ApiError(422, 'BOSS_CONTEXT_UNUSABLE', 'Le contenu de ce chapitre ne peut pas être envoyé à l’IA.');
+    if (inFlight) throw new ApiError(429, 'BOSS_BUSY', 'Un boss est déjà en préparation. Réessaie dans un instant.');
+    inFlight = true;
+    const controller = new AbortController(), abort = () => controller.abort();
+    res.once('close', abort);
+    try {
+      const questions = await post(port, input, controller.signal, 80_000);
+      prune();
+      const boss: Boss = { id: randomUUID(), created: Date.now(), chapterId: scope[3]!, chapter: input.chapter, questions,
+        names: new Map(input.notions.map(item => [item.id, item.name])) };
+      bosses.set(boss.id, boss);
+      return { mode: 'model' as const, bossId: boss.id, chapter: boss.chapter, passRatio: bossPassRatio,
+        questions: questions.map(item => ({ notionName: boss.names.get(item.notionId) ?? '', prompt: item.prompt, choices: item.choices })) };
+    } catch (error) {
+      if ((error as { code?: unknown }).code === 'TIMEOUT') throw new ApiError(504, 'BOSS_TIMEOUT', 'L’IA n’a pas préparé le boss à temps. Tu peux relancer.');
+      throw new ApiError(502, 'BOSS_FAILED', 'L’IA n’a pas pu préparer ce boss. Tu peux relancer.');
+    } finally { inFlight = false; res.removeListener('close', abort); }
+  };
+}

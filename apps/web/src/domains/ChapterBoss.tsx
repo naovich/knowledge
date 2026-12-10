@@ -1,0 +1,76 @@
+import {useEffect,useId,useRef,useState} from 'react';
+import {domainRequest} from './domain-model';
+
+type BossQuestion={notionName:string;prompt:string;choices:string[]};
+type Boss={bossId:string;chapter:string;passRatio:number;questions:BossQuestion[]};
+type Correction={notionName:string;chosen:number|null;answerIndex:number;correct:boolean;explanation:string};
+type BossResult={score:number;total:number;passed:boolean;corrections:Correction[];toReview:Array<{notionId:string;name:string}>};
+
+/**
+ * Chapter boss (E6-US10): on request, S3's model writes a demanding multiple-choice test over the chapter's notions.
+ * The right answers stay on the server, which grades the answers once: 80 % beats the boss. Nothing is saved.
+ */
+export function ChapterBoss({domainId,courseId,chapter}:{domainId:string;courseId:string;chapter:{id:string;name:string}}){
+  const id=useId(),request=useRef<AbortController|null>(null),resultHeading=useRef<HTMLHeadingElement>(null);
+  const [enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [boss,setBoss]=useState<Boss|null>(null),[answers,setAnswers]=useState<Array<number|null>>([]),[result,setResult]=useState<BossResult|null>(null);
+  useEffect(()=>{
+    const c=new AbortController();
+    void domainRequest<{enabled:boolean}>('/api/chapter-boss',c.signal).then(value=>{if(!c.signal.aborted)setEnabled(value.enabled===true);}).catch(()=>{});
+    return ()=>{c.abort();request.current?.abort();};
+  },[]);
+  useEffect(()=>{if(result)resultHeading.current?.focus();},[result]);
+  async function run<T>(work:(signal:AbortSignal)=>Promise<T>,done:(value:T)=>void){
+    if(busy)return;
+    const c=new AbortController();request.current=c;
+    setBusy(true);setError('');
+    try{const value=await work(c.signal);if(!c.signal.aborted)done(value);}
+    catch(cause){if(!c.signal.aborted)setError(cause instanceof Error?cause.message:'Le boss n’est pas disponible.');}
+    finally{if(request.current===c){request.current=null;if(!c.signal.aborted)setBusy(false);}}
+  }
+  const start=()=>run(signal=>domainRequest<Boss>('/api/domains/'+encodeURIComponent(domainId)+'/courses/'+encodeURIComponent(courseId)+
+    '/chapters/'+encodeURIComponent(chapter.id)+'/boss',signal,'POST',{}),value=>{setBoss(value);setAnswers(value.questions.map(()=>null));setResult(null);});
+  const submit=()=>boss&&run(signal=>domainRequest<BossResult>('/api/chapter-boss/'+encodeURIComponent(boss.bossId)+'/answers',signal,'POST',{answers}),setResult);
+  if(!enabled)return null;
+  const blanks=answers.filter(item=>item===null).length;
+  return <section className="panel chapter-boss" aria-labelledby={id} aria-busy={busy}>
+    <h2 id={id}>Boss du chapitre « {chapter.name} »</h2>
+    {!boss&&<>
+      <p>Un test exigeant sur les notions principales du chapitre, plus difficile que les révisions : il faut 80 % de bonnes réponses pour le vaincre.
+        Le contenu enregistré des notions est envoyé au modèle d’IA configuré sur ce serveur. Rien n’est enregistré.</p>
+      <button type="button" className="primary" disabled={busy} onClick={()=>void start()}>Affronter le boss</button>
+    </>}
+    {busy&&!boss&&<p role="status">L’IA prépare le boss du chapitre…</p>}
+    {error&&<p role="alert">{error}</p>}
+    {boss&&!result&&<form onSubmit={event=>{event.preventDefault();void submit();}}>
+      {boss.questions.map((question,index)=><fieldset key={index} disabled={busy}>
+        <legend>Question {index+1} sur {boss.questions.length}{question.notionName?' · '+question.notionName:''}</legend>
+        <p style={{whiteSpace:'pre-wrap'}}>{question.prompt}</p>
+        {question.choices.map((choice,choiceIndex)=><label key={choiceIndex} className="boss-choice">
+          <input type="radio" name={id+'-q'+index} checked={answers[index]===choiceIndex}
+            onChange={()=>setAnswers(current=>current.map((item,at)=>at===index?choiceIndex:item))}/> {choice}
+        </label>)}
+      </fieldset>)}
+      {blanks>0&&<p>{blanks} question{blanks>1?'s':''} sans réponse : elle{blanks>1?'s comptent':' compte'} comme fausse{blanks>1?'s':''}.</p>}
+      <div className="revision-actions">
+        <button type="submit" className="primary" disabled={busy}>{busy?'Correction…':'Valider mes réponses'}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={()=>{setBoss(null);setAnswers([]);}}>Abandonner</button>
+      </div>
+    </form>}
+    {boss&&result&&<div>
+      <h3 ref={resultHeading} tabIndex={-1}>{result.passed?'Boss vaincu !':'Le boss résiste'} · {result.score} sur {result.total}</h3>
+      <p>{result.passed?'Tu maîtrises l’essentiel de ce chapitre.':'Il faut '+Math.ceil(result.total*boss.passRatio)+' bonnes réponses sur '+result.total+'. Revois les notions ci-dessous puis retente un nouveau boss.'}</p>
+      {result.toReview.length>0&&<><p><strong>Notions à revoir</strong></p><ul>{result.toReview.map(item=><li key={item.notionId}>{item.name}</li>)}</ul></>}
+      <ol className="boss-corrections">{result.corrections.map((item,index)=>{
+        const question=boss.questions[index]!;
+        return <li key={index}>
+          <p><strong>{item.correct?'Juste':item.chosen===null?'Sans réponse':'Faux'}</strong> · {question.prompt}</p>
+          {!item.correct&&item.chosen!==null&&<p>Ta réponse : {question.choices[item.chosen]}</p>}
+          <p>Bonne réponse : {question.choices[item.answerIndex]}</p>
+          <p>{item.explanation}</p>
+        </li>;
+      })}</ol>
+      <button type="button" className="secondary" disabled={busy} onClick={()=>{setBoss(null);setResult(null);setAnswers([]);}}>Affronter un nouveau boss</button>
+    </div>}
+  </section>;
+}

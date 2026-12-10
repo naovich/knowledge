@@ -86,7 +86,10 @@ essential / useful / further tiers, in depth), proposed for review; saved exampl
 source on the notion, and a sheet goes to the personal note. A guided exercise
 (statement, 2 to 5 steps with a hint each, worked solution) is practice only: it is
 never saved, and with the answer-feedback opt-in the learner's answer can be corrected
-through the API's `POST /api/practice/answer-feedback`. A course outline
+through the API's `POST /api/practice/answer-feedback`. A chapter boss uses
+`KNOWLEDGE_S3_BOSS_MODEL=1` (`POST /chapter/boss`, 75 s): 5 to 10 demanding
+multiple-choice questions over 1 to 12 notions of a chapter, at least 3 notions
+covered when the chapter has them; the API keeps the right answers and grades. A course outline
 from a topic alone uses `KNOWLEDGE_S3_TOPIC_MODEL=1` (`POST /learning/topic-preview`
 in model mode, 60 s): only the topic, the objective and the level go to the provider,
 every chapter is declared generated without source, and a vague topic still gets a
