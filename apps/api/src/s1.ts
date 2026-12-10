@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 import { Readable } from 'node:stream';
 
-import { imageMime, isLegacyWord, wordMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
+import { imageMime, isLegacyWord, isPublicIp, webPageUrl, wordMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
 import { isBlockKind } from './prepared-schema.ts';
 import type { SourceStore } from './storage.ts';
 
@@ -40,8 +41,8 @@ async function readS1Json(response: Response): Promise<unknown> {
 
 export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf', fileFormat: string = kind): Prepared {
   const row = object(raw);
-  if (!row || row.sourceKind !== (kind === 'text'||kind==='image' ? kind : 'file') ||
-    (kind !== 'text' && kind!=='image' && row.fileFormat !== fileFormat) || !Array.isArray(row.processingLimits))
+  if (!row || row.sourceKind !== (kind === 'text'||kind==='image' ? kind : kind === 'web' ? 'url' : 'file') ||
+    (kind !== 'text' && kind!=='image' && kind !== 'web' && row.fileFormat !== fileFormat) || !Array.isArray(row.processingLimits))
     throw new Error('Contrat de préparation S1 non reconnu.');
   const fullText = typeof row.fullText === 'string' ? kind==='image'
     ?row.fullText.replace(/^[ \t]*\[asset:image:[a-z0-9._-]+\][ \t]*$/gim,marker=>' '.repeat(marker.length))
@@ -101,12 +102,20 @@ const preparationOptions = {
   segmentation: 'syntactic', textFormat: 'plain', assetDelivery: 'metadata_only',
 };
 
-async function sendToS1(store: SourceStore, source: Source, port: number, timeoutMs: number): Promise<Response> {
+async function sendToS1(store: SourceStore, source: Source, port: number, timeoutMs: number, resolve: HostResolver): Promise<Response> {
   const target = 'http://127.0.0.1:' + port + '/v1/document/prepare';
   const base = {
     method: 'POST', redirect: 'error' as const,
     signal: AbortSignal.timeout(timeoutMs),
   };
+  if (source.kind === 'web') {
+    await assertPublicPage(source.filename, resolve);
+    return await fetch(target, {
+      ...base,
+      headers: { 'x-execution-mode': 'native', accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ source: { kind: 'url', url: source.filename }, options: preparationOptions }),
+    });
+  }
   if (source.kind === 'text') {
     const text = await store.readText(source);
     return await fetch(target, {
@@ -148,9 +157,25 @@ async function sendToS1(store: SourceStore, source: Source, port: number, timeou
   return await fetch(target, options);
 }
 
-export async function prepareSource(store: SourceStore, source: Source, port: number, timeoutMs: number): Promise<Source> {
+type HostResolver = (host: string) => Promise<string[]>;
+const dnsResolve: HostResolver = async host => (await lookup(host, { all: true, verbatim: true })).map(entry => entry.address);
+/** S1 also refuses private addresses; checking the resolved IPs here keeps a public-looking name from reaching a local service. */
+async function assertPublicPage(address: string, resolve: HostResolver) {
+  const host = webPageUrl(address) ? new URL(address).hostname.replace(/^\[|\]$/g, '') : null;
+  if (!host) throw new Error('Adresse de page refusée.');
+  const resolved = await resolve(host);
+  if (!resolved.length || resolved.some(address => !isPublicIp(address))) throw new Error('Adresse de page non publique.');
+}
+
+/** The page title from S1, cleaned for display; the page address stays the fallback. */
+const webTitle = (value: string | undefined) => {
+  const title = value?.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return title ? [...title].slice(0, 160).join('') : undefined;
+};
+
+export async function prepareSource(store: SourceStore, source: Source, port: number, timeoutMs: number, resolve: HostResolver = dnsResolve): Promise<Source> {
   try {
-    const response = await sendToS1(store, source, port, timeoutMs);
+    const response = await sendToS1(store, source, port, timeoutMs, resolve);
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error('S1 n’a pas accepté la source.');
@@ -159,15 +184,20 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
       source.kind === 'docx' && isLegacyWord(source.filename) ? 'doc' : source.kind);
     const hasText = Boolean(prepared.fullText?.trim() || prepared.blocks?.some(block => block.text.trim()));
     const { error: _priorError, ...previous } = source;
+    // An empty or refused fetch keeps the earlier title instead of the error page's.
+    const pageTitle = source.kind === 'web' && (hasText || !source.title) ? webTitle(prepared.metadata?.title) : undefined;
     return {
       ...previous,
+      ...(pageTitle ? { title: pageTitle } : {}),
       prepared,
       status: !hasText ? 'empty' : prepared.processingLimits?.length ? 'partial' : 'ready',
     };
   } catch {
     return {
       ...source, status: 'error',
-      error: 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':source.kind==='image'?'Le fichier image':'Le PDF')+
+      error: source.kind === 'web'
+        ? 'Préparation S1 indisponible ou impossible. L’adresse de la page'+(source.prepared?' et le dernier résultat sont conservés.':' est conservée ; tu peux réessayer.')
+        : 'Préparation S1 indisponible ou impossible. '+(source.kind==='text'?'Le texte':source.kind==='docx'?'Le document Word':source.kind==='image'?'Le fichier image':'Le PDF')+
         (source.prepared?' original et le dernier résultat sont conservés.':' original est conservé ; tu peux réessayer.'),
     };
   }

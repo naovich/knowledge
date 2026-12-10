@@ -14,7 +14,7 @@ export type PreparedDocument={
 export type Source={
   id:string;
   filename:string;
-  kind?:'pdf'|'text'|'docx'|'image';
+  kind?:'pdf'|'text'|'docx'|'image'|'web';
   title?:string;
   context:string|null;
   createdAt:string;
@@ -108,6 +108,11 @@ export function importDocument(file:File,context:string,mode:'pdf'|'docx'|'image
   data.set('file',file);
   if(context)data.set('context',context);
   return requestSource(mode==='docx'?'/api/sources/docx':mode==='image'?'/api/sources/image':'/api/sources',{method:'POST',body:data});
+}
+export const sourceDisplayName=(source:Pick<Source,'kind'|'title'|'filename'>)=>
+  source.kind==='text'?source.title||'Texte sans titre':source.kind==='web'?source.title||source.filename:source.filename;
+export function importWebPage(url:string,context:string){
+  return requestSource('/api/sources/web',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,...(context?{context}:{})})});
 }
 export function importText(text:string,title:string,context:string){
   return requestSource('/api/sources/text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,...(title?{title}:{}),...(context?{context}:{})})});

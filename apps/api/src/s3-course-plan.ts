@@ -9,7 +9,7 @@ import { makeS3NotionPreviewReceipts, type S3NotionSuggestion } from './s3-notio
 import type { CourseStore } from './courses.ts';
 import type { makeCourseStructureStore } from './course-structure.ts';
 import type { makeModelPreviewReports } from './model-preview-reports.ts';
-import { ApiError } from './model.ts';
+import { ApiError, sourceDisplayName } from './model.ts';
 import {
   buildS3CourseAdoptionCandidate,
   s3StructurePreview,
@@ -238,7 +238,7 @@ function registerAdoptionProposal(input: {
   const disclosure=s3StructurePreview[mode].disclosure;
   const trustedSources = [...input.snapshots.entries()].map(([sourceId, snapshot]) => ({
     sourceId,
-    sourceName: snapshot.source.kind === 'text' ? snapshot.source.title || 'Texte sans titre' : snapshot.source.filename,
+    sourceName: sourceDisplayName(snapshot.source),
     preparedVersion: snapshot.preparedVersion,
     blocks: (snapshot.prepared.blocks ?? []).map(block => ({
       blockId: block.blockId,
@@ -749,7 +749,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       }
       const refs = (references: Array<{ sourceId: string; blockIds: string[] }>) => references.flatMap(reference => {
         const snapshot = snapshots.get(reference.sourceId)!;
-        const sourceName = snapshot.source.kind === 'text' ? snapshot.source.title || 'Texte sans titre' : snapshot.source.filename;
+        const sourceName = sourceDisplayName(snapshot.source);
         const blocks = new Map((snapshot.prepared.blocks ?? []).map(block => [block.blockId, block]));
         return reference.blockIds.map(blockId => {
           const block = blocks.get(blockId)!;

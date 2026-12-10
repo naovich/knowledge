@@ -1,6 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link,useNavigate} from '@tanstack/react-router';
-import {errorMessage,listSources,readConceptCandidates,readSource,readSummary,sourceOriginal,type Source} from '../api';
+import {errorMessage,listSources,readConceptCandidates,readSource,readSummary,sourceDisplayName,sourceOriginal,type Source} from '../api';
 import type {Course,TargetLevel} from './course-model';
 import {DomainApiError} from './domain-model';
 import {applyCoursePlanDraft,readStructureSnapshot} from './structure-model';
@@ -14,7 +14,7 @@ import {
 import {ModelPlanPreview} from './ModelPlanPreview';
 import {TopicPlanPreview} from './TopicPlanPreview';
 
-const name=(source:Source)=>source.kind==='text'?source.title||'Texte sans titre':source.filename;
+const name=sourceDisplayName;
 const status:Record<Source['status'],string>={ready:'Prête',partial:'Partielle',empty:'Vide',error:'En erreur'};
 const basis={
   's2-mock':'Notion issue d’un artefact S2 simulé déjà disponible.',

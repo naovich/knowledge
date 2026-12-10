@@ -3,7 +3,7 @@ import {constants} from 'node:fs';
 import {lstat,mkdir,open,realpath,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {SourceStore} from './storage.ts';
-import {ApiError,type Prepared} from './model.ts';
+import {ApiError,isBookKind,type Prepared} from './model.ts';
 
 type BookPart={id:string;title:string;page?:number;blockId?:string};
 type BookMode='chapters'|'sections'|'pages'|'blocks'|'unavailable';
@@ -130,7 +130,7 @@ export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'pre
 
   async function current(id:string){
     const {source,prepared,preparedVersion}=await sources.preparedSnapshot(id);
-    if(source.kind==='text'||source.kind==='image')throw new ApiError(400,'BOOK_DOCUMENT_REQUIRED','Le parcours livre concerne les PDF et les documents Word préparés.');
+    if(!isBookKind(source.kind))throw new ApiError(400,'BOOK_DOCUMENT_REQUIRED','Le parcours livre concerne les PDF et les documents Word préparés.');
     return {sourceId:id,preparedVersion,title:source.title||source.filename,partial:source.status==='partial',
       ...bookParts(prepared)};
   }

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
 import openapiGlue from 'fastify-openapi-glue';
 
-import { ApiError, docMime, docxMime, imageMime, isLegacyWord, type Source, wordMime } from './model.ts';
+import { ApiError, docMime, docxMime, imageMime, isBookKind, isLegacyWord, type Source, sourceDisplayName, webPageUrl, wordMime } from './model.ts';
 import { makeSourceStore } from './storage.ts';
 import {bookPartPassages,bookPartPrepared,bookParts,makeBookStudy} from './book-study.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
@@ -168,6 +168,29 @@ async function readPastedText(req: IncomingMessage) {
   return { bytes: Buffer.from(text, 'utf8'), context: context?.trim() ?? '', title: title?.trim() || 'Texte sans titre' };
 }
 
+async function readWebPage(req: IncomingMessage) {
+  const type = (req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
+  if (type !== 'application/json')
+    throw new ApiError(415, 'JSON_REQUIRED', 'Envoie l’adresse de la page dans un objet JSON UTF-8.');
+  const raw = await bodyBuffer(req, 16 * 1024, () => new ApiError(413, 'WEB_PAGE_TOO_LARGE', 'La demande d’import dépasse la taille maximale.'));
+  let input: unknown;
+  try {
+    input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)) as unknown;
+  } catch {
+    throw new ApiError(400, 'INVALID_JSON', 'Le JSON UTF-8 est invalide.');
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    Object.keys(input).some(field => field !== 'url' && field !== 'context'))
+    throw new ApiError(400, 'INVALID_WEB_PAGE_INPUT', 'Utilise les champs url et context.');
+  const { url, context } = input as Record<string, unknown>;
+  const address = webPageUrl(url);
+  if (!address)
+    throw new ApiError(400, 'INVALID_WEB_PAGE_URL', 'Saisis l’adresse complète d’une page web publique, commençant par http:// ou https://.');
+  if (context !== undefined && (typeof context !== 'string' || context.length > contextLimit || !context.isWellFormed()))
+    throw new ApiError(400, 'INVALID_CONTEXT', 'Le contexte doit être un texte de 2 000 caractères maximum.');
+  return { url: address, context: context?.trim() ?? '' };
+}
+
 async function readS2Options(req: IncomingMessage): Promise<unknown> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
     throw new ApiError(415, 'JSON_REQUIRED', 'Envoie les options S2 au format JSON.');
@@ -180,6 +203,8 @@ async function readS2Options(req: IncomingMessage): Promise<unknown> {
 export type ApiConfig = {
   dataDir: string;
   s1Port: number;
+  /** Test seam: resolves a web page host to its IP addresses before S1 fetches it (defaults to DNS). */
+  resolveWebHost?: (host: string) => Promise<string[]>;
   webPort: number;
   maxPdfBytes?: number;
   s1TimeoutMs?: number;
@@ -232,7 +257,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     return course;
   }, async (sourceId, blockIds) => {
     const { source, blocks, preparedVersion } = await store.preparedReferences(sourceId, blockIds);
-    const sourceName = source.kind === 'text' ? source.title || 'Texte sans titre' : source.filename;
+    const sourceName = sourceDisplayName(source);
     return blocks.map(block => ({ sourceId: source.id, sourceName, blockId: block.blockId, preparedVersion,
       ...(block.sourceRef?.page === undefined ? {} : { page: block.sourceRef.page }) }));
   });
@@ -330,7 +355,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readBody:req=>bodyBuffer(req,4*1024,()=>new ApiError(413,'BOSS_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
     readBookPart:async(sourceId,partId)=>{
       const source=await store.get(sourceId);
-      if(source.kind==='text'||source.kind==='image')throw new ApiError(400,'BOOK_DOCUMENT_REQUIRED','Les questions par chapitre concernent les PDF et les documents Word préparés.');
+      if(!isBookKind(source.kind))throw new ApiError(400,'BOOK_DOCUMENT_REQUIRED','Les questions par chapitre concernent les PDF et les documents Word préparés.');
       if(!source.prepared||!bookParts(source.prepared).parts.some(part=>part.id===partId))
         throw new ApiError(404,'BOOK_PART_NOT_FOUND','Ce chapitre n’existe plus dans la préparation du livre : recharge le parcours.');
       const part=bookPartPassages(source.prepared,partId);
@@ -518,7 +543,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     if (current) return await current;
     if (jobs.size >= 2)
       throw new ApiError(503, 'PREPARATION_BUSY', 'Deux préparations sont déjà en cours. Tu peux réessayer.');
-    const job = prepareSource(store, source, config.s1Port, s1TimeoutMs)
+    const job = prepareSource(store, source, config.s1Port, s1TimeoutMs, config.resolveWebHost)
       .then(next => preserveUnreadable && next.status === 'error'
         ? { ...next, error: 'La relance S1 a échoué. Le PDF et le résultat antérieur illisible sont conservés.' }
         : store.save(next))
@@ -800,7 +825,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res, 200, await store.list());
         return;
       }
-      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx' || target === '/api/sources/image')) {
+      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx' || target === '/api/sources/image' || target === '/api/sources/web')) {
         if (uploads >= 2 || jobs.size >= 2)
           throw new ApiError(503, 'UPLOAD_BUSY', 'Deux imports sont déjà en cours. Tu peux réessayer.');
         uploads++;
@@ -809,6 +834,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           if (target === '/api/sources/text') {
             const { bytes, context, title } = await readPastedText(req);
             source = await store.create('source.txt', context, bytes, { kind: 'text', title });
+          } else if (target === '/api/sources/web') {
+            const { url, context } = await readWebPage(req);
+            source = await store.create(url, context, Buffer.from(url, 'utf8'), { kind: 'web' });
           } else {
             const kind = target.endsWith('/docx') ? 'docx' : target.endsWith('/image')?'image':'pdf';
             const { filename, context, bytes } = await readUpload(req, kind==='image'?Math.min(maxPdfBytes,answerPhotoMaxBytes):maxPdfBytes, kind);
@@ -937,14 +965,14 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           const file = await store.file(source);
           try {
             const size = (await file.stat()).size;
-            const isText = source.kind === 'text';
+            const isText = source.kind === 'text' || source.kind === 'web';
             const isDocx = source.kind === 'docx';
             const imageType=source.kind==='image'?imageMime(source.filename):null;
-            const defaultName = isText ? 'source.txt' : isDocx ? (isLegacyWord(source.filename) ? 'source.doc' : 'source.docx') : imageType==='image/png'?'source.png':imageType?'source.jpg':'source.pdf';
+            const defaultName = source.kind === 'web' ? 'page-web.txt' : isText ? 'source.txt' : isDocx ? (isLegacyWord(source.filename) ? 'source.doc' : 'source.docx') : imageType==='image/png'?'source.png':imageType?'source.jpg':'source.pdf';
             const name = encodeURIComponent(source.filename).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
             res.writeHead(200, {
               'content-type': isText ? 'text/plain; charset=utf-8' : isDocx ? wordMime(source.filename) : imageType??'application/pdf', 'content-length': size,
-              'content-disposition': [isDocx ? 'attachment' : 'inline', 'filename="' + defaultName + '"', "filename*=UTF-8''" + name].join('; '),
+              'content-disposition': [isDocx ? 'attachment' : 'inline', 'filename="' + defaultName + '"', ...(source.kind === 'web' ? [] : ["filename*=UTF-8''" + name])].join('; '),
               'content-security-policy': "default-src 'none'; script-src 'none'; object-src 'none'",
               'x-content-type-options':'nosniff',
             });

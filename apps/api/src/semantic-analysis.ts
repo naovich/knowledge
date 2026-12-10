@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { ApiError } from './model.ts';
+import { ApiError, isBookKind } from './model.ts';
 import {
   analyzeWithS2, maxS2RequestBytes, maxS2ResponseBytes, projectS2Input, S2ProviderNotConfiguredError,
   type S2Citation, type S2ExecutionMode, type S2Input,
@@ -209,7 +209,7 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
     if (!sourceIdPattern.test(id)) throw new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source n’existe pas.');
     const source = await sources.get(id);
     if (partId === undefined) return projectS2Input(source.prepared);
-    if (source.kind === 'text' || source.kind === 'image')
+    if (!isBookKind(source.kind))
       throw new ApiError(400, 'BOOK_DOCUMENT_REQUIRED', 'Le résumé par chapitre concerne les PDF et les documents Word préparés.');
     if (!source.prepared) return null;
     const part = bookPartPrepared(source.prepared, partId);
@@ -297,7 +297,7 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
   async function readAllPartConcepts(id: string) {
     if (!sourceIdPattern.test(id)) throw new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source n’existe pas.');
     const source = await sources.get(id);
-    if (source.kind === 'text' || source.kind === 'image')
+    if (!isBookKind(source.kind))
       throw new ApiError(400, 'BOOK_DOCUMENT_REQUIRED', 'Le parcours livre concerne les PDF et les documents Word préparés.');
     const reason: 'disabled' | 'not_prepared' | null = !enabled ? 'disabled' : !source.prepared ? 'not_prepared' : null;
     const parts = [];

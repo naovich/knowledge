@@ -15,7 +15,7 @@ export const coursePlanLevelLabels:Record<TargetLevel,string>={
 };
 
 const storagePrefix='knowledge.course-plan-preview.v1.';
-const sourceName=(source:Source)=>source.kind==='text'?source.title||'Texte sans titre':source.filename;
+const sourceName=(source:Source)=>source.kind==='text'?source.title||'Texte sans titre':source.kind==='web'?source.title||source.filename:source.filename;
 const clean=(value:string|undefined,fallback:string)=>value?.trim().normalize('NFC').slice(0,4000)||fallback;
 const isRecord=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value);
 const isLevel=(value:unknown):value is TargetLevel=>typeof value==='string'&&Object.hasOwn(coursePlanLevelLabels,value);
