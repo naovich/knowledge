@@ -168,8 +168,14 @@ export function makeProgress(stores: Stores) {
         if (Number.isFinite(time)) buckets.set(Math.floor(time / 1_800_000), at);
       }
       const activity = [...buckets.entries()].sort((a, b) => b[0] - a[0]).slice(0, 20_000).map(([, at]) => at);
+      // E14-US03: each action of the last 48 hours, so the browser can count today's quests in local time.
+      const since = Date.now() - 48 * 3_600_000;
+      const lastActions = [
+        ...entries.filter(entry => entry.mode !== 'simulated').map(entry => ({ at: entry.submittedAt, kind: succeeded(entry) ? 'success' as const : 'answer' as const })),
+        ...readAt.map(at => ({ at, kind: 'read' as const })),
+      ].filter(action => Date.parse(action.at) >= since).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 500);
       return { model: 'xp-v1' as const, total, level: Math.floor(total / xpRules.perLevel) + 1,
-        intoLevel: total % xpRules.perLevel, perLevel: xpRules.perLevel, rules, recent, activity };
+        intoLevel: total % xpRules.perLevel, perLevel: xpRules.perLevel, rules, recent, activity, lastActions };
     },
     async domain(domainId: string) {
       if (!uuid.test(domainId)) throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine de ta bibliothèque.');

@@ -100,3 +100,4 @@
 .notion-tutor form { display: grid; gap: .4rem; }
 .notion-tutor form button { justify-self: start; }
 .learning-streak{margin-top:1rem;padding-top:.75rem;border-top:1px solid var(--border, #ddd)}
+.learning-quests,.learning-badges{margin-top:1rem;padding-top:.75rem;border-top:1px solid var(--border, #ddd)}
