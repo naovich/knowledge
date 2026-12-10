@@ -65,27 +65,34 @@ export async function makeLearningNoteStore(dataDir:string){
     }finally{await rm(temp,{force:true});}
   }
 
+  /** E1-US07: carries a note to another key after a move (new file first, then old removed); idempotent, 0 or 1. */
+  async function rebindScope(from:LearningNoteScope,to:LearningNoteScope){
+    const ids=(scope:LearningNoteScope)=>[scope.domainId,scope.courseId,scope.sectionId,scope.notionId].filter(id=>id!==undefined);
+    if(![...ids(from),...ids(to)].every(id=>uuid.test(id!))||key(from)===key(to))throw bad();
+    const oldPath=filename(from),newPath=filename(to);
+    const paths=[oldPath,newPath].sort();
+    const pending=Promise.all(paths.map(path=>queues.get(path)??Promise.resolve())).then(async()=>{
+      const previous=await read(from);
+      if(previous.revision===0)return 0;
+      const current=await read(to);
+      if(current.revision===0)await writeFile(newPath,to,{text:previous.text,revision:previous.revision,updatedAt:previous.updatedAt!});
+      else if(current.text!==previous.text||current.revision!==previous.revision)throw readError();
+      await syncDirectory(directory);
+      await rm(oldPath);
+      return 1;
+    });
+    const tail=pending.then(()=>{},()=>{});
+    for(const path of paths)queues.set(path,tail);
+    try{return await pending;}finally{for(const path of paths)if(queues.get(path)===tail)queues.delete(path);}
+  }
+
   return {
     read,
     /** E1-US07: carries a notion note to its new place key (new file first, then old removed); idempotent. */
     async rebindNotion(from:LearningNoteScope&{sectionId:string;notionId:string},place:{domainId:string;courseId:string;sectionId:string}){
-      if(![place.domainId,place.courseId,place.sectionId].every(id=>uuid.test(id)))throw bad();
-      const to={domainId:place.domainId,courseId:place.courseId,sectionId:place.sectionId,notionId:from.notionId},oldPath=filename(from),newPath=filename(to);
-      const paths=[oldPath,newPath].sort();
-      const pending=Promise.all(paths.map(path=>queues.get(path)??Promise.resolve())).then(async()=>{
-        const previous=await read(from);
-        if(previous.revision===0)return 0;
-        const current=await read(to);
-        if(current.revision===0)await writeFile(newPath,to,{text:previous.text,revision:previous.revision,updatedAt:previous.updatedAt!});
-        else if(current.text!==previous.text||current.revision!==previous.revision)throw readError();
-        await syncDirectory(directory);
-        await rm(oldPath);
-        return 1;
-      });
-      const tail=pending.then(()=>{},()=>{});
-      for(const path of paths)queues.set(path,tail);
-      try{return await pending;}finally{for(const path of paths)if(queues.get(path)===tail)queues.delete(path);}
+      return await rebindScope(from,{domainId:place.domainId,courseId:place.courseId,sectionId:place.sectionId,notionId:from.notionId});
     },
+    rebindScope,
     async save(scope:LearningNoteScope,input:unknown){
       if(!isRecord(input)||Object.keys(input).length!==2||!textOkay(input.text)||!revisionOkay(input.expectedRevision))throw bad();
       const {text,expectedRevision}=input;

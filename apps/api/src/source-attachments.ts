@@ -256,6 +256,29 @@ export async function makeSourceAttachmentStore(dataDir: string, deps: Attachmen
         return { value: count, changed: count > 0 };
       });
     },
+    /**
+     * E1-US07: after a module, chapter or section moved to another course, retargets the attachments of the moved
+     * structure items and notions (`ids`) from the old course to the new one. Section IDs are kept, so a notion target
+     * only changes domain and course. Idempotent for crash recovery.
+     */
+    async relocateTargets(ids: readonly string[], from: { domainId: string; courseId: string }, to: { domainId: string; courseId: string }) {
+      if (![from.domainId, from.courseId, to.domainId, to.courseId, ...ids].every(uuid)) throw invalidTarget();
+      const moved = new Set(ids);
+      return write(async data => {
+        let count = 0;
+        for (const attachment of data.attachments) {
+          const target = attachment.target;
+          if (target.kind === 'course' || !moved.has(target.id) || !('courseId' in target) ||
+            target.domainId !== from.domainId || target.courseId !== from.courseId) continue;
+          attachment.target = parseAttachmentTarget({ ...target, domainId: to.domainId, courseId: to.courseId });
+          count++;
+        }
+        if (new Set(data.attachments.map(a => tupleKey(a.sourceId, a.target, a.role))).size !== data.attachments.length)
+          throw new ApiError(422, 'ATTACHMENTS_UNREADABLE', 'Les données locales des rattachements sont illisibles.');
+        if (count) data.revision += 1;
+        return { value: count, changed: count > 0 };
+      });
+    },
     async remove(id: string) {
       if (!uuid(id)) throw invalid('L’identifiant de rattachement est invalide.');
       return write(async data => {

@@ -5,6 +5,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import { syncDirectory } from './durable.ts';
 import { ApiError } from './model.ts';
 import { s3StructurePreview, type S3StructurePreview, type S3CourseAdoptionCandidate } from './s3-course-adoption-plan.ts';
 
@@ -124,6 +125,8 @@ function readPatch(input: unknown) {
 
 const moveConflict=()=>new ApiError(409,'STRUCTURE_MOVE_CHANGED','La structure a changé. Vérifie de nouveau le nouvel emplacement avant de confirmer.');
 const moveDuplicate=()=>new ApiError(409,'STRUCTURE_MOVE_DUPLICATE','Un élément porte déjà ce nom dans cette destination. Choisis un nom distinct.');
+// A replayed integration whose nodes were since moved to another course (E1-US07) is refused, not reported as corrupt.
+const appliedMoved=()=>new ApiError(409,'APPLIED_STRUCTURE_MOVED','Des éléments ajoutés par cette intégration ont depuis été déplacés vers un autre cours.');
 const moveNameKey=(name:string)=>name.trim().normalize('NFC').toLocaleLowerCase('fr');
 function readMove(input:unknown){
   if(!record(input)||Object.keys(input).some(key=>!['nodeId','destinationId','expectedStructureRevision','name','confirm'].includes(key))||
@@ -553,6 +556,16 @@ export async function makeCourseStructureStore(
     finally { if (writes.get(snapshot) === tail) writes.delete(snapshot); }
   }
 
+  /** Serialises a mutation behind the queues of two course snapshots (sorted to avoid lock-order inversions). */
+  async function locked<T>(snapshots: string[], run: () => Promise<T>): Promise<T> {
+    const keys = [...new Set(snapshots)].sort();
+    const pending = Promise.all(keys.map(key => writes.get(key) ?? Promise.resolve())).then(run);
+    const tail = pending.then(() => undefined, () => undefined);
+    for (const key of keys) writes.set(key, tail);
+    try { return await pending; }
+    finally { for (const key of keys) if (writes.get(key) === tail) writes.delete(key); }
+  }
+
   function find(nodes: StructureNode[], id: string) {
     const index = uuid(id) ? nodes.findIndex(node => node.id === id) : -1;
     const node = nodes[index];
@@ -613,6 +626,63 @@ export async function makeCourseStructureStore(
         nodes[index]=moved;
         const flat=flatten(nodes,courseId);
         return {value:{node:moved,nodes:flat,structureRevision:state.structureRevision+1},changed:true};
+      });
+    },
+    /**
+     * E1-US07: moves a module, chapter or section with its descendants to a parent of another course (possibly of
+     * another domain). Node IDs are kept. The destination snapshot is written and synced before the origin loses the
+     * nodes; with `recover`, a subtree already present at the destination is only removed from the origin.
+     * `requireCourse` is not called for the origin on recovery, the move journal being the authority.
+     */
+    async relocateSubtree(from: { domainId: string; courseId: string }, nodeId: string,
+      to: { domainId: string; courseId: string; parentId: string },
+      options: { expectedStructureRevision?: number; name?: string; recover?: boolean }) {
+      if (from.domainId === to.domainId && from.courseId === to.courseId) throw invalidParent();
+      const source = options.recover ? (uuid(from.domainId) && uuid(from.courseId) ? join(dir, from.domainId + '-' + from.courseId + '.json') : '')
+        : await scope(from.domainId, from.courseId);
+      if (!source) throw missing();
+      const target = await scope(to.domainId, to.courseId);
+      return await locked([source, target], async () => {
+        const origin = await read(source, from.courseId), destination = await read(target, to.courseId);
+        const already = destination.nodes.find(node => node.id === nodeId);
+        const root = origin.nodes.find(node => node.id === nodeId);
+        const descendants = (nodes: StructureNode[], id: string) => {
+          const ids = new Set([id]);
+          for (let grew = true; grew;) {
+            grew = false;
+            for (const node of nodes) if (!ids.has(node.id) && ids.has(node.parentId)) { ids.add(node.id); grew = true; }
+          }
+          return ids;
+        };
+        const detach = async () => {
+          if (!root) return;
+          const ids = descendants(origin.nodes, root.id);
+          origin.nodes = origin.nodes.filter(node => !ids.has(node.id));
+          for (const sibling of origin.nodes) if (sibling.parentId === root.parentId && sibling.position > root.position) sibling.position--;
+          origin.nodes = flatten(origin.nodes, from.courseId);
+          origin.structureRevision++;
+          await persist(source, origin);
+        };
+        if (already && options.recover) {
+          await detach();
+          return { node: already, nodes: destination.nodes, structureRevision: destination.structureRevision };
+        }
+        if (!root || already) throw nodeMissing();
+        if (!options.recover && origin.structureRevision !== options.expectedStructureRevision) throw moveConflict();
+        if (typeForParent(to.courseId, to.parentId, destination.nodes) !== root.kind) throw invalidParent();
+        const name = options.name ?? root.name;
+        const siblings = destination.nodes.filter(node => node.parentId === to.parentId);
+        if (siblings.some(other => moveNameKey(other.name) === moveNameKey(name))) throw moveDuplicate();
+        const ids = descendants(origin.nodes, root.id);
+        const moved = { ...root, name, parentId: to.parentId, position: siblings.length, revision: root.revision + 1 };
+        destination.nodes.push(moved, ...origin.nodes.filter(node => ids.has(node.id) && node.id !== root.id));
+        destination.nodes = flatten(destination.nodes, to.courseId);
+        destination.structureRevision++;
+        await persist(target, destination);
+        // The destination must hold the subtree before the origin loses it.
+        await syncDirectory(dir);
+        await detach();
+        return { node: moved, nodes: destination.nodes, structureRevision: destination.structureRevision };
       });
     },
     async reorder(domainId: string, courseId: string, input: unknown) {
@@ -724,7 +794,7 @@ export async function makeCourseStructureStore(
         if(prior){
           if(prior.requestHash!==draft.requestHash)throw duplicateApplication();
           const nodes=prior.nodeIds.map(id=>state.nodes.find(node=>node.id===id));
-          if(nodes.some(node=>!node))throw new Error('La trace du plan de sujet est incohérente.');
+          if(nodes.some(node=>!node))throw appliedMoved();
           return {value:{nodes:nodes as StructureNode[],structureRevision:prior.structureRevision,replayed:true},changed:false};
         }
         if(state.structureRevision!==draft.expectedStructureRevision)throw staleStructure();
@@ -755,7 +825,7 @@ export async function makeCourseStructureStore(
         if (previous) {
           if (previous.requestHash !== application.requestHash) throw duplicateApplication();
           const nodes = previous.nodeIds.map(id => state.nodes.find(node => node.id === id));
-          if (nodes.some(node => !node)) throw new Error('La trace d’intégration du brouillon est incohérente.');
+          if (nodes.some(node => !node)) throw appliedMoved();
           return { value: { nodes: nodes as StructureNode[], structureRevision: previous.structureRevision, replayed: true }, changed: false };
         }
         if (state.structureRevision !== application.expectedStructureRevision) throw staleStructure();

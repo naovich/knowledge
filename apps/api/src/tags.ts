@@ -276,10 +276,17 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
      * A move is refused while any remains, so no association ever ends up outside its tag's scope.
      */
     async notionTagsOutside(notionId:string,place:{domainId:string;courseId:string;sectionId:string}){
+      return await this.tagsOutside([{kind:'notion',id:notionId,domainId:place.domainId,courseId:place.courseId,sectionId:place.sectionId}]);
+    },
+    /** Same check for several items at their future place (a moved module, chapter or section and its content). */
+    async tagsOutside(targets:readonly TagTarget[]){
       const data=await read();
-      const target:TagTarget={kind:'notion',id:notionId,domainId:place.domainId,courseId:place.courseId,sectionId:place.sectionId};
-      const ids=new Set(data.associations.filter(a=>a.kind==='notion'&&a.targetId===notionId).map(a=>a.tagId));
-      return data.tags.filter(tag=>ids.has(tag.id)&&!fits(tag.scope,target));
+      const out=new Map<string,Tag>();
+      for(const target of targets){
+        const ids=new Set(data.associations.filter(a=>a.kind===target.kind&&a.targetId===target.id).map(a=>a.tagId));
+        for(const tag of data.tags)if(ids.has(tag.id)&&!fits(tag.scope,target))out.set(tag.id,tag);
+      }
+      return [...out.values()];
     },
     async list(){return (await read()).tags;},
     async get(id:string){const data=await read();return data.tags[index(data,id)]!;},

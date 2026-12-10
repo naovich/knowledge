@@ -58,6 +58,11 @@ export function applyCoursePlanDraft(domainId:string,courseId:string,draft:Cours
   });
 }
 
+/** E1-US07: moves a module, chapter or section with its content to another course (destinationId is the new parent). */
+export function moveToCourse(domainId:string,courseId:string,command:{nodeId:string;destinationCourseId:string;destinationDomainId?:string;
+  destinationId:string;expectedStructureRevision:number;name?:string},signal:AbortSignal){
+  return domainRequest<StructureSnapshot&{node:StructureNode}>(path(domainId,courseId)+'/move-to-course',signal,'POST',{...command,confirm:true});
+}
 export function moveWithinCourse(domainId:string,courseId:string,command:{nodeId:string;destinationId:string;expectedStructureRevision:number;name?:string},signal:AbortSignal){
   return domainRequest<StructureSnapshot&{node:StructureNode}>(path(domainId,courseId)+'/move',signal,'POST',{...command,confirm:true});
 }

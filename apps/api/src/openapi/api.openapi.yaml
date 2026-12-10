@@ -253,6 +253,73 @@ paths:
                 $ref: '#/components/schemas/ConceptState'
         default:
           $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}/structure/move-to-course:
+    parameters:
+      - { name: domainId, in: path, required: true, description: Origin domain., schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, description: Origin course., schema: { type: string, format: uuid } }
+    post:
+      operationId: moveStructureToCourse
+      summary: E1-US07 — move a module, chapter or section with its content to another course or domain.
+      description: >-
+        Journaled move served by the raw local adapter, with the same journal and
+        gate as notion moves. Node, section and notion IDs are kept; descendants,
+        notions, links, source attachments, personal notes and reading marks follow.
+        Refused while a tag of a moved item is scoped to the old course or domain.
+        Moves inside the course use the structure `move` route.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      requestBody:
+        required: true
+        description: JSON, at most 4096 bytes.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nodeId, destinationCourseId, destinationId, expectedStructureRevision, confirm]
+              properties:
+                nodeId: { type: string, format: uuid }
+                destinationCourseId: { type: string, format: uuid, description: Another course. }
+                destinationDomainId: { type: string, format: uuid, description: Defaults to the origin domain. }
+                destinationId:
+                  type: string
+                  format: uuid
+                  description: New parent (the course for a module, a module for a chapter, a chapter for a section).
+                expectedStructureRevision: { type: integer, minimum: 0, description: Origin structure revision as just read. }
+                name: { type: string, maxLength: 160 }
+                confirm: { type: boolean, enum: [true] }
+      responses:
+        '200':
+          description: Move completed and every record of the moved items rebound.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                required: [node, nodes, structureRevision, from, to, rebound]
+        '400':
+          description: >-
+            INVALID_STRUCTURE_MOVE or INVALID_STRUCTURE_DESTINATION (same course, unknown course,
+            incompatible parent). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '404':
+          description: STRUCTURE_NODE_NOT_FOUND or COURSE_NOT_FOUND. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '409':
+          description: >-
+            STRUCTURE_MOVE_CHANGED, STRUCTURE_MOVE_DUPLICATE or STRUCTURE_MOVE_TAG_SCOPE. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '413':
+          description: STRUCTURE_MOVE_TOO_LARGE. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '415':
+          description: JSON_REQUIRED. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '503':
+          description: >-
+            NOTION_MOVE_UNFINISHED: the outcome is unknown and the journal is replayed before the affected requests.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
   /api/domains/{domainId}/courses/{courseId}/sections/{sectionId}/notions/{notionId}/move:
     parameters:
       - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
