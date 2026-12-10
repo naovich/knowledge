@@ -318,10 +318,17 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       const course=await courses.get(domainId,courseId),nodes=await courseStructure.list(domainId,courseId);
       const chapter=nodes.find(node=>node.id===chapterId&&node.kind==='chapter');
       if(!chapter)throw new ApiError(404,'CHAPTER_NOT_FOUND','Ce chapitre n’existe pas dans ce cours.');
-      const sections=nodes.filter(node=>node.kind==='section'&&node.parentId===chapter.id).sort((a,b)=>a.position-b.position);
+      // Same order as the reader (position, then id). A section removed meanwhile is skipped.
+      const sections=nodes.filter(node=>node.kind==='section'&&node.parentId===chapter.id)
+        .sort((a,b)=>a.position-b.position||(a.id<b.id?-1:a.id>b.id?1:0));
       const found=[];
-      for(const section of sections)for(const notion of await notions.list(domainId,courseId,section.id))found.push({notion,sectionName:section.name});
-      return {course:course.name,chapter:chapter.name,level:course.level,notions:found};
+      for(const section of sections){
+        let listed:Awaited<ReturnType<typeof notions.list>>;
+        try{listed=await notions.list(domainId,courseId,section.id);}
+        catch(error){if(error instanceof ApiError&&error.status===404)continue;throw error;}
+        found.push({sectionId:section.id,notions:listed});
+      }
+      return {course:course.name,chapter:chapter.name,level:course.level,sections:found};
     },
   });
   const readNotionContext=async(domainId:string,courseId:string,sectionId:string,notionId:string)=>{
