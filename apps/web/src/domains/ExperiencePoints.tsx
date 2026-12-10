@@ -23,6 +23,12 @@ export function ExperiencePoints(){
       .catch(cause=>{if(!c.signal.aborted)setError(cause instanceof Error?cause.message:'Points d’expérience indisponibles.');});
     return ()=>c.abort();
   },[attempt]);
+  // Activity done in another tab shows up when the learner comes back to this space.
+  useEffect(()=>{
+    const refresh=()=>{if(document.visibilityState==='visible')setAttempt(n=>n+1);};
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>document.removeEventListener('visibilitychange',refresh);
+  },[]);
   const remaining=data?data.perLevel-data.intoLevel:0;
   return <section className="domains-card" aria-labelledby={id+'title'}><h2 id={id+'title'}>Points d’expérience</h2>
     {!data&&!error&&<p role="status">Calcul des points d’expérience…</p>}
@@ -37,7 +43,7 @@ export function ExperiencePoints(){
           <tbody>{data.rules.map(rule=><tr key={rule.id}><th scope="row">{rule.label}</th><td>+{rule.points}</td><td>{rule.count}</td><td>{rule.xp} XP</td></tr>)}</tbody>
         </table>
         <p>Les points viennent seulement de ton activité réelle sur les notions de ta bibliothèque : ouvrir une page n’en rapporte pas,
-          et une notion supprimée retire ses points. Un exercice simulé rapporte ses points, sans bonus de réussite.</p>
+          et une notion supprimée retire ses points. Un exercice simulé ne rapporte pas de points.</p>
       </details>
       {data.recent.length>0?<details><summary>Derniers gains ({data.recent.length})</summary>
         <ul>{data.recent.map((gain,index)=><li key={gain.notionId+gain.at+index}>+{gain.xp} XP · {gain.title} · {stamp(gain.at)}</li>)}</ul>
