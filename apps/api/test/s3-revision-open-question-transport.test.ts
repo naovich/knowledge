@@ -33,3 +33,14 @@ test('the model transport talks to the real S3 route and the mock transport stil
   const mock = await makeLoopbackS3OpenQuestionTransport({ port, deadlineMs: 5_000 }).generate(request);
   assert.deepEqual(mock, { mode: 'mock', notionId: request.notionId, prompt: 'Explique « Réfraction » avec tes propres mots.', support: request.support });
 });
+
+test('a short-answer request goes through the model transport only', async t => {
+  const seen: unknown[] = [];
+  const app = buildS3Service({ openQuestionModel: async input => { seen.push(input); return 'Quel pigment capte la lumière ?'; } });
+  t.after(() => app.close());
+  const port = Number(new URL(await listenOnLoopback(app, 0)).port);
+  const short = { ...request, style: 'short' as const };
+  assert.equal((await makeLoopbackS3OpenQuestionTransport({ port, deadlineMs: 5_000, mode: 'model' }).generate(short)).prompt, 'Quel pigment capte la lumière ?');
+  assert.deepEqual(seen, [short]);
+  await assert.rejects(makeLoopbackS3OpenQuestionTransport({ port, deadlineMs: 5_000 }).generate(short), S3OpenQuestionTransportError);
+});

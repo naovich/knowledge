@@ -404,6 +404,7 @@ export function buildS3Service(
       return reply.status(415).send(errorBody('JSON_REQUIRED','Use the application/json media type.'));
     const input=readOpenQuestionInput(request.body);
     if(!input)return reply.status(400).send(errorBody('INVALID_OPEN_QUESTION_REQUEST','Invalid open question input.'));
+    if(mode==='mock'&&input.style)return reply.status(400).send(errorBody('INVALID_GENERATION_MODE','Short-answer questions are written in model mode only.'));
     if(mode==='mock')return openQuestionMock(input);
     const controller=new AbortController();
     const closed=()=>{if(!reply.raw.writableFinished)controller.abort();};

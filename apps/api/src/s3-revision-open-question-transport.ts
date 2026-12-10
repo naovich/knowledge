@@ -17,7 +17,8 @@ export const openQuestionLimits = {
   responseBytes: 96 * 1024,
 } as const;
 
-export type S3OpenQuestionRequest = Readonly<{ notionId: string; notionName: string; support: string }>;
+/** `style: 'short'` (model mode only) asks for a short-answer question: a word, a phrase or a short list (E6-US03). */
+export type S3OpenQuestionRequest = Readonly<{ notionId: string; notionName: string; support: string; style?: 'short' }>;
 export type S3OpenQuestionResult = Readonly<{ mode: 'mock' | 'model'; notionId: string; prompt: string; support: string }>;
 export type S3OpenQuestionTransport = Readonly<{
   generate(request: S3OpenQuestionRequest, signal?: AbortSignal): Promise<S3OpenQuestionResult>;
@@ -48,7 +49,9 @@ export function isOpenQuestionText(value: unknown, maximum: number): value is st
 export function isS3OpenQuestionRequest(value: unknown): value is S3OpenQuestionRequest {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
-  return Object.keys(row).length === 3 && typeof row.notionId === 'string' && uuidPattern.test(row.notionId) &&
+  const short = Object.hasOwn(row, 'style');
+  return Object.keys(row).length === (short ? 4 : 3) && (!short || row.style === 'short') &&
+    typeof row.notionId === 'string' && uuidPattern.test(row.notionId) &&
     isOpenQuestionText(row.notionName, openQuestionLimits.notionNameChars) && !/[\n\r]/u.test(row.notionName) &&
     isOpenQuestionText(row.support, openQuestionLimits.supportChars);
 }
@@ -106,7 +109,10 @@ export function makeLoopbackS3OpenQuestionTransport(options: Readonly<{ port: nu
       if (signal?.aborted) throw new S3OpenQuestionTransportError('CANCELLED', 'S3 open question request was cancelled.');
       if (!isS3OpenQuestionRequest(request))
         throw new S3OpenQuestionTransportError('INVALID_REQUEST', 'S3 open question request is invalid.');
-      const authoritative = { notionId: request.notionId, notionName: request.notionName, support: request.support };
+      if (request.style && mode !== 'model')
+        throw new S3OpenQuestionTransportError('INVALID_REQUEST', 'Short-answer questions need the model transport.');
+      const authoritative = { notionId: request.notionId, notionName: request.notionName, support: request.support,
+        ...(request.style ? { style: request.style } : {}) };
       const body = Buffer.from(JSON.stringify(authoritative), 'utf8');
       if (body.byteLength > openQuestionLimits.requestBytes)
         throw new S3OpenQuestionTransportError('REQUEST_TOO_LARGE', 'S3 open question request exceeded size limit.');

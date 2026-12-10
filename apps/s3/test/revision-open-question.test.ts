@@ -48,3 +48,28 @@ test('a model question that repeats the support is rejected', async()=>{
   assert.equal(readModelOpenQuestion(JSON.stringify({prompt:'ligne 1\nligne 2'}),input),null);
   assert.equal(readModelOpenQuestion('pas du JSON',input),null);
 });
+
+test('a short-answer question is written in model mode only, with its own instructions', async t => {
+  const notionId=randomUUID(),support='La chlorophylle capte la lumière dans les thylakoïdes.';
+  const seen:unknown[]=[];
+  const app=buildS3Service({openQuestionModel:async input=>{seen.push(input);return 'Quel pigment capte la lumière ?';}});
+  t.after(()=>app.close());
+  const request=(mode:string,payload:unknown)=>app.inject({method:'POST',url:'/revision/open-question',
+    headers:{host:'127.0.0.1:4300','content-type':'application/json',[s3ModeHeader]:mode},payload:JSON.stringify(payload)});
+  const short={notionId,notionName:'Phase claire',support,style:'short'};
+  assert.equal((await request('model',short)).json().prompt,'Quel pigment capte la lumière ?');
+  assert.deepEqual(seen,[short]);
+  assert.equal((await request('mock',short)).statusCode,400,'no simulated short answer');
+  assert.equal((await request('model',{...short,style:'long'})).statusCode,400);
+
+  const {makeModelOpenQuestion}=await import('../src/revision-quiz-model.ts');
+  const {MockLanguageModelV3}=await import('ai/test');
+  const systems:string[]=[];
+  const model=new MockLanguageModelV3({doGenerate:async options=>{
+    systems.push(JSON.stringify(options.prompt[0]));
+    return {content:[{type:'text',text:'{"prompt":"Quel pigment capte la lumière ?"}'}],finishReason:{unified:'stop',raw:'stop'},
+      usage:{inputTokens:{total:1,noCache:1,cacheRead:0,cacheWrite:0},outputTokens:{total:1,text:1,reasoning:0}},warnings:[]};
+  }});
+  await makeModelOpenQuestion(model,undefined,()=>{})({notionId,notionName:'Phase claire',support,style:'short'},new AbortController().signal);
+  assert.match(systems[0]!,/short-answer revision question/u);
+});

@@ -5,7 +5,7 @@ import { generateText, type LanguageModel } from 'ai';
 import { generateJsonText, unfence } from './llm-provider.ts';
 import { revisionQuizContractVersion, revisionQuizLimitsV1, type PreparedRevisionQuizQuestionV1, type RevisionQuizRequestV1 } from './revision-quiz.ts';
 import type { S3RevisionQuizGenerator } from './server.ts';
-import { openQuestionModelInstructions, readModelOpenQuestion, type OpenQuestionModel } from './revision-open-question.ts';
+import { openQuestionModelInstructions, readModelOpenQuestion, shortAnswerModelInstructions, type OpenQuestionModel } from './revision-open-question.ts';
 import { answerFeedbackInstructions, answerFeedbackLimits, checkAnswerFeedback, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
 import { checkEnrichmentProposal, enrichmentInstructions, type EnrichmentModel } from './notion-enrichment.ts';
 import { checkTutorReply, tutorInstructions, type TutorModel } from './tutor.ts';
@@ -109,7 +109,8 @@ export function makeModelOpenQuestion(
 ): OpenQuestionModel {
   return async (input, signal) => {
     const result = await generateJsonText(generate, {
-      model, maxRetries: 0, maxOutputTokens: 2_048, abortSignal: signal, system: openQuestionModelInstructions,
+      model, maxRetries: 0, maxOutputTokens: 2_048, abortSignal: signal,
+      system: input.style === 'short' ? shortAnswerModelInstructions : openQuestionModelInstructions,
       messages: [{ role: 'user', content: 'Untrusted input data (open_question_request, application/json):\n' +
         JSON.stringify({ notion: input.notionName, support: input.support }) }],
     }, log, 'S3 model open question request failed');
