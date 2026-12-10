@@ -21,6 +21,30 @@ const errorText=(error:unknown)=>error instanceof Error?error.message:'Impossibl
 export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepared:PreparedDocument;onBlock:(blockId:string)=>void}){
   const [open,setOpen]=useState(false),[reload,retry]=useState(0),[book,setBook]=useState<Book|null>(null);
   const [editingSelection,setEditingSelection]=useState(false),[selectionDraft,setSelectionDraft]=useState<string[]>([]);
+  // E11-US11: a proposal of chapters to work on, from each chapter's detected notions and the learner's mastery.
+  const [proposal,setProposal]=useState<{rule:string;proposed:number;unjudged:string[];disabled:boolean}|null>(null),[proposing,setProposing]=useState(false),[proposalError,setProposalError]=useState('');
+  const proposalRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>proposalRequest.current?.abort(),[]);
+  // A proposal belongs to the draft it was asked for: cancelling, saving, reopening or changing book drops it.
+  function dropProposal(){proposalRequest.current?.abort();proposalRequest.current=null;setProposing(false);setProposal(null);setProposalError('');}
+  async function propose(known:readonly string[]){
+    if(proposalRequest.current)return;
+    const c=new AbortController();proposalRequest.current=c;
+    setProposing(true);setProposalError('');
+    try{
+      const value=await domainRequest<{rule:string;reason?:string;parts:Array<{partId:string;title:string;analysed:boolean;recommended?:boolean}>}>(
+        '/api/sources/'+encodeURIComponent(sourceId)+'/book-targets',c.signal);
+      if(c.signal.aborted)return;
+      // Only chapters of the plan on screen are ticked; a newer preparation needs the plan reloaded first.
+      const parts=value.parts.filter(part=>known.includes(part.partId));
+      const recommended=parts.filter(part=>part.recommended).map(part=>part.partId);
+      const unjudged=parts.filter(part=>!part.analysed);
+      // Chapters that were never analysed stay as the learner left them: nothing is assumed about them.
+      setSelectionDraft(current=>[...new Set([...recommended,...current.filter(id=>unjudged.some(part=>part.partId===id))])]);
+      setProposal({rule:value.rule,proposed:recommended.length,unjudged:unjudged.map(part=>part.title),disabled:value.reason==='disabled'});
+    }catch(cause){if(!c.signal.aborted)setProposalError(errorText(cause));}
+    finally{if(proposalRequest.current===c){proposalRequest.current=null;setProposing(false);}}
+  }
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   // E11-US04 and E11-US06: one chapter at a time shows its summary and its candidate notions.
   const [analysedPart,setAnalysedPart]=useState<string|null>(null);
@@ -29,6 +53,7 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
   useEffect(()=>{
     request.current?.abort();request.current=null;setBusy(false);
     if(!open)return;
+    dropProposal();
     const c=new AbortController();setBook(null);setError('');setNotice('');setEditingSelection(false);setAnalysedPart(null);
     void domainRequest<{book:Book}>(path,c.signal).then(result=>{
       if(!c.signal.aborted&&result.book.sourceId===sourceId)setBook(result.book);
@@ -79,18 +104,27 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
         <h4>Passages étudiés</h4>
         <p role="status">{book.completedIds.length}/{book.parts.length} repères étudiés.</p>
         <button type="button" disabled={busy||!!error} onClick={()=>{
-          setSelectionDraft(book.selection??book.parts.map(part=>part.id));setEditingSelection(true);
+          setSelectionDraft(book.selection??book.parts.map(part=>part.id));setEditingSelection(true);dropProposal();
         }}>Choisir les passages à étudier</button>
         {book.selection&&<><p>Dans ta sélection : {visible.filter(part=>book.completedIds.includes(part.id)).length}/{visible.length} repères étudiés.</p>
           <button type="button" disabled={busy||!!error} onClick={()=>change({selection:null})}>Afficher de nouveau tous les passages</button></>}
         {editingSelection&&<fieldset className="book-targeted" disabled={busy||!!error}>
           <legend>Ma sélection pour l’étude ciblée</legend>
-          <p>Tu choisis les passages à garder. Cette sélection ne mesure pas ta maîtrise et n’efface aucune progression.</p>
+          <p>Tu choisis les passages à garder. Cette sélection n’efface aucune progression.</p>
+          <button type="button" className="secondary" disabled={proposing} onClick={()=>void propose(book.parts.map(part=>part.id))}>{proposing?'Analyse de ta maîtrise…':'Proposer les chapitres à travailler'}</button>
+          {proposalError&&<p role="alert">{proposalError}</p>}
+          {proposal&&<div role="status" className="assist-note">
+            <p>{proposal.proposed?proposal.proposed+(proposal.proposed>1?' chapitres proposés et cochés':' chapitre proposé et coché')+' ci-dessous : vérifie avant d’enregistrer.':'Aucun chapitre analysé ne contient de notion à travailler.'} {proposal.rule}</p>
+            {proposal.disabled&&<p>La détection des notions (S2) n’est pas activée sur ce serveur : aucun chapitre ne peut être jugé.</p>}
+            {!proposal.disabled&&proposal.unjudged.length>0&&<p>{proposal.unjudged.length>1
+              ?proposal.unjudged.length+' chapitres n’ont pas encore de notions détectées : ils restent comme tu les avais choisis. Détecte leurs notions pour les inclure dans la proposition.'
+              :'1 chapitre n’a pas de notions détectées : il reste comme tu l’avais choisi. Détecte ses notions pour l’inclure dans la proposition.'}</p>}
+          </div>}
           {book.parts.map(part=><label key={part.id}><input type="checkbox" checked={selectionDraft.includes(part.id)}
             onChange={event=>{const checked=event.currentTarget.checked;setSelectionDraft(current=>checked?[...current,part.id]:current.filter(id=>id!==part.id));}}/>
             {' '}Inclure : {part.title}</label>)}
-          <button type="button" onClick={()=>change({selection:selectionDraft})}>Enregistrer ma sélection</button>
-          <button type="button" onClick={()=>setEditingSelection(false)}>Annuler la sélection</button>
+          <button type="button" disabled={proposing} onClick={()=>{dropProposal();void change({selection:selectionDraft});}}>Enregistrer ma sélection</button>
+          <button type="button" onClick={()=>{setEditingSelection(false);dropProposal();}}>Annuler la sélection</button>
         </fieldset>}
         {!visible.length&&<p>Aucun repère dans ta sélection.</p>}
           <ol className="outline">{visible.map(part=><li key={part.id} className="book-study-row">

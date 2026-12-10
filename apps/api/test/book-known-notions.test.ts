@@ -63,3 +63,30 @@ test('E11-US12/13: the route needs the chapter notions, then compares them with 
   assert.deepEqual([known.json().status, known.json().notions.map((item: { category: string }) => item.category)], ['ready', ['absent']]);
   assert.equal(calls, 1, 'only the detection called S2');
 });
+
+test('E11-US11: chapters to work on come only from chapters whose notions were detected', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-book-targets-'));
+  const sources = await makeSourceStore(dataDir);
+  const prepared = { blocks: [
+    { blockId: 'b0001', text: 'Les étoiles', kind: 'chapter_title' as const }, { blockId: 'b0002', text: 'Une étoile brille.', kind: 'paragraph' as const },
+    { blockId: 'b0003', text: 'Les planètes', kind: 'chapter_title' as const }, { blockId: 'b0004', text: 'Une planète tourne.', kind: 'paragraph' as const }],
+    tableOfContents: [{ kind: 'chapter', title: 'Les étoiles', blockId: 'b0001' }, { kind: 'chapter', title: 'Les planètes', blockId: 'b0003' }] };
+  const source = await sources.create('livre.docx', '', Buffer.from('PK fictif'), { kind: 'docx', title: 'Livre' });
+  await sources.save({ ...source, status: 'ready', error: undefined, prepared });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { document: { documentId: string } };
+    return Response.json({ documentId: body.document.documentId, conceptCandidates: [{ label: 'Planète', definition: 'Astre.', sourceBlockIds: ['b0004'] }] });
+  };
+  const app = await buildApi({ dataDir, s1Port: 1, s2Port: 4319, webPort: 5173 });
+  await app.ready();
+  t.after(async () => { globalThis.fetch = originalFetch; await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const headers = { host: '127.0.0.1:undefined' };
+  await app.inject({ method: 'POST', url: '/api/sources/' + source.id + '/book-parts/outline-1/concept-candidates', headers: { ...headers, 'content-type': 'application/json' }, payload: '{}' });
+  const targets = await app.inject({ method: 'GET', url: '/api/sources/' + source.id + '/book-targets', headers });
+  assert.equal(targets.statusCode, 200, targets.body);
+  assert.deepEqual(targets.json().parts.map((part: { partId: string; analysed: boolean; recommended?: boolean }) => [part.partId, part.analysed, part.recommended]),
+    [['outline-0', false, undefined], ['outline-1', true, true]]);
+  const text = await sources.create('note.txt', '', Buffer.from('x'), { kind: 'text', title: 'Note' });
+  assert.equal((await app.inject({ method: 'GET', url: '/api/sources/' + text.id + '/book-targets', headers })).json().error.code, 'BOOK_DOCUMENT_REQUIRED');
+});
