@@ -16,7 +16,7 @@ test('counts the descendants of a structure node by kind',()=>{
 test('describes the affected contents in French',()=>{
   assert.equal(affectedText({chapters:2,sections:3},true),'2 chapitres et 3 sections avec leurs notions');
   assert.equal(affectedText({sections:1},true),'1 section avec leurs notions');
-  assert.equal(affectedText({},true),'ses notions');
+  assert.equal(affectedText({},true),'');
   assert.equal(affectedText({courses:3},false),'3 cours');
   assert.equal(affectedText({modules:1,chapters:2,sections:3},true),'1 module, 2 chapitres et 3 sections avec leurs notions');
 });

@@ -9,11 +9,14 @@ export type DeleteResult={
 export const elementDeletedEvent='knowledge:element-deleted';
 
 const base=(domainId:string)=>'/api/domains/'+encodeURIComponent(domainId);
-export function deleteDomain(domainId:string,expectedRevision:number,signal:AbortSignal){
-  return domainRequest<DeleteResult>(base(domainId),signal,'DELETE',{expectedRevision,confirm:true});
+/** The course IDs counted in the confirmation: a course added meanwhile makes the server refuse. */
+export function deleteDomain(domainId:string,expectedRevision:number,expectedCourseIds:string[],signal:AbortSignal){
+  return domainRequest<DeleteResult>(base(domainId),signal,'DELETE',{expectedRevision,expectedCourseIds,confirm:true});
 }
-export function deleteCourse(domainId:string,courseId:string,expectedRevision:number,signal:AbortSignal){
-  return domainRequest<DeleteResult>(base(domainId)+'/courses/'+encodeURIComponent(courseId),signal,'DELETE',{expectedRevision,confirm:true});
+/** The structure revision counted in the confirmation: structure added meanwhile makes the server refuse. */
+export function deleteCourse(domainId:string,courseId:string,expectedRevision:number,expectedStructureRevision:number,signal:AbortSignal){
+  return domainRequest<DeleteResult>(base(domainId)+'/courses/'+encodeURIComponent(courseId),signal,'DELETE',
+    {expectedRevision,expectedStructureRevision,confirm:true});
 }
 export function deleteStructureNode(domainId:string,courseId:string,nodeId:string,expectedStructureRevision:number,signal:AbortSignal){
   return domainRequest<DeleteResult>(base(domainId)+'/courses/'+encodeURIComponent(courseId)+'/structure/delete',signal,'POST',
@@ -41,7 +44,7 @@ export function affectedText(counts:{courses?:number;modules?:number;chapters?:n
     counts.chapters?plural(counts.chapters,'chapitre','chapitres'):'',
     counts.sections?plural(counts.sections,'section','sections'):'',
   ].filter(Boolean);
-  if(!parts.length)return withNotions?'ses notions':'';
+  if(!parts.length)return '';
   const list=parts.length>1?parts.slice(0,-1).join(', ')+' et '+parts.at(-1):parts[0]!;
   return list+(withNotions?' avec leurs notions':'');
 }

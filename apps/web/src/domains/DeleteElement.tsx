@@ -3,7 +3,7 @@ import {DomainApiError} from './domain-model';
 import {elementDeletedEvent,type DeleteResult} from './delete-model';
 import {notionDeletedEvent} from './notion-model';
 
-const stale=new Set(['STALE_REVISION','STRUCTURE_DELETE_CHANGED']);
+const stale=new Set(['STALE_REVISION','STRUCTURE_DELETE_CHANGED','DELETE_SCOPE_CHANGED']);
 const missing=new Set(['DOMAIN_NOT_FOUND','COURSE_NOT_FOUND','STRUCTURE_NODE_NOT_FOUND']);
 const explain=(error:unknown)=>error instanceof DomainApiError&&stale.has(error.code)
   ?'Cet élément a changé depuis la vérification. Vérifie-le de nouveau avant de confirmer.'

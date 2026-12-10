@@ -96,8 +96,8 @@ function CreateDomain({domains,onCreated,onCancel}:{
 
 type SavePhase='saved'|'pending'|'saving'|'error'|'conflict'|'duplicate'|'recovered';
 
-function DomainCard({domain,onUpdated,onDeleted,initialOpen=false,focusCourseId,focusNodeId}:{
-  domain:Domain;onUpdated:(domain:Domain)=>void;onDeleted:(result:DeleteResult)=>void;initialOpen?:boolean;focusCourseId?:string;focusNodeId?:string;
+function DomainCard({domain,onUpdated,onDeleted,onMissing,initialOpen=false,focusCourseId,focusNodeId}:{
+  domain:Domain;onUpdated:(domain:Domain)=>void;onDeleted:(result:DeleteResult)=>void;onMissing:()=>void;initialOpen?:boolean;focusCourseId?:string;focusNodeId?:string;
 }){
   const [recovered]=useState(()=>readDomainDraft(domain));
   const [open,setOpen]=useState(initialOpen||Boolean(recovered)),[visited,setVisited]=useState(initialOpen||Boolean(recovered));
@@ -209,11 +209,11 @@ function DomainCard({domain,onUpdated,onDeleted,initialOpen=false,focusCourseId,
       check={async signal=>{
         const fresh=(await listDomains(signal)).find(item=>item.id===domain.id);
         if(!fresh)throw new DomainApiError('DOMAIN_NOT_FOUND','Ce domaine n’existe plus.');
-        return {domain:fresh,courses:(await listCourses(domain.id,signal)).length};
+        return {domain:fresh,courseIds:(await listCourses(domain.id,signal)).map(course=>course.id)};
       }}
-      describe={({courses})=>courses?affectedText({courses},false)+' avec toute leur structure et leurs notions':''}
-      remove={({domain:fresh},signal)=>deleteDomain(fresh.id,fresh.revision,signal)}
-      onDeleted={onDeleted}/>
+      describe={({courseIds})=>courseIds.length?affectedText({courses:courseIds.length},false)+' avec toute leur structure et leurs notions':''}
+      remove={({domain:fresh,courseIds},signal)=>deleteDomain(fresh.id,fresh.revision,courseIds,signal)}
+      onMissing={onMissing} onDeleted={onDeleted}/>
     <div id={id} hidden={!open}><div className="domains-form">
       <DomainFieldsForm draft={draft} change={change} error={updateName}/>
       <p>Les modifications valides sont enregistrées automatiquement. Un nom invalide ne remplace jamais le dernier nom valide.</p>
@@ -304,6 +304,7 @@ export function DomainsPage({focusDomainId,focusCourseId,focusNodeId}:{focusDoma
     {!loading&&!error&&domains.length===0&&!creating&&<p>Aucun domaine pour le moment.</p>}
     {domains.length>0&&<ul className="domains-list" aria-label="Liste des domaines">
       {domains.map(domain=><li key={domain.id}><DomainCard domain={domain} onUpdated={updated} onDeleted={removed}
+        onMissing={()=>setDomains(current=>current.filter(item=>item.id!==domain.id))}
         initialOpen={created===domain.id||focusDomainId===domain.id} focusCourseId={focusDomainId===domain.id?focusCourseId:undefined} focusNodeId={focusDomainId===domain.id?focusNodeId:undefined}/></li>)}
     </ul>}
   </section>;
