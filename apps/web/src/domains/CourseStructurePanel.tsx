@@ -6,9 +6,11 @@ import {TargetSourceAttachments} from '../SourceAttachments';
 import { NotionPanel } from './NotionPanel';
 import { HierarchyEditor } from './HierarchyEditor';
 import {MoveWithinCourse} from './MoveWithinCourse';
+import {DeleteElement} from './DeleteElement';
+import {affectedText,deleteStructureNode,descendants} from './delete-model';
 import { preserveNewerNodeEdits,type EditableElement } from './element-edit-model';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
-import { addStructureNode,listStructure,neighboringOrder,nextStructureKind,orderedChildren,saveStructureOrder,structureLabels,structureNameError,type StructureFields,type StructureKind,type StructureNode } from './structure-model';
+import { addStructureNode,listStructure,readStructureSnapshot,neighboringOrder,nextStructureKind,orderedChildren,saveStructureOrder,structureLabels,structureNameError,type StructureFields,type StructureKind,type StructureNode } from './structure-model';
 import {readCourseProgress} from './learning-evidence-model';
 import {notionMovedEvent} from './MoveNotion';
 import {notionCreatedEvent,notionDeletedEvent} from './notion-model';
@@ -158,6 +160,19 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
               setNodes(current=>preserveNewerNodeEdits(current,next.nodes));refreshMastery();
               setNotice('« '+next.node.name+' » déplacé vers '+destination+'.');
               requestAnimationFrame(()=>document.getElementById('course-node-'+next.node.id)?.focus());
+            }}/>
+          <DeleteElement label={(node.kind==='section'?'la section':'le '+lower(node.kind))+' « '+node.name+' »'}
+            disabled={busy||!!editor||!!editing||!!sectionOpen}
+            check={signal=>readStructureSnapshot(domainId,courseId,signal).then(snapshot=>{
+              if(!snapshot.nodes.some(item=>item.id===node.id))throw new DomainApiError('STRUCTURE_NODE_NOT_FOUND','Cet élément n’existe plus.');
+              return snapshot;
+            })}
+            describe={snapshot=>affectedText(descendants(snapshot.nodes,node.id),true)}
+            remove={(snapshot,signal)=>deleteStructureNode(domainId,courseId,node.id,snapshot.structureRevision,signal)}
+            onMissing={()=>{setLoading(true);setReload(n=>n+1);}}
+            onDeleted={result=>{
+              setNotice(label(node.kind)+' « '+result.deleted.name+' » supprimé'+(node.kind==='section'?'e':'')+' de ta bibliothèque active.');
+              setReload(n=>n+1);refreshMastery();
             }}/>
           <NodeMastery entry={mastery?.byNode.get(node.id)}/>
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>

@@ -522,6 +522,156 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
         default:
           $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}/structure/delete:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: deleteStructureElement
+      summary: E1-US08 — remove a module, chapter or section with its descendants and notions.
+      description: >-
+        Served by the raw local adapter under the exclusive move gate, after any
+        pending move journal is replayed. Descendants leave the active library
+        with the element; links, source attachments and tag associations of the
+        removed elements are dropped, as are tags scoped to a removed course or
+        domain. Imported sources and global tags are never deleted.
+        The remaining siblings close the gap; the parent stays, even when empty.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Structure]
+      requestBody:
+        required: true
+        description: JSON, at most 1024 bytes.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StructureDeleteCommand'
+      responses:
+        '200':
+          description: Element and its descendants removed from the active library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElementDeleteResult'
+        '400':
+          description: INVALID_DELETE (body, confirm missing, revision missing). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '404':
+          description: STRUCTURE_NODE_NOT_FOUND or COURSE_NOT_FOUND. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '409':
+          description: STRUCTURE_DELETE_CHANGED (the revision is stale; reload before confirming). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '413':
+          description: DELETE_TOO_LARGE. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '415':
+          description: JSON_REQUIRED. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '503':
+          description: NOTION_MOVE_UNFINISHED (a pending move could not be replayed). Nothing changed; retry later.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: deleteCourse
+      summary: E1-US08 — remove a course and its whole structure from its domain.
+      description: >-
+        Served by the raw local adapter under the exclusive move gate, after any
+        pending move journal is replayed. Descendants leave the active library
+        with the element; links, source attachments and tag associations of the
+        removed elements are dropped, as are tags scoped to a removed course or
+        domain. Imported sources and global tags are never deleted.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Courses]
+      requestBody:
+        required: true
+        description: JSON, at most 1024 bytes.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ElementDeleteCommand'
+      responses:
+        '200':
+          description: Element and its descendants removed from the active library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElementDeleteResult'
+        '400':
+          description: INVALID_DELETE (body, confirm missing, revision missing). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '404':
+          description: COURSE_NOT_FOUND or DOMAIN_NOT_FOUND. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '409':
+          description: STALE_REVISION (the revision is stale; reload before confirming). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '413':
+          description: DELETE_TOO_LARGE. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '415':
+          description: JSON_REQUIRED. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '503':
+          description: NOTION_MOVE_UNFINISHED (a pending move could not be replayed). Nothing changed; retry later.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/domains/{domainId}:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: deleteDomain
+      summary: E1-US08 — remove a domain with all its courses from the library.
+      description: >-
+        Served by the raw local adapter under the exclusive move gate, after any
+        pending move journal is replayed. Descendants leave the active library
+        with the element; links, source attachments and tag associations of the
+        removed elements are dropped, as are tags scoped to a removed course or
+        domain. Imported sources and global tags are never deleted.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Domains]
+      requestBody:
+        required: true
+        description: JSON, at most 1024 bytes.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ElementDeleteCommand'
+      responses:
+        '200':
+          description: Element and its descendants removed from the active library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElementDeleteResult'
+        '400':
+          description: INVALID_DELETE (body, confirm missing, revision missing). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '404':
+          description: DOMAIN_NOT_FOUND. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '409':
+          description: STALE_REVISION (the revision is stale; reload before confirming). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '413':
+          description: DELETE_TOO_LARGE. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '415':
+          description: JSON_REQUIRED. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '503':
+          description: NOTION_MOVE_UNFINISHED (a pending move could not be replayed). Nothing changed; retry later.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        default:
+          $ref: '#/components/responses/Error'
   /api/progress/fragile:
     get:
       operationId: getFragileNotions
@@ -889,6 +1039,45 @@ components:
           type: object
           additionalProperties: true
         error: { type: string }
+    ElementDeleteCommand:
+      type: object
+      additionalProperties: false
+      required: [expectedRevision, confirm]
+      properties:
+        expectedRevision: { type: integer, minimum: 1, description: Revision of the course or domain shown in the confirmation. }
+        confirm: { type: boolean, enum: [true] }
+    StructureDeleteCommand:
+      type: object
+      additionalProperties: false
+      required: [nodeId, expectedStructureRevision, confirm]
+      properties:
+        nodeId: { type: string, format: uuid }
+        expectedStructureRevision: { type: integer, minimum: 0, description: Structure revision shown in the confirmation. }
+        confirm: { type: boolean, enum: [true] }
+    ElementDeleteResult:
+      type: object
+      additionalProperties: false
+      required: [deleted, removed]
+      properties:
+        deleted:
+          type: object
+          required: [kind, id, name]
+          properties:
+            kind: { type: string, enum: [domain, course, module, chapter, section] }
+            id: { type: string, format: uuid }
+            name: { type: string }
+            domainId: { type: string, format: uuid }
+            courseId: { type: string, format: uuid }
+        removed:
+          type: object
+          additionalProperties: false
+          required: [modules, chapters, sections, notions]
+          properties:
+            courses: { type: integer, minimum: 0 }
+            modules: { type: integer, minimum: 0 }
+            chapters: { type: integer, minimum: 0 }
+            sections: { type: integer, minimum: 0 }
+            notions: { type: integer, minimum: 0 }
     NotionDeleteCommand:
       type: object
       additionalProperties: false

@@ -183,6 +183,16 @@ export async function makeDomainStore(dataDir: string) {
         return { value, changed: true };
       });
     },
+    /** E1-US08: removes the domain from the library; its courses become unreachable (their store requires it). */
+    async remove(id: string, expectedRevision: number) {
+      if (!domainId.test(id)) throw missing();
+      return await write(domains => {
+        const { domain, index } = get(domains, id);
+        if (domain.revision !== expectedRevision) throw stale();
+        domains.splice(index, 1);
+        return { value: domain, changed: true };
+      });
+    },
   };
 }
 
@@ -191,6 +201,8 @@ export type DomainStore = {
   get(id: string): Promise<Domain>;
   create(input: unknown): Promise<Domain>;
   update(id: string, input: unknown): Promise<Domain>;
+  /** E1-US08: removes the domain after a revision check; callers hold the move gate exclusively. */
+  remove(id: string, expectedRevision: number): Promise<Domain>;
 };
 
 async function json(req: IncomingMessage): Promise<unknown> {

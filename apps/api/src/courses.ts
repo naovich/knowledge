@@ -236,6 +236,15 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
         return { value, changed: true };
       });
     },
+    /** E1-US08: removes the course from its domain; its structure and notions become unreachable. */
+    async remove(domainId: string, id: string, expectedRevision: number) {
+      return await write(domainId, courses => {
+        const { course, index } = find(courses, id);
+        if (course.revision !== expectedRevision) throw stale();
+        courses.splice(index, 1);
+        return { value: course, changed: true };
+      });
+    },
   };
 }
 
@@ -244,6 +253,8 @@ export type CourseStore = {
   get(domainId: string, id: string): Promise<Course>;
   create(domainId: string, input: unknown): Promise<Course>;
   update(domainId: string, id: string, input: unknown): Promise<Course>;
+  /** E1-US08: removes the course after a revision check; callers hold the move gate exclusively. */
+  remove(domainId: string, id: string, expectedRevision: number): Promise<Course>;
   /** E1-US07: moves a course to another domain (see the file store). */
   relocate?(fromDomainId: string, id: string, toDomainId: string,
     options: { expectedRevision?: number; name?: string; recover?: boolean }): Promise<Course>;

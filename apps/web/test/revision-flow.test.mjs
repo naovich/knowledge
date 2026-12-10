@@ -1464,6 +1464,46 @@ test('Chrome deletes a notion only after an inline confirmation and updates the 
   assert.equal(gone.statusCode,404);
 });
 
+test('Chrome deletes a section, a course and a domain after confirmations that name what is affected (E1-US08)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  const {domain,optics}=records;
+  const [,refraction]=optics.notions;
+  let dialogs=0;page.on('dialog',dialog=>{dialogs++;void dialog.dismiss();});
+  await page.goto(origin+'/domains?domainId='+domain.id);
+  const card=page.locator('li.domains-card').filter({has:page.getByRole('heading',{name:'Optique locale',exact:true,level:4})});
+  await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+  const section=page.locator('#course-node-'+refraction.sectionId);
+  const remove=section.getByRole('button',{name:/^Supprimer la section « /u});
+  await remove.click();
+  const confirmation=section.getByRole('group',{name:/^Supprimer la section « .+ » \?$/u});
+  await confirmation.getByText(/Seront aussi retirés de ta bibliothèque active : ses notions\./u).waitFor();
+  await confirmation.getByRole('button',{name:'Confirmer la suppression',exact:true}).click();
+  await page.getByText(/^Section « .+ » supprimée de ta bibliothèque active\.$/u).waitFor();
+  assert.equal(await page.locator('#course-node-'+refraction.sectionId).count(),0);
+  const notion=await app.inject({method:'GET',headers:localHeaders,
+    url:'/api/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+refraction.sectionId+'/notions/'+refraction.id});
+  assert.equal(notion.statusCode,404);
+
+  await card.getByRole('button',{name:'Supprimer le cours « Optique locale »',exact:true}).click();
+  const course=card.getByRole('group',{name:'Supprimer le cours « Optique locale » ?'});
+  await course.getByRole('button',{name:'Confirmer la suppression',exact:true}).waitFor();
+  assert.match(await course.innerText(),/Seront aussi retirés de ta bibliothèque active : toute sa structure \(1 module et 1 chapitre avec leurs notions\)\./u);
+  await course.getByRole('button',{name:'Confirmer la suppression',exact:true}).click();
+  await page.getByText('Cours « Optique locale » supprimé de ta bibliothèque active.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Optique locale',exact:true,level:4}).count(),0);
+
+  const domainCard=page.locator('article.domains-card').filter({has:page.getByRole('heading',{name:domain.name,exact:true,level:2})});
+  await domainCard.getByRole('button',{name:'Supprimer le domaine « '+domain.name+' »',exact:true}).click();
+  const group=domainCard.getByRole('group',{name:'Supprimer le domaine « '+domain.name+' » ?'});
+  await group.getByRole('button',{name:'Confirmer la suppression',exact:true}).click();
+  await page.getByText('Domaine « '+domain.name+' » supprimé de ta bibliothèque active.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:domain.name,exact:true,level:2}).count(),0);
+  const domains=await app.inject({method:'GET',headers:localHeaders,url:'/api/domains'});
+  assert.equal(domains.json().domains.some(item=>item.id===domain.id),false);
+  assert.equal(dialogs,0);
+});
+
 test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, and reading alone never yields a score',async t=>{
   const setup=await fixture(t);if(!setup)return;
   const {page,origin,records}=setup;

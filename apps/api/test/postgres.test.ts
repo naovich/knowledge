@@ -222,6 +222,20 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
       const stale = edits.find(result => result.status === 'rejected');
       assert(stale && expectedError(409, 'STALE_REVISION')(stale.reason));
 
+      // E1-US08: a course, then a whole domain with its courses, leave the library after a revision check.
+      const removable = await persistence.domains.create({ name: 'Domaine à retirer' });
+      const doomed = await persistence.courses.create(removable.id, { name: 'Poésie', level: 'beginner' });
+      const kept = await persistence.courses.create(removable.id, { name: 'Roman', level: 'beginner' });
+      await assert.rejects(persistence.courses.remove(removable.id, doomed.id, doomed.revision + 1), expectedError(409, 'STALE_REVISION'));
+      assert.equal((await persistence.courses.remove(removable.id, doomed.id, doomed.revision)).id, doomed.id);
+      assert.deepEqual((await persistence.courses.list(removable.id)).map(item => item.id), [kept.id]);
+      await assert.rejects(persistence.courses.remove(removable.id, doomed.id, doomed.revision), expectedError(404, 'COURSE_NOT_FOUND'));
+      const removableNow = await persistence.domains.get(removable.id);
+      await assert.rejects(persistence.domains.remove(removable.id, removableNow.revision + 1), expectedError(409, 'STALE_REVISION'));
+      assert.equal((await persistence.domains.remove(removable.id, removableNow.revision)).id, removable.id);
+      await assert.rejects(persistence.domains.get(removable.id), expectedError(404, 'DOMAIN_NOT_FOUND'));
+      await assert.rejects(persistence.courses.list(removable.id), expectedError(404, 'DOMAIN_NOT_FOUND'));
+
       const direct = new Pool({ connectionString: targetUrl.toString(), max: 1, application_name: 'knowledge-postgres-test-check' });
       try {
         await assert.rejects(direct.query('DELETE FROM knowledge.domains WHERE id = $1', [domain.id]),

@@ -160,7 +160,7 @@ test('contract documents guarded imports separately from glue-mounted reads', as
     'getSourceSummary', 'generateSourceSummary', 'getSourceConceptCandidates', 'generateSourceConceptCandidates']) {
     assert.match(contract, new RegExp('operationId: ' + operationId + '\\b'));
   }
-  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 16);
+  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 19);
   // E1-US07: the raw notion move is documented, with its body and the refusal/uncertain statuses clients must handle.
   assert.match(contract, /operationId: moveNotionWithinCourse\b/);
   const move = contract.slice(contract.indexOf('operationId: moveNotionWithinCourse'), contract.indexOf('\ncomponents:'));

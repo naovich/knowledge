@@ -292,7 +292,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     notions, links: notionLinks, attachments, notes: learningNotes, reading: readingMarks,
     structure: courseStructure, sectionFiles: notions, structureAttachments: attachments,
     courses, courseFiles: courseStructure,
-    cleanup: { links: notionLinks, attachments },
+    // `tags` is created just below; a deletion only runs once requests are served.
+    cleanup: { links: notionLinks, attachments, tags: { dropRemoved: removed => tags.dropRemoved(removed) } },
+    library: { domains, courses, structure: courseStructure },
     courseTags: { relocateCourseScope: (courseId, from, to) => tags.relocateCourseScope(courseId, from, to) },
     // `tags` is created just below; journals are only replayed after that (see the recover call).
     tags: { notionTagsOutside: (notionId, to) => tags.notionTagsOutside(notionId, to), tagsOutside: targets => tags.tagsOutside(targets) },
@@ -376,6 +378,20 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
         catch{throw new ApiError(400,'INVALID_NOTION_DELETE','Le JSON de la suppression est invalide.');}
         sendJson(res,200,await notionMoves.deleteNotion(notionDelete[1]!,notionDelete[2]!,notionDelete[3]!,notionDelete[4]!,input));
+        return;
+      }
+      // E1-US08: parent deletions, before `admit` like moves (they take the move gate exclusively).
+      const elementDelete=/^\/api\/domains\/([a-f0-9-]{36})(?:\/courses\/([a-f0-9-]{36})(\/structure\/delete)?)?$/u.exec(req.url??'');
+      if(elementDelete&&((req.method==='DELETE'&&!elementDelete[3])||(req.method==='POST'&&elementDelete[3]))){
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie la confirmation de suppression au format JSON.');
+        const bytes=await bodyBuffer(req,1024,()=>new ApiError(413,'DELETE_TOO_LARGE','La commande de suppression est trop longue.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_DELETE','Le JSON de la suppression est invalide.');}
+        const [,domainId,courseId,structure]=elementDelete;
+        sendJson(res,200,structure?await notionMoves.deleteStructure(domainId!,courseId!,input)
+          :courseId?await notionMoves.deleteCourse(domainId!,courseId,input):await notionMoves.deleteDomain(domainId!,input));
         return;
       }
       const structureMove=/^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/structure\/move-to-course$/u.exec(req.url??'');
