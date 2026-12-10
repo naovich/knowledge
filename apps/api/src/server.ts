@@ -297,12 +297,15 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'VISUAL_FEEDBACK_COMMAND_TOO_LARGE','La confirmation dépasse la limite.')),
     readSubmittedCase:(sessionId,attemptId)=>revision.sessions.readSubmittedCaseForVisualFeedback(sessionId,attemptId),
   });
+  const answerFeedbackBusy={value:false};
   const revisionAnswerFeedback=makeRevisionAnswerFeedback({
+    busy:answerFeedbackBusy,
     port:config.s3AnswerFeedbackModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
     readSubmittedAnswer:(sessionId,attemptId)=>revision.sessions.readSubmittedWrittenAnswer(sessionId,attemptId),
   });
   const practiceAnswerFeedback=makePracticeAnswerFeedback({
+    busy:answerFeedbackBusy,
     port:config.s3AnswerFeedbackModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,32*1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
   });

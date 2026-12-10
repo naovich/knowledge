@@ -72,7 +72,9 @@ test('a guided exercise has a statement, two to five steps with a hint each, and
   assert.deepEqual(checkEnrichmentProposal(exercise, 'exercise'), exercise);
   assert.equal(checkEnrichmentProposal({ ...exercise, steps: exercise.steps.slice(0, 1) }, 'exercise'), null);
   assert.equal(checkEnrichmentProposal({ ...exercise, steps: [{ instruction: 'x' }, ...exercise.steps] }, 'exercise'), null);
-  assert.equal(checkEnrichmentProposal({ ...exercise, statement: exercise.statement + ' ' + exercise.solution }, 'exercise'), null, 'the solution stays hidden');
+  assert.equal(checkEnrichmentProposal({ ...exercise, steps: [...exercise.steps, { instruction: 'Conclus.', hint: exercise.solution }] }, 'exercise'), null, 'a hint cannot give the solution');
+  const restated = { ...exercise, solution: 'Repère où a lieu la phase claire.\nDans les thylakoïdes, la lumière coupe l’eau.' };
+  assert.deepEqual(checkEnrichmentProposal(restated, 'exercise'), restated, 'the solution may restate a step');
   assert.equal(checkEnrichmentProposal(exercise, 'practical_case'), null);
   assert.match(enrichmentInstructions(readEnrichmentInput({ context, level: 'beginner', kind: 'exercise' })!), /guided exercise/u);
 });

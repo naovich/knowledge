@@ -83,7 +83,10 @@ content for a notion uses `KNOWLEDGE_S3_ENRICHMENT_MODEL=1`
 (`POST /notion/enrich`): examples, a revision sheet or a practical case at a
 chosen level, or a lesson in one of three approaches (from zero, 80/20 with
 essential / useful / further tiers, in depth), proposed for review; saved examples, lessons and cases carry an « IA »
-source on the notion, and a sheet goes to the personal note. A course outline
+source on the notion, and a sheet goes to the personal note. A guided exercise
+(statement, 2 to 5 steps with a hint each, worked solution) is practice only: it is
+never saved, and with the answer-feedback opt-in the learner's answer can be corrected
+through the API's `POST /api/practice/answer-feedback`. A course outline
 from a topic alone uses `KNOWLEDGE_S3_TOPIC_MODEL=1` (`POST /learning/topic-preview`
 in model mode, 60 s): only the topic, the objective and the level go to the provider,
 every chapter is declared generated without source, and a vague topic still gets a
