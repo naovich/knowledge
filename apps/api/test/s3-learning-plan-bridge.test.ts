@@ -288,10 +288,27 @@ test('an authorized model transport still validates a 200 response against the s
 });
 
 test('model mode reports an S3 model deadline as a timeout and a rejected model result as invalid, not as unavailable', async () => {
-  for (const [status, code] of [[504, 'S3_TIMEOUT'], [500, 'S3_INVALID_RESPONSE'], [503, 'S3_UNAVAILABLE']] as const) {
+  for (const [status, s3Code, code] of [[504, 'MODEL_GENERATION_TIMEOUT', 'S3_TIMEOUT'], [500, 'INVALID_GENERATOR_RESULT', 'S3_INVALID_RESPONSE'],
+    [500, 'GENERATION_FAILED', 'S3_UNAVAILABLE'], [500, 'INTERNAL_ERROR', 'S3_UNAVAILABLE'], [503, 'MODEL_GENERATION_CANCELLED', 'S3_UNAVAILABLE']] as const) {
     const transport=makeAuthorizedLoopbackS3ModelTransport({port:4333,fetch:async()=>
-      new Response(JSON.stringify({error:{code:'X',message:'x'}}),{status,headers:{'x-knowledge-s3-mode':'model'}})});
+      new Response(JSON.stringify({error:{code:s3Code,message:'x'}}),{status,headers:{'x-knowledge-s3-mode':'model'}})});
     const bridge=makeS3ModelLearningPlanBridge({...dependencies(),transport});
     await bridgeFailure(bridge.generate({sourceIds:['source-alpha'],targetLevel:'beginner'}),code);
   }
+});
+
+test('a model plan request is aborted when the client stops waiting', async () => {
+  let aborted=false,started!:()=>void;
+  const fetching=new Promise<void>(resolve=>{started=resolve;});
+  const transport=makeAuthorizedLoopbackS3ModelTransport({port:4333,fetch:(_url,init)=>new Promise((_resolve,reject)=>{
+    init?.signal?.addEventListener('abort',()=>{aborted=true;reject(init.signal!.reason);},{once:true});
+    started();
+  })});
+  const bridge=makeS3ModelLearningPlanBridge({...dependencies(),transport});
+  const client=new AbortController();
+  const pending=bridge.generate({sourceIds:['source-alpha'],targetLevel:'beginner'},client.signal);
+  await fetching;
+  client.abort();
+  await bridgeFailure(pending,'S3_UNAVAILABLE');
+  assert.equal(aborted,true);
 });

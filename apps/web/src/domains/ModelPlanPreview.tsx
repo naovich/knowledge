@@ -46,7 +46,7 @@ const messages:Record<string,string>={
   S3_SOURCE_CHANGED:'Une source a changé. Vérifie la sélection puis autorise une nouvelle demande.',
   S3_COURSE_CHANGED:'Le cours a changé. Relance la vérification avant une nouvelle demande.',
   S3_STRUCTURE_CHANGED:'Le plan du cours a changé. Vérifie le cours avant une nouvelle demande.',
-  S3_INVALID_RESPONSE:'La réponse du modèle ne correspond pas à la demande ou à ses sources. Aucun nouvel aperçu n’a été affiché. Tu peux relancer la demande.',
+  S3_INVALID_RESPONSE:'La réponse reçue ne correspond pas à la demande ou à ses sources. Aucun nouvel aperçu n’a été affiché. Tu peux relancer la demande.',
   S3_TIMEOUT:'Le modèle n’a pas répondu à temps. Rien n’a été ajouté au cours. Tu peux relancer la demande ou choisir moins de sources.',
 };
 
