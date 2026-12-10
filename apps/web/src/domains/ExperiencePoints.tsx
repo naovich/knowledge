@@ -32,6 +32,13 @@ export function ExperiencePoints(){
     document.addEventListener('visibilitychange',refresh);
     return ()=>document.removeEventListener('visibilitychange',refresh);
   },[]);
+  // The streak depends on the local day: recompute it when the day changes while the page stays open.
+  const [,setDay]=useState(0);
+  useEffect(()=>{
+    const now=new Date(),next=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1,0,0,5);
+    const timer=setTimeout(()=>setDay(n=>n+1),next.getTime()-now.getTime());
+    return ()=>clearTimeout(timer);
+  });
   const remaining=data?data.perLevel-data.intoLevel:0;
   const streak=data?softStreak(data.activity??[]):null;
   return <section className="domains-card" aria-labelledby={id+'title'}><h2 id={id+'title'}>Points d’expérience</h2>
@@ -59,7 +66,7 @@ export function ExperiencePoints(){
         <details><summary>Règle de la série</summary>
           <p>Un jour compte quand tu termines au moins un exercice de révision ou marques une notion comme lue (heure locale).
             {' '}{streakPause} jour de pause est toléré entre deux jours actifs ; deux jours sans activité de suite arrêtent la série.
-            Les jours de pause ne s’ajoutent pas au compteur.</p>
+            Les jours de pause ne s’ajoutent pas au compteur. Supprimer une notion n’efface pas tes jours de révision.</p>
         </details>
       </div>}
       {data.recent.length>0?<details><summary>Derniers gains ({data.recent.length})</summary>

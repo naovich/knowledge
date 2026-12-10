@@ -52,7 +52,7 @@ export function makeProgress(stores: Stores) {
         const reading = await stores.reading.read({ courseId, notionId: notion.id });
         const { mastery, fragility } = assessNotion(answers, reading.status === 'read');
         notions.push({ notionId: notion.id, name: notion.name, title: notion.title?.trim() || notion.name, sectionId: section.id, chapterId: chapterOf(section.id), mastery, fragility,
-          read: reading.status === 'read', readSince: reading.since });
+          read: reading.status === 'read', readAt: reading.history.recent.filter(event => event.kind === 'marked-read').map(event => event.at) });
       }
     }
     return { nodes, notions };
@@ -84,7 +84,7 @@ export function makeProgress(stores: Stores) {
       return {
         model: 'mastery-v1' as const, courseId, courseName: course.name, targetLevel: course.level,
         summary: summarize(notions), modules, chapters, sections,
-        notions: notions.map(({ title: _title, fragility: _fragility, read: _read, readSince: _readSince, mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
+        notions: notions.map(({ title: _title, fragility: _fragility, read: _read, readAt: _readAt, mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
       };
     },
     /**
@@ -137,7 +137,8 @@ export function makeProgress(stores: Stores) {
           const { notions } = await courseRows(domain.id, course.id, entries);
           for (const row of notions) {
             titles.set(row.notionId, row.title);
-            if (row.read) { read++; if (row.readSince) readAt.push(row.readSince); }
+            if (row.read) read++;
+            readAt.push(...row.readAt);
             if (row.mastery.state === 'mastered' || row.mastery.state === 'advanced') mastered++;
           }
         }
@@ -157,9 +158,16 @@ export function makeProgress(stores: Stores) {
       const recent = [...answers].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt) || b.attemptId.localeCompare(a.attemptId)).slice(0, 10).map(entry => ({
         at: entry.submittedAt, notionId: entry.notionId, title: titles.get(entry.notionId)!,
         xp: xpRules.exercise + (succeeded(entry) ? xpRules.success : 0) }));
-      // E14-US05: the dated actions that count, newest first, for the soft streak; the browser groups them by local day.
-      const activity = [...answers.map(entry => entry.submittedAt), ...readAt].filter(at => Number.isFinite(Date.parse(at)))
-        .sort((a, b) => Date.parse(b) - Date.parse(a)).slice(0, 2_000);
+      // E14-US05: the dated actions for the soft streak, newest first; the browser groups them by local day. Every real
+      // answer counts, even to a notion deleted since (a day studied stays studied), and so do the recent "read" markings
+      // (an unmarked notion keeps its days). One action per half hour is enough to place every local day, whatever the
+      // time zone, so the list stays short without losing a day of a long history.
+      const buckets = new Map<number, string>();
+      for (const at of [...entries.filter(entry => entry.mode !== 'simulated').map(entry => entry.submittedAt), ...readAt]) {
+        const time = Date.parse(at);
+        if (Number.isFinite(time)) buckets.set(Math.floor(time / 1_800_000), at);
+      }
+      const activity = [...buckets.entries()].sort((a, b) => b[0] - a[0]).slice(0, 20_000).map(([, at]) => at);
       return { model: 'xp-v1' as const, total, level: Math.floor(total / xpRules.perLevel) + 1,
         intoLevel: total % xpRules.perLevel, perLevel: xpRules.perLevel, rules, recent, activity };
     },

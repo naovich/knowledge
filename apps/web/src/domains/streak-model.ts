@@ -18,8 +18,9 @@ const daysBetween=(from:string,to:string)=>{
 };
 
 export function softStreak(timestamps:readonly string[],now:Date=new Date()):SoftStreak{
-  const days=[...new Set(timestamps.map(value=>new Date(value)).filter(date=>Number.isFinite(date.getTime())&&date.getTime()<=now.getTime()+60_000)
-    .map(dayKey))].sort();
+  // Server and browser clocks can differ a little: an action stamped slightly ahead counts for today.
+  const days=[...new Set(timestamps.map(value=>new Date(value)).filter(date=>Number.isFinite(date.getTime())&&date.getTime()<=now.getTime()+3_600_000)
+    .map(date=>dayKey(date.getTime()>now.getTime()?now:date)))].sort();
   const today=dayKey(now);
   if(!days.length)return {current:0,best:0,activeToday:false,keepBy:null,lastActive:null};
   let best=1,run=1;
