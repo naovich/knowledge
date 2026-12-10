@@ -1,5 +1,6 @@
 import {answerPhotoMaxBytes,inspectAnswerPhoto} from '../../../packages/revision-photo/inspection.mts';
 import {makeLocalActivity} from './local-activity.ts';
+import {makeProgress} from './progress.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -266,6 +267,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'VISUAL_FEEDBACK_COMMAND_TOO_LARGE','La confirmation dépasse la limite.')),
     readSubmittedCase:(sessionId,attemptId)=>revision.sessions.readSubmittedCaseForVisualFeedback(sessionId,attemptId),
   });
+  const progress=makeProgress({courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries()});
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
   async function requireAttachmentTarget(target: AttachmentTarget) {
     if (target.kind === 'course') {
@@ -389,6 +391,11 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       // unfinished move affecting them cannot be replayed (see notion-moves.ts). Other routes are not gated.
       if(isSectionKeyedRequest(req.url??''))release=await notionMoves.admit(req.url??'');
 
+      const progressMatch=/^\/api\/domains\/([^/?]+)(?:\/courses\/([^/?]+))?\/progress$/.exec(req.url??'');
+      if(progressMatch&&req.method==='GET'){
+        sendJson(res,200,progressMatch[2]?await progress.course(progressMatch[1]!,progressMatch[2]):await progress.domain(progressMatch[1]!));
+        return;
+      }
       if(req.method==='GET'&&req.url==='/api/local-activity/courses'){sendJson(res,200,{courses:await activity.catalog()});return;}
       if(req.method==='GET'&&(req.url==='/api/local-activity'||req.url?.startsWith('/api/local-activity?'))){
         const params=new URLSearchParams(req.url.split('?',2)[1]??'');
@@ -493,7 +500,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         }
         const evidence=await revision.sessions.listPlanningEvidence();
         const reading=await readingMarks.read({courseId:course.id,notionId:notion.id});
-        sendJson(res,200,buildLearningEvidence({courseId:course.id,notionId:notion.id,targetLevel:course.level},evidence,reading));
+        const assessments=await revision.sessions.listAssessmentEntries();
+        sendJson(res,200,buildLearningEvidence({courseId:course.id,notionId:notion.id,targetLevel:course.level},evidence,reading,assessments));
         return;
       }
       if (await handleNotionRequest(req, res, notions)) return;

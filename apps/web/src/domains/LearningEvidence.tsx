@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {DomainApiError} from './domain-model';
 import {targetLevels} from './course-model';
-import {readLearningEvidence,setReadingMark,type LearningEvidence as Evidence} from './learning-evidence-model';
+import {masteryStates,readLearningEvidence,setReadingMark,type LearningEvidence as Evidence} from './learning-evidence-model';
 import type {NotionIdentity} from './notion-links-model';
 
 const labels={remembered:'Retenu',hesitated:'Avec hésitation',missed:'Pas retenu'};
@@ -29,7 +29,7 @@ function NotionLearningEvidence({identity,canMark}:{identity:NotionIdentity;canM
   const [open,setOpen]=useState(false),[reload,retry]=useState(0),[data,setData]=useState<Evidence|null>(null),[error,setError]=useState('');
   const [busy,setBusy]=useState(false),[markError,setMarkError]=useState(''),[announce,setAnnounce]=useState('');
   const write=useRef<AbortController|null>(null),alive=useRef(true);
-  const title=useId(),statusTitle=useId();
+  const title=useId(),statusTitle=useId(),masteryTitle=useId();
   useEffect(()=>{
     alive.current=true;
     return ()=>{
@@ -71,14 +71,14 @@ function NotionLearningEvidence({identity,canMark}:{identity:NotionIdentity;canM
       {error&&<div role="alert"><p>{error}</p><button type="button" onClick={()=>retry(n=>n+1)}>Réessayer</button></div>}
       {data&&reading&&<section aria-labelledby={statusTitle} className="learning-statuses">
         <h2 id={statusTitle}>Statuts d’apprentissage</h2>
-        <p>Chaque statut est une preuve distincte. Aucun n’en déduit un autre et aucun ne produit de note.</p>
+        <p>Chaque statut repose sur ses propres preuves. Les exercices simulés et les réponses non corrigées ne comptent jamais.</p>
         <dl>
           <dt>Lu</dt>
           <dd>{reading.status==='read'&&reading.since?<>Marquée comme lue par toi le <time dateTime={reading.since}>{date.format(new Date(reading.since))}</time>.</>
             :'Pas marquée comme lue.'} Déclaration personnelle : ni consulter la notion, ni le temps passé, ni un passage de livre, ni une flashcard ne la modifient.</dd>
-          <dt>Compris</dt><dd>Aucun signal vérifié de compréhension.</dd>
-          <dt>Appliqué</dt><dd>Aucun signal vérifié d’application.</dd>
-          <dt>Maîtrisé</dt><dd>{data.mastery.state==='limited-evidence'?'Aucune évaluation confirmée ; seuls des rappels déclarés existent (preuve limitée).':'Aucune évaluation confirmée.'}</dd>
+          <dt>Compris</dt><dd>{data.mastery.markers.understood?'Oui : au moins une réponse juste ou un rappel « Retenu ».':'Pas encore de réponse juste ni de rappel « Retenu ».'}</dd>
+          <dt>Appliqué</dt><dd>{data.mastery.markers.applied?'Oui : au moins une mise en ordre entièrement juste.':'Pas encore de mise en ordre entièrement juste.'}</dd>
+          <dt>Maîtrisé</dt><dd>{data.mastery.state==='mastered'||data.mastery.state==='advanced'?'Oui ('+masteryStates[data.mastery.state].toLowerCase()+').':'Pas encore.'}</dd>
         </dl>
         {canMark&&<p>
           <button type="button" aria-pressed={reading.status==='read'} disabled={busy} aria-busy={busy} onClick={()=>void toggle()}>
@@ -95,10 +95,20 @@ function NotionLearningEvidence({identity,canMark}:{identity:NotionIdentity;canM
           {reading.history.total>reading.history.recent.length&&<p>Seuls les {reading.history.recent.length} derniers événements sont affichés ; les précédents restent conservés.</p>}
         </details>}
       </section>}
+      {data&&<section aria-labelledby={masteryTitle} className="learning-mastery">
+        <h2 id={masteryTitle}>Maîtrise</h2>
+        <p>Niveau cible du cours : <strong>{targetLevels[data.targetLevel as keyof typeof targetLevels]??data.targetLevel}</strong>.</p>
+        <p>État : <strong>{masteryStates[data.mastery.state]}</strong>{data.mastery.score===null?' · aucun score tant qu’aucune réponse ne compte.':<> · score <strong>{data.mastery.score} / 100</strong> sur {data.mastery.evidenceCount} réponse{data.mastery.evidenceCount===1?'':'s'} prise{data.mastery.evidenceCount===1?'':'s'} en compte.</>}</p>
+        <p className="hint">Moyenne des 10 dernières réponses, les plus récentes pesant davantage ; un rappel déclaré compte pour moitié. Maîtrisée à partir de 80 avec au moins une réponse vérifiée, fragile sous 50 ou après deux échecs récents.</p>
+        {data.mastery.history.length>0&&<details>
+          <summary>Évolution du score ({data.mastery.history.length})</summary>
+          <ol>{data.mastery.history.map((point,i)=><li key={point.at+'-'+i}>
+            <time dateTime={point.at}>{date.format(new Date(point.at))}</time>{' · '+point.score+' / 100 · '+masteryStates[point.state]}
+          </li>)}</ol>
+        </details>}
+      </section>}
       {data&&<section aria-labelledby={title}>
         <h2 id={title}>Rappels déclarés</h2>
-        <p>Niveau cible actuel du cours : <strong>{targetLevels[data.targetLevel as keyof typeof targetLevels]??data.targetLevel}</strong>.</p>
-        <p><strong>Maîtrise non évaluée.</strong> Le niveau cible est un repère du cours, pas un niveau atteint.</p>
         {data.recall.total?<><p>{data.recall.total} rappel{data.recall.total===1?'':'s'} déclaré{data.recall.total===1?'':'s'} après une flashcard. Ce n’est pas une note.</p>
           <ul>{data.recall.recent.map((row,i)=><li key={row.occurredAt+'-'+i}>
             <time dateTime={row.occurredAt}>{date.format(new Date(row.occurredAt))}</time>{' · '+labels[row.outcome]}

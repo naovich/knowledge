@@ -1,0 +1,68 @@
+import type { CourseStructureStore } from './course-structure.ts';
+import type { CourseStore } from './courses.ts';
+import { type AssessmentEntry, chapterValidated, computeNotionMastery, type NotionProgress, summarize } from './mastery.ts';
+import { ApiError } from './model.ts';
+import type { NotionStore } from './notions.ts';
+import type { makeReadingMarkStore } from './reading-marks.ts';
+
+type Stores = {
+  courses: Pick<CourseStore, 'list'>;
+  structure: Pick<CourseStructureStore, 'list'>;
+  notions: Pick<NotionStore, 'list'>;
+  reading: Pick<Awaited<ReturnType<typeof makeReadingMarkStore>>, 'read'>;
+  assessments: () => Promise<AssessmentEntry[]>;
+};
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+/** Mastery progression aggregated by chapter, course and domain (E10-US07, E10-US09). Read-only. */
+export function makeProgress(stores: Stores) {
+  async function courseRows(domainId: string, courseId: string, entries: readonly AssessmentEntry[]) {
+    const nodes = await stores.structure.list(domainId, courseId);
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const chapterOf = (id: string) => {
+      for (let node = byId.get(id), guard = 0; node && guard < 16; node = byId.get(node.parentId), guard++)
+        if (node.kind === 'chapter') return node.id;
+      return null;
+    };
+    const byNotion = Map.groupBy(entries, entry => entry.notionId);
+    const notions = [];
+    for (const section of nodes.filter(node => node.kind === 'section').sort((a, b) => a.position - b.position)) {
+      for (const notion of await stores.notions.list(domainId, courseId, section.id)) {
+        const reading = await stores.reading.read({ courseId, notionId: notion.id });
+        const mastery = computeNotionMastery(byNotion.get(notion.id) ?? [], reading.status === 'read');
+        notions.push({ notionId: notion.id, name: notion.name, sectionId: section.id, chapterId: chapterOf(section.id), mastery });
+      }
+    }
+    return { nodes, notions };
+  }
+
+  return {
+    async course(domainId: string, courseId: string) {
+      if (!uuid.test(domainId) || !uuid.test(courseId)) throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un cours de ta bibliothèque.');
+      const course = (await stores.courses.list(domainId)).find(item => item.id === courseId);
+      if (!course) throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe plus dans ce domaine.');
+      const { nodes, notions } = await courseRows(domainId, courseId, await stores.assessments());
+      const chapters = nodes.filter(node => node.kind === 'chapter').map(chapter => {
+        const summary = summarize(notions.filter(row => row.chapterId === chapter.id));
+        return { chapterId: chapter.id, name: chapter.name, summary, validated: chapterValidated(summary) };
+      });
+      return {
+        model: 'mastery-v1' as const, courseId, courseName: course.name, targetLevel: course.level,
+        summary: summarize(notions), chapters,
+        notions: notions.map(({ mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
+      };
+    },
+    async domain(domainId: string) {
+      if (!uuid.test(domainId)) throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine de ta bibliothèque.');
+      const entries = await stores.assessments();
+      const all: NotionProgress[] = [];
+      const courses = [];
+      for (const course of await stores.courses.list(domainId)) {
+        const { notions } = await courseRows(domainId, course.id, entries);
+        all.push(...notions);
+        courses.push({ courseId: course.id, name: course.name, targetLevel: course.level, summary: summarize(notions) });
+      }
+      return { model: 'mastery-v1' as const, domainId, summary: summarize(all), courses };
+    },
+  };
+}

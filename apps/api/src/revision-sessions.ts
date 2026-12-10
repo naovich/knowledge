@@ -1,3 +1,4 @@
+import type { AssessmentEntry, AssessmentMode } from './mastery.ts';
 import {maxAdaptiveSourcedFormats,maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -175,6 +176,7 @@ export type RevisionSessionHistory = {
   entries: RevisionReviewHistoryEntry[];
 };
 
+const modeByFormat={flashcard:'self-reported',ordered_steps:'recorded-order',quiz_single_choice:'simulated',open_question:'simulated',practical_case:'written',true_false:'simulated'} as const satisfies Record<RevisionReviewHistoryEntry['format'],AssessmentMode>;
 type StoredSession = RevisionSession & { exercises: StoredRevisionExercise[] };
 type Snapshot = { openSessions: StoredSession[]; completedSessions: StoredSession[] };
 
@@ -724,7 +726,6 @@ export async function makeRevisionSessionStore(
      * Notion IDs are unique across the library, so the history follows a notion moved to another course (E1-US07).
      */
     async notionAssessmentHistory(notionId:string) {
-      const modeByFormat={flashcard:'self-reported',ordered_steps:'recorded-order',quiz_single_choice:'simulated',open_question:'simulated',practical_case:'written',true_false:'simulated'} as const satisfies Record<RevisionReviewHistoryEntry['format'],string>;
       const snapshot=await read();
       const items=[...snapshot.openSessions,...snapshot.completedSessions]
         .filter(session=>session.notions.some(notion=>notion.id===notionId))
@@ -734,6 +735,13 @@ export async function makeRevisionSessionStore(
             mode:modeByFormat[format]})))
         .sort((a,b)=>Date.parse(b.submittedAt)-Date.parse(a.submittedAt)||a.attemptId.localeCompare(b.attemptId));
       return {total:items.length,items:items.slice(0,20)};
+    },
+
+    /** Every recorded attempt with its assessment mode, for the mastery model (E10). No prompts or answers. */
+    async listAssessmentEntries(): Promise<AssessmentEntry[]> {
+      const snapshot=await read();
+      return [...snapshot.openSessions,...snapshot.completedSessions].flatMap(session=>collectSessionHistory(session).entries
+        .map(({attemptId,notionId,format,outcome,submittedAt})=>({attemptId,notionId,format,outcome,submittedAt,mode:modeByFormat[format]})));
     },
 
     async history(sessionId: string): Promise<RevisionSessionHistory> {

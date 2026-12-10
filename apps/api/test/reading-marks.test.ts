@@ -58,7 +58,9 @@ test('a notion is explicitly marked read, survives a restart, is undone, and nev
   const reloaded = await evidence();
   assert.equal(reloaded.reading.status, 'read');
   assert.equal(reloaded.targetLevel, 'intermediate', 'target level semantics are unchanged');
-  assert.deepEqual(reloaded.mastery, { state: 'no-confirmed-assessment', score: null }, 'reading is not mastery evidence');
+  assert.equal(reloaded.mastery.score, null, 'reading is not mastery evidence');
+  assert.equal(reloaded.mastery.state, 'discovery');
+  assert.deepEqual(reloaded.mastery.markers, { read: true, understood: false, applied: false });
   assert.equal(reloaded.recall.total, 0, 'reading is not a recall');
   assert.deepEqual(reloaded.comprehension, { status: 'no-verified-signal' });
   assert.deepEqual(reloaded.application, { status: 'no-verified-signal' });
@@ -130,11 +132,12 @@ test('flashcard recall neither changes the read mark nor is changed by it; inval
   assert.equal(attempt.statusCode, 200, attempt.body);
   const recalled = (await call('GET', at(notion.id) + '/learning-evidence')).json();
   assert.equal(recalled.reading.status, 'not-marked', 'a remembered flashcard does not mark the notion read');
-  assert.deepEqual(recalled.mastery, { state: 'limited-evidence', score: null });
+  assert.equal(recalled.mastery.score, 100);
+  assert.deepEqual(recalled.mastery.markers, { read: false, understood: true, applied: false });
   assert.equal((await call('PATCH', at(notion.id) + '/reading-mark', { read: true, expectedRevision: 0 })).statusCode, 200);
   const both = (await call('GET', at(notion.id) + '/learning-evidence')).json();
   assert.deepEqual(both.recall, recalled.recall, 'existing flashcard evidence is untouched');
-  assert.deepEqual(both.mastery, recalled.mastery);
+  assert.deepEqual({ ...both.mastery, markers: { ...both.mastery.markers, read: false } }, recalled.mastery, 'reading only sets the read marker');
 
   for (const body of [{ read: 'yes', expectedRevision: 1 }, { read: true }, { read: true, expectedRevision: -1 },
     { read: true, expectedRevision: 1, score: 3 }, [], 'not json']) {
@@ -189,7 +192,8 @@ test('the evidence builder keeps reading separate from recall and mastery', () =
   const reading = { nature: 'learner-declared', status: 'read', revision: 1, since: '2026-12-01T00:00:00Z',
     history: { total: 1, recent: [{ kind: 'marked-read', at: '2026-12-01T00:00:00Z' }] } } as const;
   const result = buildLearningEvidence(scope, [], { ...reading, history: { ...reading.history, recent: [...reading.history.recent] } });
-  assert.deepEqual(result.mastery, { state: 'no-confirmed-assessment', score: null });
+  assert.equal(result.mastery.score, null);
+  assert.equal(result.mastery.state, 'discovery');
   assert.equal(result.recall.total, 0);
   assert.equal(result.reading.status, 'read');
   assert.equal(buildLearningEvidence(scope, []).reading.status, 'not-marked');

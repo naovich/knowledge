@@ -448,13 +448,14 @@ test('keeps selection course-scoped and exposes read, query, validation and conf
   assert.equal(lost.json().error.code, 'REVISION_SESSION_NOT_FOUND');
 });
 
-test('notion learning evidence reports validated self-assessment without a mastery claim', async t=>{
+test('notion learning evidence scores self-assessment with the mastery model', async t=>{
   const {call,domain,course,section,first,second}=await fixture(t);
   const scope='/api/domains/'+domain.id+'/courses/'+course.id+'/sections/'+section.id+'/notions/';
   const path=(id:string)=>scope+id+'/learning-evidence';
   const empty=await call('GET',path(first.id));
   assert.equal(empty.statusCode,200,empty.body);
-  assert.deepEqual(empty.json().mastery,{state:'no-confirmed-assessment',score:null});
+  assert.equal(empty.json().mastery.state,'not-started');
+  assert.equal(empty.json().mastery.score,null);
   const sessionId=randomUUID();
   const prepared=(await call('POST','/api/revision/sessions',{sessionId,courseId:course.id,notionIds:[first.id]})).json().session;
   const started=(await call('POST','/api/revision/sessions/'+sessionId+'/start',{expectedRevision:prepared.revision})).json();
@@ -466,7 +467,10 @@ test('notion learning evidence reports validated self-assessment without a maste
   assert.equal(recorded.targetLevel,'beginner');
   assert.equal(recorded.recall.total,1);
   assert.equal(recorded.recall.recent[0].outcome,'hesitated');
-  assert.deepEqual(recorded.mastery,{state:'limited-evidence',score:null});
+  assert.equal(recorded.mastery.state,'discovery');
+  assert.equal(recorded.mastery.score,50);
+  assert.equal(recorded.mastery.evidenceCount,1);
+  assert.deepEqual(recorded.mastery.history,[{at:recorded.recall.recent[0].occurredAt,score:50,state:'discovery'}]);
   assert.equal((await call('GET',path(second.id))).json().recall.total,0);
   assert.equal((await call('GET',path(randomUUID()))).statusCode,404);
 });

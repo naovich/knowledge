@@ -1338,7 +1338,66 @@ test('Chrome reads a book in source order without marking study progress',async 
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
 });
 
-test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, and never shows a score',async t=>{
+test('Chrome shows the mastery score, states, history and course progression from real answers',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  const {domain,optics}=records;
+  const [,refraction,procedure]=optics.notions;
+  const send=async(url,payload)=>{
+    const r=await app.inject({method:'POST',url,headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
+    assert.ok(r.statusCode<300,r.body);return r.json();
+  };
+  async function answer(notion,formatPreference,respond){
+    const sessionId=randomUUID();
+    const prepared=(await send('/api/revision/sessions',{sessionId,courseId:optics.course.id,notionIds:[notion.id],formatPreference})).session;
+    const turn=await send('/api/revision/sessions/'+sessionId+'/start',{expectedRevision:prepared.revision});
+    assert.equal(turn.exercise.kind,formatPreference);
+    await send('/api/revision/sessions/'+sessionId+'/attempts',{submissionId:randomUUID(),exerciseId:turn.exercise.id,expectedRevision:turn.session.revision,...respond(turn.exercise)});
+  }
+  const remembered=()=>({selfAssessment:'remembered'});
+  await answer(procedure,'flashcard',remembered);
+  await answer(procedure,'flashcard',remembered);
+  await answer(procedure,'ordered_steps',exercise=>{
+    const order=['Placer l’objectif','Faire la mise au point','Affiner'];
+    return {orderedStepIds:order.map(start=>exercise.steps.find(step=>step.text.startsWith(start)).id)};
+  });
+  await answer(refraction,'flashcard',()=>({selfAssessment:'missed'}));
+  await answer(refraction,'flashcard',()=>({selfAssessment:'hesitated'}));
+
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+procedure.sectionId+'/notions/'+procedure.id);
+  await page.getByRole('heading',{name:'Réglage du microscope',exact:true,level:1}).waitFor();
+  await page.getByText('Activité d’apprentissage',{exact:true}).click();
+  const statuses=page.getByRole('region',{name:'Statuts d’apprentissage'});
+  await statuses.getByText('Oui : au moins une réponse juste ou un rappel « Retenu ».',{exact:true}).waitFor();
+  await statuses.getByText('Oui : au moins une mise en ordre entièrement juste.',{exact:true}).waitFor();
+  await statuses.getByText('Oui (maîtrisée).',{exact:true}).waitFor();
+  const mastery=page.getByRole('region',{name:'Maîtrise'});
+  await mastery.getByText('Débutant',{exact:true}).waitFor();
+  assert.match(await mastery.innerText(),/État : Maîtrisée · score 100 \/ 100 sur 3 réponses prises en compte\./u);
+  await mastery.getByText('Évolution du score (3)',{exact:true}).click();
+  const points=await mastery.getByRole('listitem').allInnerTexts();
+  assert.equal(points.length,3);
+  assert.match(points[0],/100 \/ 100 · Maîtrisée$/u);
+  assert.match(points[2],/100 \/ 100 · Découverte$/u);
+
+  await page.goto(origin+'/domains?domainId='+domain.id);
+  const card=page.locator('li.domains-card').filter({has:page.getByRole('heading',{name:'Optique locale',exact:true,level:4})});
+  await card.getByText('Progression du cours',{exact:true}).click();
+  const progress=card.locator('details.mastery-progress');
+  await progress.getByText(/Maîtrise 32 % · couverture 50 % · 1 maîtrisée sur 4/u).waitFor();
+  await progress.getByText('Débutant',{exact:true}).waitFor();
+  const row=progress.getByRole('row',{name:/^Chapitre \d/u});
+  assert.match(await row.innerText(),/32 %\s+1 \/ 4\s+Non validé/u);
+  assert.match(await progress.getByRole('list',{name:'Notions fragiles'}).innerText(),/^Réfraction · 27 \/ 100$/u);
+  await page.getByText('Progression du domaine',{exact:true}).click();
+  const byCourse=page.getByRole('list',{name:'Progression par cours'});
+  await byCourse.getByText(/Optique locale/u).waitFor();
+  assert.match(await byCourse.innerText(),/Optique locale \(niveau cible : Débutant\)\s*Maîtrise 32 %/u);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+});
+
+test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, and reading alone never yields a score',async t=>{
   const setup=await fixture(t);if(!setup)return;
   const {page,origin,records}=setup;
   const {domain,optics}=records;
@@ -1356,12 +1415,13 @@ test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, an
     await page.getByText('Activité d’apprentissage',{exact:true}).click();
     const statuses=page.getByRole('region',{name:'Statuts d’apprentissage'});
     await statuses.waitFor();
-    await statuses.getByText('Aucun signal vérifié de compréhension.',{exact:true}).waitFor();
-    await statuses.getByText('Aucun signal vérifié d’application.',{exact:true}).waitFor();
-    await statuses.getByText('Aucune évaluation confirmée.',{exact:true}).waitFor();
+    await statuses.getByText('Pas encore de réponse juste ni de rappel « Retenu ».',{exact:true}).waitFor();
+    await statuses.getByText('Pas encore de mise en ordre entièrement juste.',{exact:true}).waitFor();
+    await statuses.getByText('Pas encore.',{exact:true}).waitFor();
+    const mastery=page.getByRole('region',{name:'Maîtrise'});
+    await mastery.getByText('Débutant',{exact:true}).waitFor();
+    await mastery.getByText(/aucun score tant qu’aucune réponse ne compte/u).waitFor();
     const recall=page.getByRole('region',{name:'Rappels déclarés'});
-    await recall.getByText('Débutant',{exact:true}).waitFor();
-    await recall.getByText('Maîtrise non évaluée.',{exact:true}).waitFor();
     await recall.getByText('Aucun rappel déclaré pour cette notion.',{exact:true}).waitFor();
     return statuses;
   }

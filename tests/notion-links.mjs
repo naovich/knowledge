@@ -45,9 +45,10 @@ async function browserChecks(){
   await page.goto(web+A.url);
   await expect(page.getByRole('heading',{name:'Température'})).toBeVisible();
   await page.getByText('Activité d’apprentissage',{exact:true}).click();
+  const mastery=page.getByRole('region',{name:'Maîtrise'});
+  await expect(mastery.getByText(/aucun score tant qu’aucune réponse ne compte/u)).toBeVisible();
+  await expect(mastery.getByText('Débutant',{exact:true})).toBeVisible();
   const evidence=page.getByRole('region',{name:'Rappels déclarés'});
-  await expect(evidence.getByText('Maîtrise non évaluée.',{exact:true})).toBeVisible();
-  await expect(evidence.getByText('Débutant',{exact:true})).toBeVisible();
   await expect(evidence.getByText('Aucun rappel déclaré pour cette notion.',{exact:true})).toBeVisible();
 
   const relation=page.getByRole('region',{name:'Relations directes'});
@@ -74,7 +75,7 @@ async function browserChecks(){
   await expect(prerequisites.getByRole('link',{name:'Ouvrir le prérequis : '+homonym,exact:true})).toHaveAttribute('href',B.url);
   await expect(prerequisites.getByText('Pourquoi : Note du lien initiale',{exact:true})).toBeVisible();
   await prerequisites.getByText('Activité d’apprentissage',{exact:true}).click();
-  await expect(prerequisites.getByText('Maîtrise non évaluée.',{exact:true})).toBeVisible();
+  await expect(prerequisites.getByText(/aucun score tant qu’aucune réponse ne compte/u)).toBeVisible();
 
   const typeFilter=relation.getByLabel('Filtrer les relations par type');
   await typeFilter.selectOption('Contradiction');

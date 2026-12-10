@@ -10,6 +10,7 @@ import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import {readLearningPreferences,type StartingLevel} from './learning-preferences-model';
 import { courseErrors,courseMovedEvent,createCourse,listCourses,targetLevels,type Course,type CourseFields,type CourseMovedDetail } from './course-model';
 import { MoveCourse } from './MoveCourse';
+import { CourseMasteryProgress,DomainMasteryProgress } from './MasteryProgress';
 
 const empty:CourseFields={name:'',level:'',description:'',goal:''};
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les cours. Réessaie.';
@@ -92,12 +93,14 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
     </div>}
     {!loading&&!loadError&&<>
       {courses.length===0&&<p>Aucun cours dans ce domaine.</p>}
+      {courses.length>0&&<DomainMasteryProgress domainId={domainId}/>}
       {courses.length>0&&<ul className="domains-list" aria-label="Liste des cours">
         {courses.map(course=><li key={course.id} className="domains-card">
           <h4>{course.name}</h4>
           <ContentTags target={{kind:'course',id:course.id,domainId,label:course.name}} names={{courses:{[course.id]:course.name},domains:{[domainId]:domainName}}}/>
           <TargetSourceAttachments target={{kind:'course',id:course.id,domainId}} label={course.name} defaultOpen={focusCourseId===course.id}/>
           <p><strong>Niveau cible :</strong> {targetLevels[course.level]}</p>
+          <CourseMasteryProgress domainId={domainId} courseId={course.id}/>
           {course.description&&<p>{course.description}</p>}
           {course.goal&&<p><strong>Objectif d’apprentissage :</strong> {course.goal}</p>}
           <button type="button" aria-expanded={editing===course.id} aria-controls={id+'edit-'+course.id}
