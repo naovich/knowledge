@@ -154,8 +154,7 @@ export function ConceptPanel({source,prepared,part}:{source:Pick<Source,'id'>;pr
       </ul>}
       <Warnings values={active.analysis.warnings}/>
     </ResultNotice>}
-    {part&&active?.analysis&&<p className="assist-note">Pour rattacher ces notions à un cours, utilise la détection sur tout le document, plus bas dans la page.</p>}
-    {!part&&active?.analysis&&<QualifiedNotions key={source.id+':'+active.analysis.generatedAt} sourceId={source.id}/>}
+    {active?.analysis&&<QualifiedNotions key={source.id+':'+(part?.id??'')+':'+active.analysis.generatedAt} sourceId={source.id} {...(part?{partId:part.id,partTitle:part.title}:{})}/>}
   </Panel>;
 }
 

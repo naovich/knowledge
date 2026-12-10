@@ -37,7 +37,7 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
         <ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
         <TargetSourceAttachments target={{kind:'notion',id:notionId,domainId,courseId,sectionId}} label={notion.name} defaultOpen/>
         {notion.detectionOrigin&&<section aria-label="Origine de la notion">
-          <p>Détection S2 {notion.detectionOrigin.mode==='mock'?'simulée':'par modèle'} · ajout confirmé.</p>
+          <p>Détection S2 {notion.detectionOrigin.mode==='mock'?'simulée':'par modèle'}{notion.detectionOrigin.partId?' sur un chapitre du livre':''} · ajout confirmé.</p>
           <ul aria-label="Passages d’origine">{notion.detectionOrigin.blockIds.map(block=><li key={block}>
             <Link to="/sources/$sourceId" params={{sourceId:notion.detectionOrigin!.sourceId}}
               search={{domainId,courseId,block,version:notion.detectionOrigin!.preparedVersion}}>Bloc {block}</Link>
