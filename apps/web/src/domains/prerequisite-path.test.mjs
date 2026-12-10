@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {buildPrerequisitePath,pathNodeKey,prerequisitePathLimits} from './prerequisite-path.ts';
+import {adaptPathToMastery,buildPrerequisitePath,pathNodeKey,prerequisitePathLimits} from './prerequisite-path.ts';
 
 const node=(id,name=id,sectionId='section')=>({domainId:'d',courseId:'c',sectionId,notionId:id,name});
 const edge=(target,relation='prerequisite')=>({id:'edge:'+pathNodeKey(target),target,relation});
@@ -46,4 +46,22 @@ test('honors cancellation and does not continue reading other nodes',async()=>{
   let reads=0;
   await assert.rejects(buildPrerequisitePath(node('a'),async()=>{reads++;c.abort();return [edge(node('b'))];},c.signal),{name:'AbortError'});
   assert.equal(reads,1);
+});
+
+test('measured mastery marks acquired prerequisites and the first step to work on, without reordering',()=>{
+  const [a,b,c,root]=[node('a'),node('b'),node('c'),node('root')];
+  const m=new Map([[pathNodeKey(a),{state:'advanced',score:95}],[pathNodeKey(b),{state:'fragile',score:40}],
+    [pathNodeKey(c),{state:'mastered',score:85}],[pathNodeKey(root),{state:'mastered',score:90}]]);
+  const adapted=adaptPathToMastery([a,b,c,root],m);
+  assert.deepEqual(adapted.steps.map(step=>step.node),[a,b,c,root]);
+  assert.deepEqual(adapted.steps.map(step=>step.acquired),[true,false,true,false],'the chosen notion itself is never skipped');
+  assert.equal(adapted.next,b);
+  assert.deepEqual(adapted.unknown,[]);
+  // In-progress, discovery and unreadable mastery are not acquired.
+  const partial=adaptPathToMastery([a,b,root],new Map([[pathNodeKey(a),{state:'in-progress',score:70}],[pathNodeKey(b),null]]));
+  assert.deepEqual(partial.steps.map(step=>step.acquired),[false,false,false]);
+  assert.equal(partial.next,a);
+  assert.deepEqual(partial.unknown,[b,root]);
+  // Everything before the notion is acquired: start with the notion itself.
+  assert.equal(adaptPathToMastery([a,root],new Map([[pathNodeKey(a),{state:'mastered',score:80}]])).next,root);
 });

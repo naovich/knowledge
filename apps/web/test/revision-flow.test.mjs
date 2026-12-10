@@ -3202,6 +3202,12 @@ test('Chrome proposes a read-only prerequisite path and refuses a circular graph
   const order=panel.getByRole('list',{name:'Notions dans l’ordre proposé'});
   await assertFocused(page,panel.getByRole('heading',{name:'Ordre de lecture proposé'}),'calculation focuses its result');
   assert.deepEqual(await order.getByRole('link').allTextContents(),[c.name,b.name,a.name]);
+  // E12-US06: without measured mastery nothing is acquired, so the path starts with its first prerequisite.
+  const start=panel.getByRole('status').filter({hasText:'Commencer par'});
+  await start.waitFor();
+  assert.equal(await start.getByRole('link',{name:c.name,exact:true}).getAttribute('href'),base+c.id);
+  assert.equal(await order.getByText('déjà acquis',{exact:false}).count(),0);
+  await order.getByText('Maîtrise : Non commencée',{exact:false}).first().waitFor();
   assert.match(await order.textContent(),/Lire la procédure avant/);
   assert.equal(await order.getByRole('link',{name:c.name,exact:true}).getAttribute('href'),base+c.id);
   assert.equal(await order.getByRole('link',{name:d.name,exact:true}).count(),0);

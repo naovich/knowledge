@@ -12,6 +12,11 @@ n’est présentée. Si une branche ne peut pas être vérifiée ou dépasse les
 limites, seules les relations déjà retrouvées sont affichées, sans ordre
 recommandé.
 
-Cette V1 est en lecture seule. La progression observée peut être ouverte
-séparément ; elle ne permet pas de déduire une maîtrise ni de réordonner
-selon un score. L’adaptation à une maîtrise mesurée reste hors V1.
+Le parcours reste en lecture seule. Quand l’ordre est complet et sans
+boucle, il est adapté à la maîtrise mesurée (modèle v1, E10) sans être
+réordonné : un prérequis « Maîtrisée » ou « Approfondie » est marqué
+« déjà acquis, lecture facultative », et la première étape non acquise est
+proposée comme point de départ. Une lecture ou une autoévaluation seule
+n’atteint jamais l’état « Maîtrisée » dans ce modèle. Une maîtrise illisible
+n’est jamais considérée comme acquise, et la notion choisie n’est jamais
+marquée facultative.
