@@ -2,8 +2,8 @@ import { questionWithholdsSupport } from './revision-flashcards.ts';
 import { readTutorInput, type TutorInput, type TutorLevel } from './tutor.ts';
 
 /**
- * AI course content for one notion (E3): examples, a revision sheet, a practical case, or a lesson written in one of
- * three approaches (from zero, 80/20, in depth), proposed for review.
+ * AI course content for one notion (E3, E6-US07): examples, a revision sheet, a practical case, a guided exercise, or a
+ * lesson written in one of three approaches (from zero, 80/20, in depth), proposed for review.
  */
 export const enrichmentKinds = ['examples', 'sheet', 'practical_case', 'exercise', 'lesson_initial', 'lesson_essentials', 'lesson_deep'] as const;
 export const lessonKinds = ['lesson_initial', 'lesson_essentials', 'lesson_deep'] as const;
@@ -71,8 +71,8 @@ export function checkEnrichmentProposal(value: unknown, kind: EnrichmentKind): E
       !Array.isArray(value.steps) || value.steps.length < l.stepsMin || value.steps.length > l.stepsMax ||
       !value.steps.every(item => record(item) && keys(item, ['instruction', 'hint']) && text(item.instruction, l.instruction) && text(item.hint, l.hint))) return null;
     const steps = (value.steps as ExerciseStep[]).map(item => ({ instruction: item.instruction, hint: item.hint }));
-    // What is shown before the answer must not give the worked solution away.
-    if (!questionWithholdsSupport([value.statement, ...steps.flatMap(item => [item.instruction, item.hint])].join('\n'), value.solution)) return null;
+    // The hints must not give the worked solution away. The solution may restate the data and the steps it explains.
+    if (!questionWithholdsSupport(steps.map(item => item.hint).join('\n'), value.solution)) return null;
     return { kind: 'exercise', statement: value.statement, steps, solution: value.solution };
   }
   if (kind === 'examples') {
@@ -125,7 +125,8 @@ each text at most 1,400 characters, in paragraphs separated by a blank line. Say
   exercise: `Write one guided exercise so the learner applies the notion before being assessed (practice, not an exam): a short statement
 of the task with all the data needed (at most 800 characters), 2 to 4 steps that guide the reasoning (each an instruction of one line,
 at most 250 characters, and a hint of one line, at most 200 characters, that helps without giving the result), and a worked solution
-(at most 2,000 characters) that explains each step. The statement, steps and hints must NOT reveal the solution.
+(at most 2,000 characters) that explains each step in its own words. The statement, steps and hints must NOT reveal the solution,
+and the hints must not copy sentences of the solution.
 Match the difficulty to the learner's level.
 {"kind": "exercise", "statement": string, "steps": [{"instruction": string, "hint": string}], "solution": string}`,
   practical_case: `Write one practical case: a realistic context (at most 1,200 characters), an instruction telling the learner what to produce

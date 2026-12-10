@@ -44,7 +44,8 @@ function sheetText(sheet:Extract<Proposal,{kind:'sheet'}>){
 }
 
 /**
- * Course content written by the AI for this notion (examples, revision sheet, practical case). Nothing is saved until the
+ * Course content written by the AI for this notion (examples, revision sheet, practical case, guided exercise, lessons).
+ * An exercise is practice only and is never saved; other content is saved only when the
  * learner chooses to; saved content is marked with an « IA » source and stays editable or removable in the notion editor.
  */
 export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{identity:NotionIdentity;notion:Notion;onUpdated:(notion:Notion)=>void;onNoteChanged?:()=>void}){
@@ -100,6 +101,8 @@ export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{iden
   if(!enabled)return null;
   const proposal=result?.proposal;
   const lessonFull=notion.blocks.length>100-lessonBlockRoom;
+  // An open exercise holds the learner's unsaved answer: close it before asking for something else.
+  const practising=proposal?.kind==='exercise';
   return <section className="notion-tutor" aria-labelledby={id} aria-busy={busy}>
     <h2 id={id}>Compléter avec l’IA</h2>
     <p>Le contenu enregistré de la notion est envoyé au modèle d’IA configuré sur ce serveur. Rien n’est ajouté sans ton accord ; le contenu ajouté est marqué comme venant de l’IA.</p>
@@ -110,10 +113,10 @@ export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{iden
       </select>
     </label>
     <div className="notion-tutor-actions" role="group" aria-label="Rédiger un cours sur cette notion">
-      {lessons.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy||lessonFull} onClick={()=>void generate(kind)}>{label}</button>)}
+      {lessons.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy||lessonFull||practising} onClick={()=>void generate(kind)}>{label}</button>)}
     </div>
     {lessonFull&&<p>La notion a trop de blocs pour recevoir un cours ({100-lessonBlockRoom} au plus avant l’ajout) : retires-en dans l’éditeur.</p>}
-    <div className="notion-tutor-actions">{kinds.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy} onClick={()=>void generate(kind)}>{label}</button>)}</div>
+    <div className="notion-tutor-actions">{kinds.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy||practising} onClick={()=>void generate(kind)}>{label}</button>)}</div>
     {busy&&!proposal&&<p role="status">L’IA prépare sa proposition…</p>}
     {error&&<p role="alert">{error}</p>}
     {done&&<p role="status">{done}</p>}

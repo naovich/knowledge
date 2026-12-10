@@ -213,7 +213,7 @@ export function makeModelTutor(
   };
 }
 
-/** Course content proposal for one notion (examples, sheet or practical case); spacing tidied, then strictly checked. */
+/** Course content proposal for one notion (examples, sheet, practical case, guided exercise or lesson); spacing tidied, then strictly checked. */
 export function makeModelNotionEnrichment(
   model: LanguageModel,
   generate: Generate = generateText,
@@ -233,11 +233,13 @@ export function makeModelNotionEnrichment(
     const lesson = input.kind.startsWith('lesson_');
     const plain = (value: string) => lesson
       ? value.replace(/^#{1,6}[ \t]+/gmu, '').replace(/(?<![\w*])\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*(?![\w*])/gu, '$1') : value;
+    // A guided exercise keeps paragraphs in its statement and solution; its step instructions and hints are one line each.
+    const multilineKeys = input.kind === 'exercise' ? ['statement', 'solution'] : ['text', 'context', 'instruction', 'referenceAnswer', 'hint'];
     const tidy = (item: unknown, multiline: boolean): unknown => typeof item === 'string'
       ? plain(multiline ? item.replace(/\r\n?/gu, '\n').replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n') : item.replace(/\s+/gu, ' ')).trim()
       : Array.isArray(item) ? item.map(entry => tidy(entry, multiline))
         : item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).map(([key, entry]) =>
-          [key, tidy(entry, multiline || ['text', 'context', 'instruction', 'referenceAnswer', 'hint'].includes(key))])) : item;
+          [key, tidy(entry, multiline || multilineKeys.includes(key))])) : item;
     const proposal = checkEnrichmentProposal(tidy(value, false), input.kind);
     if (!proposal) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
     return proposal;
