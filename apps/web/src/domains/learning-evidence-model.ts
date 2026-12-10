@@ -79,7 +79,9 @@ export async function readCourseProgress(domainId:string,courseId:string,signal:
   const result=await domainRequest<CourseProgress>('/api/domains/'+encodeURIComponent(domainId)+'/courses/'+encodeURIComponent(courseId)+'/progress',signal);
   if(result.model!=='mastery-v1'||result.courseId!==courseId||!isSummary(result.summary)||!Array.isArray(result.chapters)||!Array.isArray(result.notions)||
     !result.chapters.every(c=>isSummary(c.summary)&&typeof c.validated==='boolean')||!result.notions.every(n=>isMastery(n.mastery,false))||
-    !Array.isArray(result.modules)||!Array.isArray(result.sections)||![...result.modules,...result.sections].every(x=>isSummary(x.summary)))throw unknown();
+    !Array.isArray(result.modules)||!Array.isArray(result.sections)||
+    !result.modules.every(m=>typeof m.moduleId==='string'&&isSummary(m.summary))||
+    !result.sections.every(x=>typeof x.sectionId==='string'&&isSummary(x.summary)))throw unknown();
   return result;
 }
 
