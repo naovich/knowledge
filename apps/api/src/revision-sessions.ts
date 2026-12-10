@@ -648,7 +648,7 @@ export async function makeRevisionSessionStore(
         throw invalid('Le style « réponse courte » concerne uniquement les questions ouvertes.');
       const openQuestionStyle=input.openQuestionStyle==='short'?'short' as const:undefined;
       if(input.survival!==undefined&&(input.survival!==true||formatPreference==='open_question'||formatPreference==='practical_case'))
-        throw invalid('Le mode survie demande des exercices corrigés : il ne s’applique pas aux réponses rédigées.');
+        throw invalid('Le mode survie demande des exercices corrigés : choisis un format autre que les réponses rédigées (en adaptatif, elles ne l’arrêtent pas).');
       const survival=input.survival===true;
       const rawOpenPick=input.openQuestionPick;
       let openQuestionPick:RevisionQuizPick|undefined;
