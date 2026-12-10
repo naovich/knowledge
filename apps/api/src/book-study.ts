@@ -91,6 +91,37 @@ export function bookPartPrepared(prepared:Prepared|null,partId:string):{prepared
   }};
 }
 
+/**
+ * E11-US05: a book part cut into at most `max` passages of consecutive blocks with about the same length, each named after
+ * its first page when known. Null when the part does not exist or holds no text.
+ */
+export function bookPartPassages(prepared:Prepared|null,partId:string,max=12):{chapter:string;passages:Array<{name:string;text:string}>}|null{
+  const part=bookPartPrepared(prepared,partId);
+  if(!part)return null;
+  const blocks=(part.prepared.blocks??[]).filter(block=>block.text.trim());
+  const total=blocks.reduce((sum,block)=>sum+block.text.length,0),target=Math.max(1,Math.ceil(total/max));
+  const passages:Array<{name:string;text:string}>=[];
+  // A heading stays with the text that follows it, so no passage is a bare title.
+  const heading=(block:{kind?:string})=>/title$|^(chapter|section)$/u.test(block.kind??'');
+  let current:{page?:number;texts:string[];length:number;body:boolean}|null=null;
+  const flush=()=>{
+    if(!current)return;
+    const index=passages.length+1;
+    passages.push({name:'Passage '+index+(current.page?' (page '+current.page+')':''),text:current.texts.join('\n\n')});
+    current=null;
+  };
+  for(const block of blocks){
+    if(current?.body&&current.length>=target&&passages.length<max-1)flush();
+    current??={...(validPage(block.sourceRef?.page)?{page:block.sourceRef!.page}:{}),texts:[],length:0,body:false};
+    current.texts.push(block.text.trim());current.length+=block.text.length;
+    if(!heading(block))current.body=true;
+  }
+  // A trailing heading with no text after it joins the previous passage instead of standing alone.
+  if(current&&!current.body&&passages.length)passages[passages.length-1]!.text+='\n\n'+current.texts.join('\n\n');
+  else flush();
+  return {chapter:part.title,passages};
+}
+
 export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'preparedSnapshot'>){
   const dir=join(await realpath(dataDir),'book-study');
   await mkdir(dir,{recursive:true,mode:0o700});
@@ -126,7 +157,8 @@ export async function makeBookStudy(dataDir:string,sources:Pick<SourceStore,'pre
         const selection=value.selection?(value.selection as string[]).filter(id=>valid.has(id)):null;
         return {revision:value.revision,completedIds:(value.completedIds as string[]).filter(id=>valid.has(id)),
           resumePartId:typeof value.resumePartId==='string'&&valid.has(value.resumePartId)?value.resumePartId:null,
-          selection:selection?.length?selection:null};
+          // An empty selection chosen by the learner is kept; one emptied only by stale ids falls back to the whole book.
+          selection:selection&&(selection.length||!(value.selection as string[]).length)?selection:null};
       }finally{await handle.close();}
     }catch(error){if(record(error)&&error.code==='ENOENT')return {revision:0,completedIds:[],resumePartId:null,selection:null};throw storageError();}
   }

@@ -90,6 +90,8 @@ test('legacy progress is retained, invalid bookmark IDs are refused, and moving 
     await writeFile(path,JSON.stringify({sourceId:id,preparedVersion,revision:1,completedIds:['page-1',first!.id],resumePartId:'page-6',selection:['page-1']}),{mode:0o600});
     const stale=await study.read(id);
     assert.deepEqual([stale.completedIds,stale.resumePartId,stale.selection,stale.revision],[[first!.id],null,null,1]);
+    await writeFile(path,JSON.stringify({sourceId:id,preparedVersion,revision:1,completedIds:[],selection:[]}),{mode:0o600});
+    assert.deepEqual((await study.read(id)).selection,[],'an empty selection chosen by the learner is kept');
     await writeFile(path,JSON.stringify({sourceId:id,preparedVersion,revision:1,completedIds:[first!.id]}),{mode:0o600});
     const legacy=await study.read(id);
     assert.equal(legacy.resumePartId,null);
