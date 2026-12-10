@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {sourceOriginal,type PreparedDocument} from './api';
 import {domainRequest} from './domains/domain-model';
+import {BookPartQuestions} from './domains/ChapterBoss';
 import {ConceptPanel,SummaryPanel} from './semantic/SemanticPanels';
 
 type Part={id:string;title:string;page?:number;blockId?:string};
@@ -96,11 +97,12 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
             {part.id!==book.resumePartId&&<button type="button" className="text-button" disabled={busy||!!error}
               aria-label={'Garder comme point de reprise : '+part.title} onClick={()=>change({partId:part.id,bookmark:true})}>Garder ce repère</button>}
             <button type="button" className="text-button" aria-expanded={analysedPart===part.id}
-              aria-label={(analysedPart===part.id?'Masquer le résumé et les notions : ':'Résumé et notions : ')+part.title}
-              onClick={()=>setAnalysedPart(current=>current===part.id?null:part.id)}>{analysedPart===part.id?'Masquer le résumé et les notions':'Résumé et notions du passage'}</button>
+              aria-label={(analysedPart===part.id?'Masquer le résumé, les notions et les questions : ':'Résumé, notions et questions : ')+part.title}
+              onClick={()=>setAnalysedPart(current=>current===part.id?null:part.id)}>{analysedPart===part.id?'Masquer le résumé, les notions et les questions':'Résumé, notions et questions du chapitre'}</button>
             {analysedPart===part.id&&<div className="book-part-analysis">
               <SummaryPanel key={'summary-'+book.preparedVersion+part.id} id={sourceId} prepared={prepared} part={{id:part.id,title:part.title}}/>
               <ConceptPanel key={'concepts-'+book.preparedVersion+part.id} source={{id:sourceId}} prepared={prepared} part={{id:part.id,title:part.title}}/>
+              <BookPartQuestions key={'questions-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
             </div>}
           </li>)}</ol></>:
           <p>Tu peux consulter le document original ou relancer sa préparation.</p>}

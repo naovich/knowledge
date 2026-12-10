@@ -10,7 +10,7 @@ import openapiGlue from 'fastify-openapi-glue';
 
 import { ApiError, docMime, docxMime, imageMime, isLegacyWord, type Source, wordMime } from './model.ts';
 import { makeSourceStore } from './storage.ts';
-import {makeBookStudy} from './book-study.ts';
+import {bookPartPassages,bookParts,makeBookStudy} from './book-study.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
 import { makeReadingMarkStore } from './reading-marks.ts';
 import {makeLearningPreferences} from './learning-preferences.ts';
@@ -317,6 +317,14 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     recordVictory:victory=>bossVictories.add(victory),
     port:config.s3BossModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,4*1024,()=>new ApiError(413,'BOSS_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
+    readBookPart:async(sourceId,partId)=>{
+      const source=await store.get(sourceId);
+      if(source.kind==='text'||source.kind==='image')throw new ApiError(400,'BOOK_DOCUMENT_REQUIRED','Les questions par chapitre concernent les PDF et les documents Word préparés.');
+      if(!source.prepared||!bookParts(source.prepared).parts.some(part=>part.id===partId))
+        throw new ApiError(404,'BOOK_PART_NOT_FOUND','Ce chapitre n’existe plus dans la préparation du livre : recharge le parcours.');
+      const part=bookPartPassages(source.prepared,partId);
+      return part&&{book:source.title||source.filename,...part};
+    },
     readChapter:async(domainId,courseId,chapterId)=>{
       const course=await courses.get(domainId,courseId),nodes=await courseStructure.list(domainId,courseId);
       const chapter=nodes.find(node=>node.id===chapterId&&node.kind==='chapter');

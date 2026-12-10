@@ -9,6 +9,8 @@ import type { BossVictory } from './boss-victories.ts';
 import type { Notion } from './notions.ts';
 
 const createRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/chapters\/([a-f0-9-]{36})\/boss$/u;
+/** E11-US05: the same demanding questions over one part (chapter) of an imported book. */
+const bookRoute = /^\/api\/sources\/([a-f0-9-]{36})\/book-parts\/([a-z]+-\d{1,6})\/questions$/u;
 const submitRoute = /^\/api\/chapter-boss\/([a-f0-9-]{36})\/answers$/u;
 const capability = '/api/chapter-boss';
 const responseLimit = 128 * 1024;
@@ -59,10 +61,14 @@ type Options = {
   readBody: (req: IncomingMessage) => Promise<Buffer>;
   readChapter: (domainId: string, courseId: string, chapterId: string) =>
     Promise<{ course: string; chapter: string; level: BossInput['level']; sections: ChapterSection[] }>;
+  /** E11-US05: a book part's title and text passages (in reading order), or null when it holds no text. */
+  readBookPart?: (sourceId: string, partId: string) => Promise<{ book: string; chapter: string; passages: Array<{ name: string; text: string }> } | null>;
   /** E14-US04: a beaten boss is kept for its reward. */
   recordVictory?: (victory: BossVictory) => Promise<{ first: boolean }>;
 };
-type Boss = { id: string; created: number; domainId: string; courseId: string; chapterId: string; chapter: string; questions: BossQuestion[]; names: Map<string, string>; result?: Promise<unknown> };
+type Boss = { id: string; created: number; domainId: string; courseId: string; chapterId: string; chapter: string; questions: BossQuestion[]; names: Map<string, string>; result?: Promise<unknown>;
+  /** E11-US05: questions on a book part: graded the same way, but no library chapter, so no reward. */
+  book?: true };
 
 /**
  * Chapter boss (E6-US10). `POST /api/domains/:d/courses/:c/chapters/:ch/boss` asks S3's model for 5 to 10 demanding
@@ -71,7 +77,7 @@ type Boss = { id: string; created: number; domainId: string; courseId: string; c
  * the mastery model: the boss stays in memory for 3 hours (20 at most) so that its result can be shown again. A victory
  * is saved for its reward (E14-US04): +50 XP the first time a chapter's boss is beaten.
  */
-export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: Options) {
+export function makeChapterBoss({ port, readBody, readChapter, readBookPart, recordVictory }: Options) {
   const bosses = new Map<string, Boss>();
   let inFlight = false;
   const prune = () => {
@@ -91,7 +97,7 @@ export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: 
     if (req.method === 'POST' && submit) {
       const body = await json(req) as { answers?: unknown } | null;
       const boss = bosses.get(submit[1]!);
-      if (!boss || Date.now() - boss.created > keepMs) throw new ApiError(404, 'BOSS_NOT_FOUND', 'Ce boss n’existe plus : relance-le depuis le chapitre.');
+      if (!boss || Date.now() - boss.created > keepMs) throw new ApiError(404, 'BOSS_NOT_FOUND', boss?.book ? 'Ces questions ont expiré : demande-en de nouvelles.' : 'Ce boss n’existe plus : relance-le depuis le chapitre.');
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || !Array.isArray(body.answers) ||
         body.answers.length !== boss.questions.length || !body.answers.every(item => item === null || (Number.isInteger(item) && item >= 0 && item < 4)))
         throw new ApiError(400, 'INVALID_BOSS_ANSWERS', 'Envoie une réponse (ou rien) pour chaque question du boss.');
@@ -100,6 +106,8 @@ export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: 
       boss.result = grade(boss, body.answers as Array<number | null>);
       return await boss.result;
     }
+    const book = bookRoute.exec(req.url ?? '');
+    if (req.method === 'POST' && book && readBookPart) return await createForBook(req, res, book[1]!, book[2]!);
     const scope = createRoute.exec(req.url ?? '');
     if (req.method !== 'POST' || !scope) return null;
     return await create(req, res, scope, contextRead);
@@ -117,7 +125,7 @@ export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: 
       // A victory is saved before the result is given, so a reward shown is a reward kept. If it cannot be saved, the
       // learner still gets the result, told that the reward was not recorded.
       let reward: { reward: typeof bossReward } | { rewardNotSaved: true } | Record<string, never> = {};
-      if (passed && recordVictory) {
+      if (passed && recordVictory && !boss.book) {
         try {
           const { first } = await recordVictory({ bossId: boss.id, domainId: boss.domainId, courseId: boss.courseId, chapterId: boss.chapterId,
             chapter: boss.chapter, score, total, at: new Date().toISOString() });
@@ -157,20 +165,41 @@ export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: 
       notions: filled.map(({ item, text }) => ({ id: item.notion.id, name: line(item.notion.title || item.notion.name), text: clip(text, share).trim() })),
     });
     if (!input) throw new ApiError(422, 'BOSS_CONTEXT_UNUSABLE', 'Le contenu de ce chapitre ne peut pas être envoyé à l’IA.');
-    if (inFlight) throw new ApiError(429, 'BOSS_BUSY', 'Un boss est déjà en préparation. Réessaie dans un instant.');
+    return await generate(res, input, { domainId: scope[1]!, courseId: scope[2]!, chapterId: scope[3]! });
+  }
+  async function createForBook(req: IncomingMessage, res: ServerResponse, sourceId: string, partId: string) {
+    if (port === undefined) throw new ApiError(503, 'BOSS_UNAVAILABLE', 'Les questions par l’IA ne sont pas activées sur ce serveur.');
+    const body = await json(req);
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0)
+      throw new ApiError(400, 'INVALID_BOSS_REQUEST', 'La demande de questions doit être un objet JSON vide.');
+    const part = await readBookPart!(sourceId, partId);
+    if (!part || !part.passages.length)
+      throw new ApiError(422, 'BOSS_NOT_ENOUGH_CONTENT', 'Ce passage du livre ne contient pas de texte à interroger.');
+    const share = Math.min(bossLimits.notionText, Math.floor(bossLimits.totalText / part.passages.length));
+    const input = readBossInput({
+      course: line(part.book) || 'Livre', chapter: line(part.chapter) || 'Passage', level: 'intermediate',
+      // Extracted PDF text often keeps control bytes (form feeds…) that the boss input refuses.
+      notions: part.passages.map(passage => ({ id: randomUUID(), name: line(passage.name),
+        text: clip(passage.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, ' '), share).trim() })),
+    });
+    if (!input) throw new ApiError(422, 'BOSS_CONTEXT_UNUSABLE', 'Le texte de ce passage ne peut pas être envoyé à l’IA.');
+    return await generate(res, input, { domainId: sourceId, courseId: sourceId, chapterId: sourceId, book: true });
+  }
+  async function generate(res: ServerResponse, input: BossInput, owner: { domainId: string; courseId: string; chapterId: string; book?: true }) {
+    if (inFlight) throw new ApiError(429, 'BOSS_BUSY', owner.book ? 'Des questions sont déjà en préparation. Réessaie dans un instant.' : 'Un boss est déjà en préparation. Réessaie dans un instant.');
     inFlight = true;
     const controller = new AbortController(), abort = () => controller.abort();
     res.once('close', abort);
     try {
-      const questions = await post(port, input, controller.signal, 80_000);
+      const questions = await post(port!, input, controller.signal, 80_000);
       prune();
-      const boss: Boss = { id: randomUUID(), created: Date.now(), domainId: scope[1]!, courseId: scope[2]!, chapterId: scope[3]!, chapter: input.chapter, questions,
+      const boss: Boss = { id: randomUUID(), created: Date.now(), ...owner, chapter: input.chapter, questions,
         names: new Map(input.notions.map(item => [item.id, item.name])) };
       bosses.set(boss.id, boss);
       return { mode: 'model' as const, bossId: boss.id, chapter: boss.chapter, passRatio: bossPassRatio,
         questions: questions.map(item => ({ notionName: boss.names.get(item.notionId) ?? '', prompt: item.prompt, choices: item.choices })) };
     } catch (error) {
-      if ((error as { code?: unknown }).code === 'TIMEOUT') throw new ApiError(504, 'BOSS_TIMEOUT', 'L’IA n’a pas préparé le boss à temps. Tu peux relancer.');
+      if ((error as { code?: unknown }).code === 'TIMEOUT') throw new ApiError(504, 'BOSS_TIMEOUT', owner.book ? 'L’IA n’a pas préparé les questions à temps. Tu peux relancer.' : 'L’IA n’a pas préparé le boss à temps. Tu peux relancer.');
       throw new ApiError(502, 'BOSS_FAILED', 'L’IA n’a pas pu préparer ce boss. Tu peux relancer.');
     } finally { inFlight = false; res.removeListener('close', abort); }
   }
