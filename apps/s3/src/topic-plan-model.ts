@@ -49,9 +49,10 @@ const textBlock = (value: unknown, maximum: number): value is string =>
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const tidy = (value: unknown) => typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim() : value;
-// Some models still number their titles: "Module 2 : …", "Chapitre 1. …", "3) …".
+// Some models still number their titles: "Module 2 : …", "Chapitre 1. …", "3) …". A bare number is removed only
+// when a separator and a space follow it, so "14-18 : la Grande Guerre" or "2.0 du Web" stay intact.
 const unnumbered = (value: unknown) => typeof value === 'string'
-  ? value.replace(/^(?:(?:module|chapitre|chapter|partie|part|étape|step)\s*)?\d{1,2}\s*[:.)–—-]\s*/iu, '').trim() : value;
+  ? value.replace(/^(?:(?:module|chapitre|chapter|partie|part|étape|step)\s*\d{1,2}\s*[:.)–—-]\s*|\d{1,2}\s*[:.)]\s+)/iu, '').trim() : value;
 
 /** Checks the model's JSON and turns it into a topic-only v2 result whose every block is generated without source. */
 export function readModelTopicPlan(value: unknown, request: TopicLearningPlanRequestV2): TopicLearningPlanResultV2 | null {
@@ -63,7 +64,6 @@ export function readModelTopicPlan(value: unknown, request: TopicLearningPlanReq
   const assumption = value.assumption === null || value.assumption === undefined ? null : tidy(value.assumption);
   if (assumption !== null && (!singleLine(assumption, l.assumption))) return null;
   let total = 0;
-  const seen = new Set<string>();
   const modules: TopicLearningPlanResultV2['modules'] = [];
   for (const [moduleIndex, rawModule] of value.modules.entries()) {
     if (!record(rawModule)) return null;
@@ -74,11 +74,12 @@ export function readModelTopicPlan(value: unknown, request: TopicLearningPlanReq
     total += chapters.length;
     if (total > l.chaptersTotal) return null;
     const blocks: TopicLearningPlanResultV2['modules'][number]['blocks'] = [];
+    const seen = new Set<string>();
     for (const [chapterIndex, chapter] of chapters.entries()) {
       if (!record(chapter)) return null;
       const chapterTitle = unnumbered(tidy(chapter.title)), objective = tidy(chapter.objective);
       if (!singleLine(chapterTitle, l.title) || !textBlock(objective, l.objective)) return null;
-      // The same chapter twice in one plan is a broken outline, not two steps.
+      // The same chapter twice in one module is a broken outline; "Synthèse" may close several modules.
       const key = chapterTitle.normalize('NFKC').toLocaleLowerCase();
       if (seen.has(key)) return null;
       seen.add(key);

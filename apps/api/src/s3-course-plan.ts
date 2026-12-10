@@ -129,6 +129,15 @@ function readModelSelection(raw:unknown) {
   return {sourceIds:fields.sourceIds,targetLevel:fields.targetLevel};
 }
 
+async function s3TopicModelReady(port: number): Promise<boolean> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/learning/topic-model`, { redirect: 'error', signal: AbortSignal.timeout(2_000) });
+    if (!response.ok) { await response.body?.cancel(); return false; }
+    const body = await response.json() as unknown;
+    return typeof body === 'object' && body !== null && (body as { enabled?: unknown }).enabled === true;
+  } catch { return false; }
+}
+
 function topicBridgeApiError(error: S3TopicLearningPlanBridgeError, model = false): ApiError {
   const errors: Record<S3TopicLearningPlanBridgeError['code'], [number, string, string]> = {
     INVALID_TOPIC_REQUEST: [400, 'INVALID_S3_TOPIC_REQUEST', 'Indique un sujet (3 à 200 caractères), un objectif (10 à 1000 caractères) et un niveau cible, sans source ni contenu.'],
@@ -548,7 +557,9 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       const topicModel = topicMode === 'model';
       if (topicModel && req.method === 'GET') {
         await dependencies.courses.get(domainId!, courseId!);
-        send(res, 200, { enabled: topicModelBridge !== null, mode: topicModelBridge ? 'model' : 'off', disclosure: topicModelDisclosure });
+        // The API flag alone is not enough: S3 also needs model mode, a provider key and its own opt-in.
+        const enabled = topicModelBridge !== null && await s3TopicModelReady(dependencies.port!);
+        send(res, 200, { enabled, mode: enabled ? 'model' : 'off', disclosure: topicModelDisclosure });
         return true;
       }
       if (req.method !== 'POST') return false;

@@ -310,4 +310,26 @@ test('the AI topic outline goes through its own opt-in, sends only the topic and
   for (const key of sourceShapedKeys) assert.equal(keysDeep(proposal).has(key), false, key);
   // The mock route is unchanged next to it.
   assert.equal((await post(route, valid)).json().proposal.executionMode, 'mock');
+
+  // Added to the course, the outline keeps saying the AI wrote it.
+  const root = route.replace('/plan-proposals/s3-mock/topic', '');
+  const structure = (await app.inject({ method: 'GET', url: root + '/structure', headers: { host } })).json();
+  const applied = await post(root + '/structure/apply-topic', { confirm: true, courseId: course.id, courseRevision: proposal.courseRevision,
+    expectedStructureRevision: structure.structureRevision, targetLevel: 'intermediate', generation: 'model', title: proposal.title,
+    modules: [{ name: 'Bases', chapters: [{ name: 'Le cycle', description: 'Décrire un cycle.' }] }] });
+  assert.equal(applied.statusCode, 201, applied.body);
+  assert.ok(applied.json().nodes.every((node: { origin: { generation?: string } }) => node.origin.generation === 'model'));
+  const refused = await post(root + '/structure/apply-topic', { confirm: true, courseId: course.id, courseRevision: proposal.courseRevision,
+    expectedStructureRevision: structure.structureRevision + 1, targetLevel: 'intermediate', generation: 'mock', title: 'Autre',
+    modules: [{ name: 'Bases', chapters: [{ name: 'Le cycle', description: 'Décrire un cycle.' }] }] });
+  assert.equal(refused.statusCode, 400);
+});
+
+test('the AI topic outline is not announced when S3 itself cannot write it', async t => {
+  const s3 = buildS3Service({ modelModeEnabled: true });
+  const s3Port = Number(new URL(await s3.listen({ host: '127.0.0.1', port: 0 })).port);
+  t.after(() => s3.close());
+  const { app } = await withApi(t, s3Port, { s3TopicModelEnabled: true });
+  const { route } = await scope(app);
+  assert.equal((await app.inject({ method: 'GET', url: route.replace('s3-mock', 's3-model'), headers: { host } })).json().enabled, false);
 });
