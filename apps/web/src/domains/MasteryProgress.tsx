@@ -37,6 +37,7 @@ export function CourseMasteryProgress({domainId,courseId}:{domainId:string;cours
     {open&&!data&&!error&&<p role="status">Calcul de la progression…</p>}
     {error&&<div role="alert"><p>{error}</p><button type="button" onClick={retry}>Réessayer</button></div>}
     {data&&<>
+      <button type="button" onClick={retry}>Actualiser la progression</button>
       <p>Niveau cible : <strong>{levelName(data.targetLevel)}</strong>.</p>
       <Summary summary={data.summary}/>
       <p className="hint">{rule}</p>
@@ -72,6 +73,7 @@ export function DomainMasteryProgress({domainId}:{domainId:string}){
     {open&&!data&&!error&&<p role="status">Calcul de la progression…</p>}
     {error&&<div role="alert"><p>{error}</p><button type="button" onClick={retry}>Réessayer</button></div>}
     {data&&<>
+      <button type="button" onClick={retry}>Actualiser la progression</button>
       <Summary summary={data.summary}/>
       <p className="hint">{rule}</p>
       {data.courses.length>0&&<ul aria-label="Progression par cours">{data.courses.map(course=><li key={course.courseId}>

@@ -54,7 +54,11 @@ function NotionLearningEvidence({identity,canMark}:{identity:NotionIdentity;canM
     try{
       const reading=await setReadingMark({domainId,courseId,sectionId,notionId},read,data.reading.revision,c.signal);
       if(c.signal.aborted||!alive.current||write.current!==c)return;
-      setData(current=>current&&current.courseId===courseId&&current.notionId===notionId?{...current,reading}:current);
+      // The read mark also drives the "read" marker and, without counted answers, the state (as the server computes it).
+      setData(current=>current&&current.courseId===courseId&&current.notionId===notionId?{...current,reading,mastery:{
+        ...current.mastery,markers:{...current.mastery.markers,read:reading.status==='read'},
+        state:current.mastery.evidenceCount?current.mastery.state:reading.status==='read'?'discovery':'not-started',
+      }}:current);
       setAnnounce(reading.status==='read'?'Notion marquée comme lue.':'Marquage lu annulé.');
     }catch(cause){
       if(c.signal.aborted||!alive.current||write.current!==c)return;

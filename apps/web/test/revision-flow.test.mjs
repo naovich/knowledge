@@ -1435,6 +1435,7 @@ test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, an
   await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
   await statuses.getByRole('status').getByText('Notion marquée comme lue.',{exact:true}).waitFor();
   await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  await page.getByRole('region',{name:'Maîtrise'}).getByText('Découverte',{exact:true}).waitFor();
   assert.equal(await statuses.getByRole('button',{name:'Annuler le marquage lu'}).getAttribute('aria-pressed'),'true');
   await noScore(statuses);
   assert.deepEqual(writes,['PATCH '+markPath]);

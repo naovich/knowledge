@@ -482,6 +482,16 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DomainProgress' }
+        '400':
+          description: INVALID_PROGRESS_SCOPE when an identifier is malformed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: NOTION_MOVE_UNFINISHED while an interrupted move affecting this scope is unresolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           $ref: '#/components/responses/Error'
   /api/domains/{domainId}/courses/{courseId}/progress:
@@ -502,6 +512,16 @@ paths:
               schema: { $ref: '#/components/schemas/CourseProgress' }
         '404':
           $ref: '#/components/responses/Error'
+        '400':
+          description: INVALID_PROGRESS_SCOPE when an identifier is malformed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: NOTION_MOVE_UNFINISHED while an interrupted move affecting this scope is unresolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           $ref: '#/components/responses/Error'
   /api/domains/{domainId}/courses/{courseId}/sections/{sectionId}/notions/{notionId}/learning-evidence:
@@ -961,6 +981,24 @@ components:
               at: { type: string, format: date-time }
               score: { type: integer, minimum: 0, maximum: 100 }
               state: { $ref: '#/components/schemas/MasteryState' }
+    NotionMasterySummary:
+      type: object
+      description: NotionMastery without its history.
+      additionalProperties: false
+      required: [model, state, score, evidenceCount, markers]
+      properties:
+        model: { type: string, enum: [mastery-v1] }
+        state: { $ref: '#/components/schemas/MasteryState' }
+        score: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        evidenceCount: { type: integer, minimum: 0 }
+        markers:
+          type: object
+          additionalProperties: false
+          required: [read, understood, applied]
+          properties:
+            read: { type: boolean }
+            understood: { type: boolean }
+            applied: { type: boolean }
     ProgressSummary:
       type: object
       additionalProperties: false
@@ -1003,9 +1041,7 @@ components:
               name: { type: string }
               sectionId: { type: string, format: uuid }
               chapterId: { type: string, format: uuid, nullable: true }
-              mastery:
-                type: object
-                description: NotionMastery without its history.
+              mastery: { $ref: '#/components/schemas/NotionMasterySummary' }
     DomainProgress:
       type: object
       additionalProperties: false

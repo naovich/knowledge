@@ -9,9 +9,12 @@ const maxHistory=10;
 const unread:ReadingMark={nature:'learner-declared',status:'not-marked',revision:0,since:null,history:{total:0,recent:[]}};
 
 /**
- * Learning statuses of one notion. Self-reported flashcard recall stays listed
- * as such. Mastery follows the validated model v1 (mastery.ts): simulated
- * exercises never count, the explicit read mark only sets the "read" marker.
+ * Learning statuses of one notion. Self-reported flashcard recall is still listed
+ * separately as such. Mastery follows the model v1 validated by the product owner
+ * (mastery.ts): simulated exercises never count, a self-assessed flashcard weighs
+ * half, and the explicit read mark only sets the "read" marker. As validated, a
+ * "remembered" flashcard is enough for the "understood" marker; "verified" means
+ * that marker is set, not that a system checked the answer.
  */
 export function buildLearningEvidence(scope:Scope,records:readonly Recall[],reading:ReadingMark=unread,assessments:readonly AssessmentEntry[]=[]) {
   // Notion IDs are unique: evidence follows a notion moved to another course (E1-US07).

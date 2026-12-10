@@ -498,9 +498,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           sendJson(res,200,{courseId,notionId:notion.id,...await revision.sessions.notionAssessmentHistory(notion.id)});
           return;
         }
-        const evidence=await revision.sessions.listPlanningEvidence();
+        const {planning:evidence,assessments}=await revision.sessions.learningSnapshot();
         const reading=await readingMarks.read({courseId:course.id,notionId:notion.id});
-        const assessments=await revision.sessions.listAssessmentEntries();
         sendJson(res,200,buildLearningEvidence({courseId:course.id,notionId:notion.id,targetLevel:course.level},evidence,reading,assessments));
         return;
       }

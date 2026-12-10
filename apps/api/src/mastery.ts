@@ -80,10 +80,12 @@ export function computeNotionMastery(entries: readonly AssessmentEntry[], read: 
   const counted = entries.flatMap(entry => { const row = count(entry); return row ? [row] : []; })
     .sort((a, b) => a.at - b.at);
   const timeline: MasteryPoint[] = [];
-  let best = 0;
   for (let i = 0; i < counted.length; i++) {
+    // The drop is measured from the best established score among the answers still in the window,
+    // so neither a single first answer nor an old peak keeps a notion fragile for good.
+    const best = Math.max(0, ...timeline.slice(Math.max(0, i - masteryRules.window + 1))
+      .filter(point => point.state !== 'discovery').map(point => point.score));
     const point = evaluate(counted.slice(0, i + 1), best);
-    best = Math.max(best, point.score);
     timeline.push({ at: counted[i]!.iso, ...point });
   }
   const last = timeline.at(-1);

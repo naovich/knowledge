@@ -81,3 +81,10 @@ test('aggregation counts notions without answers as zero and validates a chapter
   assert.equal(chapterValidated(short), false);
   assert.deepEqual(summarize([]), { score: null, coverage: null, notions: 0, mastered: 0, fragile: 0 });
 });
+
+test('the drop rule ignores a lone first answer and peaks that left the window', () => {
+  // A first "remembered" (100, discovery) then hesitations around 60-73: not fragile because of that lone 100.
+  const result = computeNotionMastery([card('remembered', 1), card('hesitated', 2), card('hesitated', 3), card('hesitated', 4)], false);
+  assert.deepEqual(result.history.map(point => [point.score, point.state]),
+    [[60, 'in-progress'], [64, 'in-progress'], [73, 'in-progress'], [100, 'discovery']]);
+});
