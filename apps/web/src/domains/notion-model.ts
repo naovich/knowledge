@@ -220,6 +220,16 @@ export async function moveNotion(scope:NotionScope,id:string,command:{destinatio
   return await domainRequest<NotionMoveResult>(endpoint(scope)+'/'+encodeURIComponent(id)+'/move',signal,'POST',{...command,confirm:true});
 }
 
+export type NotionDeleteResult={deleted:{kind:'notion';id:string;name:string;domainId:string;courseId:string;sectionId:string}};
+export const notionDeletedEvent='knowledge:notion-deleted';
+/** E1-US08: sent only after an explicit confirmation, with the revision shown to the user. */
+export async function deleteNotion(scope:NotionScope,id:string,expectedRevision:number,signal:AbortSignal){
+  const result=await domainRequest<NotionDeleteResult>(endpoint(scope)+'/'+encodeURIComponent(id),signal,'DELETE',{expectedRevision,confirm:true});
+  // A local editor draft of a deleted notion has nowhere to go.
+  try{sessionStorage.removeItem(draftKey(scope,id));}catch{/* storage unavailable: nothing to clean */}
+  return result;
+}
+
 /** What happened to a stored editor draft when its notion moved (see relocateNotionDraft). */
 export type DraftRelocation='none'|'rebased'|'conflict'|'copied'|'kept';
 

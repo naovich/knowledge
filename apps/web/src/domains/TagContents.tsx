@@ -1,5 +1,6 @@
 import {useEffect,useId,useState} from 'react';
 import {Link} from '@tanstack/react-router';
+import {notionDeletedEvent} from './notion-model';
 import {tagDescription,type Tag,type ScopeNames,type TagTarget} from './tag-model';
 
 type Contents = {tag:Tag;items:Array<{target:TagTarget;name:string;context:Array<{name:string}>}>;total:number;complete:boolean;limitation:{message:string}|null};
@@ -19,8 +20,10 @@ export function TagContents({tags,names,reload}:{tags:Tag[];names:ScopeNames;rel
   const tag=tags.find(t=>t.id===selected);
   useEffect(()=>{
     const refresh=()=>setRetry(n=>n+1);
-    window.addEventListener('knowledge-tag-association-changed',refresh);
-    return ()=>window.removeEventListener('knowledge-tag-association-changed',refresh);
+    // A deleted notion leaves the tag's contents (E1-US08).
+    const events=['knowledge-tag-association-changed',notionDeletedEvent];
+    for(const name of events)window.addEventListener(name,refresh);
+    return ()=>{for(const name of events)window.removeEventListener(name,refresh);};
   },[]);
   useEffect(()=>{
     if(!selected)return;

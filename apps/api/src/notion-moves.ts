@@ -25,8 +25,8 @@ import { readNotionName, type Notion } from './notions.ts';
  * the journal are local to that process and directory. With KNOWLEDGE_STORAGE_DRIVER=postgres only domains, courses
  * and a few learner settings move to PostgreSQL; structures, notions, links, attachments, notes and this journal stay
  * in the data directory, so the same single-process rule applies and several API processes sharing a database are not
- * supported. No HTTP route deletes a section, chapter, module, course or domain, and structure moves keep section IDs,
- * so no other write can invalidate a pending journal. A future delete route must pass `admit`/`gate.exclusive` first.
+ * supported. Structure moves keep section IDs, and every delete route (E1-US08) runs under `gate.exclusive` after
+ * replaying the journal, so no other write can invalidate a pending journal.
  */
 export type Place = { domainId: string; courseId: string; sectionId: string };
 export type NotionMoveJournal = {
@@ -55,6 +55,8 @@ export type NotionMoveDeps = {
     list(domainId: string, courseId: string, sectionId: string): Promise<Notion[]>;
     relocate(from: Place, id: string, to: Place,
       options: { expectedRevision?: number; name?: string; recover?: boolean }): Promise<Notion>;
+    /** E1-US08: optional so that move-only fixtures keep working; the API always provides it. */
+    remove?(domainId: string, courseId: string, sectionId: string, id: string, expectedRevision: number): Promise<Notion>;
   };
   links: { rebindNotion(from: Ref, to: Place): Promise<number> };
   attachments: { rebindNotion(from: { kind: 'notion'; id: string; domainId: string; courseId: string; sectionId: string },
@@ -111,6 +113,14 @@ export function readNotionMove(input: unknown) {
     ...(input.destinationCourseId === undefined ? {} : { destinationCourseId: input.destinationCourseId as string }),
     ...(input.destinationDomainId === undefined ? {} : { destinationDomainId: input.destinationDomainId as string }),
     ...(input.name === undefined ? {} : { name: readNotionName(input.name) }) };
+}
+
+/** E1-US08: a deletion is sent only after the user confirmed it, with the revision they saw. */
+export function readNotionDelete(input: unknown) {
+  if (!record(input) || Object.keys(input).some(key => key !== 'expectedRevision' && key !== 'confirm') ||
+    !Number.isSafeInteger(input.expectedRevision) || Number(input.expectedRevision) < 1 || input.confirm !== true)
+    throw new ApiError(400, 'INVALID_NOTION_DELETE', 'Renseigne la révision connue de la notion et confirme la suppression.');
+  return { expectedRevision: Number(input.expectedRevision) };
 }
 
 const isPlace = (value: unknown): value is Place =>
@@ -538,6 +548,20 @@ export async function makeNotionMoves(dataDir: string, deps: NotionMoveDeps) {
         catch { throw unfinished(); }
         await removeJournal();
         return { notion: moved, fromSectionId, from, to, rebound };
+      });
+    },
+    /**
+     * E1-US08: removes a notion from the active library. Runs under the exclusive gate after replaying any pending
+     * move, so a journal can never point at a deleted notion and no section-keyed write lands on it meanwhile.
+     */
+    async deleteNotion(domainId: string, courseId: string, sectionId: string, notionId: string, input: unknown) {
+      const { expectedRevision } = readNotionDelete(input);
+      const remove = deps.notions.remove;
+      if (!remove) throw new Error('La suppression de notion n’est pas disponible.');
+      return await locked(async () => {
+        await recoverLocked();
+        const notion = await remove(domainId, courseId, sectionId, notionId, expectedRevision);
+        return { deleted: { kind: 'notion' as const, id: notion.id, name: notion.name, domainId, courseId, sectionId } };
       });
     },
     /**

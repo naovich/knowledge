@@ -543,3 +543,50 @@ test('finishes an interrupted cross-course move from its journal on startup', as
   assert.equal((await reopened.call('GET', at + '/learning-note', undefined, 200)).body.note.text, s.note.text);
   assert.deepEqual((await reopened.call('GET', s.notions(s.from.id), undefined, 200)).body.notions, []);
 });
+
+test('E1-US08: deletes a notion after confirmation; its links, tag contents and attachments disappear from active views', async t => {
+  const s = await seed(await tempDir(t));
+  closing(t, s.app);
+  const { call } = s;
+  const url = s.scoped(s.ref(s.from.id));
+  // Confirmation and the revision the user saw are required; nothing changes otherwise.
+  assert.equal((await call('DELETE', url, { expectedRevision: s.notion.revision }, 400)).body.error.code, 'INVALID_NOTION_DELETE');
+  assert.equal((await call('DELETE', url, { expectedRevision: s.notion.revision, confirm: true, extra: 1 }, 400)).body.error.code, 'INVALID_NOTION_DELETE');
+  assert.equal((await call('DELETE', url, { expectedRevision: 1, confirm: true }, 409)).body.error.code, 'NOTION_DELETE_CHANGED');
+  await call('GET', url, undefined, 200);
+
+  const deleted = (await call('DELETE', url, { expectedRevision: s.notion.revision, confirm: true }, 200)).body.deleted;
+  assert.deepEqual(deleted, { kind: 'notion', id: s.notion.id, name: s.notion.name, domainId: s.domain.id, courseId: s.course.id, sectionId: s.from.id });
+  assert.equal((await call('GET', url, undefined, 404)).body.error.code, 'NOTION_NOT_FOUND');
+  assert.deepEqual((await call('GET', s.notions(s.from.id), undefined, 200)).body.notions, []);
+  // The section stays, even empty; the neighbour no longer shows the link to the deleted notion.
+  assert((await call('GET', s.base + '/structure', undefined, 200)).body.nodes.some((node: any) => node.id === s.from.id));
+  assert.deepEqual((await call('GET', s.scoped(s.ref(s.sibling.id, s.neighbour.id)) + '/links', undefined, 200)).body.links, []);
+  // The tag stays available but no longer lists the notion.
+  const contents = (await call('GET', '/api/tags/' + s.tag.id + '/contents', undefined, 200)).body;
+  assert.equal(JSON.stringify(contents).includes(s.notion.id), false);
+  await call('GET', '/api/tags/' + s.tag.id, undefined, 200);
+  // The imported source is kept; its attachment to the deleted notion is no longer listed.
+  await call('GET', '/api/sources/' + s.sourceId, undefined, 200);
+  const bySource = (await call('GET', '/api/source-attachments?sourceId=' + s.sourceId, undefined, 200)).body;
+  assert.deepEqual([bySource.items, bySource.total], [[], 0]);
+  // A second deletion is a clean 404.
+  assert.equal((await call('DELETE', url, { expectedRevision: s.notion.revision, confirm: true }, 404)).body.error.code, 'NOTION_NOT_FOUND');
+});
+
+test('E1-US08: a notion deletion requires JSON and waits for the move gate', async t => {
+  const s = await seed(await tempDir(t));
+  closing(t, s.app);
+  const url = s.scoped(s.ref(s.from.id));
+  const response = await s.app.inject({ method: 'DELETE', url, headers: { ...headers, 'content-type': 'text/plain' }, payload: '{}' });
+  assert.equal(response.statusCode, 415);
+  // A deletion and a move of the same notion are serialised: exactly one of them wins.
+  const [move, removal] = await Promise.all([
+    s.call('POST', url + '/move', { destinationId: s.to.id, expectedRevision: s.notion.revision, confirm: true }),
+    s.call('DELETE', url, { expectedRevision: s.notion.revision, confirm: true }),
+  ]);
+  // The move was queued first: the deletion then finds no notion at the origin and changes nothing.
+  assert.equal(move.status, 200);
+  assert.equal(removal.status, 404);
+  await s.call('GET', s.scoped(s.ref(s.to.id)), undefined, 200);
+});

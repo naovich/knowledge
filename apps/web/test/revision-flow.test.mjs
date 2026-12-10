@@ -1432,6 +1432,38 @@ test('Chrome shows the mastery score, states, history and course progression fro
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
 });
 
+test('Chrome deletes a notion only after an inline confirmation and updates the structure at once (E1-US08)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {app,page,origin,records}=setup;
+  const {domain,optics}=records;
+  const [,refraction]=optics.notions;
+  let dialogs=0;page.on('dialog',dialog=>{dialogs++;void dialog.dismiss();});
+  await page.goto(origin+'/domains?domainId='+domain.id);
+  const card=page.locator('li.domains-card').filter({has:page.getByRole('heading',{name:'Optique locale',exact:true,level:4})});
+  await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+  const structure=page.getByRole('region',{name:'Structure du cours « Optique locale »'});
+  await structure.getByText(/sur 4/u).first().waitFor();
+  const section=page.locator('#course-node-'+refraction.sectionId);
+  await section.getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+  const notion=section.locator('li.domains-card').filter({has:page.getByText('Réfraction',{exact:true})});
+  // Cancelling changes nothing.
+  await notion.getByRole('button',{name:'Supprimer la notion',exact:true}).click();
+  const confirmation=notion.getByRole('group',{name:'Supprimer la notion « Réfraction » ?'});
+  await confirmation.getByText(/Les sources importées sont conservées\./u).waitFor();
+  await confirmation.getByRole('button',{name:'Annuler la suppression',exact:true}).click();
+  await notion.getByRole('button',{name:'Supprimer la notion',exact:true}).waitFor();
+  // Confirming removes it from the section and the structure aggregates, without any browser dialog.
+  await notion.getByRole('button',{name:'Supprimer la notion',exact:true}).click();
+  await confirmation.getByRole('button',{name:'Confirmer la suppression',exact:true}).click();
+  await section.getByText('Notion « Réfraction » supprimée de ta bibliothèque active.',{exact:true}).waitFor();
+  assert.equal(await section.getByText('Réfraction',{exact:true}).count(),0);
+  await structure.getByText(/sur 3/u).first().waitFor();
+  assert.equal(dialogs,0);
+  const gone=await app.inject({method:'GET',headers:localHeaders,
+    url:'/api/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+refraction.sectionId+'/notions/'+refraction.id});
+  assert.equal(gone.statusCode,404);
+});
+
 test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, and reading alone never yields a score',async t=>{
   const setup=await fixture(t);if(!setup)return;
   const {page,origin,records}=setup;

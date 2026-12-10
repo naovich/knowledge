@@ -365,6 +365,18 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res,200,await notionMoves.move(notionMove[1]!,notionMove[2]!,notionMove[3]!,notionMove[4]!,input));
         return;
       }
+      const notionDelete=/^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/([a-f0-9-]{36})$/u.exec(req.url??'');
+      if(notionDelete&&req.method==='DELETE'){
+        // Before `admit`: the deletion takes the move gate exclusively, as a move does.
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie la confirmation de suppression au format JSON.');
+        const bytes=await bodyBuffer(req,1024,()=>new ApiError(413,'NOTION_DELETE_TOO_LARGE','La commande de suppression est trop longue.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_NOTION_DELETE','Le JSON de la suppression est invalide.');}
+        sendJson(res,200,await notionMoves.deleteNotion(notionDelete[1]!,notionDelete[2]!,notionDelete[3]!,notionDelete[4]!,input));
+        return;
+      }
       const structureMove=/^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/structure\/move-to-course$/u.exec(req.url??'');
       if(structureMove&&req.method==='POST'){
         if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
@@ -526,7 +538,10 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         if (req.method === 'GET') {
           if (query.size === 1 && query.has('sourceId')) {
             const sourceId = query.get('sourceId')!;
-            const result = await attachments.listBySource(sourceId);
+            const result = await attachments.listBySource(sourceId, undefined, async target => {
+              try { await requireAttachmentTarget(target); return true; }
+              catch (error) { if (error instanceof ApiError && error.status === 404) return false; throw error; }
+            });
             await store.get(sourceId);
             sendJson(res, 200, result);
             return;

@@ -11,7 +11,7 @@ import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { addStructureNode,listStructure,neighboringOrder,nextStructureKind,orderedChildren,saveStructureOrder,structureLabels,structureNameError,type StructureFields,type StructureKind,type StructureNode } from './structure-model';
 import {readCourseProgress} from './learning-evidence-model';
 import {notionMovedEvent} from './MoveNotion';
-import {notionCreatedEvent} from './notion-model';
+import {notionCreatedEvent,notionDeletedEvent} from './notion-model';
 import {levelName,NodeMastery,structureMastery,type StructureMasteryData} from './StructureMastery';
 
 const blank:StructureFields={name:'',description:'',goal:''};
@@ -46,9 +46,9 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
       .catch(()=>{if(!abort.signal.aborted){setMastery(null);setMasteryError(true);}});
     return ()=>abort.abort();
   },[domainId,courseId,reload,masteryReload]);
-  // Creating or moving a notion changes the aggregates: read them again.
+  // Creating, moving or deleting a notion changes the aggregates: read them again.
   useEffect(()=>{
-    const events=[notionMovedEvent,notionCreatedEvent];
+    const events=[notionMovedEvent,notionCreatedEvent,notionDeletedEvent];
     for(const name of events)window.addEventListener(name,refreshMastery);
     return ()=>{for(const name of events)window.removeEventListener(name,refreshMastery);};
   },[refreshMastery]);

@@ -4,6 +4,7 @@ import { useCallback,useEffect,useId,useMemo,useRef,useState,type FormEvent } fr
 import { DomainApiError } from './domain-model';
 import { NotionEditor } from './NotionEditor';
 import { MoveNotion,notionMovedEvent,type NotionMovedDetail } from './MoveNotion';
+import { DeleteNotion } from './DeleteNotion';
 import { createNotion,listNotions,notionCreatedEvent,notionNameError,type Notion,type NotionScope } from './notion-model';
 import {NotionMastery,type StructureMasteryData} from './StructureMastery';
 
@@ -91,7 +92,12 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName,courseName,
             setVisited(current=>{const next=new Set(current);next.delete(result.notion.id);return next;});
             setNotice('Notion « '+result.notion.name+' » déplacée vers '+destination+'.');
           }}/>
-          {opened===notion.id&&<p>Ferme l’éditeur pour déplacer cette notion.</p>}
+          <DeleteNotion scope={scope} notion={notion} disabled={opened===notion.id} onDeleted={name=>{
+            setNotions(current=>current.filter(item=>item.id!==notion.id));
+            setVisited(current=>{const next=new Set(current);next.delete(notion.id);return next;});
+            setNotice('Notion « '+name+' » supprimée de ta bibliothèque active.');
+          }}/>
+          {opened===notion.id&&<p>Ferme l’éditeur pour déplacer ou supprimer cette notion.</p>}
 
           <button type="button" aria-expanded={opened===notion.id} aria-controls={prefix+notion.id}
             onClick={()=>{setVisited(current=>new Set([...current,notion.id]));setOpened(current=>current===notion.id?null:notion.id);}}>
