@@ -1,7 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {targetLevels} from './course-model';
-import {readLearningPreferences,saveLearningPreferences,goalLabels,studyLabels,type StudyField,type StudyChange,type LearningGoal,type LearningPreferences as Preferences,type LearningPreferencesChange,type StartingLevel} from './learning-preferences-model';
+import {onPreferencesSaved,readLearningPreferences,saveLearningPreferences,goalLabels,studyLabels,type StudyField,type StudyChange,type LearningGoal,type LearningPreferences as Preferences,type LearningPreferencesChange,type StartingLevel} from './learning-preferences-model';
 
 const levels=Object.keys(targetLevels) as StartingLevel[];
 const goals=Object.keys(goalLabels) as LearningGoal[];
@@ -30,6 +30,14 @@ export function LearningPreferences({defaultOpen=false}:{defaultOpen?:boolean}={
     return ()=>c.abort();
   },[open,reload]);
   useEffect(()=>()=>saving.current?.abort(),[]);
+  // A choice saved by another card on this page (the gamification theme) moves this card to the new revision.
+  useEffect(()=>onPreferencesSaved(saved=>{
+    if(saving.current)return;
+    setPrefs(current=>{
+      if(!current||saved.revision<=current.revision)return current;
+      setChoice(saved.startingLevel);setChosenGoals(saved.goals);return saved;
+    });
+  }),[]);
   function change(value:LearningPreferencesChange){
     if(!prefs||saving.current||requiresRefresh)return;
     const c=new AbortController();saving.current=c;

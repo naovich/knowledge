@@ -1,7 +1,9 @@
-import {useEffect,useId,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {domainRequest} from './domain-model';
 import {softStreak,streakPause} from './streak-model';
 import {badges,dailyQuests,type LastAction,type RuleCounts} from './gamification-model';
+import {badgeName,gradeFor,gradeStart,themeIds,themeOf,themes,type GamificationTheme} from './gamification-theme';
+import {onPreferencesSaved,readLearningPreferences,saveLearningPreferences,type LearningPreferences} from './learning-preferences-model';
 
 /** E14-US01: what /api/progress/xp returns (derived from real activity, never stored). */
 export type ExperiencePointsData={
@@ -31,6 +33,40 @@ export function ExperiencePoints(){
       .catch(cause=>{if(!c.signal.aborted)setError(cause instanceof Error?cause.message:'Points d’expérience indisponibles.');});
     return ()=>c.abort();
   },[attempt]);
+  // E14-US07: the chosen theme lives in the learning preferences, so it follows the learner across tabs and reloads.
+  const [prefs,setPrefs]=useState<LearningPreferences|null>(null),[prefsError,setPrefsError]=useState('');
+  const [themeBusy,setThemeBusy]=useState(false),[themeMessage,setThemeMessage]=useState('');
+  const reading=useRef<AbortController|null>(null),saving=useRef<AbortController|null>(null);
+  // Never step back to an older revision, whichever request answers last.
+  const keepNewer=(value:LearningPreferences)=>setPrefs(current=>!current||value.revision>=current.revision?value:current);
+  function readPrefs(){
+    reading.current?.abort();
+    const c=new AbortController();reading.current=c;
+    void readLearningPreferences(c.signal).then(value=>{if(!c.signal.aborted){setPrefsError('');keepNewer(value);}})
+      .catch(cause=>{if(!c.signal.aborted)setPrefsError(cause instanceof Error?cause.message:'Préférences indisponibles.');});
+  }
+  useEffect(()=>{if(!saving.current)readPrefs();},[attempt]);
+  useEffect(()=>{
+    const stop=onPreferencesSaved(keepNewer);
+    return ()=>{stop();reading.current?.abort();saving.current?.abort();};
+  },[]);
+  const theme:GamificationTheme=themeOf(prefs?.theme);
+  const words=themes[theme];
+  async function chooseTheme(next:GamificationTheme){
+    if(!prefs||saving.current||next===theme)return;
+    reading.current?.abort();
+    const c=new AbortController();saving.current=c;
+    setThemeBusy(true);setThemeMessage('');
+    try{
+      const saved=await saveLearningPreferences({theme:next},prefs.revision,c.signal);
+      if(!c.signal.aborted){keepNewer(saved);setThemeMessage('Thème « '+themes[themeOf(saved.theme)].name+' » enregistré.');}
+    }catch(cause){
+      if(c.signal.aborted)return;
+      setThemeMessage(cause instanceof Error?cause.message:'Le thème n’a pas pu être enregistré.');
+      // A choice made in another tab wins: reread it so the next change starts from the current revision.
+      saving.current=null;readPrefs();
+    }finally{if(saving.current===c)saving.current=null;if(!c.signal.aborted)setThemeBusy(false);}
+  }
   // Activity done in another tab shows up when the learner comes back to this space.
   useEffect(()=>{
     const refresh=()=>{if(document.visibilityState==='visible')setAttempt(n=>n+1);};
@@ -49,14 +85,33 @@ export function ExperiencePoints(){
   const counts:RuleCounts|null=data?{exercise:0,success:0,read:0,mastered:0,boss:0,...Object.fromEntries(data.rules.map(rule=>[rule.id,rule.count]))}:null;
   const earned=counts&&streak?badges(counts,streak):[];
   const quests=data?dailyQuests(data.lastActions??[]):[];
+  const grade=data?gradeFor(theme,data.level):null;
   const earnedCount=earned.filter(badge=>badge.earned).length;
   return <section className="domains-card" aria-labelledby={id+'title'}><h2 id={id+'title'}>Points d’expérience</h2>
     {!data&&!error&&<p role="status">Calcul des points d’expérience…</p>}
     {error&&<><p role="alert">{error}</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>Réessayer</button></>}
     {data&&<>
+      <p className="learning-theme-story">{words.story}</p>
       <p><strong>{data.total} XP</strong> · niveau {data.level}</p>
+      <p>Grade : <strong>{grade!.name}</strong> (thème « {words.name} »)</p>
       <progress max={data.perLevel} value={data.intoLevel} aria-label={'Progression vers le niveau '+(data.level+1)}>{data.intoLevel} / {data.perLevel}</progress>
-      <p>Encore {remaining} XP pour atteindre le niveau {data.level+1} (un niveau tous les {data.perLevel} XP).</p>
+      <p>Encore {remaining} XP pour atteindre le niveau {data.level+1} (un niveau tous les {data.perLevel} XP).
+        {' '}{grade!.next?'Prochain grade : '+grade!.next.name+' au niveau '+grade!.next.level+'.':'Tu as atteint le plus haut grade du thème.'}</p>
+      <div className="learning-theme">
+        <label>Thème de gamification{' '}
+          <select value={theme} disabled={!prefs||themeBusy} onChange={event=>void chooseTheme(themeOf(event.target.value))}>
+            {themeIds.map(themeId=><option key={themeId} value={themeId}>{themes[themeId].name}</option>)}
+          </select>
+        </label>
+        {themeMessage&&<p role="status">{themeMessage}</p>}
+        {prefsError&&!prefs&&<p role="alert">Le thème choisi n’a pas pu être lu ({prefsError}) : le thème classique est affiché.
+          {' '}<button type="button" onClick={readPrefs}>Réessayer</button></p>}
+        <details><summary>Grades du thème « {words.name} »</summary>
+          <ol>{words.grades.map((name,index)=><li key={name}>{name} · dès le niveau {gradeStart(index,words.gradeEvery)}{index===grade!.index?' (ton grade)':''}</li>)}</ol>
+          <p>Un nouveau grade tous les {words.gradeEvery} niveaux. Le thème change les noms des grades, des badges, des quêtes et des boss,
+            jamais les règles : les mêmes actions rapportent les mêmes points dans tous les thèmes.</p>
+        </details>
+      </div>
       <details><summary>Comment gagner des XP</summary>
         <table><caption>Règles d’obtention et points gagnés</caption>
           <thead><tr><th scope="col">Action</th><th scope="col">Points</th><th scope="col">Nombre</th><th scope="col">Gagné</th></tr></thead>
@@ -79,17 +134,17 @@ export function ExperiencePoints(){
         </details>
       </div>}
       <div className="learning-quests">
-        <h3>Quêtes du jour</h3>
+        <h3>{words.quests}</h3>
         <ul>{quests.map(quest=><li key={quest.id}>{quest.done?'Accomplie · ':''}{quest.label} : {quest.value} / {quest.target}</li>)}</ul>
         <p>{quests.every(quest=>quest.done)?'Toutes les quêtes du jour sont accomplies. Reviens demain pour de nouvelles quêtes.'
           :'Les quêtes comptent tes actions d’aujourd’hui (heure locale) et repartent de zéro à minuit.'}</p>
       </div>
       <div className="learning-badges">
-        <h3>Badges</h3>
+        <h3>{words.badges}</h3>
         <p>{earnedCount} badge{earnedCount>1?'s':''} obtenu{earnedCount>1?'s':''} sur {earned.length}.</p>
-        <ul>{earned.map(badge=><li key={badge.id}><strong>{badge.name}</strong> · {badge.earned?'obtenu':'à obtenir ('+badge.value+' / '+badge.target+')'} · {badge.rule}</li>)}</ul>
+        <ul>{earned.map(badge=><li key={badge.id}><strong>{badgeName(theme,badge.id,badge.name)}</strong> · {badge.earned?'obtenu':'à obtenir ('+badge.value+' / '+badge.target+')'} · {badge.rule}</li>)}</ul>
       </div>
-      {!!data.bosses?.length&&<details className="learning-bosses"><summary>Boss vaincus ({data.rules.find(rule=>rule.id==='boss')?.count??data.bosses.length})</summary>
+      {!!data.bosses?.length&&<details className="learning-bosses"><summary>{words.bossesBeaten} ({data.rules.find(rule=>rule.id==='boss')?.count??data.bosses.length})</summary>
         <ul>{data.bosses.map(boss=><li key={boss.chapterId}>{boss.chapter} · {boss.score} sur {boss.total} · {stamp(boss.at)}</li>)}</ul>
       </details>}
       {data.recent.length>0?<details><summary>Derniers gains ({data.recent.length})</summary>

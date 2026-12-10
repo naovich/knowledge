@@ -1,5 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {domainRequest} from './domain-model';
+import {themeOf,themes,type GamificationTheme} from './gamification-theme';
+import {onPreferencesSaved,readLearningPreferences} from './learning-preferences-model';
 
 type BossQuestion={notionName:string;prompt:string;choices:string[]};
 type Boss={bossId:string;chapter:string;passRatio:number;questions:BossQuestion[]};
@@ -19,6 +21,15 @@ export function ChapterBoss({domainId,courseId,chapter}:{domainId:string;courseI
     void domainRequest<{enabled:boolean}>('/api/chapter-boss',c.signal).then(value=>{if(!c.signal.aborted)setEnabled(value.enabled===true);}).catch(()=>{});
     return ()=>{c.abort();request.current?.abort();};
   },[]);
+  // E14-US08: the boss takes the name of the chosen gamification theme; unreadable preferences keep the classic one.
+  const [theme,setTheme]=useState<GamificationTheme>('classic');
+  useEffect(()=>{
+    const c=new AbortController();
+    void readLearningPreferences(c.signal).then(value=>{if(!c.signal.aborted)setTheme(themeOf(value.theme));}).catch(()=>{});
+    const stop=onPreferencesSaved(value=>setTheme(themeOf(value.theme)));
+    return ()=>{c.abort();stop();};
+  },[]);
+  const words=themes[theme];
   useEffect(()=>{if(result)resultHeading.current?.focus();},[result]);
   async function run<T>(work:(signal:AbortSignal)=>Promise<T>,done:(value:T)=>void){
     if(busy)return;
@@ -34,11 +45,11 @@ export function ChapterBoss({domainId,courseId,chapter}:{domainId:string;courseI
   if(!enabled)return null;
   const blanks=answers.filter(item=>item===null).length;
   return <section className="panel chapter-boss" aria-labelledby={id} aria-busy={busy}>
-    <h2 id={id}>Boss du chapitre « {chapter.name} »</h2>
+    <h2 id={id}>{words.boss} · chapitre « {chapter.name} »</h2>
     {!boss&&<>
       <p>Un test exigeant sur les notions principales du chapitre, plus difficile que les révisions : il faut 80 % de bonnes réponses pour le vaincre.
         Le contenu enregistré des notions est envoyé au modèle d’IA configuré sur ce serveur. Rien n’est enregistré.</p>
-      <button type="button" className="primary" disabled={busy} onClick={()=>void start()}>Affronter le boss</button>
+      <button type="button" className="primary" disabled={busy} onClick={()=>void start()}>Affronter le défi</button>
     </>}
     {busy&&!boss&&<p role="status">L’IA prépare le boss du chapitre…</p>}
     {error&&<p role="alert">{error}</p>}
@@ -58,7 +69,7 @@ export function ChapterBoss({domainId,courseId,chapter}:{domainId:string;courseI
       </div>
     </form>}
     {boss&&result&&<div>
-      <h3 ref={resultHeading} tabIndex={-1}>{result.passed?'Boss vaincu !':'Le boss résiste'} · {result.score} sur {result.total}</h3>
+      <h3 ref={resultHeading} tabIndex={-1}>{result.passed?words.bossWon:words.bossResists} · {result.score} sur {result.total}</h3>
       {result.rewardNotSaved&&<p role="alert">Ta victoire n’a pas pu être enregistrée : la récompense n’est pas comptée.</p>}
       {result.passed&&!result.reward&&!result.rewardNotSaved&&<p>Ce boss était déjà vaincu : la récompense de ce chapitre est déjà comptée.</p>}
       {result.passed&&result.reward&&<p className="boss-reward"><strong>Récompense :</strong> {result.reward.rule} Retrouve tes boss vaincus et tes badges dans Mon espace.</p>}
@@ -73,7 +84,7 @@ export function ChapterBoss({domainId,courseId,chapter}:{domainId:string;courseI
           <p>{item.explanation}</p>
         </li>;
       })}</ol>
-      <button type="button" className="secondary" disabled={busy} onClick={()=>{setBoss(null);setResult(null);setAnswers([]);}}>Affronter un nouveau boss</button>
+      <button type="button" className="secondary" disabled={busy} onClick={()=>{setBoss(null);setResult(null);setAnswers([]);}}>Affronter un nouveau défi</button>
     </div>}
   </section>;
 }
