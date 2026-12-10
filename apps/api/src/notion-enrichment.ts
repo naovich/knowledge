@@ -89,7 +89,7 @@ export function makeNotionEnrichment({ port, readBody, readContext }: Options) {
     const controller = new AbortController(), abort = () => controller.abort();
     res.once('close', abort);
     try {
-      return { mode: 'model' as const, level: input.level, proposal: await post(port, input, controller.signal, 50_000) };
+      return { mode: 'model' as const, level: input.level, proposal: await post(port, input, controller.signal, input.kind.startsWith('lesson_') ? 80_000 : 50_000) };
     } catch (error) {
       if ((error as { code?: unknown }).code === 'TIMEOUT')
         throw new ApiError(504, 'ENRICHMENT_TIMEOUT', 'L’IA n’a pas répondu à temps. Tu peux relancer la demande.');

@@ -35,3 +35,28 @@ test('the model proposal is tidied, and the route answers only in model mode', a
   assert.equal((await app.inject({ ...request, headers: { 'x-knowledge-s3-mode': 'mock' } })).statusCode, 400);
   assert.equal((await app.inject({ ...request, headers: { 'x-knowledge-s3-mode': 'model' } })).json().proposal.kind, 'sheet');
 });
+
+test('lessons follow their approach: three to seven sections, and an 80/20 lesson starts with the essential part', () => {
+  const sections = [
+    { heading: 'L’idée', text: 'La lumière fournit l’énergie.' },
+    { heading: 'Le vocabulaire', text: 'Chlorophylle : pigment vert.\n\nATP : réserve d’énergie.' },
+    { heading: 'En résumé', text: 'Lumière, eau, énergie.' },
+  ];
+  assert.deepEqual(checkEnrichmentProposal({ kind: 'lesson_initial', sections }, 'lesson_initial'), { kind: 'lesson_initial', sections });
+  assert.equal(checkEnrichmentProposal({ kind: 'lesson_initial', sections: sections.slice(0, 2) }, 'lesson_initial'), null);
+  assert.equal(checkEnrichmentProposal({ kind: 'lesson_deep', sections }, 'lesson_initial'), null);
+  const tiered = sections.map((item, index) => ({ ...item, tier: (['essentiel', 'essentiel', 'utile'] as const)[index] }));
+  assert.ok(checkEnrichmentProposal({ kind: 'lesson_essentials', sections: tiered }, 'lesson_essentials'));
+  assert.equal(checkEnrichmentProposal({ kind: 'lesson_essentials', sections }, 'lesson_essentials'), null, 'tier required');
+  assert.equal(checkEnrichmentProposal({ kind: 'lesson_essentials', sections: [...tiered].reverse() }, 'lesson_essentials'), null, 'essential first');
+  assert.equal(checkEnrichmentProposal({ kind: 'lesson_initial', sections: tiered }, 'lesson_initial'), null, 'no tier outside 80/20');
+  assert.match(enrichmentInstructions(readEnrichmentInput({ context, level: 'beginner', kind: 'lesson_initial' })!), /starts from zero/u);
+  assert.match(enrichmentInstructions(readEnrichmentInput({ context, level: 'expert', kind: 'lesson_deep' })!), /nuances, limits/u);
+});
+
+test('a model lesson loses Markdown bold markers', async () => {
+  const lesson = { kind: 'lesson_deep', sections: ['Un', 'Deux', 'Trois'].map(heading => ({ heading, text: 'Le **NADPH** porte des électrons.' })) };
+  const enrich = makeModelNotionEnrichment(model(JSON.stringify(lesson)), undefined, () => {});
+  const proposal = await enrich(readEnrichmentInput({ context, level: 'expert', kind: 'lesson_deep' })!, new AbortController().signal);
+  assert.equal(proposal.kind === 'lesson_deep' && proposal.sections[0]!.text, 'Le NADPH porte des électrons.');
+});

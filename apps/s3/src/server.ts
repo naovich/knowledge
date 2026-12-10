@@ -451,7 +451,7 @@ export function buildS3Service(
     const controller = new AbortController();
     const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
     reply.raw.once('close', closed);
-    const timer = setTimeout(() => controller.abort(), 45_000);
+    const timer = setTimeout(() => controller.abort(), input.kind.startsWith('lesson_') ? 75_000 : 45_000);
     try {
       return { mode: 'model', proposal: await options.enrichmentModel!(input, controller.signal) };
     } catch {
