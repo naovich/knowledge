@@ -27,6 +27,7 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
 
   const calls: Array<{ url: string; init?: RequestInit; body: Record<string, unknown> }> = [];
   let rejectSummary = false;
+  let missingProviderKey = false;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -34,6 +35,7 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
     const document = body.document as { documentId: string };
     const options = body.options as Record<string, unknown>;
     if (Array.isArray(options.outputs) && options.outputs[0] === 'summary') {
+      if (missingProviderKey) return new Response(JSON.stringify({ error: { code: 'LLM_PROVIDER_NOT_CONFIGURED', message: 'Provider "deepseek" has no API key configured on this server.' } }), { status: 503, headers: { 'content-type': 'application/json' } });
       if (rejectSummary) return new Response(JSON.stringify({ error: 'indisponible' }), { status: 503, headers: { 'content-type': 'application/json' } });
       return new Response(JSON.stringify({
         documentId: document.documentId,
@@ -114,6 +116,18 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   assert.equal(preserved.json().summary.text, summary.json().summary.text, 'a failed action preserves the previous result');
 
   rejectSummary = false;
+  missingProviderKey = true;
+  const unconfigured = await app.inject({
+    method: 'POST', url: path + '/summary', headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(unconfigured.statusCode, 503);
+  assert.equal(unconfigured.json().error.code, 'S2_PROVIDER_NOT_CONFIGURED');
+  assert.match(unconfigured.json().error.message, /clé API/);
+  assert.doesNotMatch(unconfigured.body, /deepseek/, 'S2 diagnostics stay on the S2 side');
+  const kept = await app.inject({ method: 'GET', url: path + '/summary', headers });
+  assert.equal(kept.json().summary.text, summary.json().summary.text);
+
+  missingProviderKey = false;
   const retried = await app.inject({
     method: 'POST', url: path + '/summary', headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
   });

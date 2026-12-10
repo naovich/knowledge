@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { ApiError } from './model.ts';
 import {
-  analyzeWithS2, maxS2RequestBytes, maxS2ResponseBytes, projectS2Input,
+  analyzeWithS2, maxS2RequestBytes, maxS2ResponseBytes, projectS2Input, S2ProviderNotConfiguredError,
   type S2Citation, type S2ExecutionMode, type S2Input,
 } from './s2.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
@@ -56,6 +56,7 @@ const clean = (value: unknown, maximum: number) => {
   const text = value.trim();
   return text || undefined;
 };
+const providerNotConfigured = () => new ApiError(503, 'S2_PROVIDER_NOT_CONFIGURED', 'S2 n’a pas de clé API pour son fournisseur actif. Ajoute la clé dans le fichier .env de S2 ou choisis un fournisseur configuré. Les derniers résultats sont conservés.');
 const failed = () => new ApiError(502, 'S2_ANALYSIS_FAILED', 'S2 est indisponible ou a renvoyé un résultat invalide. La source et les derniers résultats sont conservés.');
 const tooLarge = () => new ApiError(413, 'S2_INPUT_TOO_LARGE', 'Le contenu préparé dépasse la taille acceptée par S2.');
 
@@ -295,8 +296,9 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
       const requestBody = request(input, capability, requestedLength);
       let payload: unknown;
       try { payload = await analyzeWithS2(options.port!, executionMode!, requestBody, signal); }
-      catch {
+      catch (error) {
         if (signal.aborted) throw new ApiError(504, 'S2_TIMEOUT', 'S2 n’a pas répondu à temps. Les derniers résultats sont conservés.');
+        if (error instanceof S2ProviderNotConfiguredError) throw providerNotConfigured();
         throw failed();
       }
       const result = capability === 'summary' ? summaryFrom(payload, input, executionMode!, requestedLength) : conceptsFrom(payload, input, executionMode!);
