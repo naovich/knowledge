@@ -125,6 +125,9 @@ test('progress routes report a flashcard recall for the course and the domain', 
   const xp = await call('GET', '/api/progress/xp');
   assert.equal(xp.statusCode, 200, xp.body);
   assert.deepEqual([xp.json().total, xp.json().level, xp.json().recent[0].title], [15, 1, 'Notion']);
+  // E14-US05: the answer's date feeds the soft streak.
+  assert.equal(xp.json().activity.length, 1);
+  assert.ok(Number.isFinite(Date.parse(xp.json().activity[0])));
   assert.equal((await call('GET', '/api/progress/xp?t=1')).statusCode, 400);
 });
 
