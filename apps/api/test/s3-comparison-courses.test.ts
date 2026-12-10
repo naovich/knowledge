@@ -32,6 +32,17 @@ test('compares isolated scopes in selection order against a single source revisi
   assert.deepEqual(result.results.map(row => [row.domainId, row.courseId]), [
     [first.domainId,first.courseId], [second.domainId,second.courseId],
   ]);
+  assert.equal(result.mode, 'mock');
+  const semantic = await compareSelectedCourses(source, input, async (sourceId, scope) => ({ ...await qualify(sourceId, scope), mode: 'model' as const }), async () => revision);
+  assert.equal(semantic.mode, 'model');
+  // Mixed methods are not comparable: everything is redone with the title match and the fallback is reported.
+  const calls: unknown[] = [];
+  const mixed = await compareSelectedCourses(source, input, async (sourceId, scope, options) => {
+    calls.push(options);
+    return { ...await qualify(sourceId, scope), mode: options?.semantic === false || scope.courseId === second.courseId ? 'mock' as const : 'model' as const };
+  }, async () => revision);
+  assert.deepEqual([mixed.mode, mixed.modelFallback, mixed.results.map(row => row.mode), calls], ['mock', true, ['mock', 'mock'],
+    [undefined, undefined, { semantic: false }, { semantic: false }]]);
 });
 test('refuses cross-course results or a source changed during or after comparison', async () => {
   const input = { courses: [first, second] };

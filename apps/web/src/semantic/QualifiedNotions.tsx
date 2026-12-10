@@ -32,7 +32,7 @@ type ComparedCourse=Result&{sourceId:string;domainId:string;courseId:string};
 function CourseAlternatives({sourceId,domainId,courseId,courseName,domains}:{
   sourceId:string;domainId:string;courseId:string;courseName:string;domains:Domain[];
 }){
-  const [open,setOpen]=useState(false),[otherDomain,setOtherDomain]=useState(''),[otherCourse,setOtherCourse]=useState('');
+  const [open,setOpen]=useState(false),[fallback,setFallback]=useState(false),[otherDomain,setOtherDomain]=useState(''),[otherCourse,setOtherCourse]=useState('');
   const [courses,setCourses]=useState<Course[]>([]),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false);
   const [error,setError]=useState(''),[rows,setRows]=useState<ComparedCourse[]>([]);
   const listId=useId(),courseSelect=useId();
@@ -58,11 +58,11 @@ function CourseAlternatives({sourceId,domainId,courseId,courseName,domains}:{
         headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({courses:scopes})});
       const data=await response.json();
       if(!response.ok)throw new Error(data?.error?.message??'La comparaison est indisponible.');
-      if(data?.mode!=='mock'||data?.sourceId!==sourceId||!Array.isArray(data.results)||data.results.length!==2||
-        !scopes.every((scope,i)=>data.results[i]?.mode==='mock'&&data.results[i]?.sourceId===sourceId&&
+      if((data?.mode!=='mock'&&data?.mode!=='model')||data?.sourceId!==sourceId||!Array.isArray(data.results)||data.results.length!==2||
+        !scopes.every((scope,i)=>['mock','model'].includes(data.results[i]?.mode)&&data.results[i]?.sourceId===sourceId&&
           data.results[i]?.domainId===scope.domainId&&data.results[i]?.courseId===scope.courseId&&Array.isArray(data.results[i]?.notions)))
         throw new Error('Résultats de comparaison invalides.');
-      if(!c.signal.aborted)setRows(data.results as ComparedCourse[]);
+      if(!c.signal.aborted){setRows(data.results as ComparedCourse[]);setFallback(data.modelFallback===true||data.results.some((row:{modelFallback?:boolean})=>row.modelFallback===true));}
     }catch(cause){if(!c.signal.aborted)setError(message(cause));}
     finally{if(running.current===c)running.current=null;if(!c.signal.aborted)setBusy(false);}
   }
@@ -94,11 +94,13 @@ function CourseAlternatives({sourceId,domainId,courseId,courseName,domains}:{
     </button>
     {error&&<p role="alert">{error}</p>}
     {!!rows.length&&<p role="status">Deux cours comparés. Aucun contenu modifié.</p>}
+    {!!rows.length&&fallback&&<p className="notice notice-warning">L’IA n’a pas pu classer les notions pour tous les cours : les deux sont rapprochés par intitulé.</p>}
     {rows.map((row,i)=><div key={row.courseId}>
       <h6>{i===0?courseName:otherName}</h6>
+      <p className="assist-note">{row.mode==='model'?'Classement par le sens (IA).':'Rapprochement par intitulé.'}</p>
       {!row.notions.length?<p>Aucune notion candidate.</p>:<ul>
         {row.notions.map(item=><li key={item.candidateKey}>
-          <strong>{item.title}</strong>{' : '}{statusLabel[item.status]}
+          <strong>{item.title}</strong>{' : '}{(row.mode==='model'?semanticStatusLabel:statusLabel)[item.status]}
           {!!item.matches.length&&<ul>{item.matches.map(match=><li key={match.id}>
             <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
               params={{domainId:row.domainId,courseId:row.courseId,sectionId:match.sectionId,notionId:match.id}}>{match.name}</Link>

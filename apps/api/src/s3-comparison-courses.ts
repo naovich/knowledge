@@ -26,7 +26,7 @@ export function readComparisonCourses(input: unknown): CourseScope[] {
 }
 
 type SourceRevision = { analysisRevision: string; preparedVersion: string };
-type Comparison = SourceRevision & CourseScope & { sourceId: string; mode: 'mock' };
+type Comparison = SourceRevision & CourseScope & { sourceId: string; mode: 'mock' | 'model' };
 const changed = () => new ApiError(
   409,
   'S3_QUALIFICATION_STALE',
@@ -39,20 +39,29 @@ const sameSource = (a: SourceRevision, b: SourceRevision) =>
 export async function compareSelectedCourses<T extends Comparison>(
   sourceId: string,
   input: unknown,
-  qualify: (sourceId: string, scope: CourseScope) => Promise<T>,
+  qualify: (sourceId: string, scope: CourseScope, options?: { semantic: false }) => Promise<T>,
   latestRevision: (sourceId: string) => Promise<SourceRevision | undefined>,
 ) {
   const scopes = readComparisonCourses(input);
   const baseline = await latestRevision(sourceId);
   if (!baseline) throw new ApiError(409, 'S2_CONCEPTS_REQUIRED', 'Détecte d’abord les notions candidates avec S2.');
-  const results: T[] = [];
-  for (const scope of scopes) {
-    const result = await qualify(sourceId, scope);
-    if (result.mode !== 'mock' || result.sourceId !== sourceId || result.domainId !== scope.domainId
-      || result.courseId !== scope.courseId || !sameSource(baseline, result)) throw changed();
-    results.push(result);
-  }
+  // One course after the other, so a local model serving one request at a time is not overrun.
+  const run = async (semantic?: false) => {
+    const results: T[] = [];
+    for (const scope of scopes) {
+      const result = await qualify(sourceId, scope, ...(semantic === false ? [{ semantic }] as const : []));
+      if (result.sourceId !== sourceId || result.domainId !== scope.domainId
+        || result.courseId !== scope.courseId || !sameSource(baseline, result)) throw changed();
+      results.push(result);
+    }
+    return results;
+  };
+  let results = await run();
+  // Courses judged by different methods are not comparable: when the model failed for one, all use the title match.
+  const modelFallback = results.some(result => result.mode === 'model') && results.some(result => result.mode === 'mock');
+  if (modelFallback) results = await run(false);
   const fresh = await latestRevision(sourceId);
   if (!fresh || !sameSource(baseline, fresh)) throw changed();
-  return { mode: 'mock' as const, sourceId, preparedVersion: baseline.preparedVersion, results };
+  return { mode: results.every(result => result.mode === 'model') ? 'model' as const : 'mock' as const, ...(modelFallback ? { modelFallback: true } : {}),
+    sourceId, preparedVersion: baseline.preparedVersion, results };
 }
