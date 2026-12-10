@@ -764,6 +764,23 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res, 200, { status: 'ready', generatedAt: analysis.generatedAt, ...classifyBookNotions(analysis, await progress.libraryNotions()) });
         return;
       }
+      // E11-US11: chapters to work on, from the notions already detected in each chapter (cached S2 results only, no
+      // new S2 call) set against observed mastery. A chapter without detected notions is not judged.
+      const targetsMatch = /^\/api\/sources\/([a-f0-9-]{36})\/book-targets$/.exec(target);
+      if (targetsMatch && req.method === 'GET') {
+        const { reason, parts: cached } = await semanticAnalysis.readAllPartConcepts(targetsMatch[1]!);
+        const library = await progress.libraryNotions();
+        // A detection that found no notion says nothing about the chapter either: it is not judged.
+        const parts = cached.map(({ partId, title, analysis }) => {
+          if (!analysis?.candidates.length) return { partId, title, analysed: false as const };
+          const { summary } = classifyBookNotions(analysis, library);
+          return { partId, title, analysed: true as const, summary,
+            recommended: summary.absent + summary.fragile + summary.notStarted + summary.learning > 0 };
+        });
+        sendJson(res, 200, { model: 'book-targets-v1', ...(reason ? { reason } : {}),
+          rule: 'Un chapitre est proposé s’il contient au moins une notion inconnue, fragile, jamais travaillée ou en cours d’apprentissage. Un chapitre sans notion détectée n’est pas jugé.', parts });
+        return;
+      }
       // E11-US04 and E11-US06: summary and candidate notions of one part (chapter) of a book.
       const partMatch = /^\/api\/sources\/([a-f0-9-]+)\/book-parts\/([a-z]+-\d{1,6})\/(summary|concept-candidates)$/.exec(target);
       if (partMatch && (req.method === 'GET' || req.method === 'POST')) {

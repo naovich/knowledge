@@ -9,7 +9,7 @@ import {
   type S2Citation, type S2ExecutionMode, type S2Input,
 } from './s2.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
-import { bookPartPrepared } from './book-study.ts';
+import { bookPartPrepared, bookParts } from './book-study.ts';
 import { createHash } from 'node:crypto';
 
 type ResultStatus = 'ready' | 'partial' | 'empty';
@@ -290,6 +290,25 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
       : { enabled, mode, simulated: mode === 'mock', canGenerate: reason === null, reason, analysis: cache?.concepts ?? null };
   }
 
+  /**
+   * E11-US11: the cached notions of every listed part of a book, reading the source once. Never calls S2. A part
+   * without text, or without a cached detection for its current text, has `analysis: null`.
+   */
+  async function readAllPartConcepts(id: string) {
+    if (!sourceIdPattern.test(id)) throw new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source n’existe pas.');
+    const source = await sources.get(id);
+    if (source.kind === 'text' || source.kind === 'image')
+      throw new ApiError(400, 'BOOK_DOCUMENT_REQUIRED', 'Le parcours livre concerne les PDF et les documents Word préparés.');
+    const reason: 'disabled' | 'not_prepared' | null = !enabled ? 'disabled' : !source.prepared ? 'not_prepared' : null;
+    const parts = [];
+    for (const part of source.prepared ? bookParts(source.prepared).parts : []) {
+      const prepared = bookPartPrepared(source.prepared, part.id);
+      const cache = prepared ? await load(id, projectS2Input(prepared.prepared), part.id) : null;
+      parts.push({ partId: part.id, title: part.title, analysis: cache?.concepts ?? null });
+    }
+    return { reason, parts };
+  }
+
   async function generate(id: string, capability: Capability, body: unknown, partId?: string) {
     if (!record(body)) throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Les options S2 sont invalides.');
     if (!enabled) throw new ApiError(503, 'S2_DISABLED', 'L’analyse S2 est désactivée sur ce pilote.');
@@ -350,6 +369,7 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
     readPartSummary: (id: string, partId: string) => state(id, 'summary', partId),
     generatePartSummary: (id: string, partId: string, body: unknown) => generate(id, 'summary', body, partId),
     readPartConcepts: (id: string, partId: string) => state(id, 'concepts', partId),
+    readAllPartConcepts,
     generatePartConcepts: (id: string, partId: string, body: unknown) => generate(id, 'concepts', body, partId),
   };
 }
