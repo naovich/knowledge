@@ -12,14 +12,23 @@ type Prompt = Readonly<{
   passage: Reference;
 }>;
 
-type PreparedQuestion = Readonly<{
+export type PreparedTrueFalseQuestion = Readonly<{
   prompt: Prompt;
   expected: boolean;
   primaryQuote: string;
   quotedFrom: Reference;
+  /** Present only on a statement written by the real model, with its model-written explanation. */
+  generation?: 'model';
+  explanation?: string;
 }>;
+type PreparedQuestion = PreparedTrueFalseQuestion;
+/** Real true/false generator injected into S3 (see revision-true-false-model.ts). */
+export type TrueFalseModel = (target: Target, support: readonly RevisionQuizSourceV1[], signal: AbortSignal) => Promise<PreparedTrueFalseQuestion | null>;
 
-const excerpt = (text: string): string => {
+/** Bounds of a model-written statement and explanation. */
+export const trueFalseLimits = { assertion: 400, explanation: 1_000 } as const;
+
+export const excerpt = (text: string): string => {
   const beginning = text.trimStart();
   const chars = Array.from(beginning.slice(0, 481));
   if (chars.length > 240) return chars.slice(0, 240).join('').trimEnd();
@@ -74,13 +83,15 @@ export function correctMockTrueFalse(
     questionId: prepared.prompt.questionId,
     expected: prepared.expected,
     correct: answer.choice === prepared.expected,
-    explanation: prepared.expected
+    explanation: prepared.generation === 'model' && prepared.explanation ? prepared.explanation : prepared.expected
       ? 'La citation correspond au début du passage ciblé.'
       : 'La citation provient d’un autre passage. Le début du passage ciblé est donné ci-dessous.',
     primaryQuote: prepared.primaryQuote,
     reference: prepared.prompt.passage,
     quotedFrom: prepared.quotedFrom,
-    improvementHint: 'Compare les premiers mots au document et relève l’indice qui justifie ton choix.',
+    improvementHint: prepared.generation === 'model'
+      ? 'Relis le passage ci-dessous et repère la phrase qui confirme ou contredit l’affirmation.'
+      : 'Compare les premiers mots au document et relève l’indice qui justifie ton choix.',
     justificationAssessed: false,
     establishesMastery: false,
   } as const;

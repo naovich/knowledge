@@ -4,7 +4,7 @@ export type VisualFeedback=VisualCorrectionResult;
 export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
 export type RevisionQuizPick={sourceId:string;blockId:string;sourceName:string};
 export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false'>;quizPicks?:RevisionQuizPick[];openQuestionPicks?:RevisionQuizPick[];adaptiveSourcedFormat?:'true_false'|'quiz_single_choice'|'open_question'};
-export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[];quizGeneration?:'model';openQuestionGeneration?:'model'};
+export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[];quizGeneration?:'model';openQuestionGeneration?:'model';trueFalseGeneration?:'model'};
 export type RevisionAttempt=
   |{id:string;exerciseId:string;selfAssessment:'remembered'|'hesitated'|'missed';submittedAt:string}
   |{id:string;exerciseId:string;kind:'ordered_steps';orderedStepIds:string[];correct:boolean;submittedAt:string}
@@ -30,7 +30,7 @@ export type FlashcardExercise={id:string;notionId:string;kind:'flashcard';prompt
 export type OrderedStepsExercise={id:string;notionId:string;kind:'ordered_steps';prompt:string;steps:Array<{id:string;text:string}>};
 export type QuizSingleChoiceExercise={id:string;notionId:string;kind:'quiz_single_choice';prompt:string;choices:Array<{id:string;text:string}>;generation?:'model'};
 export type OpenQuestionExercise={id:string;notionId:string;kind:'open_question';prompt:string;reviewReason:string;generation?:'model'};
-export type TrueFalseExercise={id:string;notionId:string;kind:'true_false';prompt:string;passage:{sourceId:string;blockId:string}};
+export type TrueFalseExercise={id:string;notionId:string;kind:'true_false';prompt:string;passage:{sourceId:string;blockId:string};generation?:'model'};
 export type PracticalCaseExercise={id:string;notionId:string;kind:'practical_case';prompt:string;context:string;instruction:string;criteria:string[];hint?:string};
 export type RevisionExercise=PracticalCaseExercise|FlashcardExercise|OrderedStepsExercise|QuizSingleChoiceExercise|OpenQuestionExercise|TrueFalseExercise;
 export type ExerciseTurn={session:RevisionSession;exercise:RevisionExercise};
@@ -127,7 +127,7 @@ export function submitTrueFalseRevision(session:RevisionSession,exerciseId:strin
   });
 }
 export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
-  submittedAt:string;outcome:'remembered'|'hesitated'|'missed'|'correct'|'incorrect'|'submitted';sourceReference?:RevisionSourceReference};
+  submittedAt:string;outcome:'remembered'|'hesitated'|'missed'|'correct'|'incorrect'|'submitted';sourceReference?:RevisionSourceReference;generation?:'model'};
 export type RevisionSessionHistory={sessionId:string;status:RevisionStatus;entries:RevisionHistoryEntry[]};
 export function readRevisionHistory(sessionId:string,signal:AbortSignal){
   return request<RevisionSessionHistory>(sessionPath(sessionId)+'/history',signal);

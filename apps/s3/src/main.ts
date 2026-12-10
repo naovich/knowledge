@@ -2,6 +2,7 @@ import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeCon
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
 import { makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
+import { makeModelTrueFalse } from './revision-true-false-model.ts';
 import { buildS3Service, listenOnLoopback, maximumS3ModelTimeoutMs } from './server.ts';
 
 function localPort(): number {
@@ -24,7 +25,10 @@ const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
 const quizModel = llm && process.env.KNOWLEDGE_S3_QUIZ_MODEL === '1' ? makeModelRevisionQuizGenerator(createLlmModel(llm)) : undefined;
 // Same rule for open revision questions: the notion's support goes to the provider only with this opt-in.
 const openQuestionModel = llm && process.env.KNOWLEDGE_S3_OPEN_QUESTION_MODEL === '1' ? makeModelOpenQuestion(createLlmModel(llm)) : undefined;
+// And for true/false statements.
+const trueFalseModel = llm && process.env.KNOWLEDGE_S3_TRUE_FALSE_MODEL === '1' ? makeModelTrueFalse(createLlmModel(llm)) : undefined;
 const app = buildS3Service({
+  ...(trueFalseModel ? { trueFalseModel } : {}),
   modelModeEnabled:modelGenerator !== undefined,
   ...(modelGenerator ? { modelGenerator, modelTimeoutMs:maximumS3ModelTimeoutMs } : {}),
   ...(openQuestionModel ? { openQuestionModel } : {}),

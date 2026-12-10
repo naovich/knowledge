@@ -48,6 +48,7 @@ export type RevisionCatalogCourse = {
   /** Present when QCM are written by the real model (not the simulated pilot). */
   quizGeneration?: 'model';
   openQuestionGeneration?: 'model';
+  trueFalseGeneration?: 'model';
 };
 
 type MaterialStores = {
@@ -55,7 +56,7 @@ type MaterialStores = {
   courses: CourseStore;
   structure: CourseStructureStore;
   notions: NotionStore;
-  trueFalse?: {sources:SourceStore; transport:ReturnType<typeof makeLoopbackTrueFalseTransport>};
+  trueFalse?: {sources:SourceStore; transport:ReturnType<typeof makeLoopbackTrueFalseTransport>; generation?:'model'};
   quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport; generation?: 'model' };
   /** Present only when an explicit local S3 port is configured; there is no provider fallback. */
   /** modelTransport: real model questions, used only when the learner picks the open question format explicitly. */
@@ -180,11 +181,15 @@ function authoredCase(row:UsableNotion){
 }
 
 
+/** The mock needs a second passage as its distractor; a model statement can come from a single passage. */
+const trueFalseMinimumPicks=(stores:MaterialStores)=>stores.trueFalse?.generation==='model'?1:2;
+
 function adaptiveSourcedFormat(stores:MaterialStores,row:UsableNotion){
   // Keep the combined adaptive pilot behind the same explicit flag as the
   // true/false pilot. Do not select among several sources for a QCM.
   if(!stores.trueFalse||row.orderedSteps)return null;
-  if(trueFalsePicks(row.notion,row.section,row.parent).length>=2)return 'true_false' as const;
+  // A real model statement also sends the passages to the provider: only on an explicit vrai/faux choice.
+  if(stores.trueFalse.generation!=='model'&&trueFalsePicks(row.notion,row.section,row.parent).length>=2)return 'true_false' as const;
   // A real model QCM sends the passage to the provider: only when the learner picks the QCM format explicitly.
   if(stores.quiz&&stores.quiz.generation!=='model'&&availableQuizPicks(row.notion,row.section).length===1)return 'quiz_single_choice' as const;
   if(stores.openQuestion&&openQuestionSupport(row.notion)&&
@@ -217,13 +222,14 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             domainName: domain.name,
             ...(stores.quiz?.generation==='model'?{quizGeneration:'model' as const}:{}),
             ...(stores.openQuestion?.modelTransport?{openQuestionGeneration:'model' as const}:{}),
+            ...(stores.trueFalse?.generation==='model'?{trueFalseGeneration:'model' as const}:{}),
             notions: await Promise.all(rows.map(async row => {
               const {notion,section,parent,orderedSteps}=row;
               if(!row.card)return {id:notion.id,name:notion.title||notion.name,sectionId:section.id,sectionName:section.name,formats:['practical_case']};
               const quizPicks=stores.quiz ? availableQuizPicks(notion,section) : [];
               const formats: RevisionCatalogNotion['formats']=['flashcard', ...(orderedSteps ? ['ordered_steps'] as const : [])];
               if (quizPicks.length) formats.push('quiz_single_choice');
-              if (stores.trueFalse && trueFalsePicks(notion,section,parent).length>=2) formats.push('true_false');
+              if (stores.trueFalse && trueFalsePicks(notion,section,parent).length>=trueFalseMinimumPicks(stores)) formats.push('true_false');
               const openEligible=!!stores.openQuestion&&!!openQuestionSupport(notion);
               const refs=notion.planOrigin?.kind==='s3-model-plan'?notion.planOrigin.refs:[];
               const openQuestionPicks=openEligible&&refs.length>1?await Promise.all(
@@ -275,11 +281,11 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       async function generateTrueFalse(row:NonNullable<typeof selected[number]>){
         const pilot=stores.trueFalse;
         const picks=trueFalsePicks(row.notion,row.section,row.parent);
-        if(!pilot||picks.length<2)return null;
+        if(!pilot||picks.length<trueFalseMinimumPicks(stores))return null;
         const scope={domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks};
         const storesForPilot={notions:stores.notions,structure:stores.structure,sources:pilot.sources};
         const material=await resolveRevisionQuizMaterial(scope,storesForPilot,true);
-        const question=await pilot.transport(material.request,{explicitPermission:true,signal:AbortSignal.timeout(10_000)});
+        const question=await pilot.transport(material.request,{explicitPermission:true,signal:AbortSignal.timeout(pilot.generation==='model'?24_000:10_000)});
         if(!question)return null;
         const latest=await resolveRevisionQuizMaterial(scope,storesForPilot,true);
         if(latest.notionRevision!==material.notionRevision||latest.sectionRevision!==material.sectionRevision||latest.chapterRevision!==material.chapterRevision||
@@ -288,7 +294,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       }
       if(formatPreference==='true_false'){
         const row=selected[0];
-        const unavailable=()=>new ApiError(422,'REVISION_TRUE_FALSE_UNAVAILABLE','Le vrai/faux simulé nécessite une notion et au moins deux passages distincts attestés pour cette notion. Ta sélection est conservée.');
+        const unavailable=()=>new ApiError(422,'REVISION_TRUE_FALSE_UNAVAILABLE',stores.trueFalse?.generation==='model'?'Le vrai/faux n’a pas pu être préparé. Il faut une seule notion avec au moins un passage attesté ; réessaie. Ta sélection est conservée.':'Le vrai/faux simulé nécessite une notion et au moins deux passages distincts attestés pour cette notion. Ta sélection est conservée.');
         if(!row||selected.length!==1)throw unavailable();
         let exercise;
         try{exercise=await generateTrueFalse(row);}catch{throw unavailable();}
