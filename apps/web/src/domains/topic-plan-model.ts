@@ -4,12 +4,15 @@ import type {TargetLevel} from './course-model.ts';
 
 export const topicPlanLimits={topicMin:3,topicMax:200,objectiveMin:10,objectiveMax:1000} as const;
 export const topicPlanDisclosure='S3 mock — pas une IA' as const;
+export const topicModelPlanDisclosure='Plan proposé par l’IA, sans source — à vérifier' as const;
+export type TopicPlanMode='mock'|'model';
 
 export type TopicPlanInput={topic:string;objective:string;targetLevel:TargetLevel};
 export type TopicPlanItem={id:string;title:string;description:string;provenance:'generated'};
 export type TopicPlanModule={id:string;title:string;items:TopicPlanItem[]};
 export type TopicPlanPreview={
-  schemaVersion:1;proposalKind:'s3-mock-topic-preview';executionMode:'mock';disclosure:typeof topicPlanDisclosure;
+  schemaVersion:1;proposalKind:'s3-mock-topic-preview'|'s3-model-topic-preview';executionMode:TopicPlanMode;
+  disclosure:typeof topicPlanDisclosure|typeof topicModelPlanDisclosure;
   readOnly:true;origin:'generated_without_source';courseId:string;courseRevision:number;targetLevel:TargetLevel;
   topic:string;objective:string;title:string;modules:TopicPlanModule[];warnings:Array<{code:string;message:string}>;
 };
@@ -75,10 +78,15 @@ const proposalKeys=['schemaVersion','proposalKind','executionMode','disclosure',
  * Accepts only the closed, source-free shape for the request just sent. Any extra
  * field (source IDs, refs, adoption, draft IDs…) or any non-generated item is refused.
  */
-export function parseTopicPlanPreview(value:unknown,expected:{courseId:string;input:TopicPlanInput}):TopicPlanPreview{
+export function parseTopicPlanPreview(value:unknown,expected:{courseId:string;input:TopicPlanInput;mode?:TopicPlanMode}):TopicPlanPreview{
   if(!isRecord(value)||!exactKeys(value,proposalKeys))fail();
-  if(value.schemaVersion!==1||value.proposalKind!=='s3-mock-topic-preview'||value.executionMode!=='mock'||
-    value.disclosure!==topicPlanDisclosure||value.readOnly!==true||value.origin!=='generated_without_source'||
+  // A stored draft may come from either mode; a fresh answer must match the mode just requested.
+  const mode=value.executionMode==='model'?'model':value.executionMode==='mock'?'mock':fail();
+  if(expected.mode!==undefined&&mode!==expected.mode)fail();
+  const kind=mode==='model'?'s3-model-topic-preview' as const:'s3-mock-topic-preview' as const;
+  const disclosure=mode==='model'?topicModelPlanDisclosure:topicPlanDisclosure;
+  if(value.schemaVersion!==1||value.proposalKind!==kind||
+    value.disclosure!==disclosure||value.readOnly!==true||value.origin!=='generated_without_source'||
     value.courseId!==expected.courseId||!Number.isSafeInteger(value.courseRevision)||Number(value.courseRevision)<1||
     value.targetLevel!==expected.input.targetLevel||value.topic!==expected.input.topic||value.objective!==expected.input.objective||
     !text(value.title,300)||!Array.isArray(value.modules)||value.modules.length<1||value.modules.length>32||
@@ -101,7 +109,7 @@ export function parseTopicPlanPreview(value:unknown,expected:{courseId:string;in
     return {code:warning.code,message:warning.message};
   });
   return {
-    schemaVersion:1,proposalKind:'s3-mock-topic-preview',executionMode:'mock',disclosure:topicPlanDisclosure,readOnly:true,
+    schemaVersion:1,proposalKind:kind,executionMode:mode,disclosure,readOnly:true,
     origin:'generated_without_source',courseId:expected.courseId,courseRevision:Number(value.courseRevision),
     targetLevel:expected.input.targetLevel,topic:expected.input.topic,objective:expected.input.objective,
     title:value.title,modules,warnings,

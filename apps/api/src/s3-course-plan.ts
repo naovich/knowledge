@@ -27,6 +27,7 @@ import type { SemanticAnalysisStore } from './semantic-analysis.ts';
 import {
   makeAuthorizedLoopbackS3ModelTransport,
   makeLoopbackS3LearningPlanTransport,
+  makeLoopbackS3TopicModelTransport,
   makeS3LearningPlanBridge,
   makeS3ModelLearningPlanBridge,
   makeS3TopicLearningPlanBridge,
@@ -41,7 +42,7 @@ const route = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-propos
 const modelRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-model$/u;
 const reportRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-model\/report$/u;
 const applyRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-(mock|model)\/apply$/u;
-const topicRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-mock\/topic$/u;
+const topicRoute = /^\/api\/domains\/([a-f0-9-]+)\/courses\/([a-f0-9-]+)\/plan-proposals\/s3-(mock|model)\/topic$/u;
 const adoptNotionRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/sections\/([a-f0-9-]{36})\/notions\/from-s3-model$/u;
 const adoptLinkRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/plan-proposals\/s3-model\/notion-links$/u;
 const adoptTagRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/plan-proposals\/s3-model\/notion-tags$/u;
@@ -59,6 +60,8 @@ type Dependencies = {
   /** Real model generation only: S3 gives the model up to 120 s, so the API waits longer. */
   modelTimeoutMs?: number;
   modelPreviewEnabled?: boolean;
+  /** Real outline from a topic alone (KNOWLEDGE_S3_TOPIC_MODEL on the API and on S3). */
+  topicModelEnabled?: boolean;
   notions: NotionStore;
   notionLinks: NotionLinkStore;
   tagStore:()=>Awaited<ReturnType<typeof makeTagStore>>;
@@ -111,6 +114,10 @@ const mockDisclosure = 'S3 mock — pas une IA' as const;
 
 const modelDisclosure = 'Aperçu produit en mode modèle S3, sans intégration automatique.' as const;
 
+const topicModelDisclosure = 'Plan proposé par l’IA, sans source — à vérifier' as const;
+/** S3 gives the model 60 s for an outline from a topic; the API waits a little longer. */
+const topicModelTimeoutMs = 70_000;
+
 function readModelSelection(raw:unknown) {
   if(!raw||typeof raw!=='object'||Array.isArray(raw))
     throw new ApiError(400,'INVALID_S3_SELECTION','La sélection S3 doit être un objet.');
@@ -122,7 +129,7 @@ function readModelSelection(raw:unknown) {
   return {sourceIds:fields.sourceIds,targetLevel:fields.targetLevel};
 }
 
-function topicBridgeApiError(error: S3TopicLearningPlanBridgeError): ApiError {
+function topicBridgeApiError(error: S3TopicLearningPlanBridgeError, model = false): ApiError {
   const errors: Record<S3TopicLearningPlanBridgeError['code'], [number, string, string]> = {
     INVALID_TOPIC_REQUEST: [400, 'INVALID_S3_TOPIC_REQUEST', 'Indique un sujet (3 à 200 caractères), un objectif (10 à 1000 caractères) et un niveau cible, sans source ni contenu.'],
     S3_TIMEOUT: [504, 'S3_TIMEOUT', 'Le service S3 mock local n’a pas répondu à temps. Aucun aperçu n’a été créé.'],
@@ -130,7 +137,7 @@ function topicBridgeApiError(error: S3TopicLearningPlanBridgeError): ApiError {
     S3_INVALID_RESPONSE: [502, 'S3_INVALID_RESPONSE', 'Le service S3 mock local a renvoyé une proposition invalide. Aucun aperçu n’a été créé.'],
   };
   const [status, code, message] = errors[error.code];
-  return new ApiError(status, code, message);
+  return new ApiError(status, code, model ? message.replace('Le service S3 mock local', 'L’IA').replace('a renvoyé une proposition invalide', 'n’a pas produit de plan valide') : message);
 }
 
 type S3GeneratedPlan =
@@ -310,6 +317,9 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
     timeoutMs: dependencies.timeoutMs ?? 30_000,
     transport,
   });
+  const topicModelBridge = dependencies.topicModelEnabled === true && dependencies.port !== undefined
+    ? makeS3TopicLearningPlanBridge({ timeoutMs: topicModelTimeoutMs, transport: makeLoopbackS3TopicModelTransport({ port: dependencies.port }) }, 'model')
+    : null;
   const sharedBridgeDependencies={
     timeoutMs: dependencies.timeoutMs ?? 30_000,
     async loadSource(sourceId:string): Promise<PersistedPreparedSourceSnapshot | null> {
@@ -534,16 +544,25 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
     }
     const topicMatch = topicRoute.exec(req.url ?? '');
     if (topicMatch) {
+      const [, domainId, courseId, topicMode] = topicMatch;
+      const topicModel = topicMode === 'model';
+      if (topicModel && req.method === 'GET') {
+        await dependencies.courses.get(domainId!, courseId!);
+        send(res, 200, { enabled: topicModelBridge !== null, mode: topicModelBridge ? 'model' : 'off', disclosure: topicModelDisclosure });
+        return true;
+      }
       if (req.method !== 'POST') return false;
-      const [, domainId, courseId] = topicMatch;
-      if (!topicBridge)
-        throw new ApiError(503, 'S3_DISABLED', 'S3 est désactivé sur ce serveur. Aucun aperçu depuis un sujet ne peut être créé.');
+      const selectedTopicBridge = topicModel ? topicModelBridge : topicBridge;
+      if (!selectedTopicBridge)
+        throw topicModel
+          ? new ApiError(503, 'S3_TOPIC_MODEL_DISABLED', 'Le plan par l’IA depuis un sujet est désactivé sur ce serveur.')
+          : new ApiError(503, 'S3_DISABLED', 'S3 est désactivé sur ce serveur. Aucun aperçu depuis un sujet ne peut être créé.');
       const input = await json(req);
       const startingCourse = await dependencies.courses.get(domainId!, courseId!);
-      let generated: Awaited<ReturnType<typeof topicBridge.generate>>;
-      try { generated = await topicBridge.generate(input); }
+      let generated: Awaited<ReturnType<NonNullable<typeof topicBridge>['generate']>>|Awaited<ReturnType<NonNullable<typeof topicModelBridge>['generate']>>;
+      try { generated = await selectedTopicBridge.generate(input); }
       catch (error) {
-        if (error instanceof S3TopicLearningPlanBridgeError) throw topicBridgeApiError(error);
+        if (error instanceof S3TopicLearningPlanBridgeError) throw topicBridgeApiError(error, topicModel);
         throw error;
       }
       const currentCourse = await dependencies.courses.get(domainId!, courseId!);
@@ -553,9 +572,9 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
       send(res, 200, {
         proposal: {
           schemaVersion: 1,
-          proposalKind: 's3-mock-topic-preview',
+          proposalKind: topicModel ? 's3-model-topic-preview' : 's3-mock-topic-preview',
           executionMode: generated.executionMode,
-          disclosure: mockDisclosure,
+          disclosure: topicModel ? topicModelDisclosure : mockDisclosure,
           readOnly: true,
           origin: 'generated_without_source',
           courseId: currentCourse.id,

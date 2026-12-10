@@ -60,3 +60,13 @@ test('local scope guidance asks for a concrete objective without penalizing a br
   assert.equal(topicClarificationQuestion({topic:'Mathématiques',objective:'Résoudre deux équations linéaires à une inconnue.'}),null);
   assert.equal(topicClarificationQuestion({topic:'Marées',objective:'Décrire les deux marées d’un jour lunaire.'}),null);
 });
+
+test('un plan de l’IA est accepté seulement avec sa mention et dans le mode demandé',()=>{
+  const model=()=>({...valid(),proposalKind:'s3-model-topic-preview',executionMode:'model',disclosure:'Plan proposé par l’IA, sans source — à vérifier'});
+  assert.equal(parseTopicPlanPreview(model(),{courseId:'course-1',input,mode:'model'}).executionMode,'model');
+  assert.equal(parseTopicPlanPreview(model(),{courseId:'course-1',input}).executionMode,'model','brouillon enregistré');
+  assert.throws(()=>parseTopicPlanPreview(model(),{courseId:'course-1',input,mode:'mock'}),TopicPlanResponseError);
+  assert.throws(()=>parseTopicPlanPreview(valid(),{courseId:'course-1',input,mode:'model'}),TopicPlanResponseError);
+  assert.throws(()=>parseTopicPlanPreview({...model(),disclosure:'S3 mock — pas une IA'},{courseId:'course-1',input}),TopicPlanResponseError);
+  assert.throws(()=>parseTopicPlanPreview({...model(),proposalKind:'s3-mock-topic-preview'},{courseId:'course-1',input}),TopicPlanResponseError);
+});

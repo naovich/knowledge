@@ -7,6 +7,8 @@ import {
   parseTopicLearningPlanResultV2,
   type LearningPlanGeneratorV1,
   type LearningPlanRequestV1,
+  type TopicLearningPlanRequestV2,
+  type TopicLearningPlanResultV2,
 } from '@knowledge/s3-learning-plan-contract';
 import Fastify, {
   type FastifyError,
@@ -46,6 +48,8 @@ export const s3RevisionQuizAuthorizationHeader = 'x-knowledge-s3-authorize-revis
 export const defaultS3ModelTimeoutMs = 10_000;
 // A reasoning model writes a full multi-source plan in 25 to 60 s (measured with deepseek-flash): 30 s was too short.
 export const maximumS3ModelTimeoutMs = 120_000;
+/** One outline from a topic alone: far smaller than a sourced plan. */
+export const topicPlanModelTimeoutMs = 60_000;
 export const defaultS3RevisionQuizTimeoutMs = 10_000;
 export const maximumS3RevisionQuizTimeoutMs = 30_000;
 
@@ -57,6 +61,9 @@ export type S3ModelGenerator = {
 export type S3RevisionQuizGenerator = {
   generate(request: RevisionQuizRequestV1, context: S3ModelGenerationContext): Promise<unknown>;
 };
+
+/** Real outline from a topic alone; implemented in topic-plan-model.ts, kept here so the API never loads the AI SDK. */
+export type TopicPlanModel = (request: TopicLearningPlanRequestV2, signal: AbortSignal) => Promise<TopicLearningPlanResultV2>;
 
 export type S3ServiceOptions = Readonly<{
   /** Test seam for the bundled deterministic behavior. Runtime callers should omit it. */
@@ -75,6 +82,8 @@ export type S3ServiceOptions = Readonly<{
   tutorModel?: TutorModel;
   /** Course content for a notion (POST /notion/enrich, model mode only); the route exists only when this is set. */
   enrichmentModel?: EnrichmentModel;
+  /** Real course outline from a topic alone (POST /learning/topic-preview in model mode). Mock-only when unset. */
+  topicPlanModel?: TopicPlanModel;
   /** Real flashcards (POST /revision/flashcards, model mode only); the route exists only when this is set. */
   flashcardModel?: FlashcardModel;
   /** Real open revision questions, used only for requests tagged X-Knowledge-S3-Mode: model. */
@@ -506,11 +515,14 @@ export function buildS3Service(
     }
   });
 
-  // Topic-only v2 deliberately never enters the source/model-generation route.
+  // Topic-only v2 deliberately never enters the source/model-generation route. Its model mode sends only the
+  // topic, the objective and the level to the provider, and needs its own opt-in (topicPlanModel).
   app.post('/learning/topic-preview', {bodyLimit: 8192}, async (request, reply) => {
-    if (requestMode(request) !== 'mock')
-      return reply.status(403).send(errorBody('TOPIC_MOCK_ONLY', 'Topic previews are mock-only.'));
-    reply.header(s3ModeHeader, 'mock');
+    const mode = requestMode(request);
+    const model = mode === 'model' && options.modelModeEnabled === true && options.topicPlanModel !== undefined;
+    if (mode !== 'mock' && !model)
+      return reply.status(403).send(errorBody('TOPIC_MOCK_ONLY', 'Topic previews are mock-only on this server.'));
+    reply.header(s3ModeHeader, model ? 'model' : 'mock');
     if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
       return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
     let input;
@@ -519,7 +531,18 @@ export function buildS3Service(
       if (!(error instanceof LearningPlanValidationError)) throw error;
       return reply.status(400).send(errorBody('INVALID_TOPIC_PLAN_REQUEST', 'The request does not satisfy the topic-only v2 contract.'));
     }
-    return parseTopicLearningPlanResultV2(topicOnlyMockPlan(input), input);
+    if (!model) return parseTopicLearningPlanResultV2(topicOnlyMockPlan(input), input);
+    const controller = new AbortController();
+    const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
+    reply.raw.once('close', closed);
+    const timer = setTimeout(() => controller.abort(), topicPlanModelTimeoutMs);
+    try {
+      return parseTopicLearningPlanResultV2(await options.topicPlanModel!(input, controller.signal), input);
+    } catch {
+      return controller.signal.aborted
+        ? reply.status(504).send(errorBody('MODEL_GENERATION_TIMEOUT', 'The model generation deadline was exceeded.'))
+        : reply.status(500).send(errorBody('INVALID_GENERATOR_RESULT', 'The model could not write a valid outline for this topic.'));
+    } finally { clearTimeout(timer); reply.raw.off('close', closed); }
   });
 
   app.post('/learning/contextualize', {

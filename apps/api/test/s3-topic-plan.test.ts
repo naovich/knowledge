@@ -46,7 +46,7 @@ function keysDeep(value: unknown, found = new Set<string>()): Set<string> {
   return found;
 }
 
-async function withApi(t: test.TestContext, s3Port: number | undefined, extra: { s3TimeoutMs?: number } = {}) {
+async function withApi(t: test.TestContext, s3Port: number | undefined, extra: { s3TimeoutMs?: number; s3TopicModelEnabled?: boolean } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-s3-topic-'));
   const app = await buildApi({ dataDir, s1Port: 1, webPort: 5173, s2Mode: 'off', ...(s3Port === undefined ? {} : { s3Port }), ...extra });
   await app.ready();
@@ -268,4 +268,46 @@ test('the topic flow leaves the multi-source S3 route unchanged', async t => {
   const emptySelection = await scoped.post(sourceRoute, { sourceIds: [], targetLevel: 'beginner' });
   assert.equal(emptySelection.statusCode, 400, 'the source route still requires at least one source');
   assert.equal(fake.received.length, 0, 'no S3 call is made for invalid source selections');
+});
+
+test('the AI topic outline goes through its own opt-in, sends only the topic and is labelled as AI without source', async t => {
+  const seen: unknown[] = [];
+  const s3 = buildS3Service({ modelModeEnabled: true, topicPlanModel: async request => {
+    seen.push(request);
+    return {
+      contractVersion: '2', kind: 'learning_plan', targetLevel: request.targetLevel, title: 'Les marées synthétiques',
+      modules: [{ moduleId: 'topic-module-1', title: 'Bases', blocks: [{
+        blockId: 'topic-block-1-1', title: 'Le cycle', learningObjective: 'Décrire un cycle.',
+        provenance: { kind: 'generated', disclosure: 'generated_without_source' },
+      }] }],
+      warnings: [{ code: 'OTHER', message: 'Sujet large : j’ai supposé un cycle simple. Lequel veux-tu ?' }], unusableSources: [],
+    };
+  } });
+  const s3Port = Number(new URL(await s3.listen({ host: '127.0.0.1', port: 0 })).port);
+  t.after(() => s3.close());
+
+  const off = await withApi(t, s3Port);
+  const offScope = await scope(off.app);
+  const offRoute = offScope.route.replace('s3-mock', 's3-model');
+  assert.deepEqual((await off.app.inject({ method: 'GET', url: offRoute, headers: { host } })).json(),
+    { enabled: false, mode: 'off', disclosure: 'Plan proposé par l’IA, sans source — à vérifier' });
+  assert.equal((await offScope.post(offRoute, valid)).statusCode, 503);
+
+  const { app } = await withApi(t, s3Port, { s3TopicModelEnabled: true });
+  const { route, course, post } = await scope(app);
+  const modelRoute = route.replace('s3-mock', 's3-model');
+  assert.equal((await app.inject({ method: 'GET', url: modelRoute, headers: { host } })).json().enabled, true);
+  const response = await post(modelRoute, valid);
+  assert.equal(response.statusCode, 200, response.body);
+  const proposal = response.json().proposal;
+  assert.equal(proposal.proposalKind, 's3-model-topic-preview');
+  assert.equal(proposal.executionMode, 'model');
+  assert.equal(proposal.disclosure, 'Plan proposé par l’IA, sans source — à vérifier');
+  assert.equal(proposal.courseId, course.id);
+  assert.equal(proposal.modules[0].items[0].provenance, 'generated');
+  assert.deepEqual(proposal.warnings, [{ code: 'OTHER', message: 'Sujet large : j’ai supposé un cycle simple. Lequel veux-tu ?' }]);
+  assert.deepEqual(seen, [{ contractVersion: '2', task: 'learning_plan', targetLevel: 'intermediate', topic: valid.topic, objective: valid.objective, sources: [] }]);
+  for (const key of sourceShapedKeys) assert.equal(keysDeep(proposal).has(key), false, key);
+  // The mock route is unchanged next to it.
+  assert.equal((await post(route, valid)).json().proposal.executionMode, 'mock');
 });

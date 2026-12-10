@@ -82,7 +82,12 @@ stays in the browser and a reply can be added to the personal note. Course
 content for a notion uses `KNOWLEDGE_S3_ENRICHMENT_MODEL=1`
 (`POST /notion/enrich`): examples, a revision sheet or a practical case at a
 chosen level, proposed for review; saved examples and cases carry an « IA »
-source on the notion, and a sheet goes to the personal note. Every
+source on the notion, and a sheet goes to the personal note. A course outline
+from a topic alone uses `KNOWLEDGE_S3_TOPIC_MODEL=1` (`POST /learning/topic-preview`
+in model mode, 60 s): only the topic, the objective and the level go to the provider,
+every chapter is declared generated without source, and a vague topic still gets a
+plan plus a « Sujet large » warning that states the reading chosen and asks one
+question; the learner reviews it before adding it to the course. Every
 model opt-in must be set on S3 and on the API together: the API flag alone
 announces the model to the learner while S3 would refuse the requests.
 
