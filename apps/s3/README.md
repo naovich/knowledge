@@ -76,7 +76,8 @@ model compares the saved answer with the saved reference and returns a verdict
 missing and one next step, with no score. The notion page's AI tutor uses
 `KNOWLEDGE_S3_TUTOR_MODEL=1` (`POST /tutor/reply`): free questions, simple
 explanation, rephrasing for a level, analogies and examples, comprehension
-questions and a Socratic mode, from the notion's saved text; the conversation
+questions, a Socratic mode, and a review of the learner's misunderstandings
+ending with one recommended next step, from the notion's saved text; the conversation
 stays in the browser and a reply can be added to the personal note. Every
 model opt-in must be set on S3 and on the API together: the API flag alone
 announces the model to the learner while S3 would refuse the requests.
