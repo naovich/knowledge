@@ -23,6 +23,7 @@ const limitLabels:Record<string,string>={
   OCR_UNAVAILABLE:'La reconnaissance de texte n’est pas disponible.',
   UNREADABLE_ZONE:'Une zone n’a pas pu être lue.',
   UNSUPPORTED_FORMAT:'Une partie du fichier n’a pas été reconnue.',
+  TRANSCRIPTION_PARTIAL:'La transcription est incomplète ou n’a pas trouvé de parole exploitable.',
   URL_FETCH_FAILED:'La page web n’a pas pu être récupérée.',
   URL_ACCESS_DENIED:'Le site a refusé l’accès ou renvoyé une page d’erreur au lieu du contenu.',
   URL_JAVASCRIPT_REQUIRED:'La page demande JavaScript ou des cookies ; son contenu n’a pas pu être lu.',
@@ -30,7 +31,7 @@ const limitLabels:Record<string,string>={
 const kindLabels:Record<string,string>={
   cover:'Couverture',title:'Titre',chapter_title:'Titre de chapitre',section_title:'Titre de section',
   chapter:'Chapitre',section:'Section',page:'Page',paragraph:'Paragraphe',list:'Liste',table:'Tableau',
-  quote:'Citation',appendix:'Annexe',footnote:'Note',image:'Image',
+  quote:'Citation',appendix:'Annexe',footnote:'Note',image:'Image',transcript:'Transcription',
 };
 const dateFormat=new Intl.DateTimeFormat('fr-FR',{year:'numeric',month:'short',day:'numeric'});
 const contextLimit=2000;
@@ -220,8 +221,8 @@ function ContextFilter({scope,onApply}:{scope:string;onApply:(s:string)=>void}){
 
 function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,scope:string)=>Promise<void>}){
   const [loading,setLoading]=useState(false),[failure,setFailure]=useState('');
-  const [mode,setMode]=useState<'pdf'|'text'|'docx'|'image'|'web'>('pdf');
-  function select(kind:'pdf'|'text'|'docx'|'image'|'web'){setMode(kind);setFailure('');}
+  const [mode,setMode]=useState<'pdf'|'text'|'docx'|'image'|'web'|'media'>('pdf');
+  function select(kind:'pdf'|'text'|'docx'|'image'|'web'|'media'){setMode(kind);setFailure('');}
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     if(loading)return;
@@ -233,7 +234,7 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
       if(typeof address!=='string'||!/^https?:\/\/\S+$/i.test(address.trim())){setFailure('Saisis l’adresse complète de la page, commençant par http:// ou https://.');return;}
     }else if(mode!=='text'){
       if(!(file instanceof File)||!file.size){setFailure('Choisis un fichier non vide.');return;}
-      if(!(mode==='pdf'?/\.pdf$/i:mode==='image'?/\.(?:png|jpe?g)$/i:/\.docx?$/i).test(file.name)){setFailure(mode==='pdf'?'Choisis un fichier dont l’extension est .pdf.':mode==='image'?'Choisis une image JPEG ou PNG.':'Choisis un document Word .doc ou .docx.');return;}
+      if(!(mode==='pdf'?/\.pdf$/i:mode==='image'?/\.(?:png|jpe?g)$/i:mode==='media'?/\.(?:mp3|m4a|wav|mp4|webm)$/i:/\.docx?$/i).test(file.name)){setFailure(mode==='pdf'?'Choisis un fichier dont l’extension est .pdf.':mode==='image'?'Choisis une image JPEG ou PNG.':mode==='media'?'Choisis un fichier MP3, M4A, WAV, MP4 ou WebM.':'Choisis un document Word .doc ou .docx.');return;}
     }else if(typeof raw!=='string'||!raw.trim()){setFailure('Saisis ou colle un texte non vide.');return;}
     setLoading(true);
     try{
@@ -253,14 +254,16 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
         <button type="button" aria-pressed={mode==='image'} disabled={loading} onClick={()=>select('image')}>Image (JPEG ou PNG)</button>
         <button type="button" aria-pressed={mode==='text'} disabled={loading} onClick={()=>select('text')}>Texte brut</button>
         <button type="button" aria-pressed={mode==='web'} disabled={loading} onClick={()=>select('web')}>Page web</button>
+        <button type="button" aria-pressed={mode==='media'} disabled={loading} onClick={()=>select('media')}>Audio ou vidéo</button>
       </div>
       <div className="field" hidden={mode!=='web'}><label htmlFor="web-url">Adresse de la page web</label>
         <input id="web-url" name="url" type="url" inputMode="url" placeholder="https://…" maxLength={2048} required={mode==='web'} disabled={loading||mode!=='web'} aria-describedby="web-help"/>
         <small id="web-help">S1 récupère le contenu principal d’une page publique, sans exécuter JavaScript. L’adresse reste consultable.</small>
       </div>
-      <div className="field" hidden={mode==='text'||mode==='web'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.doc ou .docx)':mode==='image'?'Fichier image':'Fichier PDF'}</label>
-        <input key={mode} id="file" name="file" type="file" accept={mode==='docx'?'.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='image'?'.png,.jpg,.jpeg,image/png,image/jpeg':'.pdf,application/pdf'} required={mode!=='text'&&mode!=='web'} disabled={loading||mode==='text'||mode==='web'} aria-describedby={mode==='docx'?'docx-help':mode==='image'?'image-help':undefined}/>
+      <div className="field" hidden={mode==='text'||mode==='web'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.doc ou .docx)':mode==='image'?'Fichier image':mode==='media'?'Fichier audio ou vidéo':'Fichier PDF'}</label>
+        <input key={mode} id="file" name="file" type="file" accept={mode==='media'?'.mp3,.m4a,.wav,.mp4,.webm,audio/mpeg,audio/mp4,audio/wav,video/mp4,video/webm':mode==='docx'?'.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='image'?'.png,.jpg,.jpeg,image/png,image/jpeg':'.pdf,application/pdf'} required={mode!=='text'&&mode!=='web'} disabled={loading||mode==='text'||mode==='web'} aria-describedby={mode==='docx'?'docx-help':mode==='image'?'image-help':mode==='media'?'media-help':undefined}/>
         {mode==='image'&&<small id="image-help">8 Mio maximum. S1 reconnaît le texte visible sans interpréter le dessin.</small>}
+        {mode==='media'&&<small id="media-help">MP3, M4A, WAV, MP4 ou WebM. S1 produit une transcription horodatée quand la parole est exploitable ; cela peut prendre quelques minutes.</small>}
         {mode==='docx'&&<small id="docx-help">Un ancien fichier .doc est converti par le module de préparation ; l’original reste téléchargeable.</small>}
       </div>
       <div className="field" hidden={mode!=='text'}><label htmlFor="text-title">Titre du texte</label>
@@ -273,8 +276,8 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
         <input id="context" name="context" placeholder="Bibliothèque générale" defaultValue={scope} maxLength={contextLimit} disabled={loading}/>
         <small>Facultatif. La source sera classée dans ce contexte.</small>
       </div>
-      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':mode==='pdf'?'Importer le PDF':mode==='docx'?'Importer le document Word':mode==='image'?'Importer l’image':mode==='web'?'Importer la page web':'Importer le texte'}</button>
-      {loading&&<p className="assist-note" role="status">{mode==='web'?'L’adresse est envoyée au module de préparation, qui récupère la page.':'Le document est envoyé au module de préparation.'}</p>}
+      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':mode==='pdf'?'Importer le PDF':mode==='docx'?'Importer le document Word':mode==='image'?'Importer l’image':mode==='web'?'Importer la page web':mode==='media'?'Importer le fichier audio ou vidéo':'Importer le texte'}</button>
+      {loading&&<p className="assist-note" role="status">{mode==='web'?'L’adresse est envoyée au module de préparation, qui récupère la page.':mode==='media'?'Le fichier est envoyé au module de préparation pour la transcription.':'Le document est envoyé au module de préparation.'}</p>}
       {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     </form>
   </section>;
@@ -374,15 +377,16 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
   const isDocx=source.kind==='docx';
   const isImage=source.kind==='image';
   const isWeb=source.kind==='web';
+  const isMedia=source.kind==='audio'||source.kind==='video';
   return <article className="panel reader" aria-labelledby="document-titre" aria-busy={preparing}>
     <div className="reader-header">
-      <div className="reader-reader-label"><Icon kind="file"/><span>{isText?'Texte brut':isDocx?'Document Word':isImage?'Image ou schéma':isWeb?'Page web':'Document PDF'}</span><Badge status={source.status}/></div>
+      <div className="reader-reader-label"><Icon kind="file"/><span>{isText?'Texte brut':isDocx?'Document Word':isImage?'Image ou schéma':isWeb?'Page web':source.kind==='audio'?'Audio':source.kind==='video'?'Vidéo':'Document PDF'}</span><Badge status={source.status}/></div>
       <h2 id="document-titre" ref={heading} tabIndex={-1}>{documentName(source)}</h2>
       {isWeb&&<p className="assist-note source-address">{source.filename}</p>}
       <p><ContextLabel value={source.context}/><span className="metadata-dot" aria-hidden="true">·</span><time dateTime={source.createdAt}>{formatDate(source.createdAt)}</time></p>
       <div className="reader-actions">
         {isWeb?/^https?:\/\//i.test(source.filename)&&<a className="primary" target="_blank" rel="noopener noreferrer" href={source.filename}>Ouvrir la page web d’origine <Icon kind="external"/></a>:
-        <a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':isDocx?'Télécharger le document Word original':isImage?'Consulter l’image originale':'Consulter le PDF original'} <Icon kind="external"/></a>}
+        <a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':isDocx?'Télécharger le document Word original':isImage?'Consulter l’image originale':source.kind==='audio'?'Consulter le fichier audio original':source.kind==='video'?'Consulter la vidéo originale':'Consulter le PDF original'} <Icon kind="external"/></a>}
         <button className="secondary" type="button" disabled={preparing} onClick={()=>void retry()}>{preparing?'Préparation en cours…':'Relancer la préparation'}</button>
         <button className="secondary" type="button" ref={detectButton} aria-controls="plan-source" disabled={preparing}
           onClick={()=>void detectOutline()}>Détecter les chapitres et sections</button>
@@ -392,8 +396,9 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
     {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     {source.status==='error'&&<ErrorNotice>{cleanError(source.error)}</ErrorNotice>}
     {source.status==='partial'&&<div className="notice notice-warning" role="status">La préparation est partielle. Voici le contenu disponible.</div>}
-    {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':isImage?'L’image originale reste consultable.':isWeb?'L’adresse de la page reste consultable.':'Le PDF original reste consultable.'}</div>}
+    {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':isImage?'L’image originale reste consultable.':isWeb?'L’adresse de la page reste consultable.':isMedia?'Le fichier original reste consultable.':'Le PDF original reste consultable.'}</div>}
     {isText&&<OriginalTextPanel id={source.id}/>}
+    {isMedia&&<MediaPlayer id={source.id} video={source.kind==='video'} duration={source.prepared?.metadata?.durationSec}/>}
     {source.prepared||outline!=='summary'?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
       <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>
       {outline==='ignored'?<><p className="assist-note">Structure mise de côté pour cette consultation. La source et le résultat S1 sont conservés.</p>
@@ -407,7 +412,7 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
         </div>}
       </>}
     </section>:null}
-    {!isText&&!isImage&&!isWeb&&source.prepared&&(source.status==='ready'||source.status==='partial')&&<>
+    {!isText&&!isImage&&!isWeb&&!isMedia&&source.prepared&&(source.status==='ready'||source.status==='partial')&&<>
       <BookLinearReader key={source.id} sourceId={source.id} prepared={source.prepared} partial={source.status==='partial'}/>
       <BookStudyPlan sourceId={source.id} prepared={source.prepared} onBlock={blockId=>document.getElementById(blockTarget(blockId))?.focus()}/>
     </>}
@@ -446,6 +451,26 @@ function OriginalTextPanel({id}:{id:string}){
 function validPage(page:unknown):page is number{
   return typeof page==='number'&&Number.isSafeInteger(page)&&page>0;
 }
+const clock=(value:number)=>{const total=Math.floor(value),h=Math.floor(total/3600),m=Math.floor(total/60)%60,s=String(total%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+s:m+':'+s;};
+const validSecond=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
+const mediaPlayerId='lecteur-media';
+/** E2-US11: the original audio or video, played in place so transcript segments can be replayed. */
+function MediaPlayer({id,video,duration}:{id:string;video:boolean;duration?:number}){
+  return <section className="media-original" aria-labelledby="media-titre">
+    <h3 id="media-titre">{video?'Vidéo originale':'Audio original'}</h3>
+    {validSecond(duration)&&<p className="assist-note">Durée : {clock(duration)}</p>}
+    {video?<video id={mediaPlayerId} controls preload="metadata" src={sourceOriginal(id)}/>:<audio id={mediaPlayerId} controls preload="metadata" src={sourceOriginal(id)}/>}
+  </section>;
+}
+function TimeReference({start,end}:{start:unknown;end:unknown}){
+  if(!validSecond(start))return null;
+  const span=clock(start)+(validSecond(end)&&end>start?' – '+clock(end):'');
+  return <button type="button" className="reference" aria-label={'Écouter le passage de '+span} onClick={()=>{
+    const player=document.getElementById(mediaPlayerId);
+    if(!(player instanceof HTMLMediaElement))return;
+    player.currentTime=start;void player.play().catch(()=>undefined);player.focus();
+  }}>{span}</button>;
+}
 function PageReference({id,page}:{id:string;page:unknown}){
   return validPage(page)?<a className="reference" href={sourceOriginal(id,page)} target="_blank" rel="noopener noreferrer">Page {page}<Icon kind="external"/></a>:null;
 }
@@ -478,6 +503,7 @@ function DetectedOutline({source}:{source:Source}){
             const target=document.getElementById(blockTarget(entry.blockId!));
             target?.focus();
           }}>Consulter le bloc {entry.blockId}</button>:null}
+        <TimeReference start={entry.sourceRef?.startSec} end={entry.sourceRef?.endSec}/>
       </div>{children.length>0&&group(children)}</li>;
     })}</ol>;
   }
@@ -507,7 +533,7 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
       <h3 id="limites-titre">Limites de la préparation</h3>
       <ul>{limits.map((limit,i)=><li key={limit.code+'-'+i}>
         <span>{limitLabels[limit.code]??(limit.message||'La préparation comporte une limite non détaillée.')}</span>
-        <PageReference id={id} page={limit.sourceRef?.page}/>
+        <PageReference id={id} page={limit.sourceRef?.page}/><TimeReference start={limit.sourceRef?.startSec} end={limit.sourceRef?.endSec}/>
       </li>)}</ul>
     </section>}
     <section aria-labelledby="texte-titre">
@@ -520,7 +546,7 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
     <section aria-labelledby="blocs-titre">
       <h3 id="blocs-titre">Blocs et références</h3>
       {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i} id={blockTarget(block.blockId)} tabIndex={-1}>
-        <div><code>{block.blockId}</code>{block.blockId===citedBlock&&<strong>Passage cité</strong>}{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/>
+        <div><code>{block.blockId}</code>{block.blockId===citedBlock&&<strong>Passage cité</strong>}{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/><TimeReference start={block.sourceRef?.startSec} end={block.sourceRef?.endSec}/>
           {!validPage(block.sourceRef?.page)&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
             onClick={()=>showPassage(block.fullTextRange!)}>Repérer le passage dans le texte extrait</button>}</div>
         {block.text?.trim()?<p>{block.text}</p>:<p className="assist-note">Aucun texte associé à ce bloc.</p>}

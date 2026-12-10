@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
 import openapiGlue from 'fastify-openapi-glue';
 
-import { ApiError, docMime, docxMime, imageMime, isBookKind, isLegacyWord, type Source, sourceDisplayName, webPageUrl, wordMime } from './model.ts';
+import { ApiError, docMime, docxMime, imageMime, isBookKind, isLegacyWord, isMediaKind, mediaKind, mediaMime, type Source, sourceDisplayName, webPageUrl, wordMime } from './model.ts';
 import { makeSourceStore } from './storage.ts';
 import {bookPartPassages,bookPartPrepared,bookParts,makeBookStudy} from './book-study.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
@@ -96,9 +96,9 @@ async function bodyBuffer(req: IncomingMessage, limit: number, oversize = tooLar
   });
 }
 
-async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf' | 'docx' | 'image') {
-  const limitError = kind === 'pdf' ? tooLarge : kind==='image'?()=>new ApiError(413,'IMAGE_TOO_LARGE','L’image dépasse 8 Mio.'):() => new ApiError(413, 'DOCX_TOO_LARGE', 'Le fichier Word dépasse la taille maximale autorisée.');
-  const invalid = () => kind === 'pdf' ? new ApiError(415, 'INVALID_PDF', 'Le fichier doit être un PDF avec un nom de fichier simple.') :
+async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf' | 'docx' | 'image' | 'media') {
+  const limitError = kind === 'pdf' ? tooLarge : kind === 'media' ? () => new ApiError(413, 'MEDIA_TOO_LARGE', 'Le fichier audio ou vidéo dépasse la taille maximale autorisée.') : kind==='image'?()=>new ApiError(413,'IMAGE_TOO_LARGE','L’image dépasse 8 Mio.'):() => new ApiError(413, 'DOCX_TOO_LARGE', 'Le fichier Word dépasse la taille maximale autorisée.');
+  const invalid = () => kind === 'media' ? new ApiError(415, 'INVALID_MEDIA', 'Choisis un fichier audio (MP3, M4A, WAV) ou vidéo (MP4, WebM) valide.') : kind === 'pdf' ? new ApiError(415, 'INVALID_PDF', 'Le fichier doit être un PDF avec un nom de fichier simple.') :
     kind==='image'?new ApiError(415,'INVALID_IMAGE','Choisis une image JPEG ou PNG lisible, de 8 Mio maximum et aux dimensions acceptées.'):new ApiError(415, 'INVALID_DOCX', 'Choisis un document Word .doc ou .docx valide.');
   const type = req.headers['content-type'] ?? '';
   if (!/^multipart\/form-data(?:;|$)/i.test(type) || type.length > 200)
@@ -118,10 +118,10 @@ async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf'
   if (context !== null && (typeof context !== 'string' || context.length > contextLimit))
     throw new ApiError(400, 'INVALID_CONTEXT', 'Le contexte doit être un texte de 2 000 caractères maximum.');
   if (typeof file === 'string' || !file)
-    throw new ApiError(400, kind === 'pdf' ? 'PDF_REQUIRED' : kind==='image'?'IMAGE_REQUIRED':'DOCX_REQUIRED', 'Sélectionne un fichier non vide.');
+    throw new ApiError(400, kind === 'media' ? 'MEDIA_REQUIRED' : kind === 'pdf' ? 'PDF_REQUIRED' : kind==='image'?'IMAGE_REQUIRED':'DOCX_REQUIRED', 'Sélectionne un fichier non vide.');
   if (file.size > maxPdfBytes) throw limitError();
   const filename = file.name.normalize('NFC');
-  const expectedMime=kind==='image'?imageMime(filename):
+  const expectedMime=kind==='media'?mediaMime(filename):kind==='image'?imageMime(filename):
     kind==='pdf'&&/\.pdf$/i.test(filename)?'application/pdf':kind==='docx'&&/\.docx$/i.test(filename)?docxMime:kind==='docx'&&isLegacyWord(filename)?docMime:null;
   if (!expectedMime || Buffer.byteLength(filename)>180 || /[\u0000-\u001f\u007f/\\]/.test(filename) ||
     ![expectedMime,'application/octet-stream',''].includes(file.type)) throw invalid();
@@ -129,6 +129,10 @@ async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf'
   if(kind==='image'){
     try{await inspectAnswerPhoto(new Blob([bytes],{type:expectedMime}));}catch{throw invalid();}
     return {filename,context:(context??'').trim(),bytes};
+  }
+  if (kind === 'media') {
+    if (!isMediaContainer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mediaMime(filename)!)) throw invalid();
+    return { filename, context: (context ?? '').trim(), bytes };
   }
   if (kind === 'docx') {
     const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -140,6 +144,15 @@ async function readUpload(req: IncomingMessage, maxPdfBytes: number, kind: 'pdf'
   if (!/^%PDF-[12]\.\d[\r\n]/.test(header) || !/%%EOF[\x00\t\n\f\r ]*$/.test(tail))
     throw new ApiError(415, 'INVALID_PDF', 'La signature ou la fin du PDF est invalide.');
   return { filename, context: (context ?? '').trim(), bytes };
+}
+
+/** Signature check so a renamed file never reaches S1: MP3 (ID3 or frame sync), WAV (RIFF/WAVE), MP4/M4A (ftyp), WebM (EBML). */
+function isMediaContainer(bytes: Buffer, mime: string) {
+  if (bytes.length < 12) return false;
+  if (mime === 'audio/mpeg') return bytes.subarray(0, 3).toString('latin1') === 'ID3' || (bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0);
+  if (mime === 'audio/wav') return bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WAVE';
+  if (mime === 'audio/mp4' || mime === 'video/mp4') return bytes.subarray(4, 8).toString('latin1') === 'ftyp';
+  return bytes.readUInt32BE(0) === 0x1a45dfa3;
 }
 
 async function readPastedText(req: IncomingMessage) {
@@ -208,6 +221,7 @@ export type ApiConfig = {
   webPort: number;
   maxPdfBytes?: number;
   s1TimeoutMs?: number;
+  s1MediaTimeoutMs?: number;
   s2Port?: number;
   s2TimeoutMs?: number;
   s2Mode?: S2ExecutionMode;
@@ -535,20 +549,27 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   });
   const maxPdfBytes = config.maxPdfBytes ?? defaultPdfSize;
   const s1TimeoutMs = config.s1TimeoutMs ?? 60_000;
+  // S1 gives Whisper up to five minutes per audio or video file.
+  const s1MediaTimeoutMs = config.s1MediaTimeoutMs ?? 330_000;
   const jobs = new Map<string, Promise<Source>>();
-  let uploads = 0;
+  let uploads = 0, mediaUploads = 0;
+  const mediaJobs = new Set<string>();
 
   async function prepare(source: Source, preserveUnreadable = false) {
     const current = jobs.get(source.id);
     if (current) return await current;
     if (jobs.size >= 2)
       throw new ApiError(503, 'PREPARATION_BUSY', 'Deux préparations sont déjà en cours. Tu peux réessayer.');
-    const job = prepareSource(store, source, config.s1Port, s1TimeoutMs, config.resolveWebHost)
+    const job = prepareSource(store, source, config.s1Port, isMediaKind(source.kind) ? s1MediaTimeoutMs : s1TimeoutMs, config.resolveWebHost)
       .then(next => preserveUnreadable && next.status === 'error'
-        ? { ...next, error: 'La relance S1 a échoué. Le PDF et le résultat antérieur illisible sont conservés.' }
+        ? { ...next, error: 'La relance S1 a échoué. ' + (next.kind === undefined || next.kind === 'pdf' ? 'Le PDF' : 'L’original') + ' et le résultat antérieur illisible sont conservés.' }
         : store.save(next))
       .finally(() => jobs.delete(source.id));
     jobs.set(source.id, job);
+    if (isMediaKind(source.kind)) {
+      mediaJobs.add(source.id);
+      void job.catch(() => undefined).finally(() => mediaJobs.delete(source.id));
+    }
     return await job;
   }
 
@@ -825,10 +846,15 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res, 200, await store.list());
         return;
       }
-      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx' || target === '/api/sources/image' || target === '/api/sources/web')) {
+      if (req.method === 'POST' && (target === '/api/sources' || target === '/api/sources/text' || target === '/api/sources/docx' || target === '/api/sources/image' || target === '/api/sources/web' || target === '/api/sources/media')) {
         if (uploads >= 2 || jobs.size >= 2)
           throw new ApiError(503, 'UPLOAD_BUSY', 'Deux imports sont déjà en cours. Tu peux réessayer.');
+        // A transcription can take minutes: keep the second slot free for other imports.
+        if (target === '/api/sources/media' && (mediaUploads > 0 || mediaJobs.size > 0))
+          throw new ApiError(503, 'UPLOAD_BUSY', 'Une transcription audio ou vidéo est déjà en cours. Tu peux réessayer dans quelques minutes.');
         uploads++;
+        const isMediaUpload = target === '/api/sources/media';
+        if (isMediaUpload) mediaUploads++;
         try {
           let source: Source;
           if (target === '/api/sources/text') {
@@ -838,15 +864,16 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
             const { url, context } = await readWebPage(req);
             source = await store.create(url, context, Buffer.from(url, 'utf8'), { kind: 'web' });
           } else {
-            const kind = target.endsWith('/docx') ? 'docx' : target.endsWith('/image')?'image':'pdf';
+            const kind = target.endsWith('/docx') ? 'docx' : target.endsWith('/image')?'image':target.endsWith('/media')?'media':'pdf';
             const { filename, context, bytes } = await readUpload(req, kind==='image'?Math.min(maxPdfBytes,answerPhotoMaxBytes):maxPdfBytes, kind);
-            source = await store.create(filename, context, bytes, kind !== 'pdf' ? { kind } : {});
+            source = await store.create(filename, context, bytes, kind === 'media' ? { kind: mediaKind(filename)! } : kind !== 'pdf' ? { kind } : {});
           }
           // Keep the accepted PDF even if other retries fill the preparation slots meanwhile.
           const saved = jobs.size < 2 ? await prepare(source) : source;
           sendJson(res, 201, { source: saved });
         } finally {
           uploads--;
+          if (isMediaUpload) mediaUploads--;
         }
         return;
       }
@@ -965,6 +992,30 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           const file = await store.file(source);
           try {
             const size = (await file.stat()).size;
+            if (isMediaKind(source.kind)) {
+              // E2-US11: players seek with byte ranges; serve one range at a time.
+              const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+              let start = 0, end = size - 1;
+              if (range && (range[1] || range[2])) {
+                if (range[1]) { start = Number(range[1]); end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1; }
+                else { start = Math.max(0, size - Number(range[2])); }
+                if (range[1] && range[2] && Number(range[2]) < start) { start = 0; end = size - 1; range[1] = range[2] = ''; }
+                else if (!Number.isSafeInteger(start) || start >= size) {
+                  res.writeHead(416, { 'content-range': 'bytes */' + size });
+                  res.end();
+                  return;
+                }
+              }
+              res.writeHead(range && (range[1] || range[2]) ? 206 : 200, {
+                'content-type': mediaMime(source.filename)!, 'content-length': end - start + 1, 'accept-ranges': 'bytes',
+                ...(range && (range[1] || range[2]) ? { 'content-range': 'bytes ' + start + '-' + end + '/' + size } : {}),
+                'content-disposition': 'inline; filename="source.' + source.filename.split('.').pop()!.toLowerCase() + '"',
+                'content-security-policy': "default-src 'none'; script-src 'none'; object-src 'none'",
+                'x-content-type-options': 'nosniff',
+              });
+              await pipeline(file.createReadStream({ autoClose: false, start, end }), res);
+              return;
+            }
             const isText = source.kind === 'text' || source.kind === 'web';
             const isDocx = source.kind === 'docx';
             const imageType=source.kind==='image'?imageMime(source.filename):null;

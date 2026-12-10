@@ -1,8 +1,9 @@
 import type { BlockKind } from './prepared-schema.ts';
 
-export type PageRef = { page?: number };
+/** Where a block comes from: a page for documents, a time span (seconds) for audio and video transcripts. */
+export type PageRef = { page?: number; startSec?: number; endSec?: number };
 export type Prepared = {
-  metadata?: { title?: string; wordCount?: number };
+  metadata?: { title?: string; wordCount?: number; durationSec?: number };
   fullText?: string;
   blocks?: { blockId: string; text: string; kind?: BlockKind; sourceRef?: PageRef; fullTextRange?: { start: number; end: number; unit: 'character'; format: 'plain' } }[];
   tableOfContents?: { kind: string; title?: string; level?: number; blockId?: string; sourceRef?: PageRef }[];
@@ -14,7 +15,12 @@ export const docMime = 'application/msword';
 /** Word sources keep kind `docx`; a legacy binary .doc is recognised by its filename. */
 export const isLegacyWord = (filename: string) => /\.doc$/i.test(filename);
 export const wordMime = (filename: string) => isLegacyWord(filename) ? docMime : docxMime;
-export type SourceKind = 'pdf' | 'text' | 'docx' | 'image' | 'web';
+export type SourceKind = 'pdf' | 'text' | 'docx' | 'image' | 'web' | 'audio' | 'video';
+/** E2-US11: audio and video formats S1 transcribes, keyed by file extension. */
+export const mediaMime = (filename: string) => /\.mp3$/i.test(filename) ? 'audio/mpeg' : /\.m4a$/i.test(filename) ? 'audio/mp4'
+  : /\.wav$/i.test(filename) ? 'audio/wav' : /\.mp4$/i.test(filename) ? 'video/mp4' : /\.webm$/i.test(filename) ? 'video/webm' : null;
+export const mediaKind = (filename: string): 'audio' | 'video' | null => mediaMime(filename)?.startsWith('audio/') ? 'audio' : mediaMime(filename) ? 'video' : null;
+export const isMediaKind = (kind: SourceKind | undefined): kind is 'audio' | 'video' => kind === 'audio' || kind === 'video';
 /** Book features (chapters, linear reading, per-part study) apply to PDF and Word sources only. */
 export const isBookKind = (kind: SourceKind | undefined) => kind === undefined || kind === 'pdf' || kind === 'docx';
 /** The name shown for a source: pasted texts and web pages carry a title, files their filename. */

@@ -1,12 +1,12 @@
 export type SourceStatus='ready'|'partial'|'empty'|'error';
-type SourceRef={page?:number};
+type SourceRef={page?:number;startSec?:number;endSec?:number};
 export type TextRange={start:number;end:number;unit:string;format?:string};
 export type DocumentBlock={blockId:string;text?:string;kind?:string;sourceRef?:SourceRef;fullTextRange?:TextRange};
 export type OutlineEntry={title?:string;kind?:string;level?:number;blockId?:string;sourceRef?:SourceRef};
 export type ProcessingLimit={code:string;message?:string;sourceRef?:SourceRef};
 export type PreparedDocument={
   fullText?:string;
-  metadata?:{title?:string;wordCount?:number};
+  metadata?:{title?:string;wordCount?:number;durationSec?:number};
   blocks?:DocumentBlock[];
   tableOfContents?:OutlineEntry[];
   processingLimits?:ProcessingLimit[];
@@ -14,7 +14,7 @@ export type PreparedDocument={
 export type Source={
   id:string;
   filename:string;
-  kind?:'pdf'|'text'|'docx'|'image'|'web';
+  kind?:'pdf'|'text'|'docx'|'image'|'web'|'audio'|'video';
   title?:string;
   context:string|null;
   createdAt:string;
@@ -103,11 +103,11 @@ export async function readSourceForCitation(id:string,signal:AbortSignal){
     throw new ApiError(502,'INVALID_RESPONSE');
   return result;
 }
-export function importDocument(file:File,context:string,mode:'pdf'|'docx'|'image'){
+export function importDocument(file:File,context:string,mode:'pdf'|'docx'|'image'|'media'){
   const data=new FormData();
   data.set('file',file);
   if(context)data.set('context',context);
-  return requestSource(mode==='docx'?'/api/sources/docx':mode==='image'?'/api/sources/image':'/api/sources',{method:'POST',body:data});
+  return requestSource(mode==='media'?'/api/sources/media':mode==='docx'?'/api/sources/docx':mode==='image'?'/api/sources/image':'/api/sources',{method:'POST',body:data});
 }
 export const sourceDisplayName=(source:Pick<Source,'kind'|'title'|'filename'>)=>
   source.kind==='text'?source.title||'Texte sans titre':source.kind==='web'?source.title||source.filename:source.filename;
