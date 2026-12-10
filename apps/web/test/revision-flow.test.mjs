@@ -1136,6 +1136,8 @@ test('Chrome links to exact library notions and separates due dates from self-re
   assert.equal(await fragileLink.getAttribute('href'),exact);
   await fragile.getByText('Sciences synthétiques › Optique locale › Module › Chapitre › Lois',{exact:true}).waitFor();
   await fragile.getByText(/Score de maîtrise : \d+ sur 100 · score sous 50/).waitFor();
+  const missingDomain=await app.inject({method:'GET',url:'/api/progress/fragile?domainId=00000000-0000-4000-8000-000000000000',headers:localHeaders});
+  assert.equal(missingDomain.statusCode,404);
   await recalls.getByText('Aussi fragile',{exact:true}).waitFor();
   assert.equal(commands.length,beforeFragile,'reading fragile notions is not an attempt');
   const otherCourseFragile=await app.inject({method:'GET',url:'/api/progress/fragile?domainId='+domain.id+'&courseId='+mechanics.course.id,headers:localHeaders});

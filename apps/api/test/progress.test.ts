@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { type AssessmentEntry, computeNotionMastery, fragilityReason } from '../src/mastery.ts';
+import { type AssessmentEntry, assessNotion } from '../src/mastery.ts';
 import { makeProgress } from '../src/progress.ts';
 import { buildApi } from '../src/server.ts';
 
@@ -60,11 +60,13 @@ test('progress aggregates notions by chapter, course and domain and validates a 
   // E1-US21: E10 alone decides fragility; the library gets the fragile notions with their full context.
   const fragile = await progress.fragile({});
   assert.deepEqual(fragile.notions, [{ domainId, courseId, sectionId: sectionB, notionId: b1, title: 'Titre B',
-    context: ['Domaine', 'Cours', 'Module', 'Chapitre B', 'Section B'], score: 0, reason: 'low-score' }]);
+    context: ['Domaine', 'Cours', 'Module', 'Chapitre B', 'Section B'], score: 0, reasons: ['low-score', 'recent-failures'] }]);
   assert.equal(fragile.total, 1);
   assert.deepEqual((await progress.fragile({ domainId, courseId: emptyCourse })).notions, []);
   assert.equal((await progress.fragile({ domainId, courseId })).total, 1);
   await assert.rejects(progress.fragile({ courseId }), { code: 'INVALID_PROGRESS_SCOPE' });
+  await assert.rejects(progress.fragile({ domainId: id() }), { code: 'DOMAIN_NOT_FOUND' });
+  await assert.rejects(progress.fragile({ domainId, courseId: id() }), { code: 'COURSE_NOT_FOUND' });
   await assert.rejects(progress.fragile({ domainId: 'x' }), { code: 'INVALID_PROGRESS_SCOPE' });
   await assert.rejects(progress.course(domainId, id()), { code: 'COURSE_NOT_FOUND' });
   await assert.rejects(progress.course('x', courseId), { code: 'INVALID_PROGRESS_SCOPE' });
@@ -106,18 +108,19 @@ test('progress routes report a flashcard recall for the course and the domain', 
   assert.equal((await call('GET', `/api/domains/${domain.id}/courses/${randomUUID()}/progress`)).statusCode, 404);
 });
 
-test('fragility reasons follow the mastery v1 rules', () => {
+test('fragility reasons are the mastery v1 rules that fired', () => {
   let n = 0;
   const at = (day: number) => new Date(Date.UTC(2026, 11, day)).toISOString();
   const step = (day: number, ok: boolean): AssessmentEntry => ({ attemptId: 'r' + ++n, notionId: 'n', format: 'ordered_steps',
     mode: 'recorded-order', outcome: ok ? 'correct' : 'incorrect', submittedAt: at(day) });
-  const steady = computeNotionMastery([step(1, true), step(2, true), step(3, true)], false);
-  assert.equal(fragilityReason(steady), null);
-  assert.equal(fragilityReason(computeNotionMastery([step(1, false), step(2, false)], false)), 'low-score');
-  // A high established score followed by two failures: score above 50 but two recent failures.
+  assert.deepEqual(assessNotion([step(1, true), step(2, true), step(3, true)], false).fragility, []);
+  assert.deepEqual(assessNotion([step(1, false), step(2, false)], false).fragility, ['low-score', 'recent-failures']);
+  // Six right answers, then a wrong one: the score stays above 50 but falls 20 points or more from its best.
   const answers = [1, 2, 3, 4, 5, 6].map(day => step(day, true));
-  const dropped = computeNotionMastery([...answers, step(7, false), step(8, false)], false);
-  assert.equal(dropped.state, 'fragile');
-  assert.ok(dropped.score! >= 50);
-  assert.equal(fragilityReason(dropped), 'drop');
+  const dropped = assessNotion([...answers, step(7, false)], false);
+  assert.equal(dropped.mastery.state, 'fragile');
+  assert.ok(dropped.mastery.score! >= 50);
+  assert.deepEqual(dropped.fragility, ['drop']);
+  // A later right answer clears the fragility.
+  assert.deepEqual(assessNotion([...answers, step(7, false), step(8, true), step(9, true)], false).fragility, []);
 });
