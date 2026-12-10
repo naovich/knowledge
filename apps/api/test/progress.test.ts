@@ -40,7 +40,7 @@ test('progress aggregates notions by chapter, course and domain and validates a 
     courses: { list: async () => [{ id: courseId, name: 'Cours', level: 'advanced' }, { id: emptyCourse, name: 'Vide', level: 'beginner' }] as never },
     structure: { list: async (_d: string, c: string) => (c === courseId ? nodes : []) as never },
     notions: { list: async (_d: string, _c: string, s: string) => (notionsBySection.get(s) ?? []).map(notionId => ({ id: notionId, name: 'N ' + notionId.slice(0, 4), title: notionId === b1 ? 'Titre B' : '' })) as never },
-    reading: { read: async ({ notionId }: { notionId: string }) => ({ status: notionId === b1 ? 'read' : 'not-marked' }) as never },
+    reading: { read: async ({ notionId }: { notionId: string }) => ({ status: notionId === b1 ? 'read' : 'not-marked', history: { total: 0, recent: [] } }) as never },
     assessments: async () => entries,
   });
   const course = await progress.course(domainId, courseId);
@@ -125,9 +125,15 @@ test('progress routes report a flashcard recall for the course and the domain', 
   const xp = await call('GET', '/api/progress/xp');
   assert.equal(xp.statusCode, 200, xp.body);
   assert.deepEqual([xp.json().total, xp.json().level, xp.json().recent[0].title], [15, 1, 'Notion']);
-  // E14-US05: the answer's date feeds the soft streak.
+  // E14-US05: the answer's date feeds the soft streak, and so does a "read" marking, even once unmarked.
   assert.equal(xp.json().activity.length, 1);
   assert.ok(Number.isFinite(Date.parse(xp.json().activity[0])));
+  const mark = `${notions}/${notion.id}/reading-mark`;
+  assert.equal((await call('PATCH', mark, { read: true, expectedRevision: 0 })).statusCode, 200);
+  assert.equal((await call('PATCH', mark, { read: false, expectedRevision: 1 })).statusCode, 200);
+  const later = (await call('GET', '/api/progress/xp')).json();
+  assert.ok(later.activity.length >= 1 && later.activity.length <= 2, 'one action per half hour at most');
+  assert.ok(Date.parse(later.activity[0]) >= Date.parse(xp.json().activity[0]), 'newest first');
   assert.equal((await call('GET', '/api/progress/xp?t=1')).statusCode, 400);
 });
 

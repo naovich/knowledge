@@ -21,4 +21,6 @@ test('la série indique jusqu’à quand agir pour la garder',()=>{
   assert.equal(softStreak([at(8)],now).current,1);
   assert.equal(softStreak([at(7)],now).current,0);
   assert.equal(softStreak(['pas une date',at(11)],now).current,0,'invalid and future dates are ignored');
+  const ahead=softStreak([new Date(now.getTime()+120_000).toISOString()],now);
+  assert.deepEqual([ahead.current,ahead.activeToday],[1,true],'a clock slightly ahead still counts for today');
 });
