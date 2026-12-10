@@ -1,8 +1,7 @@
 import {useEffect,useState} from 'react';
-import {targetLevels} from './course-model';
+import {levelName} from './StructureMastery';
 import {masteryStates,readCourseProgress,readDomainProgress,type CourseProgress,type DomainProgress,type ProgressSummary} from './learning-evidence-model';
 
-const levelName=(level:string)=>targetLevels[level as keyof typeof targetLevels]??level;
 
 function Summary({summary}:{summary:ProgressSummary}){
   if(!summary.notions)return <p>Aucune notion pour l’instant.</p>;

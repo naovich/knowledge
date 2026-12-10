@@ -10,6 +10,8 @@ import { preserveNewerNodeEdits,type EditableElement } from './element-edit-mode
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { addStructureNode,listStructure,neighboringOrder,nextStructureKind,orderedChildren,saveStructureOrder,structureLabels,structureNameError,type StructureFields,type StructureKind,type StructureNode } from './structure-model';
 import {readCourseProgress} from './learning-evidence-model';
+import {notionMovedEvent} from './MoveNotion';
+import {notionCreatedEvent} from './notion-model';
 import {levelName,NodeMastery,structureMastery,type StructureMasteryData} from './StructureMastery';
 
 const blank:StructureFields={name:'',description:'',goal:''};
@@ -36,13 +38,20 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
   },[domainId,courseId,reload]);
   // Mastery comes from E10 and loads beside the structure: missing or failing, it never blocks navigation or editing.
   const [mastery,setMastery]=useState<StructureMasteryData|null>(null),[masteryError,setMasteryError]=useState(false);
+  const [masteryReload,setMasteryReload]=useState(0),refreshMastery=useCallback(()=>setMasteryReload(n=>n+1),[]);
   useEffect(()=>{
-    const abort=new AbortController();setMasteryError(false);
+    const abort=new AbortController();setMasteryError(false);setMastery(null);
     void readCourseProgress(domainId,courseId,abort.signal)
       .then(progress=>{if(!abort.signal.aborted)setMastery(structureMastery(progress));})
       .catch(()=>{if(!abort.signal.aborted){setMastery(null);setMasteryError(true);}});
     return ()=>abort.abort();
-  },[domainId,courseId,reload]);
+  },[domainId,courseId,reload,masteryReload]);
+  // Creating or moving a notion changes the aggregates: read them again.
+  useEffect(()=>{
+    const events=[notionMovedEvent,notionCreatedEvent];
+    for(const name of events)window.addEventListener(name,refreshMastery);
+    return ()=>{for(const name of events)window.removeEventListener(name,refreshMastery);};
+  },[refreshMastery]);
   useEffect(()=>()=>{request.current?.abort();},[]);
   useEffect(()=>{if(!loading&&focusNodeId)document.getElementById('course-node-'+focusNodeId)?.focus();},[loading,focusNodeId]);
   useEffect(()=>{
@@ -146,7 +155,7 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
           </div>
           <MoveWithinCourse node={node} nodes={nodes} domainId={domainId} courseId={courseId} courseName={courseName}
             disabled={busy||!!editor||!!editing||!!sectionOpen} onMoved={(next,destination)=>{
-              setNodes(current=>preserveNewerNodeEdits(current,next.nodes));
+              setNodes(current=>preserveNewerNodeEdits(current,next.nodes));refreshMastery();
               setNotice('« '+next.node.name+' » déplacé vers '+destination+'.');
               requestAnimationFrame(()=>document.getElementById('course-node-'+next.node.id)?.focus());
             }}/>
@@ -191,9 +200,9 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
   return <section className="domains-structure" aria-labelledby={id+'heading'}>
     <h5 id={id+'heading'}>Structure du cours « {courseName} »</h5>
     {mastery?<p className="hint">Maîtrise mesurée (modèle de maîtrise) au regard du niveau cible <strong>{levelName(mastery.targetLevel)}</strong>.
-      {' '}<button type="button" onClick={()=>setReload(n=>n+1)}>Actualiser</button></p>:
+      {' '}<button type="button" onClick={refreshMastery}>Actualiser la maîtrise</button></p>:
       masteryError?<p className="hint">Maîtrise indisponible pour le moment ; la structure reste utilisable.{' '}
-        <button type="button" onClick={()=>setReload(n=>n+1)}>Réessayer</button></p>:null}
+        <button type="button" onClick={refreshMastery}>Réessayer</button></p>:null}
     {loading&&<p role="status">Chargement de la structure…</p>}
     {loadError&&<><p role="alert" className="domains-error">{loadError}</p>
       <button type="button" disabled={busy} onClick={()=>{setLoading(true);setLoadError('');setError('');setReload(n=>n+1);}}>Recharger la structure</button></>}
