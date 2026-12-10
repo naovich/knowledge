@@ -72,3 +72,26 @@ test('study settings are optional, merged, clearable and protected from stale wr
     assert.deepEqual(await prefs.get(),cleared);
   }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('E14-US07: the gamification theme is optional, validated, kept with the other choices and clearable',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'knowledge-theme-preferences-test-'));
+  try{
+    const prefs=await makeLearningPreferences(root);
+    assert.equal((await prefs.get()).theme,undefined);
+    for(const theme of ['pirates',3,['space'],{}])
+      await assert.rejects(prefs.patch({theme,expectedRevision:0}),{code:'INVALID_PREFERENCES'});
+    const chosen=await prefs.patch({theme:'space',goals:['exam'],expectedRevision:0});
+    assert.equal(chosen.theme,'space');
+    assert.deepEqual(chosen.goals,['exam']);
+    assert.deepEqual(await prefs.patch({theme:'space',expectedRevision:1}),chosen);
+    const level=await prefs.patch({startingLevel:'advanced',expectedRevision:1});
+    assert.equal(level.theme,'space');
+    assert.deepEqual(await (await makeLearningPreferences(root)).get(),level);
+    await assert.rejects(prefs.patch({theme:'garden',expectedRevision:1}),{code:'PREFERENCES_CHANGED'});
+    const classic=await prefs.patch({theme:'classic',expectedRevision:2});
+    assert.equal(classic.theme,undefined);
+    assert.equal(classic.revision,3);
+    assert.equal((await prefs.patch({theme:'garden',expectedRevision:3})).theme,'garden');
+    assert.equal((await prefs.patch({theme:null,expectedRevision:4})).theme,undefined);
+  }finally{await rm(root,{recursive:true,force:true});}
+});

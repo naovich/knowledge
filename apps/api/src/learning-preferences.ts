@@ -7,6 +7,10 @@ import {ApiError} from './model.ts';
 
 export const learningGoals=['exam','work','project','culture','maintenance'] as const;
 export type LearningGoal=typeof learningGoals[number];
+/** E14-US07: the gamification universe; unset means the classic one. */
+export const gamificationThemes=['classic','adventure','space','garden'] as const;
+export type GamificationTheme=typeof gamificationThemes[number];
+const theme=(value:unknown):value is GamificationTheme=>typeof value==='string'&&gamificationThemes.some(item=>item===value);
 const studyChoices={
   format:['adaptive','flashcard','ordered_steps','open_question','quiz_single_choice'],
   pace:['short','regular','extended'],
@@ -16,7 +20,7 @@ const studyChoices={
 } as const;
 type StudySettings={ [K in keyof typeof studyChoices]?: (typeof studyChoices)[K][number] };
 type StudyPatch={ [K in keyof StudySettings]?: StudySettings[K]|null };
-export type LearningPreferences={startingLevel:CourseLevel|null;goals:LearningGoal[];study?:StudySettings;revision:number;updatedAt:string|null};
+export type LearningPreferences={startingLevel:CourseLevel|null;goals:LearningGoal[];study?:StudySettings;theme?:GamificationTheme;revision:number;updatedAt:string|null};
 export type LearningPreferencesStore={get():Promise<LearningPreferences>;patch(input:unknown):Promise<LearningPreferences>};
 export const defaultLearningPreferences=():LearningPreferences=>({startingLevel:null,goals:[],revision:0,updatedAt:null});
 const level=(value:unknown):value is CourseLevel|null=>value===null||(typeof value==='string'&&courseLevels.some(level=>level===value));
@@ -46,31 +50,35 @@ const writes=new Map<string,Promise<void>>();
 export function readLearningPreferencesSnapshot(value:unknown):LearningPreferences {
   if(!record(value)||!level(value.startingLevel)||!revision(value.revision)||value.revision<1||
     (value.goals!==undefined&&!validGoals(value.goals))||(value.study!==undefined&&!validStudy(value.study))||
+    (value.theme!==undefined&&!theme(value.theme))||
     typeof value.updatedAt!=='string'||!Number.isFinite(Date.parse(value.updatedAt)))throw unreadable();
   return {startingLevel:value.startingLevel,goals:canonicalGoals(value.goals??[]),
-    ...(value.study?{study:mergeStudy({},value.study)}:{}),revision:value.revision,updatedAt:value.updatedAt};
+    ...(value.study?{study:mergeStudy({},value.study)}:{}),...(value.theme?{theme:value.theme}:{}),revision:value.revision,updatedAt:value.updatedAt};
 }
 
 export function readLearningPreferencesPatch(raw:unknown) {
-  if(!record(raw)||Object.keys(raw).some(key=>!['startingLevel','goals','study','expectedRevision'].includes(key))||
-    !revision(raw.expectedRevision)||(raw.startingLevel===undefined&&raw.goals===undefined&&raw.study===undefined)||
+  if(!record(raw)||Object.keys(raw).some(key=>!['startingLevel','goals','study','theme','expectedRevision'].includes(key))||
+    !revision(raw.expectedRevision)||(raw.startingLevel===undefined&&raw.goals===undefined&&raw.study===undefined&&raw.theme===undefined)||
+    (raw.theme!==undefined&&raw.theme!==null&&!theme(raw.theme))||
     (raw.startingLevel!==undefined&&!level(raw.startingLevel))||(raw.goals!==undefined&&!validGoals(raw.goals))||
     (raw.study!==undefined&&(!validStudy(raw.study,true)||!Object.keys(raw.study).length)))
-    throw new ApiError(400,'INVALID_PREFERENCES','Choisis un niveau ou des objectifs valides et indique la révision actuelle.');
-  return {startingLevel:raw.startingLevel,goals:raw.goals,study:raw.study,expectedRevision:raw.expectedRevision};
+    throw new ApiError(400,'INVALID_PREFERENCES','Choisis un niveau, des objectifs, des réglages de séance ou un thème valides et indique la révision actuelle.');
+  return {startingLevel:raw.startingLevel,goals:raw.goals,study:raw.study,theme:raw.theme as GamificationTheme|null|undefined,expectedRevision:raw.expectedRevision};
 }
 
-export function nextLearningPreferences(current:LearningPreferences,{startingLevel,goals,study,expectedRevision}:ReturnType<typeof readLearningPreferencesPatch>):LearningPreferences {
+export function nextLearningPreferences(current:LearningPreferences,{startingLevel,goals,study,theme:nextTheme,expectedRevision}:ReturnType<typeof readLearningPreferencesPatch>):LearningPreferences {
   if(current.revision!==expectedRevision)
     throw new ApiError(409,'PREFERENCES_CHANGED','Les préférences ont changé dans un autre onglet. Relis les choix actuels avant de modifier de nouveau.');
   const nextLevel=startingLevel===undefined?current.startingLevel:startingLevel;
   const nextGoals=goals===undefined?current.goals:canonicalGoals(goals);
   const nextStudy=mergeStudy(current.study??{},study??{});
+  // The classic theme is the default: choosing it stores nothing.
+  const chosenTheme=nextTheme===undefined?current.theme:nextTheme==='classic'?undefined:nextTheme??undefined;
   if(current.startingLevel===nextLevel&&current.goals.join('|')===nextGoals.join('|')&&
-    JSON.stringify(current.study??{})===JSON.stringify(nextStudy))return current;
+    JSON.stringify(current.study??{})===JSON.stringify(nextStudy)&&current.theme===chosenTheme)return current;
   if(!revision(current.revision+1))throw unreadable();
   return {startingLevel:nextLevel,goals:nextGoals,...(Object.keys(nextStudy).length?{study:nextStudy}:{}),
-    revision:current.revision+1,updatedAt:new Date().toISOString()};
+    ...(chosenTheme?{theme:chosenTheme}:{}),revision:current.revision+1,updatedAt:new Date().toISOString()};
 }
 
 
