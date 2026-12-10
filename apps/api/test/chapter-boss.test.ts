@@ -75,3 +75,19 @@ test('the boss needs its opt-in and a real chapter', async t => {
   assert.deepEqual(await send('GET', '/api/chapter-boss'), { enabled: false });
   await send('POST', root + '/' + course.id + '/chapters/' + course.id + '/boss', {}, 503);
 });
+
+test('a large chapter is covered from every section, and a title alone is not content', async t => {
+  const { send, add, boss, seen, root, course, first, notions } = await setup(t);
+  await send('PATCH', notions + '/' + first.id, { title: 'La chlorophylle', expectedRevision: first.revision });
+  for (let index = 0; index < 12; index++) await add('Notion ' + index, 'Contenu ' + index + '.');
+  const chapterId = boss.split('/chapters/')[1]!.split('/')[0]!;
+  const path = root + '/' + course.id + '/structure';
+  const { node: other } = await send('POST', path, { kind: 'section', parentId: chapterId, name: 'Fin du chapitre' });
+  const { notion: last } = await send('POST', root + '/' + course.id + '/sections/' + other.id + '/notions', { name: 'Dernière notion' });
+  await send('PATCH', root + '/' + course.id + '/sections/' + other.id + '/notions/' + last.id, { definition: 'Fin.', expectedRevision: last.revision });
+  await send('POST', boss, {});
+  const names = seen[0]!.notions.map(item => item.name);
+  assert.equal(names.length, 12);
+  assert.ok(names.includes('Dernière notion'), 'the last section is covered');
+  assert.ok(!names.includes('La chlorophylle'), 'a notion with only a title is left out');
+});

@@ -14,8 +14,9 @@ const responseLimit = 128 * 1024;
 /** A boss must be answered with at least 80 % of right answers to be beaten. */
 export const bossPassRatio = 0.8;
 const keepMs = 3 * 60 * 60 * 1000, keepMax = 20;
-const line = (text: string) => { const cut = text.replace(/\s+/gu, ' ').trim().slice(0, bossLimits.name); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
-const clip = (text: string, max: number) => { const cut = text.slice(0, max); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
+// A saved text may hold a lone surrogate: make it well formed so that one bad paste does not block the whole chapter.
+const line = (text: string) => { const cut = text.toWellFormed().replace(/\s+/gu, ' ').trim().slice(0, bossLimits.name); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
+const clip = (text: string, max: number) => { const cut = text.toWellFormed().slice(0, max); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
 
 function post(port: number, input: BossInput, signal: AbortSignal, deadlineMs: number) {
   return new Promise<BossQuestion[]>((resolve, reject) => {
@@ -49,12 +50,12 @@ function post(port: number, input: BossInput, signal: AbortSignal, deadlineMs: n
   });
 }
 
-type ChapterNotion = { notion: Notion; sectionName: string };
+type ChapterSection = { sectionId: string; notions: Notion[] };
 type Options = {
   port?: number;
   readBody: (req: IncomingMessage) => Promise<Buffer>;
   readChapter: (domainId: string, courseId: string, chapterId: string) =>
-    Promise<{ course: string; chapter: string; level: BossInput['level']; notions: ChapterNotion[] }>;
+    Promise<{ course: string; chapter: string; level: BossInput['level']; sections: ChapterSection[] }>;
 };
 type Boss = { id: string; created: number; chapterId: string; chapter: string; questions: BossQuestion[]; names: Map<string, string>; result?: unknown };
 
@@ -107,8 +108,21 @@ export function makeChapterBoss({ port, readBody, readChapter }: Options) {
       throw new ApiError(400, 'INVALID_BOSS_REQUEST', 'La demande de boss doit être un objet JSON vide.');
     const chapter = await readChapter(scope[1]!, scope[2]!, scope[3]!);
     contextRead?.();
-    // The chapter's notions with saved content, in course order; a long text is cut so that every notion fits.
-    const filled = chapter.notions.map(item => ({ item, text: notionTutorText(item.notion) })).filter(entry => entry.text).slice(0, bossLimits.notionsMax);
+    // The chapter's notions with saved content (a title alone is not content), at most 12 taken in turn from each section
+    // so that a large chapter is covered from start to end; a notion seen twice (moved meanwhile) counts once.
+    const hasBody = (notion: Notion) => [notion.definition, notion.explanation, notion.example, notion.caution].some(field => field.trim()) ||
+      notion.blocks.some(block => block.kind === 'list' ? block.items.some(item => item.trim()) : block.text.trim());
+    const queues = chapter.sections.map(section => section.notions.filter(hasBody));
+    const seenIds = new Set<string>(), picked: Notion[] = [];
+    for (let round = 0; picked.length < bossLimits.notionsMax && queues.some(queue => queue.length > round); round++)
+      for (const queue of queues) {
+        const notion = queue[round];
+        if (notion && !seenIds.has(notion.id) && picked.length < bossLimits.notionsMax) { seenIds.add(notion.id); picked.push(notion); }
+      }
+    // Keep the course order for the model, whatever the round-robin picked.
+    const order = chapter.sections.flatMap(section => section.notions.map(notion => notion.id));
+    picked.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    const filled = picked.map(notion => ({ item: { notion }, text: notionTutorText(notion) })).filter(entry => entry.text);
     if (filled.length < bossLimits.notionsMin)
       throw new ApiError(422, 'BOSS_NOT_ENOUGH_CONTENT', 'Ce chapitre n’a pas assez de matière pour un boss : ajoute du contenu à au moins une de ses notions.');
     const share = Math.min(bossLimits.notionText, Math.floor(bossLimits.totalText / filled.length));

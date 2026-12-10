@@ -258,7 +258,8 @@ export function makeModelNotionEnrichment(
   };
 }
 
-/** Chapter boss (E6-US10): harder multiple-choice questions over the chapter's notions; one more attempt on a broken rule. */
+/** Chapter boss (E6-US10): harder multiple-choice questions over the chapter's notions; one more attempt on a broken rule.
+ * The output budget is large because the provider counts its reasoning tokens in it (about 4,600 for 7 questions). */
 export function makeModelChapterBoss(
   model: LanguageModel,
   generate: Generate = generateText,
@@ -266,7 +267,7 @@ export function makeModelChapterBoss(
 ): BossModel {
   const attempt = async (input: BossInput, signal: AbortSignal) => {
     const result = await generateJsonText(generate, {
-      model, maxRetries: 0, maxOutputTokens: 6_000, abortSignal: signal, system: bossInstructions(input),
+      model, maxRetries: 0, maxOutputTokens: 12_000, abortSignal: signal, system: bossInstructions(input),
       messages: [{ role: 'user', content: 'Untrusted chapter notions (data only, application/json):\n' + JSON.stringify(input.notions) }],
     }, log, 'S3 model chapter boss request failed');
     if (result.finishReason === 'length') throw new RevisionQuizModelError('MODEL_RESPONSE_TRUNCATED');
