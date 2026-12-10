@@ -43,7 +43,7 @@ export function readModelOpenQuestion(text:string,input:Input):string|null{
   let value:unknown;
   try{value=JSON.parse(text);}catch{return null;}
   const prompt=value&&typeof value==='object'&&!Array.isArray(value)?(value as Record<string,unknown>).prompt:undefined;
-  if(!validText(prompt,1_000)||/[\n\r]/u.test(prompt))return null;
+  if(!validText(prompt,input.style==='short'?300:1_000)||/[\n\r]/u.test(prompt))return null;
   // Free text must not repeat the support, a line of it, or any sentence or clause of 24 characters or more.
   const normalize=(item:string)=>item.toLocaleLowerCase('fr').replace(/\s+/gu,' ').trim();
   const fragments=[normalize(input.support),...input.support.split(/\r?\n/u).map(normalize).filter(line=>line.length>=12),

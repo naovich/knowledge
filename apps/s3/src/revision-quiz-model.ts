@@ -6,7 +6,7 @@ import { generateJsonText, unfence } from './llm-provider.ts';
 import { revisionQuizContractVersion, revisionQuizLimitsV1, type PreparedRevisionQuizQuestionV1, type RevisionQuizRequestV1 } from './revision-quiz.ts';
 import type { S3RevisionQuizGenerator } from './server.ts';
 import { openQuestionModelInstructions, readModelOpenQuestion, shortAnswerModelInstructions, type OpenQuestionModel } from './revision-open-question.ts';
-import { answerFeedbackInstructions, answerFeedbackLimits, checkAnswerFeedback, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
+import { answerFeedbackInstructions, shortAnswerFeedbackInstructions, answerFeedbackLimits, checkAnswerFeedback, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
 import { checkEnrichmentProposal, enrichmentInstructions, type EnrichmentModel } from './notion-enrichment.ts';
 import { checkTutorReply, tutorInstructions, type TutorModel } from './tutor.ts';
 import { checkModelFlashcards, flashcardModelInstructions, type FlashcardModel } from './revision-flashcards.ts';
@@ -156,7 +156,8 @@ export function makeModelAnswerFeedback(
 ): AnswerFeedbackModel {
   return async (input, signal) => {
     const result = await generateJsonText(generate, {
-      model, maxRetries: 0, maxOutputTokens: 4_096, abortSignal: signal, system: answerFeedbackInstructions,
+      model, maxRetries: 0, maxOutputTokens: 4_096, abortSignal: signal,
+      system: input.style === 'short' ? answerFeedbackInstructions + '\n' + shortAnswerFeedbackInstructions : answerFeedbackInstructions,
       messages: [{ role: 'user', content: 'Untrusted input data (answer_feedback_request, application/json):\n' + JSON.stringify(input) }],
     }, log, 'S3 model answer feedback request failed');
     if (result.finishReason === 'length') throw new RevisionQuizModelError('MODEL_RESPONSE_TRUNCATED');

@@ -736,7 +736,8 @@ export async function makeRevisionSessionStore(
       return exercise.kind==='practical_case'
         ? {question:clip([exercise.prompt,exercise.material.context,'Critères attendus :',...exercise.material.criteria.map(criterion=>'- '+criterion)].join('\n'),4_000),
           reference:clip(exercise.material.referenceAnswer,16_000),answer:attempt.responseText}
-        : {question:exercise.prompt,reference:clip(exercise.support,16_000),answer:attempt.responseText};
+        : {question:exercise.prompt,reference:clip(exercise.support,16_000),answer:attempt.responseText,
+          ...(exercise.answerStyle==='short'?{style:'short' as const}:{})};
     },
 
     async readSubmittedCaseForVisualFeedback(sessionId:string,attemptId:string):Promise<VisualCorrectionInput> {
