@@ -17,6 +17,12 @@ En tant que PO, je veux cadrer chaque thème majeur.
 
 Une épique thème décrit univers, récompenses, carte, décorations et règles narratives.
 
+## Livrable
+
+Les épiques thème sont cadrées dans [themes/](./themes/README.md) : un gabarit commun, les règles narratives communes,
+et une fiche par thème ([Classique](./themes/classique.md), [Aventure](./themes/aventure.md), [Espace](./themes/espace.md),
+[Jardin](./themes/jardin.md)). Un test web vérifie que les mots des fiches et ceux du code sont identiques.
+
 ## Données produit attendues
 
 | Donnée | Obligatoire | Règle |
