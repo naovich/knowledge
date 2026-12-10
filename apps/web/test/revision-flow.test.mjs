@@ -1487,7 +1487,8 @@ test('Chrome deletes a section, a course and a domain after confirmations that n
   await confirmation.getByText(/Seront aussi retirés de ta bibliothèque active : ses notions\./u).waitFor();
   await confirmation.getByRole('button',{name:'Confirmer la suppression',exact:true}).click();
   await page.getByText(/^Section « .+ » supprimée de ta bibliothèque active\.$/u).waitFor();
-  assert.equal(await page.locator('#course-node-'+refraction.sectionId).count(),0);
+  // The status can be announced just before the tree re-renders: wait for the node to leave the DOM.
+  await page.locator('#course-node-'+refraction.sectionId).waitFor({state:'detached'});
   const notion=await app.inject({method:'GET',headers:localHeaders,
     url:'/api/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+refraction.sectionId+'/notions/'+refraction.id});
   assert.equal(notion.statusCode,404);
