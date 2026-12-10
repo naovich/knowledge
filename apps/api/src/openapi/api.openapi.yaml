@@ -705,6 +705,35 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           $ref: '#/components/responses/Error'
+  /api/progress/map:
+    get:
+      operationId: getProgressMap
+      summary: E14-US10 — the library as a progress map (domain, course, chapter, notion) with mastery states.
+      description: >-
+        Read-only and derived, never stored: domains, courses and chapters in reading order, each with its mastery
+        summary (model v1); chapters say whether they are validated and whether their boss is beaten. At most
+        2,000 notions are listed (`truncated` says when more exist). No query parameter is accepted.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      responses:
+        '200':
+          description: The progress map.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgressMap' }
+        '400':
+          description: INVALID_PROGRESS_SCOPE when a query string is sent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: NOTION_MOVE_UNFINISHED while an interrupted move is unresolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        default:
+          $ref: '#/components/responses/Error'
   /api/progress/fragile:
     get:
       operationId: getFragileNotions
@@ -1124,6 +1153,17 @@ components:
             chapters: { type: integer, minimum: 0 }
             sections: { type: integer, minimum: 0 }
             notions: { type: integer, minimum: 0 }
+    ProgressMap:
+      type: object
+      required: [model, domains, notionLimit, truncated]
+      properties:
+        model: { type: string, enum: [progress-map-v1] }
+        notionLimit: { type: integer, minimum: 1 }
+        truncated: { type: boolean }
+        domains:
+          type: array
+          description: Each domain has domainId, name, summary and courses; each course has courseId, name, summary, chapters (chapterId, name, summary, validated, bossBeaten, notions) and optional looseNotions; each notion has notionId, sectionId, title, state and score.
+          items: { type: object }
     ExperiencePoints:
       type: object
       additionalProperties: false

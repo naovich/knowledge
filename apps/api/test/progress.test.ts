@@ -85,6 +85,29 @@ test('progress aggregates notions by chapter, course and domain and validates a 
   const day3 = new Date(Date.UTC(2026, 11, 3)).toISOString();
   assert.deepEqual(xp.recent.filter(gain => gain.at === day3).map(gain => [gain.title, gain.xp]).sort(),
     [['N ' + a1!.slice(0, 4), 15], ['N ' + a2!.slice(0, 4), 15]].sort());
+
+  // E14-US10: the progress map lists the library in reading order with each level's state.
+  const map = await progress.map();
+  assert.equal(map.model, 'progress-map-v1');
+  assert.equal(map.truncated, false);
+  assert.deepEqual(map.domains.map(d => [d.name, d.summary.notions]), [['Domaine', 4]]);
+  const [mapCourse, emptyMapCourse] = map.domains[0]!.courses;
+  assert.deepEqual(mapCourse!.chapters.map(c => [c.name, c.validated, c.bossBeaten, c.notions.map(row => row.state)]),
+    [['Chapitre A', true, false, ['mastered', 'mastered']], ['Chapitre B', false, false, ['fragile']]]);
+  assert.deepEqual(mapCourse!.chapters[1]!.notions[0], { notionId: b1, sectionId: sectionB, title: 'Titre B', state: 'fragile', score: 0 });
+  assert.deepEqual(mapCourse!.looseNotions!.map(row => [row.sectionId, row.state]), [[loose, 'not-started']]);
+  assert.deepEqual([emptyMapCourse!.name, emptyMapCourse!.chapters, 'looseNotions' in emptyMapCourse!], ['Vide', [], false]);
+  const withBoss = makeProgress({
+    domains: { list: async () => [{ id: domainId, name: 'Domaine' }] as never },
+    courses: { list: async () => [{ id: courseId, name: 'Cours', level: 'advanced' }] as never },
+    structure: { list: async () => [...nodes].reverse() as never },
+    notions: { list: async (_d: string, _c: string, s: string) => (notionsBySection.get(s) ?? []).map(notionId => ({ id: notionId, name: 'N', title: '' })) as never },
+    reading: { read: async () => ({ status: 'not-marked', history: { total: 0, recent: [] } }) as never },
+    assessments: async () => entries,
+    bossVictories: async () => [{ chapterId: chapterB, courseId, domainId, at: '2026-12-05T00:00:00.000Z', score: 8, total: 10 }] as never,
+  });
+  const reordered = (await withBoss.map()).domains[0]!.courses[0]!;
+  assert.deepEqual(reordered.chapters.map(c => [c.name, c.bossBeaten]), [['Chapitre A', false], ['Chapitre B', true]], 'reading order, not storage order');
 });
 
 test('progress routes report a flashcard recall for the course and the domain', async t => {
@@ -137,6 +160,10 @@ test('progress routes report a flashcard recall for the course and the domain', 
   // E14-US03: today's actions for the daily quests: the remembered answer and the read marking.
   assert.deepEqual(later.lastActions.map((action: { kind: string }) => action.kind).sort(), ['read', 'success']);
   assert.equal((await call('GET', '/api/progress/xp?t=1')).statusCode, 400);
+  const map = await call('GET', '/api/progress/map');
+  assert.equal(map.statusCode, 200, map.body);
+  assert.deepEqual(map.json().domains[0].courses[0].chapters[0].notions.map((row: { title: string; state: string }) => [row.title, row.state]), [['Notion', 'discovery']]);
+  assert.equal((await call('GET', '/api/progress/map?x=1')).statusCode, 400);
 });
 
 test('fragility reasons are the mastery v1 rules that fired', () => {

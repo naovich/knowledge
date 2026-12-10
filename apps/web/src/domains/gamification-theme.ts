@@ -14,6 +14,12 @@ export type ThemeWords={
   boss:string;
   bossesBeaten:string;
   bossWon:string;
+  /** E14-US10: the progress map's title and the name of a validated chapter. */
+  map:string;
+  openMap:string;
+  validated:string;
+  /** Short flag for a chapter whose boss is beaten. */
+  bossFlag:string;
   bossResists:string;
   quests:string;
   badges:string;
@@ -25,20 +31,20 @@ export const gradeEvery=3;
 export const themes:Readonly<Record<GamificationTheme,ThemeWords>>={
   classic:{name:'Classique',story:'Chaque action utile te fait progresser.',
     grades:['Débutant','Apprenti','Initié','Confirmé','Expert','Maître'],gradeEvery,
-    boss:'Boss',bossesBeaten:'Boss vaincus',bossWon:'Boss vaincu !',bossResists:'Le boss résiste',quests:'Quêtes du jour',badges:'Badges',badgeNames:{}},
+    boss:'Boss',bossesBeaten:'Boss vaincus',bossWon:'Boss vaincu !',map:'Carte de progression',openMap:'Ouvrir la carte de progression',bossFlag:'Boss vaincu',validated:'Chapitre validé',bossResists:'Le boss résiste',quests:'Quêtes du jour',badges:'Badges',badgeNames:{}},
   adventure:{name:'Aventure',story:'Ton savoir est une quête : chaque notion explorée agrandit ta carte.',
     grades:['Écuyer','Éclaireur','Chevalier','Capitaine','Héros','Légende'],gradeEvery,
-    boss:'Gardien du chapitre',bossesBeaten:'Gardiens vaincus',bossWon:'Gardien vaincu !',bossResists:'Le gardien résiste',quests:'Missions du jour',badges:'Trophées',
+    boss:'Gardien du chapitre',bossesBeaten:'Gardiens vaincus',bossWon:'Gardien vaincu !',map:'Carte du royaume',openMap:'Ouvrir la carte du royaume',bossFlag:'Gardien vaincu',validated:'Territoire conquis',bossResists:'Le gardien résiste',quests:'Missions du jour',badges:'Trophées',
     badgeNames:{'first-step':'Premier sentier',diligent:'Infatigable',sharp:'Lame précise',reader:'Lecteur de grimoires',
       master:'Sage des notions','boss-slayer':'Vainqueur de gardien','boss-hunter':'Chasseur de gardiens',regular:'Pèlerin fidèle'}},
   space:{name:'Espace',story:'Chaque notion apprise est une étoile de plus sur ta carte du ciel.',
     grades:['Cadet','Pilote','Navigateur','Commandant','Capitaine stellaire','Amiral'],gradeEvery,
-    boss:'Astéroïde géant',bossesBeaten:'Astéroïdes détruits',bossWon:'Astéroïde détruit !',bossResists:'L’astéroïde résiste',quests:'Missions de bord',badges:'Insignes',
+    boss:'Astéroïde géant',bossesBeaten:'Astéroïdes détruits',bossWon:'Astéroïde détruit !',map:'Carte du ciel',openMap:'Ouvrir la carte du ciel',bossFlag:'Astéroïde détruit',validated:'Constellation complète',bossResists:'L’astéroïde résiste',quests:'Missions de bord',badges:'Insignes',
     badgeNames:{'first-step':'Décollage',diligent:'Endurance orbitale',sharp:'Visée laser',reader:'Cartographe stellaire',
       master:'Constellation maîtrisée','boss-slayer':'Briseur d’astéroïde','boss-hunter':'Ceinture nettoyée',regular:'Orbite stable'}},
   garden:{name:'Jardin',story:'Tes connaissances poussent : arrose-les un peu chaque jour.',
     grades:['Graine','Pousse','Bouture','Arbuste','Arbre','Forêt'],gradeEvery,
-    boss:'Grande ronce',bossesBeaten:'Ronces arrachées',bossWon:'Ronce arrachée !',bossResists:'La ronce résiste',quests:'Soins du jour',badges:'Fleurs',
+    boss:'Grande ronce',bossesBeaten:'Ronces arrachées',bossWon:'Ronce arrachée !',map:'Plan du jardin',openMap:'Ouvrir le plan du jardin',bossFlag:'Ronce arrachée',validated:'Parterre en fleurs',bossResists:'La ronce résiste',quests:'Soins du jour',badges:'Fleurs',
     badgeNames:{'first-step':'Première graine',diligent:'Jardinier assidu',sharp:'Taille précise',reader:'Herbier',
       master:'Floraison','boss-slayer':'Ronce arrachée','boss-hunter':'Jardin dégagé',regular:'Arrosage régulier'}},
 };

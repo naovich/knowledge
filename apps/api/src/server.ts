@@ -514,6 +514,10 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         if(req.url!=='/api/progress/xp')throw new ApiError(400,'INVALID_PROGRESS_SCOPE','Les points d’expérience portent sur toute la bibliothèque, sans paramètre.');
         sendJson(res,200,await progress.xp());return;
       }
+      if(req.method==='GET'&&(req.url==='/api/progress/map'||req.url?.startsWith('/api/progress/map?'))){
+        if(req.url!=='/api/progress/map')throw new ApiError(400,'INVALID_PROGRESS_SCOPE','La carte de progression porte sur toute la bibliothèque, sans paramètre.');
+        sendJson(res,200,await progress.map());return;
+      }
       const progressMatch=/^\/api\/domains\/([^/?]+)(?:\/courses\/([^/?]+))?\/progress$/.exec(req.url??'');
       if(progressMatch&&req.method==='GET'){
         sendJson(res,200,progressMatch[2]?await progress.course(progressMatch[1]!,progressMatch[2]):await progress.domain(progressMatch[1]!));

@@ -24,6 +24,11 @@ export type FragileNotion = {
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 /** E14-US01: visible, fixed rules; a level every `perLevel` points. */
 export const xpRules = { exercise: 10, success: 5, read: 5, mastered: 20, boss: 50, perLevel: 100 } as const;
+/**
+ * E14-US10: notions listed on the progress map at most, to bound the response size. The server still reads the whole
+ * library (like the XP), so every summary counts all notions.
+ */
+export const mapNotionLimit = 2000;
 
 /** Mastery progression aggregated by chapter, course and domain (E10-US07, E10-US09). Read-only. */
 export function makeProgress(stores: Stores) {
@@ -58,7 +63,7 @@ export function makeProgress(stores: Stores) {
           read: reading.status === 'read', readAt: reading.history.recent.filter(event => event.kind === 'marked-read').map(event => event.at) });
       }
     }
-    return { nodes, notions };
+    return { nodes, ordered, notions };
   }
 
   return {
@@ -191,6 +196,38 @@ export function makeProgress(stores: Stores) {
       ].filter(action => Date.parse(action.at) >= since).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 500);
       return { model: 'xp-v1' as const, total, level: Math.floor(total / xpRules.perLevel) + 1,
         intoLevel: total % xpRules.perLevel, perLevel: xpRules.perLevel, rules, recent, activity, lastActions, bosses };
+    },
+    /**
+     * E14-US10: the whole library as a progress map (domain, course, chapter, notion) in reading order, with each
+     * level's mastery summary and the chapters whose boss is beaten. Read-only, derived like the XP; at most
+     * `mapNotionLimit` notions are listed (the summaries still count them all).
+     */
+    async map() {
+      const entries = await stores.assessments();
+      const beaten = new Set((await stores.bossVictories?.().catch(() => []) ?? []).map(victory => victory.chapterId));
+      let listed = 0, total = 0;
+      const domains = [];
+      for (const domain of await stores.domains.list()) {
+        const all: NotionProgress[] = [];
+        const courses = [];
+        for (const course of await stores.courses.list(domain.id)) {
+          const { ordered, notions } = await courseRows(domain.id, course.id, entries);
+          all.push(...notions);
+          total += notions.length;
+          const place = (rows: typeof notions) => rows.flatMap(row => listed < mapNotionLimit ? (listed++, [{
+            notionId: row.notionId, sectionId: row.sectionId, title: row.title, state: row.mastery.state, score: row.mastery.score }]) : []);
+          // Chapters in reading order (structure tree walk).
+          const chapters = ordered.filter(node => node.kind === 'chapter').map(chapter => {
+            const rows = notions.filter(row => row.chapterId === chapter.id), summary = summarize(rows);
+            return { chapterId: chapter.id, name: chapter.name, summary, validated: chapterValidated(summary), bossBeaten: beaten.has(chapter.id), notions: place(rows) };
+          });
+          const loose = notions.filter(row => !row.chapterId);
+          courses.push({ courseId: course.id, name: course.name, summary: summarize(notions), chapters,
+            ...(loose.length ? { looseNotions: place(loose) } : {}) });
+        }
+        domains.push({ domainId: domain.id, name: domain.name, summary: summarize(all), courses });
+      }
+      return { model: 'progress-map-v1' as const, domains, notionLimit: mapNotionLimit, truncated: total > listed };
     },
     async domain(domainId: string) {
       if (!uuid.test(domainId)) throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine de ta bibliothèque.');

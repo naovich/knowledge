@@ -380,6 +380,8 @@ test('only requests keyed by the moved notion section are affected by a pending 
     ['/api/progress/fragile', true], ['/api/progress/fragile?domainId=' + id(1), true],
     ['/api/progress/fragile?domainId=' + id(1) + '&courseId=' + id(2), true],
     ['/api/progress/fragile?domainId=' + id(1) + '&courseId=' + id(6), false], ['/api/progress/fragile?domainId=' + id(6), false],
+    // E14-US01 and E14-US10: the XP and the progress map read the whole library.
+    ['/api/progress/xp', true], ['/api/progress/map', true],
   ];
   for (const [url, affected] of cases) assert.equal(isAffectedByPendingMove(pending, url), affected, url);
   assert.equal(isAffectedByPendingMove(null, inCourse), false);

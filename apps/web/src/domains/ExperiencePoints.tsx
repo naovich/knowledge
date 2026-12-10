@@ -1,3 +1,4 @@
+import {Link} from '@tanstack/react-router';
 import {useEffect,useId,useRef,useState} from 'react';
 import {domainRequest} from './domain-model';
 import {softStreak,streakPause} from './streak-model';
@@ -97,6 +98,7 @@ export function ExperiencePoints(){
       <progress max={data.perLevel} value={data.intoLevel} aria-label={'Progression vers le niveau '+(data.level+1)}>{data.intoLevel} / {data.perLevel}</progress>
       <p>Encore {remaining} XP pour atteindre le niveau {data.level+1} (un niveau tous les {data.perLevel} XP).
         {' '}{grade!.next?'Prochain grade : '+grade!.next.name+' au niveau '+grade!.next.level+'.':'Tu as atteint le plus haut grade du thème.'}</p>
+      <p><Link to="/carte" search={{}}>{words.openMap}</Link></p>
       <div className="learning-theme">
         <label>Thème de gamification{' '}
           <select value={theme} disabled={!prefs||themeBusy} onChange={event=>void chooseTheme(themeOf(event.target.value))}>
