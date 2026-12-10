@@ -24,3 +24,12 @@ Knowledge compare le texte d’une notion ou d’un chapitre de livre à des sou
 - Les extraits web ne sont pas stockés ; seules l’URL, le titre, la date, le type et la fiabilité indicative de chaque source le sont.
 - Un même passage avec le même type n’est jamais proposé deux fois. Au plus 60 annotations actives par contenu (les ignorées et archivées ne comptent pas) et 2 000 au total ; au-delà, les plus anciennes ignorées ou archivées sont supprimées en premier.
 - Une notion déplacée garde ses annotations (elles suivent l’identifiant de la notion). Après une nouvelle préparation d’un livre, le passage est relié à nouveau lors de la vérification suivante.
+
+# E8 : enrichissement par l’IA via S4
+
+Avec `KNOWLEDGE_S4_MODE` activé, la notion, chaque cours (« Enrichir ce cours par l’IA ») et chaque domaine (« Rechercher des informations pour ce domaine ») proposent des ajouts issus de recherches web, comparés aux notions existantes (jusqu’à 30, avec leur maîtrise).
+
+- `POST /api/enrichments/search` `{ target: notion | course | domain, framing: { subject, scope?, level?, goal?, infoType: any | complement | update | example }, origin: manual | request | deepen | domain }`. Une demande libre (`request`) trop vague renvoie `422 FRAMING_REQUIRED` (E8-US13).
+- `GET /api/enrichments?…` par notion, cours ou domaine ; `PATCH /api/enrichments/:id` (statut, texte, `newToReview`) ; `POST /api/enrichments/:id/integrate` (`notion` existante ou `section` pour une nouvelle notion) ; `POST /api/enrichments/:id/question` (S3).
+- Chaque ajout porte sa décision (à ajouter, déjà étudié, à remplacer…), sa pertinence (lien, fraîcheur, fiabilité indicative, valeur pédagogique), les notions concernées et ses sources.
+- Intégrer ajoute un sous-titre et un paragraphe à la notion, plus une ligne de source « Ajout IA » et les sources web. Masquer ou supprimer un ajout intégré retire ces blocs s’ils n’ont pas été modifiés entre-temps.

@@ -127,6 +127,19 @@ async function readJson(response: Response, deadline: AbortSignal): Promise<unkn
   catch { throw new S4Error('INVALID_RESPONSE'); }
 }
 
+/** S4 states its limits in English; the known ones are shown to the learner in French, any other one as received. */
+export function frenchLimit(text: string) {
+  const rules: Array<[RegExp, (count: string, extra?: string) => string]> = [
+    [/^(\d+) off-topic result\(s\) were discarded\.$/u, n => n + ' résultat(s) hors sujet écarté(s).'],
+    [/^(\d+) result\(s\) outside the domain filters were discarded\.$/u, n => n + ' résultat(s) hors des sites autorisés écarté(s).'],
+    [/^(\d+) result\(s\) published before (\d{4}-\d{2}-\d{2}) were discarded\.$/u, (n, day) => n + ' résultat(s) publié(s) avant le ' + day + ' écarté(s).'],
+    [/^(\d+) source\(s\) have no known publication date\.$/u, n => n + ' source(s) sans date de publication connue.'],
+    [/^The search returned no usable source\.$/u, () => 'La recherche n’a renvoyé aucune source exploitable.'],
+  ];
+  for (const [pattern, write] of rules) { const match = pattern.exec(text); if (match) return write(match[1]!, match[2]); }
+  return text;
+}
+
 export type S4Client = {
   mode: S4Mode;
   critique(body: { target: { text: string; topic?: string }; intent: 'check_freshness' | 'detect_contradictions'; filters?: S4Filters; context?: S4Context },
@@ -157,7 +170,7 @@ export function makeS4Client(port: number, mode: S4Mode, deadlineMs = 150_000): 
   }
   /** Findings refused by validation (`dropped`) are told apart from those past the 20-finding cap (`cut`). */
   const counts = (all: unknown[], kept: number) => ({ dropped: Math.min(all.length, 20) - kept, cut: Math.max(0, all.length - 20) });
-  const limits = (value: Record<string, unknown>) => (value.limits as unknown[]).slice(0, 10).flatMap(item => { const text = cleanText(item, 300); return text ? [text] : []; });
+  const limits = (value: Record<string, unknown>) => (value.limits as unknown[]).slice(0, 10).flatMap(item => { const text = cleanText(item, 300); return text ? [frenchLimit(text)] : []; });
   return {
     mode,
     async critique(body, signal) {

@@ -6,6 +6,7 @@ import {LibraryTree} from './LibraryTree';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
 import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,readDomainDraft,rebaseFields,saveDomain,storeDomainDraft } from './domain-model';
 import { CoursePanel } from './CoursePanel';
+import { Enrichments } from './Enrichments';
 import {DeleteElement} from './DeleteElement';
 import {affectedText,deleteDomain,type DeleteResult} from './delete-model';
 import {listCourses} from './course-model';
@@ -251,6 +252,8 @@ function DomainCard({domain,onUpdated,onDeleted,onMissing,initialOpen=false,focu
         </>}
       </div>}
       </div>
+      {visited&&<details><summary>Rechercher des informations pour ce domaine</summary>
+        <Enrichments target={{kind:'domain',domainId:domain.id}} label={lastName}/></details>}
       {visited&&<CoursePanel domainId={domain.id} domainName={lastName} focusCourseId={focusCourseId} focusNodeId={focusNodeId} planSourceId={planSourceId}/>}
     </div>
     <ContentTags target={{kind:'domain',id:domain.id,label:lastName}} names={{domains:{[domain.id]:lastName}}}/>
