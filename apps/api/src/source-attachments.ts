@@ -219,8 +219,10 @@ export async function makeSourceAttachmentStore(dataDir: string, deps: Attachmen
       const data = await read();
       let matches = data.attachments.filter(a => a.sourceId === sourceId);
       if (reachable) {
-        const kept = await Promise.all(matches.map(a => reachable(a.target)));
-        matches = matches.filter((_, index) => kept[index]);
+        // Sequential: a source has few attachments, and this keeps lookups from piling up in parallel.
+        const kept: typeof matches = [];
+        for (const attachment of matches) if (await reachable(attachment.target)) kept.push(attachment);
+        matches = kept;
       }
       return { items: matches.slice(0, max), total: matches.length, revision: data.revision };
     },
@@ -257,6 +259,21 @@ export async function makeSourceAttachmentStore(dataDir: string, deps: Attachmen
         }
         if (new Set(data.attachments.map(a => tupleKey(a.sourceId, a.target, a.role))).size !== data.attachments.length)
           throw new ApiError(422, 'ATTACHMENTS_UNREADABLE', 'Les données locales des rattachements sont illisibles.');
+        if (count) data.revision += 1;
+        return { value: count, changed: count > 0 };
+      });
+    },
+    /**
+     * E1-US08: drops the attachments of elements removed from the active library (`ids` are element UUIDs, unique
+     * across kinds). Imported sources are never touched. Idempotent.
+     */
+    async dropTargets(ids: readonly string[]) {
+      if (!ids.every(uuid)) throw invalidTarget();
+      const removed = new Set(ids);
+      return write(async data => {
+        const before = data.attachments.length;
+        data.attachments = data.attachments.filter(attachment => !removed.has(attachment.target.id));
+        const count = before - data.attachments.length;
         if (count) data.revision += 1;
         return { value: count, changed: count > 0 };
       });

@@ -480,9 +480,11 @@ paths:
         Served by the raw local adapter under the exclusive move gate, after any
         pending move journal is replayed. The notion disappears from its section
         and from every view that walks the active library (structure, tags,
-        links, map, progress, revision). Imported sources are never deleted;
-        attachments, notes and history keyed by the notion stay on disk but are
-        no longer listed. The section stays visible, even when it becomes empty.
+        map, progress, revision plans and dashboard). Its links and source
+        attachments are removed; imported sources are never deleted. Notes and
+        assessment history keyed by the notion stay on disk but are no longer
+        reachable. A revision session already prepared keeps its own copy of the
+        exercise. The section stays visible, even when it becomes empty.
       x-no-fastify-config: true
       x-contract-enforcement: hardened-raw-body-adapter
       tags: [Notions]
