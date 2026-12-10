@@ -36,7 +36,7 @@ import { makeLoopbackS3FlashcardTransport } from './s3-revision-flashcard-transp
 import { makeRevisionApi } from './revision-api.ts';
 import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
 import { makeRevisionVisualFeedback } from './revision-visual-feedback.ts';
-import { makeRevisionAnswerFeedback } from './revision-answer-feedback.ts';
+import { makePracticeAnswerFeedback, makeRevisionAnswerFeedback } from './revision-answer-feedback.ts';
 import { makeNotionTutor } from './notion-tutor.ts';
 import { makeNotionEnrichment } from './notion-enrichment.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
@@ -302,6 +302,10 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
     readSubmittedAnswer:(sessionId,attemptId)=>revision.sessions.readSubmittedWrittenAnswer(sessionId,attemptId),
   });
+  const practiceAnswerFeedback=makePracticeAnswerFeedback({
+    port:config.s3AnswerFeedbackModelEnabled===true?config.s3Port:undefined,
+    readBody:req=>bodyBuffer(req,32*1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
+  });
   const readNotionContext=async(domainId:string,courseId:string,sectionId:string,notionId:string)=>{
       const domain=await domains.get(domainId),course=await courses.get(domainId,courseId);
       const section=await courseStructure.get(domainId,courseId,sectionId),notion=await notions.get(domainId,courseId,sectionId,notionId);
@@ -542,6 +546,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(tutor){sendJson(res,200,tutor);return;}
       const answerFeedback=await revisionAnswerFeedback(req,res);
       if(answerFeedback){sendJson(res,200,answerFeedback);return;}
+      const practiceFeedback=await practiceAnswerFeedback(req,res);
+      if(practiceFeedback){sendJson(res,200,practiceFeedback);return;}
       if (await revision.handle(req, res)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       if (await handleTagRequest(req, res, tags, async request => {

@@ -57,7 +57,7 @@ type Options = {
 
 /**
  * `POST /api/domains/:d/courses/:c/sections/:s/notions/:n/enrich` with `{kind, level?}`: S3's model proposes examples,
- * a revision sheet, a practical case or a lesson (from zero, 80/20, in depth) for the notion. Nothing is saved here: the learner reviews and saves it.
+ * a revision sheet, a practical case, a guided exercise or a lesson (from zero, 80/20, in depth) for the notion. Nothing is saved here: the learner reviews and saves it.
  */
 export function makeNotionEnrichment({ port, readBody, readContext }: Options) {
   let inFlight = false;
@@ -74,7 +74,7 @@ export function makeNotionEnrichment({ port, readBody, readContext }: Options) {
     const request = body as Record<string, unknown> | null;
     if (!request || typeof request !== 'object' || Array.isArray(request) || Object.keys(request).some(key => key !== 'kind' && key !== 'level') ||
       !enrichmentKinds.includes(request.kind as EnrichmentKind) || (request.level !== undefined && !tutorLevels.includes(request.level as TutorLevel)))
-      throw new ApiError(400, 'INVALID_ENRICHMENT_REQUEST', 'Choisis des exemples, une fiche de révision, un cas pratique ou un cours, et un niveau connu.');
+      throw new ApiError(400, 'INVALID_ENRICHMENT_REQUEST', 'Choisis des exemples, une fiche de révision, un cas pratique, un exercice ou un cours, et un niveau connu.');
     const context = await readContext(scope[1]!, scope[2]!, scope[3]!, scope[4]!);
     contextRead?.();
     const text = notionTutorText(context.notion);
