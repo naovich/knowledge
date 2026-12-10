@@ -5,11 +5,12 @@ import {join} from 'node:path';
 import {ApiError} from './model.ts';
 
 /**
- * E14-US04: chapter bosses the learner beat (E6-US10). Only a victory is kept: it grants a reward (XP once per
- * chapter, badges) that stays findable. A defeat leaves no trace, as before.
+ * E14-US04: chapter bosses the learner beat (E6-US10), one entry per chapter: its latest victory. Only a victory is
+ * kept: it grants a reward (XP once per chapter, badges) that stays findable. A defeat leaves no trace, as before.
  */
 export type BossVictory={bossId:string;domainId:string;courseId:string;chapterId:string;chapter:string;score:number;total:number;at:string};
-export type BossVictoryStore={list():Promise<BossVictory[]>;add(victory:BossVictory):Promise<void>};
+/** `add` tells whether this is the chapter's first victory, the one that earns the reward. */
+export type BossVictoryStore={list():Promise<BossVictory[]>;add(victory:BossVictory):Promise<{first:boolean}>};
 export const maxBossVictories=1_000;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -48,17 +49,20 @@ export async function makeBossVictoryStore(dataDir:string):Promise<BossVictorySt
     const victory=readBossVictory(raw);
     const pending=(writes.get(path)??Promise.resolve()).then(async()=>{
       const current=await list();
-      if(current.some(item=>item.bossId===victory.bossId))return;
-      // The oldest victories go first when the list is full; a chapter's reward is kept by any later victory on it.
-      const next=[...current,victory].slice(-maxBossVictories);
+      const earlier=current.find(item=>item.chapterId===victory.chapterId);
+      if(earlier?.bossId===victory.bossId)return {first:false};
+      // One entry per chapter, so a replayed boss never pushes another chapter's reward out of the list.
+      const next=[...current.filter(item=>item.chapterId!==victory.chapterId),victory];
+      if(next.length>maxBossVictories)throw new ApiError(409,'BOSS_VICTORIES_FULL','La liste des boss vaincus est pleine.');
       const temp=join(dir,'.victories-'+randomUUID());
       try{
         const handle=await open(temp,'wx',0o600);
         try{await handle.writeFile(JSON.stringify(next));await handle.sync();}finally{await handle.close();}
         await rename(temp,path);
       }finally{await rm(temp,{force:true});}
+      return {first:!earlier};
     });
     const tail=pending.then(()=>{},()=>{});writes.set(path,tail);
-    try{await pending;}finally{if(writes.get(path)===tail)writes.delete(path);}
+    try{return await pending;}finally{if(writes.get(path)===tail)writes.delete(path);}
   }};
 }

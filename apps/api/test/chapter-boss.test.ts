@@ -72,7 +72,11 @@ test('the boss is prepared from the chapter notions, hides its answers and is gr
   assert.deepEqual(xp.rules.find((rule: { id: string }) => rule.id === 'boss'), { id: 'boss', label: 'Boss de chapitre vaincu (une fois par chapitre)', points: 50, count: 1, xp: 50 });
   assert.deepEqual(xp.bosses.map((boss: { chapter: string; score: number }) => [boss.chapter, boss.score]), [['Phase claire', 4]]);
   const again = await send('POST', boss, {});
-  await send('POST', '/api/chapter-boss/' + again.bossId + '/answers', { answers });
+  // Two submissions at the same moment get the same, single grading.
+  const [firstTry, secondTry] = await Promise.all([answers, [null, null, null, null, null]].map(given =>
+    send('POST', '/api/chapter-boss/' + again.bossId + '/answers', { answers: given })));
+  assert.deepEqual([firstTry.score, secondTry.score], [4, 4]);
+  assert.equal(firstTry.reward, undefined, 'a chapter already beaten earns no second reward');
   assert.equal((await send('GET', '/api/progress/xp')).rules.find((rule: { id: string }) => rule.id === 'boss').count, 1, 'once per chapter');
   const lost = await send('POST', boss, {});
   const defeat = await send('POST', '/api/chapter-boss/' + lost.bossId + '/answers', { answers: [null, null, null, null, null] });
