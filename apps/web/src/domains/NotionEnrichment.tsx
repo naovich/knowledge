@@ -3,25 +3,27 @@ import {domainRequest} from './domain-model';
 import {appendToNote} from './note-append';
 import {saveNotion,type Notion} from './notion-model';
 import type {NotionIdentity} from './notion-links-model';
+import {NotionExercise,type ExerciseProposal} from './NotionExercise';
 
 type LessonKind='lesson_initial'|'lesson_essentials'|'lesson_deep';
-type Kind='examples'|'sheet'|'practical_case'|LessonKind;
+type Kind='examples'|'sheet'|'practical_case'|'exercise'|LessonKind;
 type Tier='essentiel'|'utile'|'approfondissement';
 type Level='beginner'|'intermediate'|'advanced'|'expert';
 type Proposal=
   |{kind:'examples';examples:Array<{type:'concret'|'analogie'|'contre-exemple'|'application';text:string}>}
   |{kind:'sheet';keyPoints:string[];definitions:Array<{term:string;definition:string}>;examples:string[];pitfalls:string[];questions:string[]}
   |{kind:'practical_case';context:string;instruction:string;criteria:string[];referenceAnswer:string;hint:string}
+  |ExerciseProposal
   |{kind:LessonKind;sections:Array<{heading:string;text:string;tier?:Tier}>};
 const lessons:Array<[LessonKind,string,string]>=[
   ['lesson_initial','Cours pour démarrer de zéro','cours de zéro'],
   ['lesson_essentials','Cours 80/20 : l’essentiel','cours 80/20'],
   ['lesson_deep','Cours approfondi','cours approfondi'],
 ];
-const kinds:Array<[Kind,string]>=[['examples','Générer des exemples'],['sheet','Générer une fiche de révision'],['practical_case','Générer un cas pratique']];
+const kinds:Array<[Kind,string]>=[['examples','Générer des exemples'],['sheet','Générer une fiche de révision'],['practical_case','Générer un cas pratique'],['exercise','S’entraîner sur un exercice guidé']];
 const tierLabel:Record<Tier,string>={essentiel:'Essentiel',utile:'Utile',approfondissement:'Pour aller plus loin'};
 const isLesson=(proposal:Proposal):proposal is Extract<Proposal,{kind:LessonKind}>=>proposal.kind.startsWith('lesson_');
-const kindName=(kind:Kind)=>kind==='examples'?'exemples':kind==='sheet'?'fiche':kind==='practical_case'?'cas pratique':lessons.find(item=>item[0]===kind)![2];
+const kindName=(kind:Kind)=>kind==='examples'?'exemples':kind==='sheet'?'fiche':kind==='practical_case'?'cas pratique':kind==='exercise'?'exercice':lessons.find(item=>item[0]===kind)![2];
 /** A section becomes a subheading and one paragraph (which keeps its line breaks): 14 blocks at most. */
 const lessonBlockRoom=14;
 function lessonBlocks(lesson:Extract<Proposal,{kind:LessonKind}>){
@@ -67,7 +69,7 @@ export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{iden
     finally{if(request.current===c){request.current=null;if(!c.signal.aborted)setBusy(false);}}
   }
   async function save(){
-    if(!result||busy)return;
+    if(!result||busy||result.proposal.kind==='exercise')return;
     const {proposal}=result,c=new AbortController();request.current=c;
     const label='Assistant IA, '+new Date().toLocaleDateString('fr-FR')+' ('+kindName(proposal.kind)+', '+levelName[result.level].toLowerCase()+')';
     setBusy(true);setError('');
@@ -115,7 +117,7 @@ export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{iden
     {busy&&!proposal&&<p role="status">L’IA prépare sa proposition…</p>}
     {error&&<p role="alert">{error}</p>}
     {done&&<p role="status">{done}</p>}
-    {proposal&&<div className="notion-tutor-messages" role="status">
+    {proposal&&<div className="notion-tutor-messages" role={proposal.kind==='exercise'?undefined:'status'}>
       <p><strong>Proposition de l’IA</strong> · niveau {levelName[result!.level].toLowerCase()}</p>
       {proposal.kind==='examples'&&<ul>{proposal.examples.map((item,index)=><li key={index}><strong>{exampleType[item.type]}</strong><p>{item.text}</p></li>)}</ul>}
       {proposal.kind==='sheet'&&<p style={{whiteSpace:'pre-wrap'}}>{sheetText(proposal)}</p>}
@@ -129,10 +131,11 @@ export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{iden
         <p><strong>Critères</strong></p><ul>{proposal.criteria.map(item=><li key={item}>{item}</li>)}</ul>
         <details><summary>Corrigé et indice (ne pas lire avant de t’entraîner)</summary><p style={{whiteSpace:'pre-wrap'}}>{proposal.referenceAnswer}</p><p>Indice : {proposal.hint}</p></details>
       </>}
-      <div className="notion-tutor-actions">
+      {proposal.kind==='exercise'&&<NotionExercise key={JSON.stringify(proposal)} exercise={proposal} onClose={()=>setResult(null)}/>}
+      {proposal.kind!=='exercise'&&<div className="notion-tutor-actions">
         <button type="button" className="primary" disabled={busy} onClick={()=>void save()}>{proposal.kind==='sheet'?'Ajouter à ma note':proposal.kind==='examples'||isLesson(proposal)?'Ajouter à la notion':notion.practicalCase?'Remplacer le cas pratique de la notion':'Enregistrer comme cas pratique'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={()=>setResult(null)}>Ignorer</button>
-      </div>
+      </div>}
     </div>}
   </section>;
 }

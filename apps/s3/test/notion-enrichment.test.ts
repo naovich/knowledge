@@ -65,3 +65,14 @@ test('a model lesson loses Markdown bold markers', async () => {
     readEnrichmentInput({ context, level: 'expert', kind: 'practical_case' })!, new AbortController().signal);
   assert.equal(kept.kind === 'practical_case' && kept.referenceAnswer, 'aire = a**2 + b**2', 'only lessons are cleaned');
 });
+
+test('a guided exercise has a statement, two to five steps with a hint each, and a solution it does not reveal', () => {
+  const exercise = { kind: 'exercise', statement: 'Une plante est éclairée pendant une heure.', solution: 'La lumière coupe l’eau et libère du dioxygène, d’où les bulles.',
+    steps: [{ instruction: 'Repère où a lieu la phase claire.', hint: 'Pense aux chloroplastes.' }, { instruction: 'Dis ce que devient l’eau.', hint: 'Elle est coupée.' }] };
+  assert.deepEqual(checkEnrichmentProposal(exercise, 'exercise'), exercise);
+  assert.equal(checkEnrichmentProposal({ ...exercise, steps: exercise.steps.slice(0, 1) }, 'exercise'), null);
+  assert.equal(checkEnrichmentProposal({ ...exercise, steps: [{ instruction: 'x' }, ...exercise.steps] }, 'exercise'), null);
+  assert.equal(checkEnrichmentProposal({ ...exercise, statement: exercise.statement + ' ' + exercise.solution }, 'exercise'), null, 'the solution stays hidden');
+  assert.equal(checkEnrichmentProposal(exercise, 'practical_case'), null);
+  assert.match(enrichmentInstructions(readEnrichmentInput({ context, level: 'beginner', kind: 'exercise' })!), /guided exercise/u);
+});

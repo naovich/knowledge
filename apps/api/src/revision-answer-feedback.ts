@@ -87,3 +87,38 @@ export function makeRevisionAnswerFeedback({ port, readBody, readSubmittedAnswer
     } finally { inFlight = false; res.removeListener('close', abort); }
   };
 }
+
+const practiceRoute = '/api/practice/answer-feedback';
+
+/**
+ * `POST /api/practice/answer-feedback` with `{question, reference, answer}`: correction of a practice answer (a guided
+ * exercise proposed by the AI on a notion page, E6-US07). Nothing is saved: practice is not an assessment, so there is
+ * no attempt, no score and no mastery. The texts come from the learner's own page and are bounded like any correction.
+ */
+export function makePracticeAnswerFeedback({ port, readBody }: { port?: number; readBody: (req: IncomingMessage) => Promise<Buffer> }) {
+  const transport = port === undefined ? null : makeLoopbackS3AnswerFeedbackTransport(port, 28_000);
+  let inFlight = false;
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'POST' || req.url !== practiceRoute) return null;
+    if (!transport) throw new ApiError(503, 'ANSWER_FEEDBACK_UNAVAILABLE', 'La correction par l’IA n’est pas activée sur ce serveur.');
+    if (!/^application\/json(?:\s*;|$)/iu.test(req.headers['content-type'] ?? ''))
+      throw new ApiError(415, 'JSON_REQUIRED', 'Envoie la demande de correction au format JSON.');
+    let body: unknown;
+    try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readBody(req))); }
+    catch (error) { if (error instanceof ApiError) throw error; body = null; }
+    const input = readAnswerFeedbackInput(body);
+    if (!input || input.style !== undefined)
+      throw new ApiError(400, 'INVALID_PRACTICE_FEEDBACK_REQUEST', 'Envoie l’exercice, son corrigé et ta réponse, sans texte vide ni trop long.');
+    if (inFlight) throw new ApiError(429, 'ANSWER_FEEDBACK_BUSY', 'Une correction par l’IA est déjà en cours. Réessaie dans un instant.');
+    inFlight = true;
+    const controller = new AbortController(), abort = () => controller.abort();
+    res.once('close', abort);
+    try {
+      return { mode: 'model' as const, feedback: await transport(input, controller.signal) };
+    } catch (error) {
+      if ((error as { code?: unknown }).code === 'TIMEOUT')
+        throw new ApiError(504, 'ANSWER_FEEDBACK_TIMEOUT', 'La correction n’a pas abouti à temps. Tu peux réessayer.');
+      throw new ApiError(502, 'ANSWER_FEEDBACK_FAILED', 'La correction par l’IA n’a pas pu être produite. Tu peux réessayer.');
+    } finally { inFlight = false; res.removeListener('close', abort); }
+  };
+}

@@ -5,7 +5,7 @@ import { readTutorInput, type TutorInput, type TutorLevel } from './tutor.ts';
  * AI course content for one notion (E3): examples, a revision sheet, a practical case, or a lesson written in one of
  * three approaches (from zero, 80/20, in depth), proposed for review.
  */
-export const enrichmentKinds = ['examples', 'sheet', 'practical_case', 'lesson_initial', 'lesson_essentials', 'lesson_deep'] as const;
+export const enrichmentKinds = ['examples', 'sheet', 'practical_case', 'exercise', 'lesson_initial', 'lesson_essentials', 'lesson_deep'] as const;
 export const lessonKinds = ['lesson_initial', 'lesson_essentials', 'lesson_deep'] as const;
 export type LessonKind = typeof lessonKinds[number];
 export type LessonTier = 'essentiel' | 'utile' | 'approfondissement';
@@ -13,12 +13,16 @@ export type LessonSection = { heading: string; text: string; tier?: LessonTier }
 /** A lesson becomes 2 blocks per section in the notion (subheading + one multiline paragraph), 14 at most. */
 export const lessonLimits = Object.freeze({ sectionsMin: 3, sectionsMax: 7, heading: 120, text: 1_800, total: 12_000 });
 export type EnrichmentKind = typeof enrichmentKinds[number];
+/** A guided exercise (E6-US07): practice before being assessed, one step at a time, with a hint per step. */
+export type ExerciseStep = { instruction: string; hint: string };
+export const exerciseLimits = Object.freeze({ statement: 1_500, stepsMin: 2, stepsMax: 5, instruction: 400, hint: 300, solution: 3_000 });
 export type EnrichmentInput = Readonly<{ context: TutorInput['context']; level: TutorLevel; kind: EnrichmentKind }>;
 export type ExampleKind = 'concret' | 'analogie' | 'contre-exemple' | 'application';
 export type EnrichmentProposal =
   | { kind: 'examples'; examples: Array<{ type: ExampleKind; text: string }> }
   | { kind: 'sheet'; keyPoints: string[]; definitions: Array<{ term: string; definition: string }>; examples: string[]; pitfalls: string[]; questions: string[] }
   | { kind: 'practical_case'; context: string; instruction: string; criteria: string[]; referenceAnswer: string; hint: string }
+  | { kind: 'exercise'; statement: string; steps: ExerciseStep[]; solution: string }
   | { kind: LessonKind; sections: LessonSection[] };
 export type EnrichmentModel = (input: EnrichmentInput, signal: AbortSignal) => Promise<EnrichmentProposal>;
 
@@ -60,6 +64,16 @@ export function checkEnrichmentProposal(value: unknown, kind: EnrichmentKind): E
     if (tiered && (sections[0]!.tier !== 'essentiel' || sections.some((item, index) =>
       index > 0 && tiers.indexOf(item.tier) < tiers.indexOf(sections[index - 1]!.tier)))) return null;
     return { kind: kind as LessonKind, sections };
+  }
+  if (kind === 'exercise') {
+    const l = exerciseLimits;
+    if (!keys(value, ['kind', 'statement', 'steps', 'solution']) || !text(value.statement, l.statement, true) || !text(value.solution, l.solution, true) ||
+      !Array.isArray(value.steps) || value.steps.length < l.stepsMin || value.steps.length > l.stepsMax ||
+      !value.steps.every(item => record(item) && keys(item, ['instruction', 'hint']) && text(item.instruction, l.instruction) && text(item.hint, l.hint))) return null;
+    const steps = (value.steps as ExerciseStep[]).map(item => ({ instruction: item.instruction, hint: item.hint }));
+    // What is shown before the answer must not give the worked solution away.
+    if (!questionWithholdsSupport([value.statement, ...steps.flatMap(item => [item.instruction, item.hint])].join('\n'), value.solution)) return null;
+    return { kind: 'exercise', statement: value.statement, steps, solution: value.solution };
   }
   if (kind === 'examples') {
     if (!keys(value, ['kind', 'examples']) || !Array.isArray(value.examples) || value.examples.length < 1 || value.examples.length > 4 ||
@@ -108,6 +122,12 @@ most of the text in them. Each section text at most 700 characters, direct and c
 applying, edge cases, common misconceptions, links with neighbouring notions, and one or two advanced examples. 4 to 7 sections,
 each text at most 1,400 characters, in paragraphs separated by a blank line. Say so when something is debated or depends on context.
 {"kind": "lesson_deep", "sections": [{"heading": string, "text": string}]}`,
+  exercise: `Write one guided exercise so the learner applies the notion before being assessed (practice, not an exam): a short statement
+of the task with all the data needed (at most 800 characters), 2 to 4 steps that guide the reasoning (each an instruction of one line,
+at most 250 characters, and a hint of one line, at most 200 characters, that helps without giving the result), and a worked solution
+(at most 2,000 characters) that explains each step. The statement, steps and hints must NOT reveal the solution.
+Match the difficulty to the learner's level.
+{"kind": "exercise", "statement": string, "steps": [{"instruction": string, "hint": string}], "solution": string}`,
   practical_case: `Write one practical case: a realistic context (at most 1,200 characters), an instruction telling the learner what to produce
 (at most 400 characters), 2 to 5 distinct evaluation criteria (one line each), a reference answer (at most 2,500 characters)
 that the context and instruction must NOT reveal, and a hint that helps without giving the answer.
