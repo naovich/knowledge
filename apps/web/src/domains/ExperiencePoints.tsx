@@ -89,7 +89,7 @@ export function ExperiencePoints(){
         <p>{earnedCount} badge{earnedCount>1?'s':''} obtenu{earnedCount>1?'s':''} sur {earned.length}.</p>
         <ul>{earned.map(badge=><li key={badge.id}><strong>{badge.name}</strong> · {badge.earned?'obtenu':'à obtenir ('+badge.value+' / '+badge.target+')'} · {badge.rule}</li>)}</ul>
       </div>
-      {!!data.bosses?.length&&<details className="learning-bosses"><summary>Boss vaincus ({data.bosses.length})</summary>
+      {!!data.bosses?.length&&<details className="learning-bosses"><summary>Boss vaincus ({data.rules.find(rule=>rule.id==='boss')?.count??data.bosses.length})</summary>
         <ul>{data.bosses.map(boss=><li key={boss.chapterId}>{boss.chapter} · {boss.score} sur {boss.total} · {stamp(boss.at)}</li>)}</ul>
       </details>}
       {data.recent.length>0?<details><summary>Derniers gains ({data.recent.length})</summary>

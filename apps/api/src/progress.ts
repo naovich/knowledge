@@ -152,7 +152,8 @@ export function makeProgress(stores: Stores) {
       const answers = entries.filter(entry => titles.has(entry.notionId) && entry.mode !== 'simulated' &&
         Number.isFinite(Date.parse(entry.submittedAt)));
       // E14-US04: a beaten boss rewards its chapter once, while the chapter is still in the library.
-      const victories = (await stores.bossVictories?.() ?? []).filter(victory => chapters.has(victory.chapterId));
+      // An unreadable victory file loses only the boss rule, never the whole XP view.
+      const victories = (await stores.bossVictories?.().catch(() => []) ?? []).filter(victory => chapters.has(victory.chapterId));
       const beatenChapters = new Map<string, BossVictory>();
       for (const victory of victories) if (!beatenChapters.has(victory.chapterId)) beatenChapters.set(victory.chapterId, victory);
       const bosses = [...beatenChapters.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50)

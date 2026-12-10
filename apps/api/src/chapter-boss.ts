@@ -60,15 +60,16 @@ type Options = {
   readChapter: (domainId: string, courseId: string, chapterId: string) =>
     Promise<{ course: string; chapter: string; level: BossInput['level']; sections: ChapterSection[] }>;
   /** E14-US04: a beaten boss is kept for its reward. */
-  recordVictory?: (victory: BossVictory) => Promise<void>;
+  recordVictory?: (victory: BossVictory) => Promise<{ first: boolean }>;
 };
-type Boss = { id: string; created: number; domainId: string; courseId: string; chapterId: string; chapter: string; questions: BossQuestion[]; names: Map<string, string>; result?: unknown };
+type Boss = { id: string; created: number; domainId: string; courseId: string; chapterId: string; chapter: string; questions: BossQuestion[]; names: Map<string, string>; result?: Promise<unknown> };
 
 /**
  * Chapter boss (E6-US10). `POST /api/domains/:d/courses/:c/chapters/:ch/boss` asks S3's model for 5 to 10 demanding
  * questions over the chapter's notions; the right answers stay on this server. `POST /api/chapter-boss/:id/answers` with
  * `{answers: (0..3 | null)[]}` grades them once: a blank counts as wrong, and 80 % beats the boss. Nothing is saved to
- * the mastery model: the boss stays in memory for 3 hours (20 at most) so that its result can be shown again.
+ * the mastery model: the boss stays in memory for 3 hours (20 at most) so that its result can be shown again. A victory
+ * is saved for its reward (E14-US04): +50 XP the first time a chapter's boss is beaten.
  */
 export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: Options) {
   const bosses = new Map<string, Boss>();
@@ -94,8 +95,18 @@ export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: 
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1 || !Array.isArray(body.answers) ||
         body.answers.length !== boss.questions.length || !body.answers.every(item => item === null || (Number.isInteger(item) && item >= 0 && item < 4)))
         throw new ApiError(400, 'INVALID_BOSS_ANSWERS', 'Envoie une réponse (ou rien) pour chaque question du boss.');
-      if (boss.result) return boss.result;
-      const answers = body.answers as Array<number | null>;
+      // Graded once: a second submission, even one sent at the same moment, gets the first one's result.
+      if (boss.result) return await boss.result;
+      boss.result = grade(boss, body.answers as Array<number | null>);
+      return await boss.result;
+    }
+    const scope = createRoute.exec(req.url ?? '');
+    if (req.method !== 'POST' || !scope) return null;
+    return await create(req, res, scope, contextRead);
+  };
+  async function grade(boss: Boss, given: Array<number | null>) {
+    {
+      const answers = given;
       const corrections = boss.questions.map((question, index) => ({
         notionId: question.notionId, notionName: boss.names.get(question.notionId) ?? '', chosen: answers[index] ?? null,
         answerIndex: question.answerIndex, correct: answers[index] === question.answerIndex, explanation: question.explanation,
@@ -103,15 +114,20 @@ export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: 
       const score = corrections.filter(item => item.correct).length, total = corrections.length;
       const toReview = [...new Map(corrections.filter(item => !item.correct).map(item => [item.notionId, { notionId: item.notionId, name: item.notionName }])).values()];
       const passed = score >= Math.ceil(total * bossPassRatio);
-      // A victory is saved before the result is given, so a reward shown is a reward kept.
-      if (passed) await recordVictory?.({ bossId: boss.id, domainId: boss.domainId, courseId: boss.courseId, chapterId: boss.chapterId,
-        chapter: boss.chapter, score, total, at: new Date().toISOString() });
-      boss.result = { bossId: boss.id, chapter: boss.chapter, score, total, passed, corrections, toReview,
-        ...(passed && recordVictory ? { reward: bossReward } : {}) };
-      return boss.result;
+      // A victory is saved before the result is given, so a reward shown is a reward kept. If it cannot be saved, the
+      // learner still gets the result, told that the reward was not recorded.
+      let reward: { reward: typeof bossReward } | { rewardNotSaved: true } | Record<string, never> = {};
+      if (passed && recordVictory) {
+        try {
+          const { first } = await recordVictory({ bossId: boss.id, domainId: boss.domainId, courseId: boss.courseId, chapterId: boss.chapterId,
+            chapter: boss.chapter, score, total, at: new Date().toISOString() });
+          if (first) reward = { reward: bossReward };
+        } catch { reward = { rewardNotSaved: true }; }
+      }
+      return { bossId: boss.id, chapter: boss.chapter, score, total, passed, corrections, toReview, ...reward };
     }
-    const scope = createRoute.exec(req.url ?? '');
-    if (req.method !== 'POST' || !scope) return null;
+  }
+  async function create(req: IncomingMessage, res: ServerResponse, scope: RegExpExecArray, contextRead?: () => void) {
     if (port === undefined) throw new ApiError(503, 'BOSS_UNAVAILABLE', 'Le boss de chapitre par l’IA n’est pas activé sur ce serveur.');
     const body = await json(req);
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0)
@@ -157,5 +173,5 @@ export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: 
       if ((error as { code?: unknown }).code === 'TIMEOUT') throw new ApiError(504, 'BOSS_TIMEOUT', 'L’IA n’a pas préparé le boss à temps. Tu peux relancer.');
       throw new ApiError(502, 'BOSS_FAILED', 'L’IA n’a pas pu préparer ce boss. Tu peux relancer.');
     } finally { inFlight = false; res.removeListener('close', abort); }
-  };
+  }
 }
