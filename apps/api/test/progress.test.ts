@@ -46,6 +46,10 @@ test('progress aggregates notions by chapter, course and domain and validates a 
   assert.equal(course.targetLevel, 'advanced');
   assert.deepEqual(course.summary, { score: 50, coverage: 75, notions: 4, mastered: 2, fragile: 1 });
   assert.deepEqual(course.chapters.map(c => [c.name, c.summary.score, c.validated]), [['Chapitre A', 100, true], ['Chapitre B', 0, false]]);
+  // E1-US20: modules and sections aggregate the same way; a section outside any chapter still counts in its module.
+  assert.deepEqual(course.modules.map(m => [m.name, m.summary.notions, m.summary.score]), [['Module', 4, 50]]);
+  assert.deepEqual(course.sections.map(x => [x.name, x.summary.notions, x.summary.score]),
+    [['Section A', 2, 100], ['Section B', 1, 0], ['Hors chapitre', 1, 0]]);
   const b = course.notions.find(row => row.notionId === b1)!;
   assert.equal(b.mastery.state, 'fragile');
   assert.equal(b.mastery.evidenceCount, 2, 'the simulated answer is excluded');

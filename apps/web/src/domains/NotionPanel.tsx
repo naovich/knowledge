@@ -5,10 +5,11 @@ import { DomainApiError } from './domain-model';
 import { NotionEditor } from './NotionEditor';
 import { MoveNotion,notionMovedEvent,type NotionMovedDetail } from './MoveNotion';
 import { createNotion,listNotions,notionCreatedEvent,notionNameError,type Notion,type NotionScope } from './notion-model';
+import {NotionMastery,type StructureMasteryData} from './StructureMastery';
 
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les notions. Réessaie.';
 
-export function NotionPanel({domainId,courseId,sectionId,sectionName,courseName}:NotionScope&{sectionName:string;courseName:string}){
+export function NotionPanel({domainId,courseId,sectionId,sectionName,courseName,mastery}:NotionScope&{sectionName:string;courseName:string;mastery?:StructureMasteryData['byNotion']}){
   const prefix=useId(),scope=useMemo(()=>({domainId,courseId,sectionId}),[domainId,courseId,sectionId]);
   const [notions,setNotions]=useState<Notion[]>([]),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [forming,setForming]=useState(false),[name,setName]=useState(''),[attempted,setAttempted]=useState(false);
@@ -82,6 +83,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName,courseName}
       {notions.length>0&&<ul className="domains-list" aria-label="Liste des notions">
         {notions.map(notion=><li key={notion.id} className="domains-card">
           <p><strong>{notion.name}</strong></p>
+          <NotionMastery mastery={mastery?.get(notion.id)}/>
           <ContentTags target={{kind:'notion',id:notion.id,domainId,courseId,sectionId,label:notion.name}}/>
           <TargetSourceAttachments target={{kind:'notion',id:notion.id,domainId,courseId,sectionId}} label={notion.name}/>
           <MoveNotion scope={scope} courseName={courseName} notion={notion} disabled={opened===notion.id} onRefreshed={updated} onMoved={(result,destination)=>{

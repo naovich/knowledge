@@ -65,9 +65,22 @@ export function makeProgress(stores: Stores) {
         const summary = summarize(notions.filter(row => row.chapterId === chapter.id));
         return { chapterId: chapter.id, name: chapter.name, summary, validated: chapterValidated(summary) };
       });
+      // Modules and sections aggregate like chapters (E1-US20 shows them in the structure; E1 computes nothing).
+      const byId = new Map(nodes.map(node => [node.id, node]));
+      const within = (ancestorId: string, sectionId: string) => {
+        for (let node = byId.get(sectionId), guard = 0; node && guard < 16; node = byId.get(node.parentId), guard++)
+          if (node.id === ancestorId) return true;
+        return false;
+      };
+      const modules = nodes.filter(node => node.kind === 'module').map(module => ({
+        moduleId: module.id, name: module.name, summary: summarize(notions.filter(row => within(module.id, row.sectionId))),
+      }));
+      const sections = nodes.filter(node => node.kind === 'section').map(section => ({
+        sectionId: section.id, name: section.name, summary: summarize(notions.filter(row => row.sectionId === section.id)),
+      }));
       return {
         model: 'mastery-v1' as const, courseId, courseName: course.name, targetLevel: course.level,
-        summary: summarize(notions), chapters,
+        summary: summarize(notions), modules, chapters, sections,
         notions: notions.map(({ title: _title, fragility: _fragility, mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
       };
     },

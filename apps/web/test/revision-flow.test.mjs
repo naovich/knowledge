@@ -1416,6 +1416,15 @@ test('Chrome shows the mastery score, states, history and course progression fro
   const row=progress.getByRole('row',{name:/^Chapitre \d/u});
   assert.match(await row.innerText(),/32 %\s+1 \/ 4\s+Non validé/u);
   assert.match(await progress.getByRole('list',{name:'Notions fragiles'}).innerText(),/^Réfraction · 27 \/ 100$/u);
+  // E1-US20: the structure shows the E10 mastery of each module, chapter, section and notion, with the target level.
+  await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+  const structure=page.getByRole('region',{name:'Structure du cours « Optique locale »'});
+  await structure.getByText(/au regard du niveau cible\s+Débutant/u).waitFor();
+  await structure.getByText(/^Maîtrise 32 % · 1 maîtrisée sur 4 · 1 fragile · chapitre non validé$/u).waitFor();
+  const procedureSection=page.locator('#course-node-'+procedure.sectionId);
+  await procedureSection.getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+  const procedureCard=procedureSection.locator('li.domains-card').filter({has:page.getByText('Réglage du microscope',{exact:true})});
+  await procedureCard.getByText('Maîtrise : Maîtrisée · 100 / 100',{exact:true}).waitFor();
   await page.getByText('Progression du domaine',{exact:true}).click();
   const byCourse=page.getByRole('list',{name:'Progression par cours'});
   await byCourse.getByText(/Optique locale/u).waitFor();
