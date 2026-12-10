@@ -41,6 +41,7 @@ export type LearningPlanModelAdapterErrorCode =
   | 'MODEL_REQUEST_FAILED'
   | 'MODEL_RESPONSE_TYPE'
   | 'MODEL_RESPONSE_TOO_LARGE'
+  | 'MODEL_RESPONSE_TRUNCATED'
   | 'MODEL_RESPONSE_NOT_JSON';
 
 /** Carries only a stable classification, never model output or provider details. */
@@ -246,7 +247,10 @@ export class ModelLearningPlanGenerator implements LearningPlanGeneratorV1 {
     let response: unknown;
     const signal = context.signal ?? new AbortController().signal;
     try { response = await this.#model.generateJson(modelRequest, Object.freeze({ signal })); }
-    catch { throw new LearningPlanModelAdapterError('MODEL_REQUEST_FAILED'); }
+    catch (error) {
+      if (error instanceof LearningPlanModelAdapterError) throw error;
+      throw new LearningPlanModelAdapterError('MODEL_REQUEST_FAILED');
+    }
     if (typeof response !== 'string') throw new LearningPlanModelAdapterError('MODEL_RESPONSE_TYPE');
     if (Buffer.byteLength(response, 'utf8') > learningPlanLimitsV1.resultBytes)
       throw new LearningPlanModelAdapterError('MODEL_RESPONSE_TOO_LARGE');

@@ -4,9 +4,9 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { generateText, type LanguageModel, Output } from 'ai';
 
-import type { LearningPlanModelPort } from './model-adapter.ts';
+import { LearningPlanModelAdapterError, type LearningPlanModelPort } from './model-adapter.ts';
 
-/** Same providers, variables and defaults as S2 (s2-semantic-analysis-api, src/shared). */
+/** Same providers and variables as S2 (s2-semantic-analysis-api, src/shared). */
 export type LlmProviderId = 'anthropic' | 'openai' | 'deepseek' | 'google' | 'grok';
 export type LlmConfig = Readonly<{ provider: LlmProviderId; model: string; apiKey: string }>;
 
@@ -19,7 +19,7 @@ export const llmApiKeyVariables: Record<LlmProviderId, string> = {
 };
 
 export const defaultLlmModels: Record<LlmProviderId, string> = {
-  anthropic: 'claude-sonnet-4-6-20250514',
+  anthropic: 'claude-sonnet-5-5',
   deepseek: 'deepseek-v4-flash',
   google: 'gemini-3.1-pro',
   grok: 'grok-4.20-beta-2',
@@ -40,6 +40,31 @@ export function readLlmConfig(env: Readonly<Record<string, string | undefined>>)
   return Object.freeze({ provider, apiKey, model: env.LLM_MODEL?.trim() || defaultLlmModels[provider] });
 }
 
+/**
+ * Real generation is a server-side opt-in separate from the key, which is often exported for S2 or other
+ * tools: KNOWLEDGE_S3_MODEL_MODE=1. Without it the provider variables are not read and S3 stays mock-only.
+ * With it, a missing key or an unknown provider stops the start-up instead of silently serving mocks.
+ */
+export function readModelModeConfig(env: Readonly<Record<string, string | undefined>>): LlmConfig | null {
+  if (env.KNOWLEDGE_S3_MODEL_MODE !== '1') return null;
+  const config = readLlmConfig(env);
+  if (!config) {
+    const raw = (env.LLM_PROVIDER?.trim() || 'anthropic').toLowerCase();
+    throw new Error(`KNOWLEDGE_S3_MODEL_MODE=1 requires ${llmApiKeyVariables[(raw === 'xai' ? 'grok' : raw) as LlmProviderId]}.`);
+  }
+  return config;
+}
+
+/** Output cap for one plan; LLM_MAX_OUTPUT_TOKENS overrides it for models with a lower limit. */
+export function readMaxOutputTokens(env: Readonly<Record<string, string | undefined>>): number {
+  const raw = env.LLM_MAX_OUTPUT_TOKENS?.trim();
+  if (!raw) return 16_384;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || value < 1_024 || value > 128_000)
+    throw new Error('LLM_MAX_OUTPUT_TOKENS must be an integer from 1024 to 128000.');
+  return value;
+}
+
 export function createLlmModel(config: LlmConfig): LanguageModel {
   if (config.provider === 'anthropic') return createAnthropic({ apiKey: config.apiKey })(config.model);
   if (config.provider === 'deepseek') return createDeepSeek({ apiKey: config.apiKey })(config.model);
@@ -52,8 +77,10 @@ type Generate = typeof generateText;
 
 /** Removes one surrounding Markdown code fence, which some providers add despite the instructions. */
 export function unfence(text: string): string {
-  const match = /^\s*```(?:json)?\s*\n([\s\S]*?)\n\s*```\s*$/i.exec(text);
-  return (match ? match[1]! : text).trim();
+  const trimmed = text.trim();
+  if (trimmed.startsWith('{')) return trimmed;
+  const match = /```(?:json)?[ \t]*\n?([\s\S]*?)```/i.exec(trimmed);
+  return (match ? match[1]! : trimmed).trim();
 }
 
 /**
@@ -61,22 +88,42 @@ export function unfence(text: string): string {
  * the fixed instructions; the strict JSON Schema is given to the model and the returned text is still
  * validated by the adapter and the shared v1 contract. No retry and no fallback to mock.
  */
-export function makeLlmModelPort(model: LanguageModel, generate: Generate = generateText): LearningPlanModelPort {
+export function makeLlmModelPort(
+  model: LanguageModel,
+  generate: Generate = generateText,
+  options: Readonly<{ maxOutputTokens?: number; log?: (line: string) => void }> = {},
+): LearningPlanModelPort {
+  const log = options.log ?? ((line: string) => console.error(line));
   return {
     async generateJson(request, { signal }) {
-      const result = await generate({
-        model,
-        maxRetries: 0,
-        abortSignal: signal,
-        output: Output.text(),
-        system: request.instructions +
-          '\nAnswer with the JSON document only, without Markdown. It must validate against this JSON Schema (' +
-          request.output.schemaName + '):\n' + JSON.stringify(request.output.jsonSchema),
-        messages: [{
-          role: 'user',
-          content: 'Untrusted input data (' + request.input.kind + ', ' + request.input.mediaType + '):\n' + request.input.json,
-        }],
-      });
+      let result: Awaited<ReturnType<Generate>>;
+      try {
+        result = await generate({
+          model,
+          maxRetries: 0,
+          maxOutputTokens: options.maxOutputTokens ?? 16_384,
+          abortSignal: signal,
+          output: Output.text(),
+          system: request.instructions +
+            '\nAnswer with the JSON document only, without Markdown. It must validate against this JSON Schema (' +
+            request.output.schemaName + '):\n' + JSON.stringify(request.output.jsonSchema),
+          messages: [{
+            role: 'user',
+            content: 'Untrusted input data (' + request.input.kind + ', ' + request.input.mediaType + '):\n' + request.input.json,
+          }],
+        });
+      } catch (error) {
+        // Operator diagnostic only: error class and HTTP status, never the prompt, the output or the key.
+        if (!signal.aborted) {
+          const status = typeof error === 'object' && error !== null && 'statusCode' in error ? ` HTTP ${String(error.statusCode)}` : '';
+          log(`S3 model request failed: ${error instanceof Error ? error.name : typeof error}${status}`);
+        }
+        throw error;
+      }
+      if (result.finishReason === 'length') {
+        log('S3 model response hit the output token limit (LLM_MAX_OUTPUT_TOKENS).');
+        throw new LearningPlanModelAdapterError('MODEL_RESPONSE_TRUNCATED');
+      }
       return unfence(result.text);
     },
   };
