@@ -400,7 +400,7 @@ test('the write gate lets a move wait for in-flight writes and holds new ones ba
   assert.deepEqual(order, ['in-flight write', 'move', 'late write']);
 });
 
-test('no HTTP route deletes a domain, course or structure node, and existing structure/course writes keep a pending move replayable', {
+test('deletions of a domain, course or structure node pass the move gate, and existing structure/course writes keep a pending move replayable', {
   skip: process.getuid?.() === 0 ? 'root ignores the permission used to inject the failure' : false,
 }, async t => {
   const dir = await tempDir(t);
@@ -408,14 +408,15 @@ test('no HTTP route deletes a domain, course or structure node, and existing str
   closing(t, s.app);
   const { call } = s;
   const courseUrl = '/api/domains/' + s.domain.id + '/courses/' + s.course.id;
-  // E1-US07 limitation evidence: the API exposes no deletion of a section, chapter, module, course or domain.
-  // A future delete route would have to pass the notion-move gate (see notion-moves.ts) before being added.
-  const deletions = [s.base + '/structure/' + s.from.id, s.base + '/structure/' + s.to.id, s.base + '/structure/' + s.chapterA.id,
-    s.base + '/structure/' + s.module.id, s.base + '/structure', courseUrl, '/api/domains/' + s.domain.id];
-  for (const url of deletions) {
+  // E1-US08: only the confirmed, journal-aware routes delete; the REST-like node URLs still delete nothing.
+  const absent = [s.base + '/structure/' + s.from.id, s.base + '/structure/' + s.to.id, s.base + '/structure/' + s.chapterA.id,
+    s.base + '/structure/' + s.module.id, s.base + '/structure'];
+  for (const url of absent) {
     const result = await call('DELETE', url);
     assert.deepEqual([result.status, result.body.error?.code], [404, 'NOT_FOUND'], 'DELETE ' + url);
   }
+  for (const url of [courseUrl, '/api/domains/' + s.domain.id])
+    assert.deepEqual([(await call('DELETE', url)).status], [415], 'DELETE ' + url + ' requires a JSON confirmation');
 
   // Leave a confirmed move unfinished (notes cannot be rebound), so its journal stays pending.
   const notesDir = join(dir, 'learning-notes');
@@ -426,8 +427,16 @@ test('no HTTP route deletes a domain, course or structure node, and existing str
   assert.deepEqual([failed.status, failed.body.error.code], [503, 'NOTION_MOVE_UNFINISHED']);
   const journal = await readFile(journalFile(dir), 'utf8');
 
-  // Deletions are still absent while a journal is pending.
-  for (const url of deletions) assert.equal((await call('DELETE', url)).status, 404, 'DELETE ' + url + ' (pending)');
+  for (const url of absent) assert.equal((await call('DELETE', url)).status, 404, 'DELETE ' + url + ' (pending)');
+  // A confirmed deletion first replays the pending move; while it cannot, nothing is deleted and the journal stays.
+  const before = (await call('GET', s.base + '/structure', undefined, 200)).body;
+  const refused = await call('DELETE', courseUrl, { expectedRevision: s.course.revision,
+    expectedStructureRevision: before.structureRevision, confirm: true });
+  assert.deepEqual([refused.status, refused.body.error?.code], [503, 'NOTION_MOVE_UNFINISHED']);
+  const domainRefused = await call('DELETE', '/api/domains/' + s.domain.id, { expectedRevision: s.domain.revision,
+    expectedCourseIds: [s.course.id, s.other.id], confirm: true });
+  assert.deepEqual([domainRefused.status, domainRefused.body.error?.code], [503, 'NOTION_MOVE_UNFINISHED']);
+  await call('GET', courseUrl + '/structure', undefined, 200);
   // The structure and course writes that exist only rename or reparent nodes inside the same course: section IDs,
   // hence the journal keys, never change. They are not gated and do not invalidate the pending move.
   const structure = (await call('GET', s.base + '/structure', undefined, 200)).body;
