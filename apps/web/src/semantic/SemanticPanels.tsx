@@ -113,6 +113,9 @@ function RequestedLength({value}:{value:SummaryLength}){
   return <p className="summary-length-result">Résumé généré pour une cible de <strong>{value.value} {unit}</strong>, avec une tolérance S2 de <strong>±{value.tolerancePercent}%</strong>.</p>;
 }
 
+/** Sent when a book chapter's notions are detected again, so views built on them can drop an outdated result. */
+export const partConceptsEvent='knowledge:part-concepts';
+
 /** Candidate notions of a source, or of one part of a book when `part` is given (E11-US06). */
 export function ConceptPanel({source,prepared,part}:{source:Pick<Source,'id'>;prepared:PreparedDocument;part?:{id:string;title:string}}){
   const {loaded,setLoaded,retry}=useS2State(source.id,readConceptCandidates,part?.id);
@@ -127,7 +130,10 @@ export function ConceptPanel({source,prepared,part}:{source:Pick<Source,'id'>;pr
     const controller=new AbortController();running.current=controller;setActionError('');setBusy(true);
     try{
       const value=await generateConceptCandidates(source.id,active.mode==='llm',controller.signal,part?.id);
-      if(running.current===controller&&!controller.signal.aborted)setLoaded({state:'ready',value});
+      if(running.current===controller&&!controller.signal.aborted){
+        setLoaded({state:'ready',value});
+        if(part)window.dispatchEvent(new CustomEvent(partConceptsEvent,{detail:{sourceId:source.id,partId:part.id}}));
+      }
     }
     catch(error){if(running.current===controller&&!controller.signal.aborted)setActionError(errorMessage(error));}
     finally{if(running.current===controller){running.current=null;setBusy(false);}}

@@ -229,6 +229,17 @@ export function makeProgress(stores: Stores) {
       }
       return { model: 'progress-map-v1' as const, domains, notionLimit: mapNotionLimit, truncated: total > listed };
     },
+    /** E11-US12/13: every library notion with its observed mastery and course, uncapped (unlike the map). */
+    async libraryNotions() {
+      const entries = await stores.assessments();
+      const rows = [];
+      for (const domain of await stores.domains.list())
+        for (const course of await stores.courses.list(domain.id))
+          for (const row of (await courseRows(domain.id, course.id, entries)).notions)
+            rows.push({ domainId: domain.id, courseId: course.id, courseName: course.name, sectionId: row.sectionId, notionId: row.notionId,
+              title: row.title, state: row.mastery.state, score: row.mastery.score });
+      return rows;
+    },
     async domain(domainId: string) {
       if (!uuid.test(domainId)) throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine de ta bibliothèque.');
       const entries = await stores.assessments();
