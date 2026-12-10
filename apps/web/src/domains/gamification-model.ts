@@ -7,7 +7,7 @@ import type {SoftStreak} from './streak-model';
 export type RuleCounts={exercise:number;success:number;read:number;mastered:number};
 export type Badge={id:string;name:string;rule:string;value:number;target:number;earned:boolean};
 export type Quest={id:string;label:string;value:number;target:number;done:boolean};
-export type LastAction={at:string;kind:'answer'|'success'|'read'};
+export type LastAction={at:string;kind:'answer'|'success'|'read';notionId?:string};
 
 const badgeRules:Array<{id:string;name:string;rule:string;target:number;count:(counts:RuleCounts,streak:SoftStreak)=>number}>=[
   {id:'first-step',name:'Premier pas',rule:'Terminer un premier exercice de révision.',target:1,count:c=>c.exercise},
@@ -28,7 +28,8 @@ const sameLocalDay=(a:Date,b:Date)=>a.getFullYear()===b.getFullYear()&&a.getMont
 export function dailyQuests(actions:readonly LastAction[],now:Date=new Date()):Quest[]{
   const today=actions.filter(action=>{const at=new Date(action.at);return Number.isFinite(at.getTime())&&sameLocalDay(at,now);});
   const answers=today.filter(action=>action.kind!=='read').length,successes=today.filter(action=>action.kind==='success').length;
-  const reads=today.filter(action=>action.kind==='read').length;
+  // A notion marked, unmarked and marked again today counts once.
+  const reads=new Set(today.filter(action=>action.kind==='read').map((action,index)=>action.notionId??'#'+index)).size;
   return [
     {id:'revise',label:'Termine 5 exercices de révision',target:5,value:answers},
     {id:'succeed',label:'Donne 3 réponses justes ou rappels « Retenu »',target:3,value:successes},

@@ -131,14 +131,14 @@ export function makeProgress(stores: Stores) {
       const entries = await stores.assessments();
       const titles = new Map<string, string>();
       let read = 0, mastered = 0;
-      const readAt: string[] = [];
+      const readAt: Array<{ at: string; notionId: string }> = [];
       for (const domain of await stores.domains.list())
         for (const course of await stores.courses.list(domain.id)) {
           const { notions } = await courseRows(domain.id, course.id, entries);
           for (const row of notions) {
             titles.set(row.notionId, row.title);
             if (row.read) read++;
-            readAt.push(...row.readAt);
+            readAt.push(...row.readAt.map(at => ({ at, notionId: row.notionId })));
             if (row.mastery.state === 'mastered' || row.mastery.state === 'advanced') mastered++;
           }
         }
@@ -163,16 +163,17 @@ export function makeProgress(stores: Stores) {
       // (an unmarked notion keeps its days). One action per half hour is enough to place every local day, whatever the
       // time zone, so the list stays short without losing a day of a long history.
       const buckets = new Map<number, string>();
-      for (const at of [...entries.filter(entry => entry.mode !== 'simulated').map(entry => entry.submittedAt), ...readAt]) {
+      for (const at of [...entries.filter(entry => entry.mode !== 'simulated').map(entry => entry.submittedAt), ...readAt.map(item => item.at)]) {
         const time = Date.parse(at);
         if (Number.isFinite(time)) buckets.set(Math.floor(time / 1_800_000), at);
       }
       const activity = [...buckets.entries()].sort((a, b) => b[0] - a[0]).slice(0, 20_000).map(([, at]) => at);
-      // E14-US03: each action of the last 48 hours, so the browser can count today's quests in local time.
-      const since = Date.now() - 48 * 3_600_000;
+      // E14-US03: each action of the last 72 hours (any time zone and some clock skew), so the browser counts today's
+      // quests in local time. Answers count as for the XP; a "read" marking names its notion so it counts once a day.
+      const since = Date.now() - 72 * 3_600_000;
       const lastActions = [
-        ...entries.filter(entry => entry.mode !== 'simulated').map(entry => ({ at: entry.submittedAt, kind: succeeded(entry) ? 'success' as const : 'answer' as const })),
-        ...readAt.map(at => ({ at, kind: 'read' as const })),
+        ...answers.map(entry => ({ at: entry.submittedAt, kind: succeeded(entry) ? 'success' as const : 'answer' as const })),
+        ...readAt.map(item => ({ at: item.at, kind: 'read' as const, notionId: item.notionId })),
       ].filter(action => Date.parse(action.at) >= since).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 500);
       return { model: 'xp-v1' as const, total, level: Math.floor(total / xpRules.perLevel) + 1,
         intoLevel: total % xpRules.perLevel, perLevel: xpRules.perLevel, rules, recent, activity, lastActions };

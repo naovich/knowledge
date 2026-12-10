@@ -44,9 +44,10 @@ export function ExperiencePoints(){
   });
   const remaining=data?data.perLevel-data.intoLevel:0;
   const streak=data?softStreak(data.activity??[]):null;
-  const counts=data?Object.fromEntries(data.rules.map(rule=>[rule.id,rule.count])) as RuleCounts:null;
+  const counts:RuleCounts|null=data?{exercise:0,success:0,read:0,mastered:0,...Object.fromEntries(data.rules.map(rule=>[rule.id,rule.count]))}:null;
   const earned=counts&&streak?badges(counts,streak):[];
   const quests=data?dailyQuests(data.lastActions??[]):[];
+  const earnedCount=earned.filter(badge=>badge.earned).length;
   return <section className="domains-card" aria-labelledby={id+'title'}><h2 id={id+'title'}>Points d’expérience</h2>
     {!data&&!error&&<p role="status">Calcul des points d’expérience…</p>}
     {error&&<><p role="alert">{error}</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>Réessayer</button></>}
@@ -83,7 +84,7 @@ export function ExperiencePoints(){
       </div>
       <div className="learning-badges">
         <h3>Badges</h3>
-        <p>{earned.filter(badge=>badge.earned).length} badge{earned.filter(badge=>badge.earned).length>1?'s':''} obtenu{earned.filter(badge=>badge.earned).length>1?'s':''} sur {earned.length}.</p>
+        <p>{earnedCount} badge{earnedCount>1?'s':''} obtenu{earnedCount>1?'s':''} sur {earned.length}.</p>
         <ul>{earned.map(badge=><li key={badge.id}><strong>{badge.name}</strong> · {badge.earned?'obtenu':'à obtenir ('+badge.value+' / '+badge.target+')'} · {badge.rule}</li>)}</ul>
       </div>
       {data.recent.length>0?<details><summary>Derniers gains ({data.recent.length})</summary>

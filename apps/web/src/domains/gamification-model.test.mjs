@@ -18,10 +18,10 @@ test('les quêtes du jour ne comptent que les actions du jour local',()=>{
   const now=new Date(2026,11,10,18);
   const at=(day,hour)=>new Date(2026,11,day,hour).toISOString();
   const quests=dailyQuests([
-    {at:at(10,9),kind:'success'},{at:at(10,10),kind:'answer'},{at:at(10,11),kind:'read'},{at:at(9,23),kind:'success'},
+    {at:at(10,9),kind:'success'},{at:at(10,10),kind:'answer'},{at:at(10,11),kind:'read',notionId:'a'},{at:at(10,12),kind:'read',notionId:'a'},{at:at(9,23),kind:'success'},
   ],now);
   const by=Object.fromEntries(quests.map(quest=>[quest.id,quest]));
   assert.deepEqual([by.revise.value,by.revise.done],[2,false]);
   assert.equal(by.succeed.value,1,'yesterday does not count');
-  assert.equal(by.read.done,true);
+  assert.deepEqual([by.read.done,by.read.value],[true,1],'the same notion counts once');
 });
