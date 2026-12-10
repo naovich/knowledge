@@ -120,7 +120,7 @@ try{
   await qualification.getByLabel('Domaine de comparaison').selectOption(domain.id);
   await qualification.getByLabel('Cours de comparaison').selectOption(course.id);
   const compared=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/qualified-notions')&&r.request().method()==='POST');
-  await qualification.getByRole('button',{name:'Comparer les intitulés (simulation S3)',exact:true}).click();
+  await qualification.getByRole('button',{name:'Rapprocher avec ce cours (S3)',exact:true}).click();
   const comparedResponse=await compared;
   const comparison=await comparedResponse.json();
   assert.equal(comparedResponse.status(),200,JSON.stringify(comparison));
@@ -134,7 +134,7 @@ try{
   const otherMeaning=await create(notionPath,{name:'Orbite planétaire',definition:'Éclairage scène spectacle théâtre.'},'notion');
   const beforeHomonym=await (await fetch(api+notionPath)).json();
   const homonymResponse=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/qualified-notions')&&r.request().method()==='POST');
-  await qualification.getByRole('button',{name:'Comparer les intitulés (simulation S3)',exact:true}).click();
+  await qualification.getByRole('button',{name:'Rapprocher avec ce cours (S3)',exact:true}).click();
   const homonym=await homonymResponse;
   assert.equal(homonym.status(),200);
   const homonymResult=(await homonym.json()).notions.find(row=>row.title==='Orbite planétaire');

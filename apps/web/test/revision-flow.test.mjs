@@ -2985,7 +2985,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   await page.getByLabel('Domaine de comparaison').selectOption(domainId);
   await page.getByLabel('Cours de comparaison').selectOption(courseId);
   const compared=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/qualified-notions'));
-  await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
+  await page.getByRole('button',{name:'Rapprocher avec ce cours (S3)'}).click();
   const response=await compared;
   const payload=await response.json();
   assert.equal(response.status(),200,JSON.stringify(payload));
@@ -3012,7 +3012,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   await page.getByRole('button',{name:'Choisir un cours à comparer'}).click();
   await page.getByLabel('Domaine de comparaison').selectOption(domainId);
   await page.getByLabel('Cours de comparaison').selectOption(courseId);
-  await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
+  await page.getByRole('button',{name:'Rapprocher avec ce cours (S3)'}).click();
   const prepare=page.getByRole('button',{name:'Préparer l’ajout dans cette section'});
   await page.getByRole('button',{name:'Garder en attente'}).click();
   await page.getByText('En attente',{exact:true}).waitFor();
@@ -3022,13 +3022,13 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   const wrongRevision=await app.inject({method:'POST',url:decisionPath,headers:{...localHeaders,'content-type':'application/json'},
     payload:{domainId,courseId,candidateKey:command.candidateKey,status:'ignored',expectedRevision:0}});
   assert.equal(wrongRevision.statusCode,409);
-  await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
+  await page.getByRole('button',{name:'Rapprocher avec ce cours (S3)'}).click();
   await page.getByText('En attente',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Remettre à traiter'}).click();
   await page.getByRole('button',{name:'Ignorer',exact:true}).click();
   await page.getByText('Ignorée',{exact:true}).waitFor();
   assert.equal(await prepare.count(),0);
-  await page.getByRole('button',{name:'Comparer les intitulés (simulation S3)'}).click();
+  await page.getByRole('button',{name:'Rapprocher avec ce cours (S3)'}).click();
   await page.getByText('Ignorée',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Remettre à traiter'}).click();
   await prepare.click();

@@ -27,6 +27,7 @@ import { readAnswerFeedbackInput, type AnswerFeedbackModel } from './revision-an
 import { readBossInput, type BossModel } from './chapter-boss.ts';
 import { registerVisualFeedback, type VisualFeedbackEvaluator } from './revision-visual-feedback.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
+import { qualifyConceptsWithModel, type ConceptQualificationModel } from './concept-qualification-model.ts';
 import {
   generateRevisionQuizQuestionV1,
   parseRevisionQuizRequestV1,
@@ -84,6 +85,8 @@ export type S3ServiceOptions = Readonly<{
   /** Course content for a notion (POST /notion/enrich, model mode only); the route exists only when this is set. */
   enrichmentModel?: EnrichmentModel;
   chapterBossModel?: BossModel;
+  /** Semantic qualification of detected notions (POST /concepts/qualify with X-Knowledge-S3-Mode: model); mock only when unset. */
+  qualificationModel?: ConceptQualificationModel;
   /** Real course outline from a topic alone (POST /learning/topic-preview in model mode). Mock-only when unset. */
   topicPlanModel?: TopicPlanModel;
   /** Real flashcards (POST /revision/flashcards, model mode only); the route exists only when this is set. */
@@ -529,9 +532,26 @@ export function buildS3Service(
     if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
       return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
     try {
-      const qualification = qualifyConceptsMock(parseConceptQualificationRequestV1(request.body, request.headers[s3ModeHeader]));
-      reply.header(s3ModeHeader, 'mock');
-      return qualification;
+      const mode = request.headers[s3ModeHeader];
+      const input = parseConceptQualificationRequestV1(request.body, mode);
+      if (mode !== 'model') {
+        reply.header(s3ModeHeader, 'mock');
+        return qualifyConceptsMock(input);
+      }
+      if (!options.qualificationModel)
+        return reply.status(400).send(errorBody('MODEL_MODE_DISABLED', 'Semantic qualification by a model is not enabled on this S3.'));
+      const controller = new AbortController();
+      const closed = () => controller.abort();
+      reply.raw.on('close', closed);
+      // A course of 200 notions against 50 candidates takes the model about a minute.
+      const timer = setTimeout(() => controller.abort(), 90_000);
+      try {
+        const qualification = await qualifyConceptsWithModel(input, options.qualificationModel, controller.signal);
+        reply.header(s3ModeHeader, 'model');
+        return qualification;
+      } catch {
+        return reply.status(controller.signal.aborted ? 504 : 502).send(errorBody('QUALIFICATION_MODEL_FAILED', 'The model could not qualify the notions.'));
+      } finally { clearTimeout(timer); reply.raw.off('close', closed); }
     } catch (error) {
       if (error instanceof ConceptQualificationValidationError)
         return reply.status(400).send({ ...errorBody('INVALID_CONCEPT_QUALIFICATION_REQUEST', 'Invalid qualification request.'), issues: error.issues.slice(0, 12) });

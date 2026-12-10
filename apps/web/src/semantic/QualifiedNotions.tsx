@@ -9,10 +9,10 @@ type Decision={status:'undecided'|'pending'|'ignored';revision:number};
 type Destination={sectionId:string;sectionName:string;chapterName:string;moduleName:string};
 const sectionPath=(item:Destination)=>item.moduleName+' › '+item.chapterName+' › '+item.sectionName;
 type Result = {
-  mode:'mock';partial:boolean;structureRevision:number;destinations:Destination[];notions:Array<{
+  mode:'mock'|'model';modelFallback?:boolean;partial:boolean;structureRevision:number;destinations:Destination[];notions:Array<{
     candidateKey:string;decision:Decision;adopted:Array<{id:string;sectionId:string}>;
-    title:string;description:string;status:'already_present'|'close_to_existing'|'uncertain'|'new_to_course'|'unqualified';
-    matches:Array<{id:string;sectionId:string;name:string;matchKind:'exact_folded'|'homonym_uncertain'|'token_overlap'}>;
+    title:string;description:string;rationale?:string;status:'already_present'|'close_to_existing'|'uncertain'|'new_to_course'|'unqualified';
+    matches:Array<{id:string;sectionId:string;name:string;matchKind:'exact_folded'|'homonym_uncertain'|'token_overlap'|'semantic_model'}>;
     references:Array<{blockId:string;page?:number}>;
     placements:Array<Destination&{matchedBlockIds:string[]}>;
   }>;
@@ -21,6 +21,11 @@ const statusLabel:Record<Result['notions'][number]['status'],string>={
   already_present:'Intitulé identique dans le cours', close_to_existing:'Intitulé proche',
   uncertain:'Intitulé identique, contexte à vérifier',
   new_to_course:'Aucun intitulé proche trouvé', unqualified:'Aucune notion existante à comparer',
+};
+// E2-US05/E2-US13: the model judges the meaning, not the wording.
+const semanticStatusLabel:Record<Result['notions'][number]['status'],string>={
+  already_present:'Notion déjà présente dans le cours', close_to_existing:'Proche d’une notion existante',
+  uncertain:'Peut-être la même notion, à vérifier', new_to_course:'Nouvelle pour ce cours', unqualified:'Aucune notion existante à comparer',
 };
 type ComparedCourse=Result&{sourceId:string;domainId:string;courseId:string};
 
@@ -151,7 +156,7 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
         headers:{'content-type':'application/json'},signal:c.signal,body:JSON.stringify({domainId,courseId,...part})});
       const data=await response.json();
       if(!response.ok)throw new Error(data?.error?.message??'Le rapprochement local est indisponible.');
-      if(data?.mode!=='mock'||data?.sourceId!==sourceId||data?.domainId!==domainId||data?.courseId!==courseId||data?.partId!==partId||!Array.isArray(data.notions)||
+      if((data?.mode!=='mock'&&data?.mode!=='model')||data?.sourceId!==sourceId||data?.domainId!==domainId||data?.courseId!==courseId||data?.partId!==partId||!Array.isArray(data.notions)||
         !Number.isSafeInteger(data.structureRevision)||!Array.isArray(data.destinations))
         throw new Error('Résultat du rapprochement local invalide.');
       if(!c.signal.aborted)setResult(data as Result);
@@ -200,7 +205,7 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
   }
   return <section aria-labelledby={heading} aria-busy={busy||pendingList||adopting}>
     <h4 id={heading}>{partId?'Rapprocher les notions du chapitre'+(partTitle?' « '+partTitle+' »':'')+' d’un cours':'Rapprocher des notions d’un cours'}</h4>
-    <p className="assist-note">Simulation locale S3 : comparaison d’intitulés, pas de validation sémantique. Aucun modèle externe n’est appelé.</p>
+    <p className="assist-note">S3 compare les notions détectées à celles du cours : par intitulé en simulation locale, ou par le sens avec l’IA quand elle est activée (les titres et définitions sont alors envoyés au fournisseur). Le résultat indique la méthode utilisée.</p>
     {!open?<button type="button" className="secondary" onClick={()=>setOpen(true)}>{partId?'Choisir un cours pour les notions du chapitre':'Choisir un cours à comparer'}</button>:<>
       <div className="field">
         <label htmlFor={domainSelect}>Domaine de comparaison</label>
@@ -221,7 +226,7 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
       {pendingList&&<p role="status">Chargement…</p>}
       {!pendingList&&!error&&(!domains.length||(domainId&&!courses.length))&&<p>Crée d’abord un cours à comparer.</p>}
       <button type="button" className="secondary" disabled={!courseId||pendingList||busy||adopting} onClick={()=>void compare()}>
-        {busy?'Comparaison en cours…':'Comparer les intitulés (simulation S3)'}
+        {busy?'Rapprochement en cours…':'Rapprocher avec ce cours (S3)'}
       </button>
       {courseId&&!partId&&<CourseAlternatives key={sourceId+':'+domainId+':'+courseId} sourceId={sourceId} domainId={domainId}
         courseId={courseId} courseName={courses.find(course=>course.id===courseId)?.name??'Cours sélectionné'} domains={domains}/>}
@@ -230,7 +235,8 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
         <button type="button" onClick={()=>{setError('');setReload(x=>x+1);}}>Recharger les choix</button></div>}
     </>}
     {result&&<div className="semantic-output">
-      <p>Résultat du rapprochement simulé. Aucun ajout automatique.</p>
+      <p>{result.mode==='model'?'Classement par le sens proposé par l’IA (S3). Aucun ajout automatique.':'Rapprochement par intitulé (simulation S3). Aucun ajout automatique.'}</p>
+      {result.modelFallback&&<p role="status" className="notice notice-warning">L’IA n’a pas pu classer les notions : rapprochement par intitulé à la place.</p>}
       {notice&&<p role="status">{notice}</p>}
       {result.partial&&<p>Le résultat S2 est partiel.</p>}
       {!result.notions.length?<p>Aucune notion candidate à comparer.</p>:<ul className="candidate-list" aria-label="Notions rapprochées">
@@ -242,12 +248,13 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
               onClick={()=>void decide(item,'undecided')}>Remettre à traiter</button>
           </>:<>
           {item.description!==item.title&&<p>{item.description}</p>}
-          <p>{statusLabel[item.status]}</p>
+          <p>{(result.mode==='model'?semanticStatusLabel:statusLabel)[item.status]}</p>
+          {item.rationale&&<p className="assist-note">{item.rationale}</p>}
           {item.status==='uncertain'&&<p>Compare les notions existantes avant de choisir une section ou de décider de ne pas ajouter de doublon.</p>}
           {!!item.matches.length&&<ul aria-label="Intitulés existants">{item.matches.map(match=><li key={match.id}>
             <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
               params={{domainId,courseId,sectionId:match.sectionId,notionId:match.id}}>{match.name}</Link>
-            {' · '}{match.matchKind==='exact_folded'?'Même intitulé':match.matchKind==='homonym_uncertain'?'Homonyme possible':'Termes en commun'}
+            {' · '}{match.matchKind==='semantic_model'?'Rapprochée par le sens':match.matchKind==='exact_folded'?'Même intitulé':match.matchKind==='homonym_uncertain'?'Homonyme possible':'Termes en commun'}
           </li>)}</ul>}
           {!!item.adopted?.length&&<ul aria-label="Notion ajoutée">{item.adopted.map(n=><li key={n.id}>
             <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId"
@@ -266,7 +273,8 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
               </button>
             </li>)}</ul>
           </>}
-          {!item.adopted?.length&&item.status!=='already_present'&&!!item.references.length&&
+          {result.mode==='model'&&item.status==='already_present'&&!item.adopted?.length&&<p>L’IA pense que cette notion existe déjà : ajoute-la seulement s’il s’agit d’une autre notion.</p>}
+          {!item.adopted?.length&&(result.mode==='model'||item.status!=='already_present')&&!!item.references.length&&
             result.destinations.some(d=>!item.placements.some(p=>p.sectionId===d.sectionId))&&
             (manual?.key===item.candidateKey?<div className="domains-form" role="group" aria-label="Choisir la section de destination">
               <label>Autre section du cours
