@@ -20,11 +20,12 @@ export function evidenceKey({domainId,courseId,sectionId,notionId}:NotionIdentit
  * mounted: the old instance's cleanup aborts its pending write and its late completion can no longer
  * touch the next notion's data, revision, notice or error.
  */
-export function LearningEvidence({identity,canMark=false}:{identity:NotionIdentity;canMark?:boolean}){
-  return <NotionLearningEvidence key={evidenceKey(identity)} identity={identity} canMark={canMark}/>;
+type MasteryListener=(mastery:Evidence['mastery'])=>void;
+export function LearningEvidence({identity,canMark=false,onMastery}:{identity:NotionIdentity;canMark?:boolean;onMastery?:MasteryListener}){
+  return <NotionLearningEvidence key={evidenceKey(identity)} identity={identity} canMark={canMark} onMastery={onMastery}/>;
 }
 
-function NotionLearningEvidence({identity,canMark}:{identity:NotionIdentity;canMark:boolean}){
+function NotionLearningEvidence({identity,canMark,onMastery}:{identity:NotionIdentity;canMark:boolean;onMastery?:MasteryListener}){
   const {domainId,courseId,sectionId,notionId}=identity;
   const [open,setOpen]=useState(false),[reload,retry]=useState(0),[data,setData]=useState<Evidence|null>(null),[error,setError]=useState('');
   const [busy,setBusy]=useState(false),[markError,setMarkError]=useState(''),[announce,setAnnounce]=useState('');
@@ -37,6 +38,9 @@ function NotionLearningEvidence({identity,canMark}:{identity:NotionIdentity;canM
       alive.current=false;write.current?.abort();write.current=null;
     };
   },[]);
+  // Lets a parent showing the same notion's mastery (the prerequisite path) stay in step with this panel.
+  const listener=useRef(onMastery);listener.current=onMastery;
+  useEffect(()=>{if(data)listener.current?.(data.mastery);},[data]);
   useEffect(()=>{
     if(!open)return;
     // A write conflict message survives the reload it triggers (same notion only: the instance is keyed).
