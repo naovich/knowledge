@@ -5,7 +5,7 @@ export const structureLabels={module:'Module',chapter:'Chapitre',section:'Sectio
 export type StructureKind=keyof typeof structureLabels;
 export type StructureFields={name:string;description:string;goal:string};
 type StructureOriginRef=CoursePlanRef&{preparedVersion?:string};
-export type StructureOrigin={kind:'local-topic-skeleton';targetLevel:string;refs:[]}|{kind:'course-plan-draft';draftId:string;proposalKind:'deterministic-preview';targetLevel:string;
+export type StructureOrigin={kind:'local-topic-skeleton';targetLevel:string;refs:[];generation?:'model'}|{kind:'course-plan-draft';draftId:string;proposalKind:'deterministic-preview';targetLevel:string;
   basis:'s2-mock'|'deterministic'|'s1-outline'|'s1-block';refs:StructureOriginRef[]}|
   ({kind:'s3-learning-plan';targetLevel:string;planModuleId:string;planBlockId?:string;
     provenanceKind:'module'|'source'|'generated';refs:StructureOriginRef[]}&(

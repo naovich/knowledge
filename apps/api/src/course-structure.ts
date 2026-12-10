@@ -31,6 +31,8 @@ export type S3StructureOrigin = S3StructurePreview & {
 };
 export type TopicStructureOrigin = {
   kind:'local-topic-skeleton'; targetLevel:DraftStructureOrigin['targetLevel']; refs:[];
+  /** Set when the outline was written by the AI (E3-US01), so the course keeps saying so. */
+  generation?:'model';
 };
 export type StructureOrigin = DraftStructureOrigin | S3StructureOrigin | TopicStructureOrigin;
 export type StructureNode = {
@@ -151,7 +153,8 @@ function readOrder(input: unknown) {
 }
 
 function readTopicSkeleton(input:unknown) {
-  if(!record(input)||!exact(input,['confirm','courseId','courseRevision','expectedStructureRevision','targetLevel','title','modules'])||
+  const keys=['confirm','courseId','courseRevision','expectedStructureRevision','targetLevel','title','modules'];
+  if(!record(input)||!(exact(input,keys)||(exact(input,[...keys,'generation'])&&input.generation==='model'))||
     input.confirm!==true||!uuid(input.courseId)||!Number.isSafeInteger(input.courseRevision)||Number(input.courseRevision)<1||
     !Number.isSafeInteger(input.expectedStructureRevision)||Number(input.expectedStructureRevision)<0||
     !enumString(input.targetLevel,targetLevels)||!Array.isArray(input.modules)||!input.modules.length||
@@ -170,10 +173,13 @@ function readTopicSkeleton(input:unknown) {
     })};
   });
   const targetLevel=input.targetLevel as TopicStructureOrigin['targetLevel'];
-  const requestHash=createHash('sha256').update(JSON.stringify(['topic-skeleton-v1',input.courseId,targetLevel,title,modules])).digest('hex');
+  const generation=input.generation==='model'?'model' as const:undefined;
+  const requestHash=createHash('sha256').update(JSON.stringify(generation
+    ?['topic-skeleton-v1',input.courseId,targetLevel,title,modules,generation]
+    :['topic-skeleton-v1',input.courseId,targetLevel,title,modules])).digest('hex');
   const applicationId=[requestHash.slice(0,8),requestHash.slice(8,12),requestHash.slice(12,16),
     requestHash.slice(16,20),requestHash.slice(20,32)].join('-');
-  return {applicationId,requestHash,title,modules,targetLevel,courseId:input.courseId,
+  return {applicationId,requestHash,title,modules,targetLevel,generation,courseId:input.courseId,
     courseRevision:Number(input.courseRevision),expectedStructureRevision:Number(input.expectedStructureRevision)};
 }
 
@@ -412,7 +418,8 @@ function decodeOrigin(value: unknown): value is StructureOrigin {
     (ref.preparedVersion === undefined || version(ref.preparedVersion)) &&
     (ref.page === undefined || (Number.isSafeInteger(ref.page) && Number(ref.page) > 0)));
   if (!refs) return false;
-  if(value.kind==='local-topic-skeleton')return exact(value,['kind','targetLevel','refs'])&&value.refs.length===0;
+  if(value.kind==='local-topic-skeleton')return value.refs.length===0&&(exact(value,['kind','targetLevel','refs'])||
+    (exact(value,['kind','targetLevel','refs','generation'])&&value.generation==='model'));
   if (value.kind === 'course-plan-draft')
     return uuid(value.draftId) && value.proposalKind === 'deterministic-preview' && enumString(value.basis, originBases);
   if (value.kind !== 's3-learning-plan' || !readS3StructurePreview(value) || !identifier(value.planModuleId) ||
@@ -854,7 +861,8 @@ export async function makeCourseStructureStore(
         if(!record(course)||course.id!==courseId||course.revision!==draft.courseRevision)
           throw new ApiError(409,'TOPIC_COURSE_CHANGED','Le cours a changé depuis cet aperçu. Prépare un aperçu à jour.');
         const nodes:StructureNode[]=[];
-        const origin:TopicStructureOrigin={kind:'local-topic-skeleton',targetLevel:draft.targetLevel,refs:[]};
+        const origin:TopicStructureOrigin={kind:'local-topic-skeleton',targetLevel:draft.targetLevel,refs:[],
+          ...(draft.generation?{generation:draft.generation}:{})};
         let position=state.nodes.filter(node=>node.parentId===courseId).length;
         for(const module of draft.modules){
           const id=randomUUID();

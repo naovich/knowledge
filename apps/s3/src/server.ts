@@ -515,6 +515,12 @@ export function buildS3Service(
     }
   });
 
+  // Lets the API announce the AI outline only when this S3 can actually write it.
+  app.get('/learning/topic-model', async (_request, reply) => {
+    reply.header(s3ModeHeader, 'model');
+    return { enabled: options.modelModeEnabled === true && options.topicPlanModel !== undefined };
+  });
+
   // Topic-only v2 deliberately never enters the source/model-generation route. Its model mode sends only the
   // topic, the objective and the level to the provider, and needs its own opt-in (topicPlanModel).
   app.post('/learning/topic-preview', {bodyLimit: 8192}, async (request, reply) => {
@@ -533,15 +539,22 @@ export function buildS3Service(
     }
     if (!model) return parseTopicLearningPlanResultV2(topicOnlyMockPlan(input), input);
     const controller = new AbortController();
+    let timedOut = false;
     const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
     reply.raw.once('close', closed);
-    const timer = setTimeout(() => controller.abort(), topicPlanModelTimeoutMs);
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, topicPlanModelTimeoutMs);
     try {
       return parseTopicLearningPlanResultV2(await options.topicPlanModel!(input, controller.signal), input);
-    } catch {
-      return controller.signal.aborted
-        ? reply.status(504).send(errorBody('MODEL_GENERATION_TIMEOUT', 'The model generation deadline was exceeded.'))
-        : reply.status(500).send(errorBody('INVALID_GENERATOR_RESULT', 'The model could not write a valid outline for this topic.'));
+    } catch (error) {
+      if (timedOut) return reply.status(504).send(errorBody('MODEL_GENERATION_TIMEOUT', 'The model generation deadline was exceeded.'));
+      if (controller.signal.aborted) return reply.status(503).send(errorBody('MODEL_GENERATION_CANCELLED', 'The model generation attempt was cancelled.'));
+      // A reply that breaks the outline rules is a model outcome; anything else (key, quota, network) is the provider.
+      const outline = error instanceof LearningPlanValidationError ||
+        (error instanceof Error && ['MODEL_RESPONSE_NOT_JSON', 'MODEL_RESPONSE_SHAPE', 'MODEL_RESPONSE_TRUNCATED'].includes(error.message));
+      console.error('S3 model topic plan failed: ' + (outline ? (error as Error).message || 'CONTRACT' : error instanceof Error ? error.name : typeof error));
+      return outline
+        ? reply.status(500).send(errorBody('INVALID_GENERATOR_RESULT', 'The model could not write a valid outline for this topic.'))
+        : reply.status(500).send(errorBody('GENERATION_FAILED', 'The model provider could not be reached.'));
     } finally { clearTimeout(timer); reply.raw.off('close', closed); }
   });
 

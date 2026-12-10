@@ -160,7 +160,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     try{
       const applied=await domainRequest<StructureSnapshot&{replayed:boolean}>(`/api/domains/${domainId}/courses/${course.id}/structure/apply-topic`,
         abort.signal,'POST',{confirm:true,courseId:course.id,courseRevision:preview.courseRevision,expectedStructureRevision:effectiveReview.revision,
-          targetLevel:preview.targetLevel,title:preview.title,modules:preview.modules.map(module=>({name:module.title,
+          targetLevel:preview.targetLevel,...(preview.executionMode==='model'?{generation:'model'}:{}),title:preview.title,modules:preview.modules.map(module=>({name:module.title,
             chapters:module.items.map(item=>({name:item.title,description:item.description}))}))});
       if(abort.signal.aborted||request.current!==abort)return;
       setAdded(preview);setReview(null);
@@ -216,9 +216,9 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
       {Object.entries(coursePlanLevelLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
     </select>
     <div className="domains-actions">
-      <button type="button" disabled={busy||!enabled||!!clarification} onClick={submit}>
+      <button type="button" disabled={busy||!enabled||!!clarification||aiAvailable===null} onClick={submit}>
         {adding?'Ajout au cours…':reviewing?'Vérification du cours…':busy?(ai?'L’IA prépare le plan…':'Appel explicite à S3 mock…'):
-          capability===null&&aiAvailable===null?'Vérification S3 mock…':ai?'Proposer un plan avec l’IA':enabled?'Prévisualiser depuis ce sujet':'S3 mock désactivé'}
+          aiAvailable===null?'Vérification du service…':ai?'Proposer un plan avec l’IA':enabled?'Prévisualiser depuis ce sujet':'S3 mock désactivé'}
       </button>
       {busy&&!adding&&<button type="button" onClick={cancel}>Annuler la demande</button>}
     </div>

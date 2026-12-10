@@ -40,6 +40,12 @@ test('a model outline becomes a topic-only v2 plan generated without source, wit
   assert.ok(plan.modules.every(module => module.blocks.every(block =>
     block.provenance.kind === 'generated' && block.provenance.disclosure === 'generated_without_source')));
   assert.deepEqual(plan.warnings, []);
+  const kept = readModelTopicPlan({ ...outline, modules: [
+    { title: '14-18 : la Grande Guerre', chapters: [chapter('2.0 du Web'), chapter('Synthèse')] },
+    { title: '3) Le Web', chapters: [chapter('Les usages'), chapter('Synthèse')] },
+  ] }, request)!;
+  assert.deepEqual(kept.modules.map(module => module.title), ['14-18 : la Grande Guerre', 'Le Web']);
+  assert.equal(kept.modules[0]!.blocks[0]!.title, '2.0 du Web', 'a closing "Synthèse" may repeat across modules');
   const vague = readModelTopicPlan({ ...outline, assumption: 'J’ai supposé un niveau collège. Veux-tu aussi la chimie ?' }, request)!;
   assert.deepEqual(vague.warnings, [{ code: 'OTHER', message: 'Sujet large : J’ai supposé un niveau collège. Veux-tu aussi la chimie ?' }]);
 });
@@ -47,7 +53,7 @@ test('a model outline becomes a topic-only v2 plan generated without source, wit
 test('an outline outside the bounds is refused', () => {
   assert.equal(readModelTopicPlan({ ...outline, modules: [outline.modules[0]] }, request), null, 'one module');
   assert.equal(readModelTopicPlan({ ...outline, modules: [outline.modules[0], { title: 'Seul', chapters: [chapter('Un')] }] }, request), null);
-  assert.equal(readModelTopicPlan({ ...outline, modules: [outline.modules[0], outline.modules[0]] }, request), null, 'duplicate chapters');
+  assert.equal(readModelTopicPlan({ ...outline, modules: [outline.modules[0], { title: 'Doublon', chapters: [chapter('Un'), chapter('Un')] }] }, request), null, 'duplicate chapters');
   assert.equal(readModelTopicPlan({ ...outline, title: '' }, request), null);
   assert.equal(readModelTopicPlan({ ...outline, title: 'x'.repeat(151) }, request), null);
   assert.equal(readModelTopicPlan({ ...outline, assumption: 42 }, request), null);
@@ -79,4 +85,11 @@ test('the model gets one more attempt after a broken outline, and the route answ
   const failed = await failing.inject({ method: 'POST', url: '/learning/topic-preview', headers, payload: request });
   assert.equal(failed.statusCode, 500);
   assert.equal(failed.json().error.code, 'INVALID_GENERATOR_RESULT');
+  assert.deepEqual((await failing.inject({ method: 'GET', url: '/learning/topic-model' })).json(), { enabled: true });
+  assert.deepEqual((await off.inject({ method: 'GET', url: '/learning/topic-model' })).json(), { enabled: false });
+
+  const provider = buildS3Service({ modelModeEnabled: true, topicPlanModel: async () => { throw new TypeError('fetch failed'); } });
+  t.after(() => provider.close());
+  const down = await provider.inject({ method: 'POST', url: '/learning/topic-preview', headers, payload: request });
+  assert.equal(down.json().error.code, 'GENERATION_FAILED', 'a provider failure is not a bad outline');
 });
