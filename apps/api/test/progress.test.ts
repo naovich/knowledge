@@ -33,7 +33,8 @@ test('progress aggregates notions by chapter, course and domain and validates a 
   const mastered = (notionId: string) => [answer(notionId, 1, 'flashcard', 'remembered'), answer(notionId, 2, 'flashcard', 'remembered'),
     answer(notionId, 3, 'ordered_steps', 'correct')];
   const entries = [...mastered(a1!), ...mastered(a2!), answer(b1!, 1, 'flashcard', 'missed'), answer(b1!, 2, 'ordered_steps', 'incorrect'),
-    { ...answer(b1!, 3, 'ordered_steps', 'correct'), format: 'quiz_single_choice' as const, mode: 'simulated' as const }];
+    { ...answer(b1!, 3, 'ordered_steps', 'correct'), format: 'quiz_single_choice' as const, mode: 'simulated' as const },
+    answer(id(), 4, 'flashcard', 'remembered')];
   const progress = makeProgress({
     domains: { list: async () => [{ id: domainId, name: 'Domaine' }] as never },
     courses: { list: async () => [{ id: courseId, name: 'Cours', level: 'advanced' }, { id: emptyCourse, name: 'Vide', level: 'beginner' }] as never },
@@ -74,6 +75,16 @@ test('progress aggregates notions by chapter, course and domain and validates a 
   await assert.rejects(progress.fragile({ domainId: 'x' }), { code: 'INVALID_PROGRESS_SCOPE' });
   await assert.rejects(progress.course(domainId, id()), { code: 'COURSE_NOT_FOUND' });
   await assert.rejects(progress.course('x', courseId), { code: 'INVALID_PROGRESS_SCOPE' });
+
+  // E14-US01: XP from real activity on notions of the library; an answer to a deleted notion earns nothing.
+  const xp = await progress.xp();
+  assert.deepEqual(xp.rules.map(rule => [rule.id, rule.points, rule.count, rule.xp]),
+    [['exercise', 10, 9, 90], ['success', 5, 6, 30], ['read', 5, 1, 5], ['mastered', 20, 2, 40]]);
+  assert.deepEqual([xp.total, xp.level, xp.intoLevel, xp.perLevel], [165, 2, 65, 100]);
+  assert.equal(xp.recent.length, 9);
+  const day3 = new Date(Date.UTC(2026, 11, 3)).toISOString();
+  assert.deepEqual(xp.recent.filter(gain => gain.at === day3).map(gain => [gain.title, gain.xp]).sort(),
+    [['N ' + a1!.slice(0, 4), 15], ['N ' + a2!.slice(0, 4), 15], ['Titre B', 10]].sort(), 'the simulated success earns no bonus');
 });
 
 test('progress routes report a flashcard recall for the course and the domain', async t => {
@@ -110,6 +121,10 @@ test('progress routes report a flashcard recall for the course and the domain', 
   assert.equal(domainProgress.statusCode, 200, domainProgress.body);
   assert.deepEqual(domainProgress.json().summary, body.summary);
   assert.equal((await call('GET', `/api/domains/${domain.id}/courses/${randomUUID()}/progress`)).statusCode, 404);
+  // E14-US01: one remembered flashcard earns the exercise points and the success bonus.
+  const xp = await call('GET', '/api/progress/xp');
+  assert.equal(xp.statusCode, 200, xp.body);
+  assert.deepEqual([xp.json().total, xp.json().level, xp.json().recent[0].title], [15, 1, 'Notion']);
 });
 
 test('fragility reasons are the mastery v1 rules that fired', () => {

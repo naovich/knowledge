@@ -1,7 +1,7 @@
 import type { CourseStructureStore } from './course-structure.ts';
 import type { CourseStore } from './courses.ts';
 import type { DomainStore } from './domains.ts';
-import { type AssessmentEntry, assessNotion, chapterValidated, type FragilityReason, type NotionProgress, summarize } from './mastery.ts';
+import { type AssessmentEntry, assessNotion, chapterValidated, type FragilityReason, masteryRules, type NotionProgress, summarize } from './mastery.ts';
 import { ApiError } from './model.ts';
 import type { NotionStore } from './notions.ts';
 import type { makeReadingMarkStore } from './reading-marks.ts';
@@ -19,6 +19,9 @@ export type FragileNotion = {
   context: [string, string, string, string, string]; score: number; reasons: FragilityReason[];
 };
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+/** E14-US01: visible, fixed rules; a level every `perLevel` points. */
+export const xpRules = { exercise: 10, success: 5, read: 5, mastered: 20, perLevel: 100 } as const;
+const masteryRulesFrom = masteryRules.masteredFrom;
 
 /** Mastery progression aggregated by chapter, course and domain (E10-US07, E10-US09). Read-only. */
 export function makeProgress(stores: Stores) {
@@ -49,7 +52,8 @@ export function makeProgress(stores: Stores) {
         if (fragileOnly && !answers.length) continue;
         const reading = await stores.reading.read({ courseId, notionId: notion.id });
         const { mastery, fragility } = assessNotion(answers, reading.status === 'read');
-        notions.push({ notionId: notion.id, name: notion.name, title: notion.title?.trim() || notion.name, sectionId: section.id, chapterId: chapterOf(section.id), mastery, fragility });
+        notions.push({ notionId: notion.id, name: notion.name, title: notion.title?.trim() || notion.name, sectionId: section.id, chapterId: chapterOf(section.id), mastery, fragility,
+          read: reading.status === 'read' });
       }
     }
     return { nodes, notions };
@@ -81,7 +85,7 @@ export function makeProgress(stores: Stores) {
       return {
         model: 'mastery-v1' as const, courseId, courseName: course.name, targetLevel: course.level,
         summary: summarize(notions), modules, chapters, sections,
-        notions: notions.map(({ title: _title, fragility: _fragility, mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
+        notions: notions.map(({ title: _title, fragility: _fragility, read: _read, mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
       };
     },
     /**
@@ -119,6 +123,41 @@ export function makeProgress(stores: Stores) {
       rows.sort((a, b) => a.score - b.score || a.context.join(' / ').localeCompare(b.context.join(' / '), 'fr') ||
         a.title.localeCompare(b.title, 'fr') || a.notionId.localeCompare(b.notionId));
       return { model: 'mastery-v1' as const, notions: rows.slice(0, 60), total: rows.length };
+    },
+    /**
+     * E14-US01: experience points derived from real activity on notions of the active library, never stored and never
+     * granted for opening a page. The rules are returned with the result so the interface shows exactly what counts.
+     */
+    async xp() {
+      const entries = await stores.assessments();
+      const titles = new Map<string, string>();
+      let read = 0, mastered = 0;
+      for (const domain of await stores.domains.list())
+        for (const course of await stores.courses.list(domain.id)) {
+          const { notions } = await courseRows(domain.id, course.id, entries);
+          for (const row of notions) {
+            titles.set(row.notionId, row.title);
+            if (row.read) read++;
+            if (row.mastery.state === 'mastered' || row.mastery.state === 'advanced') mastered++;
+          }
+        }
+      // Only answers to notions still in the library count; a deleted notion takes its points with it.
+      const answers = entries.filter(entry => titles.has(entry.notionId));
+      // A simulated exercise earns its points but no success bonus: like E10, only a recorded success counts.
+      const succeeded = (entry: AssessmentEntry) => entry.mode !== 'simulated' && (entry.outcome === 'remembered' || entry.outcome === 'correct');
+      const successes = answers.filter(succeeded).length;
+      const rules = [
+        { id: 'exercise', label: 'Exercice de révision terminé', points: xpRules.exercise, count: answers.length },
+        { id: 'success', label: 'Réponse juste ou rappel « Retenu » (bonus)', points: xpRules.success, count: successes },
+        { id: 'read', label: 'Notion marquée comme lue', points: xpRules.read, count: read },
+        { id: 'mastered', label: 'Notion maîtrisée (score de maîtrise ≥ ' + masteryRulesFrom + ')', points: xpRules.mastered, count: mastered },
+      ].map(rule => ({ ...rule, xp: rule.points * rule.count }));
+      const total = rules.reduce((sum, rule) => sum + rule.xp, 0);
+      const recent = [...answers].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt) || b.attemptId.localeCompare(a.attemptId)).slice(0, 10).map(entry => ({
+        at: entry.submittedAt, notionId: entry.notionId, title: titles.get(entry.notionId)!,
+        xp: xpRules.exercise + (succeeded(entry) ? xpRules.success : 0) }));
+      return { model: 'xp-v1' as const, total, level: Math.floor(total / xpRules.perLevel) + 1,
+        intoLevel: total % xpRules.perLevel, perLevel: xpRules.perLevel, rules, recent };
     },
     async domain(domainId: string) {
       if (!uuid.test(domainId)) throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine de ta bibliothèque.');

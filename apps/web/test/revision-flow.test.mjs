@@ -1270,6 +1270,13 @@ test('Chrome opens the personal dashboard without writes, then shows real comple
   await course.waitFor();
   assert.equal(await course.getAttribute('href'),'/domains/'+records.domain.id+'/courses/'+records.optics.course.id);
   await page.getByRole('region',{name:'Activité vérifiée'}).getByText('1 séance terminée.',{exact:true}).waitFor();
+  // E14-US01: real answers earn XP; the rules are shown beside the total and reading them writes nothing.
+  const xp=page.getByRole('region',{name:'Points d’expérience'});
+  await xp.getByText(/^[1-9]\d* XP · niveau 1$/u).waitFor();
+  await xp.getByText('Comment gagner des XP',{exact:true}).click();
+  await xp.getByRole('rowheader',{name:'Exercice de révision terminé',exact:true}).waitFor();
+  await xp.getByText(/^Derniers gains \(\d+\)$/u).click();
+  await xp.getByText(/^\+1[05] XP · /u).first().waitFor();
   assert.equal(writes.length,before);
   await page.getByRole('region',{name:'Activité vérifiée'}).getByText(/ne suffisent pas à calculer un score de maîtrise/).waitFor();
   const work=page.getByRole('group',{name:'Objectifs d’apprentissage'}).getByRole('checkbox',{name:'Progresser au travail'});
