@@ -64,6 +64,8 @@ export type S3ServiceOptions = Readonly<{
   modelTimeoutMs?: number;
   /** Registers the internal revision-quiz route. Defaults to false. */
   revisionQuizEnabled?: boolean;
+  /** How the injected quiz generator works, announced on every quiz response as X-Knowledge-S3-Mode. Defaults to mock. */
+  revisionQuizGeneration?: S3GenerationMode;
   /** Provider-neutral revision-quiz capability. No implementation is bundled. */
   revisionQuizGenerator?: S3RevisionQuizGenerator;
   /** Hard upper bound for one revision-quiz generation attempt. */
@@ -497,6 +499,7 @@ export function buildS3Service(
       description: 'Internal server-to-server revision_quiz v1 generation. The response contains the answer key.',
     },
     onRequest: async (request, reply) => {
+      reply.header(s3ModeHeader, options.revisionQuizGeneration ?? 'mock');
       // The response carries the answer key: additionally refuse anything that
       // identifies itself as a browser fetch, even without an Origin header.
       if (hasBrowserFetchMetadata(request))

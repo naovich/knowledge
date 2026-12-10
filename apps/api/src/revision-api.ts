@@ -45,6 +45,8 @@ export type RevisionCatalogCourse = {
   domainId: string;
   domainName: string;
   notions: RevisionCatalogNotion[];
+  /** Present when QCM are written by the real model (not the simulated pilot). */
+  quizGeneration?: 'model';
 };
 
 type MaterialStores = {
@@ -53,7 +55,7 @@ type MaterialStores = {
   structure: CourseStructureStore;
   notions: NotionStore;
   trueFalse?: {sources:SourceStore; transport:ReturnType<typeof makeLoopbackTrueFalseTransport>};
-  quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport };
+  quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport; generation?: 'model' };
   /** Present only when an explicit local S3 port is configured; there is no provider fallback. */
   openQuestion?: { sources: SourceStore; transport: S3OpenQuestionTransport };
 };
@@ -210,6 +212,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             name: course.name,
             domainId: domain.id,
             domainName: domain.name,
+            ...(stores.quiz?.generation==='model'?{quizGeneration:'model' as const}:{}),
             notions: await Promise.all(rows.map(async row => {
               const {notion,section,parent,orderedSteps}=row;
               if(!row.card)return {id:notion.id,name:notion.title||notion.name,sectionId:section.id,sectionName:section.name,formats:['practical_case']};
@@ -248,19 +251,20 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         const {request,question}=await prepareRevisionQuiz(
           {domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks:[{sourceId,blockId}]},
           {notions:stores.notions,structure:stores.structure,sources:quiz.sources},quiz.transport,
-          {explicitPermission:true,signal:AbortSignal.timeout(12_000)},
+          {explicitPermission:true,signal:AbortSignal.timeout(quiz.generation==='model'?30_000:12_000)},
         );
-        return {id:randomUUID(),notionId:row.notion.id,kind:'quiz_single_choice' as const,prompt:question.stem,request,question};
+        return {id:randomUUID(),notionId:row.notion.id,kind:'quiz_single_choice' as const,prompt:question.stem,request,question,
+          ...(quiz.generation==='model'?{generation:'model' as const}:{})};
       }
       if (formatPreference === 'quiz_single_choice') {
         const row=selected[0];
         if(!stores.quiz||!row||selected.length!==1||!quizPick)
-          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Le QCM simulé exige un passage attesté et une notion.');
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE',(stores.quiz?.generation==='model'?'Le QCM':'Le QCM simulé')+' exige un passage attesté et une notion.');
         if(!availableQuizPicks(row.notion,row.section).some(ref=>ref.sourceId===quizPick.sourceId&&ref.blockId===quizPick.blockId))
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette notion.');
         let exercise;
         try{exercise=await generateQuiz(row,quizPick);}catch{
-          throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE','Le QCM simulé n’a pas pu être préparé. Vérifie le passage et réessaie.');
+          throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE',(stores.quiz?.generation==='model'?'Le QCM':'Le QCM simulé')+' n’a pas pu être préparé. Vérifie le passage et réessaie.');
         }
         return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }

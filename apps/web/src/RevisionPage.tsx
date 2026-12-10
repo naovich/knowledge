@@ -114,6 +114,8 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   });
 
   const course=useMemo(()=>home?.courses.find(item=>item.id===courseId),[home,courseId]);
+  /** Real model QCM are labelled "QCM"; the simulated pilot keeps "QCM simulé". */
+  const quizLabel=course?.quizGeneration==='model'?'QCM':'QCM simulé';
   const selectedNotions=(formatPreference==='practical_case'||formatPreference==='open_question')?[...selected].flatMap(id=>{
     const notion=course?.notions.find(item=>item.id===id);
     return notion?[notion]:[];
@@ -446,7 +448,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         <button type="button" className="primary" disabled={busy} onClick={finishOpen}>{openReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
       </div>}
     </article>:<>
-      <p className="revision-progress">QCM simulé {turn.session.nextExerciseIndex+1} sur {turn.session.exerciseCount}</p>
+      <p className="revision-progress">{turn.exercise.generation==='model'?'QCM':'QCM simulé'} {turn.session.nextExerciseIndex+1} sur {turn.session.exerciseCount}</p>
       <RevisionQuizTurn
         key={turn.exercise.id}
         prompt={{id:turn.exercise.id,notionId:turn.exercise.notionId,stem:turn.exercise.prompt,choices:turn.exercise.choices.map(choice=>({choiceId:choice.id,text:choice.text}))}}
@@ -493,7 +495,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
             </select>
             {course&&<fieldset><legend>Notions disponibles</legend>{course.notions.map(notion=><label key={notion.id}>
               <input type="checkbox" checked={selected.has(notion.id)} disabled={busy} onChange={()=>toggle(notion.id)}/>
-              <span><strong>{notion.name}</strong><br/><small>{notion.sectionName}{notion.formats.includes('ordered_steps')?' · mise en ordre disponible':''}{(notion.quizPicks?.length??0)>0?' · QCM simulé disponible':''}</small></span>
+              <span><strong>{notion.name}</strong><br/><small>{notion.sectionName}{notion.formats.includes('ordered_steps')?' · mise en ordre disponible':''}{(notion.quizPicks?.length??0)>0?` · ${quizLabel} disponible`:''}</small></span>
             </label>)}</fieldset>}
             {study&&<aside aria-label="Repères de séance" className="notice">
               {study.pace&&<p>Durée indicative préférée : {studyLabels.pace[study.pace]}.</p>}
@@ -514,9 +516,9 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
               {hasTrueFalseOption&&<label><input type="radio" name="revision-format" value="true_false" checked={formatPreference==='true_false'} disabled={busy} onChange={()=>chooseFormat('true_false')}/><span><strong>Vrai/faux simulé</strong><br/><small>Vérifier une citation sur une notion et justifier son choix.</small></span></label>}
               {hasPracticalCase&&<label><input type="radio" name="revision-format" value="practical_case" checked={formatPreference==='practical_case'} disabled={busy} onChange={()=>chooseFormat('practical_case')}/><span><strong>Cas pratique</strong><br/><small>Répondre aux cas dans l’ordre de sélection, puis comparer sa démarche aux corrigés, sans score.</small></span></label>}
               {hasOpenOption&&<label><input type="radio" name="revision-format" value="open_question" checked={formatPreference==='open_question'} disabled={busy} onChange={()=>chooseFormat('open_question')}/><span><strong>Question ouverte (aperçu local)</strong><br/><small>Jusqu’à {maxOpenQuestionNotions} notions, une réponse écrite par notion. Aucun score.</small></span></label>}
-              {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>QCM simulé</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).</small></span></label>}
+              {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>{quizLabel}</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).</small></span></label>}
             </fieldset>
-            {formatPreference==='quiz_single_choice'&&selectedNotions.length===1&&eligibleQuizPicks.length>0&&<fieldset className="revision-formats"><legend>Passage source pour le QCM simulé</legend>
+            {formatPreference==='quiz_single_choice'&&selectedNotions.length===1&&eligibleQuizPicks.length>0&&<fieldset className="revision-formats"><legend>Passage source pour le {quizLabel}</legend>
               {eligibleQuizPicks.map(pick=><label key={`${pick.sourceId}:${pick.blockId}`}>
                 <input type="radio" name="revision-quiz-pick" value={`${pick.sourceId}:${pick.blockId}`} checked={chosenQuizPick?.sourceId===pick.sourceId&&chosenQuizPick?.blockId===pick.blockId} disabled={busy} onChange={()=>{setQuizPick({sourceId:pick.sourceId,blockId:pick.blockId});setRecap(false);creationId.current='';setError('');}}/>
                 <span><strong>{pick.sourceName}</strong><br/><small>Bloc {pick.blockId}</small></span>
@@ -538,10 +540,10 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
               selectedNotions.some(notion=>notion.openQuestionPicks?.length)&&selectedNotions.length>1?
                 'Une notion avec plusieurs passages doit être révisée seule : choisis son passage avant de démarrer.':
                 'Choisis jusqu’à '+maxOpenQuestionNotions+' notions éligibles aux questions ouvertes.'}</p>}
-            <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?'Le QCM simulé nécessite exactement une seule notion sélectionnée et un passage source choisi.':eligibleQuizPicks.length===0?`QCM simulé indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:'Choisis explicitement un passage source pour le QCM simulé.'):''}</p>
+            <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?`Le ${quizLabel} nécessite exactement une seule notion sélectionnée et un passage source choisi.`:eligibleQuizPicks.length===0?`${quizLabel} indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:`Choisis explicitement un passage source pour le ${quizLabel}.`):''}</p>
             {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
-              <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference)}</p>
-              {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>QCM simulé · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
+              <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference,quizLabel)}</p>
+              {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>{quizLabel} · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
               {chosenOpenPick&&<p>Passage choisi : {chosenOpenPick.sourceName} · Bloc {chosenOpenPick.blockId}</p>}
               {formatPreference==='open_question'?<ol aria-label="Ordre des questions ouvertes">{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ol>:
                 <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>}
@@ -610,6 +612,6 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
   </ul>}</section>;
 }
 
-function formatLabel(value:RevisionFormatPreference){
-  return value==='adaptive'?'Adaptatif':value==='flashcard'?'Flashcards uniquement':value==='ordered_steps'?'Mise en ordre uniquement':value==='open_question'?'Question ouverte':value==='practical_case'?'Cas pratique':value==='true_false'?'Vrai/faux simulé':'QCM simulé';
+function formatLabel(value:RevisionFormatPreference,quizLabel='QCM simulé'){
+  return value==='adaptive'?'Adaptatif':value==='flashcard'?'Flashcards uniquement':value==='ordered_steps'?'Mise en ordre uniquement':value==='open_question'?'Question ouverte':value==='practical_case'?'Cas pratique':value==='true_false'?'Vrai/faux simulé':quizLabel;
 }

@@ -41,6 +41,8 @@ export type QuizSingleChoiceExercise = {
   kind: 'quiz_single_choice';
   prompt: string;
   choices: Array<{ id: string; text: string }>;
+  /** Present when the question was written by the real model rather than the simulated pilot. */
+  generation?: 'model';
 };
 /** Public DTO: the private support is withheld until a successful submission. */
 export type OpenQuestionExercise = {
@@ -72,6 +74,7 @@ export type StoredQuizExercise = {
   prompt: string;
   request: RevisionQuizRequestV1;
   question: PreparedRevisionQuizQuestionV1;
+  generation?: 'model';
 };
 export type StoredRevisionExercise =
   | StoredPracticalCaseExercise | FlashcardExercise | StoredOrderedStepsExercise | StoredQuizExercise | StoredOpenQuestionExercise | StoredTrueFalseExercise;
@@ -331,7 +334,8 @@ function isExercise(value: unknown): value is StoredRevisionExercise {
       safeText(value.reviewReason, 500) && isOpenQuestionText(value.support, openQuestionLimits.supportChars) &&
       promptWithholdsSupport(value.prompt as string, value.support);
   if (value.kind === 'quiz_single_choice') {
-    if (Object.keys(value).length !== 6 || !record(value.request) || !record(value.question)) return false;
+    if (Object.keys(value).length !== (Object.hasOwn(value, 'generation') ? 7 : 6) || !record(value.request) || !record(value.question) ||
+      (Object.hasOwn(value, 'generation') && value.generation !== 'model')) return false;
     try {
       const quizPrompt = createRevisionQuizPromptV1(
         value.question as PreparedRevisionQuizQuestionV1,
@@ -480,6 +484,7 @@ function publicExercise(exercise: StoredRevisionExercise): RevisionExercise {
       kind: 'quiz_single_choice',
       prompt: exercise.prompt,
       choices: safePrompt.choices.map(choice => ({ id: choice.choiceId, text: choice.text })),
+      ...(exercise.generation === 'model' ? { generation: 'model' as const } : {}),
     };
   }
   const { correctOrder: _correctOrder, ...visible } = exercise;

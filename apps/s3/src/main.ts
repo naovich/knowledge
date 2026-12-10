@@ -1,6 +1,7 @@
 import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeConfig } from './llm-provider.ts';
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
+import { makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
 import { buildS3Service, listenOnLoopback, maximumS3ModelTimeoutMs } from './server.ts';
 
 function localPort(): number {
@@ -17,15 +18,17 @@ const llm = readModelModeConfig(process.env);
 const modelGenerator = llm
   ? new ModelLearningPlanGenerator(makeLlmModelPort(createLlmModel(llm), undefined, { maxOutputTokens: readMaxOutputTokens(process.env) }))
   : undefined;
-// Revision quizzes need separate explicit opt-in.
+// Revision quizzes: real model questions in model mode, otherwise the explicit simulated pilot opt-in.
 const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
+const quizModel = llm ? makeModelRevisionQuizGenerator(createLlmModel(llm)) : undefined;
 const app = buildS3Service({
   modelModeEnabled:modelGenerator !== undefined,
   ...(modelGenerator ? { modelGenerator, modelTimeoutMs:maximumS3ModelTimeoutMs } : {}),
   revisionTrueFalseMockEnabled:process.env.KNOWLEDGE_S3_TRUE_FALSE_MOCK==='1',
-  ...(quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {}),
+  ...(quizModel ? { revisionQuizEnabled:true, revisionQuizGenerator:quizModel, revisionQuizGeneration:'model' as const, revisionQuizTimeoutMs:25_000 }
+    : quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {}),
 });
 const address = await listenOnLoopback(app, localPort());
 console.log(llm
-  ? `Knowledge S3: ${address} (loopback only; learning plans via ${llm.provider} ${llm.model} on explicit model requests, mock otherwise)`
+  ? `Knowledge S3: ${address} (loopback only; learning plans and revision quizzes via ${llm.provider} ${llm.model}; plans need explicit model requests)`
   : `Knowledge S3 mock: ${address} (loopback only; model mode off, not a production generator)`);
