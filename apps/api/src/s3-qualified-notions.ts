@@ -22,6 +22,8 @@ type Decisions=Awaited<ReturnType<typeof makeDetectionDecisionStore>>;
 type Dependencies={
   decisions:Pick<Decisions,'read'>;
   port?:number;
+  /** E2-US05/E2-US13: ask S3 for a semantic qualification by the model (opt-in KNOWLEDGE_S3_QUALIFICATION_MODEL). */
+  modelEnabled?:boolean;
   // `partId` reads the notions of one book chapter (E11-US07) instead of the whole source.
   readAnalysis:(sourceId:string,partId?:string)=>Promise<{analysis?:ConceptAnalysis|null}>;
   readCourseContext:(domainId:string,courseId:string)=>Promise<{notions:Notion[];nodes:StructureNode[];structureRevision:number}>;
@@ -68,8 +70,24 @@ async function readJson(response:Response) {
 export function qualificationAnalysisRevision(analysis:ConceptAnalysis){
   return createHash('sha256').update(JSON.stringify(analysis)).digest('hex');
 }
+class ModelDisabled extends Error {}
+const statuses=['already_present','close_to_existing','uncertain','new_to_course','unqualified'];
 export function makeQualifiedNotions(deps:Dependencies){
-  return async (sourceId:string,input:unknown)=>{
+  // Model verdicts by exact request body: adopting or deciding re-reads the same verdicts instead of asking again.
+  const modelCache=new Map<string,unknown>();
+  let modelDisabled=false;
+  async function askS3(port:number,body:string,mode:'mock'|'model'){
+    const response=await fetch('http://127.0.0.1:'+port+endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(mode==='model'?95_000:6000),
+      headers:{'content-type':'application/json','x-knowledge-s3-mode':mode},body});
+    if(mode==='model'&&response.status===400){
+      const answer=await response.json().catch(()=>null) as {error?:{code?:string}}|null;
+      if(answer?.error?.code==='MODEL_MODE_DISABLED')throw new ModelDisabled();
+      throw invalid();
+    }
+    if(!response.ok||response.headers.get('x-knowledge-s3-mode')!==mode){await response.body?.cancel();throw invalid();}
+    return await readJson(response);
+  }
+  return async (sourceId:string,input:unknown,options:{semantic?:boolean|'cached'}={})=>{
     const part=record(input)?readPart(input,2):{ok:false as const};
     if(!record(input)||!part.ok||typeof input.domainId!=='string'||!id.test(input.domainId)||
       typeof input.courseId!=='string'||!id.test(input.courseId))
@@ -90,16 +108,67 @@ export function makeQualifiedNotions(deps:Dependencies){
     const refs=await deps.readReferences(sourceId,blockIds);
     const blocks=new Map(refs.blocks.map(b=>[b.blockId,b]));
     if(blockIds.some(block=>!blocks.has(block)))throw stale();
-    let result:unknown;
+    // Checks one S3 answer against the request; throws invalid() when it does not hold.
+    const check=(result:unknown,mode:'mock'|'model')=>{
+    if(!record(result)||result.contract!=='concept_qualification.v1'||result.executionMode!==mode||result.sourceId!==sourceId||
+      result.courseId!==courseId||result.status!==(candidates.length?'ready':'empty')||!Array.isArray(result.notions)||
+      result.notions.length!==candidates.length)throw invalid();
+    return result.notions.map((row:unknown,i:number)=>{
+      const candidate=candidates[i]!;
+      if(!record(row)||row.title!==candidate.title||row.description!==(candidate.description||candidate.title)||
+        !Array.isArray(row.blockIds)||JSON.stringify(row.blockIds)!==JSON.stringify(candidate.blockIds)||
+        !Array.isArray(row.closestNotions)||row.closestNotions.length>5||
+        !statuses.includes(String(row.noveltyStatus))||(mode==='model'&&(typeof row.rationale!=='string'||!row.rationale.trim()||row.rationale.length>300)))throw invalid();
+      const seen=new Set<string>();
+      const matches=row.closestNotions.map((n:unknown)=>{
+        if(!record(n)||typeof n.notionId!=='string'||seen.has(n.notionId)||!(mode==='model'?['semantic_model']:['exact_folded','homonym_uncertain','token_overlap']).includes(String(n.matchKind)))throw invalid();
+        const match=notions.get(n.notionId);
+        if(!match)throw invalid();
+        seen.add(match.id);
+        return {id:match.id,sectionId:match.sectionId,name:match.name,matchKind:n.matchKind};
+      });
+      let expected:string;
+      if(mode==='model'){
+        // The model's verdict stands only when it agrees with its own list of related notions.
+        expected=String(row.noveltyStatus);
+        const count=matches.length;
+        if(!notionRows.length?expected!=='unqualified':expected==='unqualified'||(expected==='already_present'&&count!==1)||
+          (expected==='new_to_course'&&count)||((expected==='close_to_existing'||expected==='uncertain')&&!count))throw invalid();
+      }else{
+        const exact=matches.filter(m=>m.matchKind==='exact_folded').length;
+        const uncertain=matches.some(m=>m.matchKind==='homonym_uncertain');
+        if(exact>1||(exact&&uncertain))throw invalid();
+        expected= !notionRows.length?'unqualified':exact?'already_present':uncertain?'uncertain':matches.length?'close_to_existing':'new_to_course';
+        if(row.noveltyStatus!==expected)throw invalid();
+      }
+      return {candidate,row,matches,expected};
+    });
+    };
+    let checked:ReturnType<typeof check>=[];
+    let mode:'mock'|'model'='mock',modelFallback=false;
     try{
       const body=JSON.stringify({sourceId,courseId,candidates,existingNotions:notionRows.map(n=>({notionId:n.id,courseId,title:n.name.slice(0,160).trim(),
         ...(n.definition?{definition:n.definition.slice(0,600).trim()}:{}),
       }))});
       if(Buffer.byteLength(body,'utf8')>maxBytes)throw new ApiError(413,'QUALIFICATION_TOO_LARGE','Le rapprochement dépasse la taille du pilote local.');
-      const response=await fetch('http://127.0.0.1:'+port+endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
-        headers:{'content-type':'application/json','x-knowledge-s3-mode':'mock'},body});
-      if(!response.ok||response.headers.get('x-knowledge-s3-mode')!=='mock'){await response.body?.cancel();throw invalid();}
-      result=await readJson(response);
+      const semantic=options.semantic??(deps.modelEnabled===true&&!modelDisabled);
+      if(semantic!==false){
+        const key=createHash('sha256').update(body).digest('hex');
+        const cached=modelCache.get(key);
+        // 'cached' never calls the model: an adoption or a decision reuses the verdicts already shown, or the title match.
+        if(cached!==undefined||semantic===true)try{
+          const result=cached??await askS3(port,body,'model');
+          checked=check(result,'model');
+          mode='model';
+          modelCache.delete(key);modelCache.set(key,result);
+          while(modelCache.size>40)modelCache.delete(modelCache.keys().next().value!);
+        }catch(error){
+          modelCache.delete(key);
+          if(error instanceof ModelDisabled){modelDisabled=true;console.error('Knowledge API: S3 refuses semantic qualification (KNOWLEDGE_S3_QUALIFICATION_MODEL is off on S3); using the title match.');}
+          else modelFallback=semantic===true;
+        }
+      }
+      if(mode==='mock')checked=check(await askS3(port,body,'mock'),'mock');
     }catch(error){if(error instanceof ApiError)throw error;throw invalid();}
     const fresh=await deps.readAnalysis(sourceId,partId);
     const freshRefs=await deps.readReferences(sourceId,[]);
@@ -107,38 +176,18 @@ export function makeQualifiedNotions(deps:Dependencies){
     const freshNotions=freshContext.notions;
     if(JSON.stringify(fresh.analysis)!==JSON.stringify(analysis)||freshRefs.preparedVersion!==refs.preparedVersion||freshContext.structureRevision!==context.structureRevision||
       JSON.stringify(freshNotions.map(n=>[n.id,n.sectionId,n.revision,n.name,n.definition]))!==JSON.stringify(notionRows.map(n=>[n.id,n.sectionId,n.revision,n.name,n.definition])))throw stale();
-    if(!record(result)||result.contract!=='concept_qualification.v1'||result.executionMode!=='mock'||result.sourceId!==sourceId||
-      result.courseId!==courseId||result.status!==(candidates.length?'ready':'empty')||!Array.isArray(result.notions)||
-      result.notions.length!==candidates.length)throw invalid();
-    const qualified=result.notions.map((row:unknown,i:number)=>{
-      const candidate=candidates[i]!;
-      if(!record(row)||row.title!==candidate.title||row.description!==(candidate.description||candidate.title)||
-        !Array.isArray(row.blockIds)||JSON.stringify(row.blockIds)!==JSON.stringify(candidate.blockIds)||
-        !Array.isArray(row.closestNotions)||row.closestNotions.length>5||
-        !['already_present','close_to_existing','uncertain','new_to_course','unqualified'].includes(String(row.noveltyStatus)))throw invalid();
-      const seen=new Set<string>();
-      const matches=row.closestNotions.map((n:unknown)=>{
-        if(!record(n)||typeof n.notionId!=='string'||seen.has(n.notionId)||!['exact_folded','homonym_uncertain','token_overlap'].includes(String(n.matchKind)))throw invalid();
-        const match=notions.get(n.notionId);
-        if(!match)throw invalid();
-        seen.add(match.id);
-        return {id:match.id,sectionId:match.sectionId,name:match.name,matchKind:n.matchKind};
-      });
-      const exact=matches.filter(m=>m.matchKind==='exact_folded').length;
-      const uncertain=matches.some(m=>m.matchKind==='homonym_uncertain');
-      if(exact>1||(exact&&uncertain))throw invalid();
-      const expected= !notionRows.length?'unqualified':exact?'already_present':uncertain?'uncertain':matches.length?'close_to_existing':'new_to_course';
-      if(row.noveltyStatus!==expected)throw invalid();
+    const qualified=checked.map(({candidate,row,matches,expected})=>{
       // The key ignores the chapter: the same candidate (title, description, passages) found on the whole source or on its
       // chapter shares one decision and one adoption, so a suggestion ignored once is not offered again.
       const candidateKey=createHash('sha256').update(JSON.stringify([domainId,courseId,sourceId,refs.preparedVersion,analysis.executionMode,candidate])).digest('hex');
       return {candidateKey,title:candidate.title,description:candidate.description||candidate.title,status:expected,matches,
+        ...(mode==='model'?{rationale:String(row.rationale).replace(/\s+/gu,' ').trim()}:{}),
         adopted: freshNotions.filter(n=>n.detectionOrigin?.candidateKey===candidateKey).map(n=>({id:n.id,sectionId:n.sectionId})),
-        placements:expected==='already_present'?[]:findSourcedSectionHints(freshContext.nodes,sourceId,refs.preparedVersion,candidate.blockIds),
+        placements:mode==='mock'&&expected==='already_present'?[]:findSourcedSectionHints(freshContext.nodes,sourceId,refs.preparedVersion,candidate.blockIds),
         references:candidate.blockIds.map(blockId=>({blockId,page:blocks.get(blockId)?.sourceRef?.page}))};
     });
     const unique=[...new Map(qualified.map(row=>[row.candidateKey,row])).values()];
-    return {mode:'mock' as const,detectionMode:analysis.executionMode,sourceId,domainId,courseId,...(partId?{partId}:{}),preparedVersion:refs.preparedVersion,
+    return {mode,...(modelFallback?{modelFallback:true}:{}),detectionMode:analysis.executionMode,sourceId,domainId,courseId,...(partId?{partId}:{}),preparedVersion:refs.preparedVersion,
       analysisRevision:qualificationAnalysisRevision(analysis),
       structureRevision:freshContext.structureRevision,destinations:courseDestinations(freshContext.nodes).map(row=>row.destination),
       notions:await Promise.all(unique.map(async row=>({...row,decision:await deps.decisions.read(row.candidateKey)}))),
@@ -170,12 +219,13 @@ export function makeDetectedNotionActions(qualify:ReturnType<typeof makeQualifie
         throw new ApiError(400,'INVALID_DETECTION_ADOPTION','Confirme la notion et sa section dans le cours.');
       const {domainId,courseId,sectionId,candidateKey,expectedDecisionRevision,placement,expectedStructureRevision}=input;
       return locked(domainId,courseId,async()=>{
-        const latest=await qualify(sourceId,{domainId,courseId,...(part.partId?{partId:part.partId}:{})});
+        const latest=await qualify(sourceId,{domainId,courseId,...(part.partId?{partId:part.partId}:{})},{semantic:'cached'});
         const item=latest.notions.find(n=>n.candidateKey===candidateKey);
         if(!item)throw stale();
         const previous=item.adopted.find(n=>n.sectionId===sectionId);
         if(previous)return {notion:await store.get(domainId,courseId,sectionId,previous.id),replayed:true};
-        if(item.adopted.length||item.status==='already_present')
+        // A model verdict « already present » is advice: only the exact title match (mock rule) blocks the addition.
+        if(item.adopted.length||(latest.mode==='mock'&&item.status==='already_present'))
           throw new ApiError(409,'DETECTION_ALREADY_PRESENT','Une notion correspondante existe déjà dans le cours.');
         if(item.decision.status!=='undecided'||item.decision.revision!==expectedDecisionRevision)
           throw new ApiError(409,'DETECTION_DECISION_CHANGED','La décision a changé. Relance le rapprochement et vérifie la suggestion avant de l’ajouter.');
@@ -200,7 +250,7 @@ export function makeDetectedNotionActions(qualify:ReturnType<typeof makeQualifie
         throw new ApiError(400,'INVALID_DETECTION_DECISION','Choisis une décision pour cette suggestion dans ce cours.');
       const {domainId,courseId,candidateKey,status,expectedRevision}=input;
       return locked(domainId,courseId,async()=>{
-        const latest=await qualify(sourceId,{domainId,courseId,...(part.partId?{partId:part.partId}:{})});
+        const latest=await qualify(sourceId,{domainId,courseId,...(part.partId?{partId:part.partId}:{})},{semantic:'cached'});
         const item=latest.notions.find(n=>n.candidateKey===candidateKey);
         if(!item)throw stale();
         if(item.adopted.length)throw new ApiError(409,'DETECTION_ALREADY_PRESENT','Cette suggestion est déjà ajoutée au cours.');

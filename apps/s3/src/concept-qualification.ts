@@ -42,7 +42,7 @@ export type ConceptQualificationRequestV1 = {
 export type RelatedExistingNotion = {
   readonly notionId: string;
   readonly title: string;
-  readonly matchKind: 'exact_folded' | 'homonym_uncertain' | 'token_overlap';
+  readonly matchKind: 'exact_folded' | 'homonym_uncertain' | 'token_overlap' | 'semantic_model';
   readonly overlapScore: number;
   readonly matchedTokens: readonly string[];
 };
@@ -127,11 +127,11 @@ export function parseConceptQualificationRequestV1(
 ): ConceptQualificationRequestV1 {
   const issues: ValidationIssue[] = [];
 
-  if (modeHeader !== undefined && modeHeader !== 'mock') {
+  if (modeHeader !== undefined && modeHeader !== 'mock' && modeHeader !== 'model') {
     issues.push({
       path: '$.headers.x-s3-mode',
-      code: 'MOCK_ONLY_ENDPOINT',
-      message: 'This S3 enrichment slice only supports mock mode.',
+      code: 'UNKNOWN_MODE',
+      message: 'Use mock, or model when semantic qualification is enabled.',
     });
   }
 
@@ -377,7 +377,7 @@ export function qualifyConceptsMock(
         ? { ...match, matchKind: 'homonym_uncertain' }
         : match;
     });
-    const rank = { exact_folded: 0, homonym_uncertain: 1, token_overlap: 2 } as const;
+    const rank = { exact_folded: 0, homonym_uncertain: 1, token_overlap: 2, semantic_model: 3 } as const;
     matches.sort((a, b) => {
       if (a.matchKind !== b.matchKind) return rank[a.matchKind] - rank[b.matchKind];
       if (b.overlapScore !== a.overlapScore) return b.overlapScore - a.overlapScore;

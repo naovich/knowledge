@@ -66,6 +66,8 @@ const s3TrueFalseModelEnabled = process.env.KNOWLEDGE_S3_TRUE_FALSE_MODEL === '1
 const s3FlashcardModelEnabled = process.env.KNOWLEDGE_S3_FLASHCARD_MODEL === '1';
 const s3TutorModelEnabled = process.env.KNOWLEDGE_S3_TUTOR_MODEL === '1';
 const s3EnrichmentModelEnabled = process.env.KNOWLEDGE_S3_ENRICHMENT_MODEL === '1';
+const s3QualificationModelEnabled = process.env.KNOWLEDGE_S3_QUALIFICATION_MODEL === '1';
+if(s3QualificationModelEnabled&&s3Port===undefined)throw new Error('Le classement des notions par l’IA exige un port S3 explicite.');
 const s3BossModelEnabled = process.env.KNOWLEDGE_S3_BOSS_MODEL === '1';
 if(s3BossModelEnabled&&s3Port===undefined)throw new Error('Le boss de chapitre par l’IA exige un port S3 explicite.');
 if(s3EnrichmentModelEnabled&&s3Port===undefined)throw new Error('La génération de contenu par l’IA exige un port S3 explicite.');
@@ -81,7 +83,7 @@ if(s3TopicModelEnabled&&s3Port===undefined)throw new Error('Le plan par l’IA d
 const s3ModelPreviewEnabled = process.env.KNOWLEDGE_S3_MODEL_PREVIEW === '1';
 if(s3ModelPreviewEnabled&&s3Port===undefined)throw new Error('L’aperçu de plan par le modèle S3 exige un port S3 explicite.');
 // S3 gives the model up to 120 s after receiving the request: the API waits longer so S3's own timeout is reported.
-const server = await makeApi({ s3QuizMockEnabled, s3QuizModelEnabled, s3OpenQuestionModelEnabled, s3TrueFalseMockEnabled, s3TrueFalseModelEnabled, s3FlashcardModelEnabled, s3AnswerFeedbackModelEnabled, s3TutorModelEnabled, s3EnrichmentModelEnabled, s3BossModelEnabled, s3TopicModelEnabled, s3ModelPreviewEnabled, ...(s3ModelPreviewEnabled ? { s3ModelTimeoutMs: 130_000 } : {}), revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, s4Port, s4Mode: researchMode, enrichmentScheduleEveryMs: 15 * 60_000, webPort, persistence });
+const server = await makeApi({ s3QuizMockEnabled, s3QuizModelEnabled, s3OpenQuestionModelEnabled, s3TrueFalseMockEnabled, s3TrueFalseModelEnabled, s3FlashcardModelEnabled, s3AnswerFeedbackModelEnabled, s3TutorModelEnabled, s3EnrichmentModelEnabled, s3QualificationModelEnabled, s3BossModelEnabled, s3TopicModelEnabled, s3ModelPreviewEnabled, ...(s3ModelPreviewEnabled ? { s3ModelTimeoutMs: 130_000 } : {}), revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, s4Port, s4Mode: researchMode, enrichmentScheduleEveryMs: 15 * 60_000, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });

@@ -106,7 +106,7 @@ test('validation rejects bad IDs, cross-course notions, oversized input, and mod
   );
 
   assert.throws(() => parseConceptQualificationRequestV1(
-    { sourceId:'src_01', courseId:'course_ml', candidates:[], existingNotions:[] }, 'model'),
+    { sourceId:'src_01', courseId:'course_ml', candidates:[], existingNotions:[] }, 'live'),
     ConceptQualificationValidationError);
 });
 
