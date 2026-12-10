@@ -74,7 +74,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   const landingHeading=useRef<HTMLHeadingElement>(null),promptHeading=useRef<HTMLHeadingElement>(null),answerHeading=useRef<HTMLHeadingElement>(null),recapHeading=useRef<HTMLHeadingElement>(null);
   const moveFocus=useRef<{id:string;direction:-1|1}|null>(null),moveButtons=useRef(new Map<string,HTMLButtonElement>());
 
-  function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
+  function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setShortAnswers(false);setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
     pausedAnswers.current.clear();
     verifiedPhoto.current=null;
@@ -158,7 +158,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   function chooseCourse(id:string){
     if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
     const draft=drafts.current.get(id);
-    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');setQuizPick(null);
+    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');setQuizPick(null);setShortAnswers(false);
     setRecap(false);creationId.current='';submissionId.current='';setError('');
   }
   function usePlanningSelection(selection:{courseId:string;notionIds:string[]}){
@@ -424,7 +424,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         <p>{turn.exercise.context}</p><p><strong>Critères</strong></p><ul>{turn.exercise.criteria.map(criterion=><li key={criterion}>{criterion}</li>)}</ul>
         {!openReview&&turn.exercise.hint&&<PracticalCaseHints key={turn.exercise.id} hint={turn.exercise.hint}/>}
       </>:<p>{turn.exercise.reviewReason}</p>}
-      {!openReview&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
+      {!openReview&&!(turn.exercise.kind==='open_question'&&turn.exercise.answerStyle==='short')&&<RevisionAnswerPhoto key={turn.session.id+':'+turn.exercise.id+':'+turn.session.revision}
         disabled={busy} scope={{sessionId:turn.session.id,exerciseId:turn.exercise.id,revision:turn.session.revision}}
         answer={openDraft} onUseVerifiedText={text=>{
           verifiedPhoto.current={sessionId:turn.session.id,exerciseId:turn.exercise.id,text};
@@ -528,7 +528,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
               {hasPracticalCase&&<label><input type="radio" name="revision-format" value="practical_case" checked={formatPreference==='practical_case'} disabled={busy} onChange={()=>chooseFormat('practical_case')}/><span><strong>Cas pratique</strong><br/><small>Répondre aux cas dans l’ordre de sélection, puis comparer sa démarche aux corrigés, sans score.</small></span></label>}
               {hasOpenOption&&<label><input type="radio" name="revision-format" value="open_question" checked={formatPreference==='open_question'} disabled={busy} onChange={()=>chooseFormat('open_question')}/><span><strong>{course?.openQuestionGeneration==='model'?'Question ouverte':'Question ouverte (aperçu local)'}</strong><br/><small>Jusqu’à {maxOpenQuestionNotions} notions, une réponse écrite par notion. Aucun score.{course?.openQuestionGeneration==='model'?' La définition ou le passage de chaque notion est envoyé au modèle d’IA configuré sur ce serveur pour écrire la question.':''}</small></span></label>}
               {hasOpenOption&&formatPreference==='open_question'&&course?.openQuestionGeneration==='model'&&<label>
-                <input type="checkbox" checked={shortAnswers} disabled={busy} onChange={event=>{setShortAnswers(event.currentTarget.checked);creationId.current='';setError('');}}/>
+                <input type="checkbox" checked={shortAnswers} disabled={busy} onChange={event=>{setShortAnswers(event.currentTarget.checked);setRecap(false);creationId.current='';setError('');}}/>
                 <span>Réponses courtes : un mot, une phrase ou une courte liste, ciblés sur un point précis de la notion</span></label>}
               {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>{quizLabel}</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).{course?.quizGeneration==='model'?' Le passage choisi est envoyé au modèle d’IA configuré sur ce serveur pour écrire la question.':''}</small></span></label>}
             </fieldset>
@@ -556,7 +556,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
                 'Choisis jusqu’à '+maxOpenQuestionNotions+' notions éligibles aux questions ouvertes.'}</p>}
             <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?`Le ${quizLabel} nécessite exactement une seule notion sélectionnée et un passage source choisi.`:eligibleQuizPicks.length===0?`${quizLabel} indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:`Choisis explicitement un passage source pour le ${quizLabel}.`):''}</p>
             {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
-              <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference,quizLabel,course?.trueFalseGeneration==='model'?'Vrai/faux':'Vrai/faux simulé')}</p>
+              <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference,quizLabel,course?.trueFalseGeneration==='model'?'Vrai/faux':'Vrai/faux simulé')}{formatPreference==='open_question'&&shortAnswers&&course?.openQuestionGeneration==='model'?' · réponses courtes':''}</p>
               {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>{quizLabel} · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
               {chosenOpenPick&&<p>Passage choisi : {chosenOpenPick.sourceName} · Bloc {chosenOpenPick.blockId}</p>}
               {formatPreference==='open_question'?<ol aria-label="Ordre des questions ouvertes">{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ol>:

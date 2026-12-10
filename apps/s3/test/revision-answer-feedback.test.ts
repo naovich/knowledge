@@ -43,3 +43,18 @@ test('the route exists only with a model and answers only in model mode', async 
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().feedback.verdict, 'partial');
 });
+
+test('a short-answer correction judges only the asked fact', async () => {
+  const short = { ...input, style: 'short' as const };
+  assert.deepEqual(readAnswerFeedbackInput(short), short);
+  assert.equal(readAnswerFeedbackInput({ ...input, style: 'long' }), null);
+  let system = '';
+  const spy = new MockLanguageModelV3({ doGenerate: async options => {
+    system = JSON.stringify(options.prompt);
+    return { content: [{ type: 'text', text: JSON.stringify(reply) }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+  } });
+  await makeModelAnswerFeedback(spy, undefined, () => {})(short, new AbortController().signal);
+  assert.match(system, /SHORT-ANSWER/u);
+  await makeModelAnswerFeedback(spy, undefined, () => {})(input, new AbortController().signal);
+  assert.doesNotMatch(system, /SHORT-ANSWER/u);
+});

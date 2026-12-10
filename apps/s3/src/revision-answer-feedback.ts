@@ -1,5 +1,6 @@
 /** A submitted written answer, its question and the saved reference it is compared with. */
-export type AnswerFeedbackInput = Readonly<{ question: string; reference: string; answer: string }>;
+/** `style: 'short'` marks a short-answer question: only the targeted fact is judged, not the whole reference. */
+export type AnswerFeedbackInput = Readonly<{ question: string; reference: string; answer: string; style?: 'short' }>;
 export type AnswerFeedbackVerdict = 'complete' | 'partial' | 'incorrect' | 'uncertain';
 /** Feedback only: no score and no mastery. `uncertain` says the model could not judge reliably. */
 export type AnswerFeedback = Readonly<{
@@ -21,9 +22,11 @@ const sameKeys = (value: Record<string, unknown>, keys: string[]) =>
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
 export function readAnswerFeedbackInput(value: unknown): AnswerFeedbackInput | null {
-  if (!record(value) || !sameKeys(value, ['question', 'reference', 'answer']) || !text(value.question, answerFeedbackLimits.question) ||
+  const short = record(value) && Object.hasOwn(value, 'style');
+  if (!record(value) || !sameKeys(value, short ? ['question', 'reference', 'answer', 'style'] : ['question', 'reference', 'answer']) ||
+    (short && value.style !== 'short') || !text(value.question, answerFeedbackLimits.question) ||
     !text(value.reference, answerFeedbackLimits.reference) || !text(value.answer, answerFeedbackLimits.answer)) return null;
-  return { question: value.question, reference: value.reference, answer: value.answer };
+  return { question: value.question, reference: value.reference, answer: value.answer, ...(short ? { style: 'short' as const } : {}) };
 }
 
 /** Shared by S3 and the API: exact keys, a known verdict, at most 5 short single-line items per list. */
@@ -49,3 +52,8 @@ Address the learner with « tu ». Judge the meaning, not the wording: a correct
 Never invent facts absent from the reference. No score, no grade.
 Answer with this JSON object only, without Markdown:
 {"verdict": string, "correctPoints": [string], "errors": [string], "missing": [string], "nextStep": string}`;
+
+/** Added to the instructions for a short-answer question: the reference is wider than the expected answer. */
+export const shortAnswerFeedbackInstructions = `This is a SHORT-ANSWER question: the expected answer is one word, one sentence or a short list.
+Judge only the fact the question asks for. The reference is wider than the expected answer: never list as missing
+what the question does not ask. "complete" means the asked fact is right, even in a single word.`;
