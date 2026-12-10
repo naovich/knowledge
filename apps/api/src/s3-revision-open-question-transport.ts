@@ -1,8 +1,9 @@
 import http from 'node:http';
 
 /**
- * Loopback-only client for the local S3 mock route `POST /revision/open-question`.
- * Always sends `x-knowledge-s3-mode: mock`; there is no other mode and no provider fallback.
+ * Loopback-only client for the local S3 route `POST /revision/open-question`.
+ * Sends `x-knowledge-s3-mode: mock` (fixed template) or, when configured, `model` (real model question);
+ * the reply must carry the same mode, and there is no fallback from one mode to the other.
  */
 export const s3OpenQuestionLoopbackHost = '127.0.0.1' as const;
 export const s3OpenQuestionRoute = '/revision/open-question' as const;
@@ -17,7 +18,7 @@ export const openQuestionLimits = {
 } as const;
 
 export type S3OpenQuestionRequest = Readonly<{ notionId: string; notionName: string; support: string }>;
-export type S3OpenQuestionResult = Readonly<{ mode: 'mock'; notionId: string; prompt: string; support: string }>;
+export type S3OpenQuestionResult = Readonly<{ mode: 'mock' | 'model'; notionId: string; prompt: string; support: string }>;
 export type S3OpenQuestionTransport = Readonly<{
   generate(request: S3OpenQuestionRequest, signal?: AbortSignal): Promise<S3OpenQuestionResult>;
 }>;
@@ -63,23 +64,38 @@ export function promptWithholdsSupport(prompt: string, support: string) {
   return fragments.every(fragment => !normalizedPrompt.includes(fragment));
 }
 
-/** Strict check of the S3 mock response against the request that produced it. */
-export function parseS3OpenQuestionResult(value: unknown, request: S3OpenQuestionRequest): S3OpenQuestionResult {
+/**
+ * A model writes free text, so it must also not repeat any sentence or clause of the support (24 characters or more,
+ * ignoring case and spacing): quoting part of the answer in the question would defeat active recall.
+ */
+export function modelPromptWithholdsSupport(prompt: string, support: string) {
+  const normalize = (text: string) => text.toLocaleLowerCase('fr').replace(/\s+/gu, ' ').trim();
+  const normalizedPrompt = normalize(prompt);
+  return promptWithholdsSupport(prompt, support) && support.split(/[.;:!?\n\r(),]+/u).map(normalize)
+    .filter(fragment => fragment.length >= 24).every(fragment => !normalizedPrompt.includes(fragment));
+}
+
+/** Strict check of the S3 response against the request that produced it. */
+export function parseS3OpenQuestionResult(value: unknown, request: S3OpenQuestionRequest, mode: 'mock' | 'model' = 'mock'): S3OpenQuestionResult {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     throw new S3OpenQuestionTransportError('INVALID_RESPONSE', 'S3 open question response is invalid.');
   const row = value as Record<string, unknown>;
   const keys = Object.keys(row).sort();
-  if (keys.length !== 4 || keys.join(',') !== 'mode,notionId,prompt,support' || row.mode !== 'mock' ||
+  if (keys.length !== 4 || keys.join(',') !== 'mode,notionId,prompt,support' || row.mode !== mode ||
     row.notionId !== request.notionId || row.support !== request.support ||
     !isOpenQuestionText(row.prompt, openQuestionLimits.promptChars) ||
-    row.prompt!=='Explique « '+request.notionName+' » avec tes propres mots.' ||
+    // The mock has one fixed template; a model question is free text, one paragraph, that must not reveal the support.
+    (mode === 'mock' ? row.prompt!=='Explique « '+request.notionName+' » avec tes propres mots.' :
+      /[\n\r]/u.test(row.prompt) || !modelPromptWithholdsSupport(row.prompt, request.support)) ||
     !promptWithholdsSupport(row.prompt, request.support))
     throw new S3OpenQuestionTransportError('INVALID_RESPONSE', 'S3 open question response failed validation.');
-  return { mode: 'mock', notionId: request.notionId, prompt: row.prompt, support: request.support };
+  return { mode, notionId: request.notionId, prompt: row.prompt, support: request.support };
 }
 
-export function makeLoopbackS3OpenQuestionTransport(options: Readonly<{ port: number; deadlineMs: number }>): S3OpenQuestionTransport {
+/** mode 'model' asks S3 for a real model question (S3 needs KNOWLEDGE_S3_OPEN_QUESTION_MODEL=1). */
+export function makeLoopbackS3OpenQuestionTransport(options: Readonly<{ port: number; deadlineMs: number; mode?: 'mock' | 'model' }>): S3OpenQuestionTransport {
   const { port, deadlineMs } = options;
+  const mode = options.mode ?? 'mock';
   if (!Number.isInteger(port) || port < 1 || port > 65_535)
     throw new RangeError('Loopback S3 open question port must be an integer from 1 to 65535.');
   if (!Number.isInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > maximumS3OpenQuestionDeadlineMs)
@@ -104,7 +120,7 @@ export function makeLoopbackS3OpenQuestionTransport(options: Readonly<{ port: nu
             accept: 'application/json',
             'content-type': 'application/json',
             'content-length': String(body.byteLength),
-            [s3ModeHeader]: 'mock',
+            [s3ModeHeader]: mode,
           },
         });
         const onAbort = () => fail(new S3OpenQuestionTransportError('CANCELLED', 'S3 open question request was cancelled.'));
@@ -141,9 +157,9 @@ export function makeLoopbackS3OpenQuestionTransport(options: Readonly<{ port: nu
           res.on('error', () => fail(new S3OpenQuestionTransportError('UNAVAILABLE', 'S3 open question response stream failed.')));
           if (res.statusCode !== 200)
             return fail(new S3OpenQuestionTransportError('HTTP_ERROR', 'S3 open question returned an unexpected HTTP status.'));
-          if (res.headers[s3ModeHeader] !== 'mock' ||
+          if (res.headers[s3ModeHeader] !== mode ||
             res.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json')
-            return fail(new S3OpenQuestionTransportError('INVALID_RESPONSE', 'S3 open question response is not a mock JSON response.'));
+            return fail(new S3OpenQuestionTransportError('INVALID_RESPONSE', 'S3 open question response is not a JSON response in the requested mode.'));
           const declared = res.headers['content-length'];
           if (declared !== undefined && (!/^\d+$/u.test(declared.trim()) || Number(declared) > openQuestionLimits.responseBytes))
             return fail(new S3OpenQuestionTransportError('RESPONSE_TOO_LARGE', 'S3 open question response exceeded size limit.'));
@@ -164,7 +180,7 @@ export function makeLoopbackS3OpenQuestionTransport(options: Readonly<{ port: nu
             let parsed: unknown;
             try { parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size))); }
             catch { return fail(new S3OpenQuestionTransportError('INVALID_RESPONSE', 'S3 open question returned invalid JSON.')); }
-            try { succeed(parseS3OpenQuestionResult(parsed, authoritative)); }
+            try { succeed(parseS3OpenQuestionResult(parsed, authoritative, mode)); }
             catch (error) { fail(error as Error); }
           });
         });

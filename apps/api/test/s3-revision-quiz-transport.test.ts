@@ -521,3 +521,19 @@ test('uses the real S3 HTTP handler with only an explicitly injected fake', asyn
   assert.deepEqual(result, expected);
   assert.equal(generated, 1);
 });
+
+test('a model transport accepts only replies that S3 tags as model generation', async (t) => {
+  const request = makeValidRequest();
+  for (const [mode, accepted] of [['model', true], ['mock', false], [undefined, false]] as const) {
+    const fixture = await startFixtureServer(async (req, res) => {
+      await readRequestBody(req);
+      res.writeHead(200, { 'content-type': 'application/json', ...(mode ? { 'x-knowledge-s3-mode': mode } : {}) });
+      res.end(JSON.stringify(makeValidPreparedResponse(request)));
+    });
+    t.after(() => fixture.close());
+    const transport = makeLoopbackS3RevisionQuizTransport({ port: fixture.port, deadlineMs: 2_000, expectedMode: 'model' });
+    if (accepted) assert.equal((await transport.generate(request)).targetNotionId, request.target.notionId);
+    else await assert.rejects(transport.generate(request), (error: unknown) =>
+      error instanceof S3RevisionQuizTransportError && error.code === 'INVALID_RESPONSE');
+  }
+});

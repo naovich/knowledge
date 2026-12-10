@@ -116,8 +116,18 @@ test('uses only the injected fake and returns the server-only prepared object af
   const response = await app.inject({ method: 'POST', url: route, headers: authorization, payload: quizRequest() });
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json(), preparedQuiz());
-  assert.equal(response.headers['x-knowledge-s3-mode'], undefined);
+  assert.equal(response.headers['x-knowledge-s3-mode'], 'mock', 'an undeclared generator is announced as mock');
   assert.deepEqual(calls, [quizRequest()]);
+});
+
+test('announces a real model quiz generator as model on every quiz response', async t => {
+  const app = await fixture(t, {
+    revisionQuizEnabled: true, revisionQuizGeneration: 'model',
+    revisionQuizGenerator: { async generate() { return preparedQuiz(); } },
+  });
+  const response = await app.inject({ method: 'POST', url: route, headers: authorization, payload: quizRequest() });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['x-knowledge-s3-mode'], 'model');
 });
 
 test('rejects invalid and oversized quiz bodies before invoking the generator', async t => {

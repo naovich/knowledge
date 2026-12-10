@@ -40,6 +40,8 @@ export class S3RevisionQuizTransportError extends Error {
 export type LoopbackS3RevisionQuizTransportOptions = Readonly<{
   port: number;
   deadlineMs: number;
+  /** When 'model', a response must be tagged X-Knowledge-S3-Mode: model (real model generation), never mock. */
+  expectedMode?: 'model';
 }>;
 
 export type S3RevisionQuizTransport = Readonly<{
@@ -96,6 +98,7 @@ export function makeLoopbackS3RevisionQuizTransport(
   }
   const port = assertValidPort(options.port);
   const deadlineMs = assertValidDeadlineMs(options.deadlineMs);
+  const expectedMode = options.expectedMode;
 
   return Object.freeze({
     async generate(
@@ -232,6 +235,14 @@ export function makeLoopbackS3RevisionQuizTransport(
             fail(new S3RevisionQuizTransportError(
               'HTTP_ERROR',
               'S3 revision quiz loopback returned an unexpected HTTP status.',
+            ));
+            return;
+          }
+
+          if (expectedMode !== undefined && res.headers['x-knowledge-s3-mode'] !== expectedMode) {
+            fail(new S3RevisionQuizTransportError(
+              'INVALID_RESPONSE',
+              'S3 revision quiz loopback did not identify its result as model generation.',
             ));
             return;
           }

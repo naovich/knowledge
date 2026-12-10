@@ -1,6 +1,7 @@
 import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeConfig } from './llm-provider.ts';
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
+import { makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
 import { buildS3Service, listenOnLoopback, maximumS3ModelTimeoutMs } from './server.ts';
 
 function localPort(): number {
@@ -17,15 +18,21 @@ const llm = readModelModeConfig(process.env);
 const modelGenerator = llm
   ? new ModelLearningPlanGenerator(makeLlmModelPort(createLlmModel(llm), undefined, { maxOutputTokens: readMaxOutputTokens(process.env) }))
   : undefined;
-// Revision quizzes need separate explicit opt-in.
+// Revision quizzes: real model questions in model mode, otherwise the explicit simulated pilot opt-in.
 const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
+// A real model QCM sends the cited passage to the provider: it needs its own opt-in, on top of model mode.
+const quizModel = llm && process.env.KNOWLEDGE_S3_QUIZ_MODEL === '1' ? makeModelRevisionQuizGenerator(createLlmModel(llm)) : undefined;
+// Same rule for open revision questions: the notion's support goes to the provider only with this opt-in.
+const openQuestionModel = llm && process.env.KNOWLEDGE_S3_OPEN_QUESTION_MODEL === '1' ? makeModelOpenQuestion(createLlmModel(llm)) : undefined;
 const app = buildS3Service({
   modelModeEnabled:modelGenerator !== undefined,
   ...(modelGenerator ? { modelGenerator, modelTimeoutMs:maximumS3ModelTimeoutMs } : {}),
+  ...(openQuestionModel ? { openQuestionModel } : {}),
   revisionTrueFalseMockEnabled:process.env.KNOWLEDGE_S3_TRUE_FALSE_MOCK==='1',
-  ...(quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {}),
+  ...(quizModel ? { revisionQuizEnabled:true, revisionQuizGenerator:quizModel, revisionQuizGeneration:'model' as const, revisionQuizTimeoutMs:25_000 }
+    : quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {}),
 });
 const address = await listenOnLoopback(app, localPort());
 console.log(llm
-  ? `Knowledge S3: ${address} (loopback only; learning plans via ${llm.provider} ${llm.model} on explicit model requests, mock otherwise)`
+  ? `Knowledge S3: ${address} (loopback only; learning plans${quizModel ? ' and revision quizzes' : ''} via ${llm.provider} ${llm.model}; plans need explicit model requests)`
   : `Knowledge S3 mock: ${address} (loopback only; model mode off, not a production generator)`);

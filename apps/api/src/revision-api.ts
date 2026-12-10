@@ -45,6 +45,9 @@ export type RevisionCatalogCourse = {
   domainId: string;
   domainName: string;
   notions: RevisionCatalogNotion[];
+  /** Present when QCM are written by the real model (not the simulated pilot). */
+  quizGeneration?: 'model';
+  openQuestionGeneration?: 'model';
 };
 
 type MaterialStores = {
@@ -53,9 +56,10 @@ type MaterialStores = {
   structure: CourseStructureStore;
   notions: NotionStore;
   trueFalse?: {sources:SourceStore; transport:ReturnType<typeof makeLoopbackTrueFalseTransport>};
-  quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport };
+  quiz?: { sources: SourceStore; transport: S3RevisionQuizTransport; generation?: 'model' };
   /** Present only when an explicit local S3 port is configured; there is no provider fallback. */
-  openQuestion?: { sources: SourceStore; transport: S3OpenQuestionTransport };
+  /** modelTransport: real model questions, used only when the learner picks the open question format explicitly. */
+  openQuestion?: { sources: SourceStore; transport: S3OpenQuestionTransport; modelTransport?: S3OpenQuestionTransport };
 };
 
 export const openQuestionReviewReason = 'Rappel actif choisi explicitement pour cette notion enregistrée.';
@@ -181,7 +185,8 @@ function adaptiveSourcedFormat(stores:MaterialStores,row:UsableNotion){
   // true/false pilot. Do not select among several sources for a QCM.
   if(!stores.trueFalse||row.orderedSteps)return null;
   if(trueFalsePicks(row.notion,row.section,row.parent).length>=2)return 'true_false' as const;
-  if(stores.quiz&&availableQuizPicks(row.notion,row.section).length===1)return 'quiz_single_choice' as const;
+  // A real model QCM sends the passage to the provider: only when the learner picks the QCM format explicitly.
+  if(stores.quiz&&stores.quiz.generation!=='model'&&availableQuizPicks(row.notion,row.section).length===1)return 'quiz_single_choice' as const;
   if(stores.openQuestion&&openQuestionSupport(row.notion)&&
     (row.notion.planOrigin?.kind!=='s3-model-plan'||row.notion.planOrigin.refs.length===1))return 'open_question' as const;
   return null;
@@ -210,6 +215,8 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             name: course.name,
             domainId: domain.id,
             domainName: domain.name,
+            ...(stores.quiz?.generation==='model'?{quizGeneration:'model' as const}:{}),
+            ...(stores.openQuestion?.modelTransport?{openQuestionGeneration:'model' as const}:{}),
             notions: await Promise.all(rows.map(async row => {
               const {notion,section,parent,orderedSteps}=row;
               if(!row.card)return {id:notion.id,name:notion.title||notion.name,sectionId:section.id,sectionName:section.name,formats:['practical_case']};
@@ -248,19 +255,20 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         const {request,question}=await prepareRevisionQuiz(
           {domainId:domain.id,courseId,sectionId:row.section.id,notionId:row.notion.id,picks:[{sourceId,blockId}]},
           {notions:stores.notions,structure:stores.structure,sources:quiz.sources},quiz.transport,
-          {explicitPermission:true,signal:AbortSignal.timeout(12_000)},
+          {explicitPermission:true,signal:AbortSignal.timeout(quiz.generation==='model'?30_000:12_000)},
         );
-        return {id:randomUUID(),notionId:row.notion.id,kind:'quiz_single_choice' as const,prompt:question.stem,request,question};
+        return {id:randomUUID(),notionId:row.notion.id,kind:'quiz_single_choice' as const,prompt:question.stem,request,question,
+          ...(quiz.generation==='model'?{generation:'model' as const}:{})};
       }
       if (formatPreference === 'quiz_single_choice') {
         const row=selected[0];
         if(!stores.quiz||!row||selected.length!==1||!quizPick)
-          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Le QCM simulé exige un passage attesté et une notion.');
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE',(stores.quiz?.generation==='model'?'Le QCM':'Le QCM simulé')+' exige un passage attesté et une notion.');
         if(!availableQuizPicks(row.notion,row.section).some(ref=>ref.sourceId===quizPick.sourceId&&ref.blockId===quizPick.blockId))
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Ce passage n’est pas attesté pour cette notion.');
         let exercise;
         try{exercise=await generateQuiz(row,quizPick);}catch{
-          throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE','Le QCM simulé n’a pas pu être préparé. Vérifie le passage et réessaie.');
+          throw new ApiError(422,'REVISION_QUIZ_UNAVAILABLE',(stores.quiz?.generation==='model'?'Le QCM':'Le QCM simulé')+' n’a pas pu être préparé. Vérifie le passage et réessaie.');
         }
         return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
@@ -306,7 +314,8 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         if(material&&!passage)return null;
         const request=passage?{...baseRequest,support:passage.text}:baseRequest;
         if(!isS3OpenQuestionRequest(request))return null;
-        const {prompt}=await pilot.transport.generate(request,deadline??AbortSignal.timeout(10_000));
+        const model=!adaptive&&pilot.modelTransport?pilot.modelTransport:undefined;
+        const {prompt}=await (model??pilot.transport).generate(request,deadline??AbortSignal.timeout(model?15_000:10_000));
         if(scope){
           const validate=async()=>JSON.stringify(await resolveRevisionQuizMaterial(scope,readers))===JSON.stringify(material);
           if(recheck)recheck(validate);
@@ -316,6 +325,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           reviewReason:citation?'Rappel actif à partir d’un passage cité dans cette notion.':
             adaptive?'Rappel actif proposé à partir de la définition ou de l’explication de cette notion.':openQuestionReviewReason,
           support:request.support,
+          ...(model?{generation:'model' as const}:{}),
           ...(citation?{sourceReference:{...citation,domainId:domain.id,courseId:course.id},...(pick?{explicitSourcePick:true as const}:{})}:{})};
       }
       if(formatPreference==='practical_case'){
@@ -329,7 +339,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       }
       if (formatPreference === 'open_question') {
         if(!stores.openQuestion||!selected.length||selected.length>maxOpenQuestionNotions)
-          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Les questions ouvertes simulées exigent S3 local et jusqu’à '+maxOpenQuestionNotions+' notions.');
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Les questions ouvertes exigent S3 local et jusqu’à '+maxOpenQuestionNotions+' notions.');
         const rows=selected as UsableNotion[];
         for(const row of rows){
           if(!openQuestionSupport(row.notion))
@@ -340,13 +350,13 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE','Pour une notion qui cite plusieurs passages, sélectionne-la seule et choisis le passage. Ta sélection est conservée.');
         }
         // One deadline across the whole preparation, with no partial session on a failure.
-        const deadline=AbortSignal.timeout(10_000);
+        const deadline=AbortSignal.timeout(stores.openQuestion.modelTransport?15_000:10_000);
         const checks:Array<()=>Promise<boolean>>=[];
         const exercises=await Promise.all(rows.map(row=>generateOpenQuestion(row,false,openQuestionPick,deadline,check=>checks.push(check)).catch(()=>null)));
         if(exercises.some(exercise=>exercise===null)||deadline.aborted||
           !(await Promise.all(checks.map(check=>check().catch(()=>false)))).every(Boolean))
           throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE',
-            'Une question n’a pas pu être préparée par S3 local. Vérifie les passages cités et réessaie. Ta sélection est conservée.');
+            'Une question n’a pas pu être préparée par S3. Vérifie les passages cités et réessaie. Ta sélection est conservée.');
         return {course:{id:course.id,name:course.name},
           notions:rows.map(row=>({id:row.notion.id,name:row.notion.title||row.notion.name})),
           exercises:exercises.filter(exercise=>exercise!==null)};

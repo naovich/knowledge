@@ -179,6 +179,10 @@ export type ApiConfig = {
   s3TimeoutMs?: number;
   s3ModelTimeoutMs?: number;
   s3QuizMockEnabled?: boolean;
+  /** Real QCM from S3 model mode (KNOWLEDGE_S3_QUIZ_MODEL=1); takes precedence over the simulated pilot. */
+  s3QuizModelEnabled?: boolean;
+  /** Real open revision questions from S3 model mode (KNOWLEDGE_S3_OPEN_QUESTION_MODEL=1). */
+  s3OpenQuestionModelEnabled?: boolean;
   s3TrueFalseMockEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
@@ -251,12 +255,17 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const learningPreferences = persistence.learningPreferences ?? await makeLearningPreferences(config.dataDir);
   const localWorkspace = persistence.workspace ?? await makeLocalWorkspace(config.dataDir);
   const bookStudy=await makeBookStudy(config.dataDir,store);
-  const quiz=config.s3QuizMockEnabled===true&&config.s3Port!==undefined ?
-    {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})}:undefined;
+  // A real model needs a few seconds per QCM: S3 allows it 25 s, the transport waits 28 s.
+  const quiz=config.s3Port===undefined ? undefined :
+    config.s3QuizModelEnabled===true ? {sources:store,generation:'model' as const,
+      transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:28_000,expectedMode:'model'})} :
+    config.s3QuizMockEnabled===true ? {sources:store,transport:makeLoopbackS3RevisionQuizTransport({port:config.s3Port,deadlineMs:10_000})} :
+    undefined;
   const trueFalse=config.s3TrueFalseMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackTrueFalseTransport(config.s3Port,8_000)}:undefined;
   const openQuestion = config.s3Port===undefined ? undefined :
-    {sources:store,transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000})};
+    {sources:store,transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000}),
+      ...(config.s3OpenQuestionModelEnabled===true?{modelTransport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:14_000,mode:'model'})}:{})};
   const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions,
     ...(quiz?{quiz}:{}),...(trueFalse?{trueFalse}:{}),...(openQuestion?{openQuestion}:{}) });
   const revisionVisualOcr=makeRevisionVisualOcr({

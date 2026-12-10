@@ -41,6 +41,8 @@ export type QuizSingleChoiceExercise = {
   kind: 'quiz_single_choice';
   prompt: string;
   choices: Array<{ id: string; text: string }>;
+  /** Present when the question was written by the real model rather than the simulated pilot. */
+  generation?: 'model';
 };
 /** Public DTO: the private support is withheld until a successful submission. */
 export type OpenQuestionExercise = {
@@ -49,6 +51,8 @@ export type OpenQuestionExercise = {
   notionId: string;
   prompt: string;
   reviewReason: string;
+  /** Present when the question was written by the real model. */
+  generation?: 'model';
 };
 type TrueFalsePrompt={id:string;notionId:string;kind:'true_false';prompt:string};
 export type TrueFalseExercise=TrueFalsePrompt & {passage:{sourceId:string;blockId:string}};
@@ -72,6 +76,7 @@ export type StoredQuizExercise = {
   prompt: string;
   request: RevisionQuizRequestV1;
   question: PreparedRevisionQuizQuestionV1;
+  generation?: 'model';
 };
 export type StoredRevisionExercise =
   | StoredPracticalCaseExercise | FlashcardExercise | StoredOrderedStepsExercise | StoredQuizExercise | StoredOpenQuestionExercise | StoredTrueFalseExercise;
@@ -324,14 +329,19 @@ function isExercise(value: unknown): value is StoredRevisionExercise {
   }
   if (value.kind === 'flashcard')
     return Object.keys(value).length === 5 && safeText(value.answer, 50000);
-  if (value.kind === 'open_question')
-    return (Object.hasOwn(value,'explicitSourcePick')?Object.keys(value).length===8&&value.explicitSourcePick===true&&isOpenQuestionSourceReference(value.sourceReference):
-      Object.hasOwn(value,'sourceReference')?Object.keys(value).length===7&&isOpenQuestionSourceReference(value.sourceReference):Object.keys(value).length===6) &&
+  if (value.kind === 'open_question') {
+    // generation:'model' marks a question written by the real model; it adds one key to each stored shape.
+    const extra=Object.hasOwn(value,'generation')?1:0;
+    if(extra&&value.generation!=='model')return false;
+    return (Object.hasOwn(value,'explicitSourcePick')?Object.keys(value).length===8+extra&&value.explicitSourcePick===true&&isOpenQuestionSourceReference(value.sourceReference):
+      Object.hasOwn(value,'sourceReference')?Object.keys(value).length===7+extra&&isOpenQuestionSourceReference(value.sourceReference):Object.keys(value).length===6+extra) &&
       safeText(value.prompt, openQuestionLimits.promptChars) &&
       safeText(value.reviewReason, 500) && isOpenQuestionText(value.support, openQuestionLimits.supportChars) &&
       promptWithholdsSupport(value.prompt as string, value.support);
+  }
   if (value.kind === 'quiz_single_choice') {
-    if (Object.keys(value).length !== 6 || !record(value.request) || !record(value.question)) return false;
+    if (Object.keys(value).length !== (Object.hasOwn(value, 'generation') ? 7 : 6) || !record(value.request) || !record(value.question) ||
+      (Object.hasOwn(value, 'generation') && value.generation !== 'model')) return false;
     try {
       const quizPrompt = createRevisionQuizPromptV1(
         value.question as PreparedRevisionQuizQuestionV1,
@@ -470,7 +480,7 @@ function publicExercise(exercise: StoredRevisionExercise): RevisionExercise {
   if (exercise.kind === 'open_question') {
     // Explicit allow-list: the stored support must never reach a pre-answer DTO.
     return { kind: 'open_question', id: exercise.id, notionId: exercise.notionId,
-      prompt: exercise.prompt, reviewReason: exercise.reviewReason };
+      prompt: exercise.prompt, reviewReason: exercise.reviewReason, ...(exercise.generation === 'model' ? { generation: 'model' as const } : {}) };
   }
   if (exercise.kind === 'quiz_single_choice') {
     const safePrompt = createRevisionQuizPromptV1(exercise.question, exercise.request);
@@ -480,6 +490,7 @@ function publicExercise(exercise: StoredRevisionExercise): RevisionExercise {
       kind: 'quiz_single_choice',
       prompt: exercise.prompt,
       choices: safePrompt.choices.map(choice => ({ id: choice.choiceId, text: choice.text })),
+      ...(exercise.generation === 'model' ? { generation: 'model' as const } : {}),
     };
   }
   const { correctOrder: _correctOrder, ...visible } = exercise;
