@@ -24,6 +24,22 @@ model opt-in. It does not fetch upstream data, read provider configuration or ke
 accept document uploads, persist results, or register itself in the Knowledge
 API/UI. Callers must supply already-prepared synthetic contract data.
 
+## Real learning-plan generation (same configuration as S2)
+
+`src/main.ts` reads the same variables as S2: `LLM_PROVIDER` (`anthropic` by
+default, or `openai`, `google`, `deepseek`, `grok`/`xai`), optional `LLM_MODEL`,
+and the selected provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+`GOOGLE_GENERATIVE_AI_API_KEY`, `DEEPSEEK_API_KEY` or `XAI_API_KEY`). With a key,
+it injects `ModelLearningPlanGenerator` backed by the AI SDK port in
+[`src/llm-provider.ts`](./src/llm-provider.ts), enables model mode and uses the
+maximum 30-second deadline. Without a key, nothing changes: the service stays
+mock-only. Every model request still needs the two headers described below; the
+Knowledge API sends them only when started with `KNOWLEDGE_S3_MODEL_PREVIEW=1`.
+The port sends fixed instructions and the JSON Schema as the system message and
+the untrusted request JSON as a separate user message, makes no retry, and the
+returned text is validated by the adapter and the v1 contract (no mock fallback).
+Quizzes, true/false and open questions remain mock-only for now.
+
 ## Inactive injectable model seam
 
 [`src/model-adapter.ts`](./src/model-adapter.ts) provides an optional

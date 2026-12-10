@@ -49,8 +49,10 @@ const s3QuizMockEnabled = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
 const s3TrueFalseMockEnabled = process.env.KNOWLEDGE_S3_TRUE_FALSE_MOCK === '1';
 if(s3TrueFalseMockEnabled&&s3Port===undefined)throw new Error('Le vrai/faux simulé exige un port S3 explicite.');
 if(s3QuizMockEnabled&&s3Port===undefined)throw new Error('Le QCM simulé exige un port S3 explicite.');
-// The model preview is only available to explicitly constructed pilot/test APIs.
-const server = await makeApi({ s3QuizMockEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled:false, revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
+// The real S3 plan preview is an explicit opt-in; S3 itself needs an LLM key (same configuration as S2).
+const s3ModelPreviewEnabled = process.env.KNOWLEDGE_S3_MODEL_PREVIEW === '1';
+if(s3ModelPreviewEnabled&&s3Port===undefined)throw new Error('L’aperçu de plan par le modèle S3 exige un port S3 explicite.');
+const server = await makeApi({ s3QuizMockEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled, revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });
