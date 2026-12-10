@@ -99,9 +99,11 @@ const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',
     typeof raw.version==='string'&&/^[a-f0-9]{64}$/.test(raw.version))return {block:raw.block,version:raw.version};
   return {};
 },component:SourceDetail});
-const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',validateSearch:(raw:Record<string,unknown>):{domainId?:string;courseId?:string;nodeId?:string}=>{
+const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',validateSearch:(raw:Record<string,unknown>):{domainId?:string;courseId?:string;nodeId?:string;planSourceId?:string}=>{
   const domainId=readPortalId(raw.domainId),courseId=domainId?readPortalId(raw.courseId):undefined;
-  return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined};
+  // E11-US03: a course created for a book opens its plan with that book already chosen.
+  const planSourceId=courseId?readPortalId(raw.planSourceId):undefined;
+  return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined,...(planSourceId?{planSourceId}:{})};
 },component:Domains});
 const localDashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/espace',component:LocalDashboard});
 const progressMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/carte',validateSearch:readMapFocus,component:ProgressMapPage});
@@ -115,8 +117,8 @@ function Revision(){
   return <RevisionPage initialCourseId={courseId} initialNotionId={notionId}/>;
 }
 function Domains(){
-  const {domainId,courseId,nodeId}=domainsRoute.useSearch();
-  return <DomainsPage focusDomainId={domainId} focusCourseId={courseId} focusNodeId={nodeId}/>;
+  const {domainId,courseId,nodeId,planSourceId}=domainsRoute.useSearch();
+  return <DomainsPage focusDomainId={domainId} focusCourseId={courseId} focusNodeId={nodeId} planSourceId={planSourceId}/>;
 }
 const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',
   validateSearch:(raw:Record<string,unknown>):{from?:'mind-map'}=>({from:raw.from==='mind-map'?'mind-map':undefined}),component:LinkedNotion});

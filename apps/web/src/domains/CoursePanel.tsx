@@ -18,7 +18,7 @@ import { CourseMasteryProgress,DomainMasteryProgress } from './MasteryProgress';
 const empty:CourseFields={name:'',level:'',description:'',goal:''};
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les cours. Réessaie.';
 
-export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{domainId:string;domainName:string;focusCourseId?:string;focusNodeId?:string}){
+export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId,planSourceId}:{domainId:string;domainName:string;focusCourseId?:string;focusNodeId?:string;planSourceId?:string}){
   const id=useId();
   const [structure,setStructure]=useState<string|null>(focusNodeId?focusCourseId??null:null),[visited,setVisited]=useState<ReadonlySet<string>>(()=>new Set(focusNodeId&&focusCourseId?[focusCourseId]:[]));
   useEffect(()=>{if(focusCourseId&&focusNodeId){setVisited(current=>new Set([...current,focusCourseId]));setStructure(focusCourseId);}},[focusCourseId,focusNodeId]);
@@ -150,7 +150,8 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
             {planning===course.id?'Masquer le brouillon de plan':'Préparer un plan depuis des sources'}
           </button>
           <div id={id+'plan-'+course.id} hidden={planning!==course.id}>
-            {planned.has(course.id)&&<CoursePlanPanel key={course.id} domainId={domainId} course={course} active={planning===course.id}/>}
+            {planned.has(course.id)&&<CoursePlanPanel key={course.id} domainId={domainId} course={course} active={planning===course.id}
+              initialSourceId={focusCourseId===course.id?planSourceId:undefined}/>}
           </div>
         </li>)}
       </ul>}

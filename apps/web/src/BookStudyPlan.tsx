@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {sourceOriginal,type PreparedDocument} from './api';
 import {domainRequest} from './domains/domain-model';
+import {BookCoursePlan} from './BookCoursePlan';
 import {BookKnownNotions} from './BookKnownNotions';
 import {BookPartQuestions} from './domains/ChapterBoss';
 import {ConceptPanel,SummaryPanel} from './semantic/SemanticPanels';
@@ -65,7 +66,8 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
       {!book&&!error&&<p role="status">Chargement des repères…</p>}
       {book&&<>
         <p><strong>{book.title}</strong> · {label[book.mode]}.</p>
-        <p>Les passages marqués comme étudiés restent liés à cette préparation du document. Aucun cours n’est modifié.</p>
+        <p>Les passages marqués comme étudiés restent liés à cette préparation du document. Les cocher ne modifie aucun cours.</p>
+        <BookCoursePlan key={book.sourceId} sourceId={book.sourceId} bookTitle={book.title}/>
         {book.partial&&<p>La préparation est partielle : certains passages peuvent manquer.</p>}
         {book.truncated&&<p>Seuls les premiers repères sont proposés dans ce parcours.</p>}
         {book.parts.length>0?<><section className="book-resume" aria-labelledby={title+'-resume'}>

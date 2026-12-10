@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {Link} from '@tanstack/react-router';
+import {Link,useNavigate} from '@tanstack/react-router';
 import {errorMessage,listSources,readConceptCandidates,readSource,readSummary,sourceOriginal,type Source} from '../api';
 import type {Course,TargetLevel} from './course-model';
 import {DomainApiError} from './domain-model';
@@ -34,7 +34,7 @@ function S3Provenance({refs,domainId,courseId}:{refs:S3MockCoursePlanProposal['m
   </span>):'contenu simulé sans source'}</p>;
 }
 
-export function CoursePlanPanel({domainId,course,active}:{domainId:string;course:Course;active:boolean}){
+export function CoursePlanPanel({domainId,course,active,initialSourceId}:{domainId:string;course:Course;active:boolean;initialSourceId?:string}){
   const id=useId();
   const [inventory,setInventory]=useState<{sources:Source[];unavailableCount:number}|null>(null);
   const [loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[revision,setRevision]=useState(0);
@@ -61,6 +61,17 @@ export function CoursePlanPanel({domainId,course,active}:{domainId:string;course
     return ()=>abort.abort();
   },[revision]);
   useEffect(()=>()=>request.current?.abort(),[]);
+  // E11-US03: opened from a book, the book is chosen once the list shows it ready, with the course's level as target.
+  // The URL then forgets it, so a reload or a shared link keeps the learner's own later choice.
+  const navigate=useNavigate(),initialApplied=useRef(false);
+  useEffect(()=>{
+    if(!initialSourceId||!inventory||initialApplied.current)return;
+    initialApplied.current=true;
+    const book=inventory.sources.find(source=>source.id===initialSourceId);
+    if(book?.status==='ready'){setSelected(new Set([book.id]));setLevel(course.level);}
+    else setNotice(book?'Le livre n’est pas entièrement préparé : choisis une source prête pour ce plan.':'Le livre n’est plus dans tes sources : choisis une source prête pour ce plan.');
+    void navigate({to:'/domains',search:previous=>({...previous,planSourceId:undefined}),replace:true});
+  },[initialSourceId,inventory,course.level,navigate]);
   useEffect(()=>{if(confirmS3)confirmS3Ref.current?.focus();},[confirmS3]);
   useEffect(()=>{
     const abort=new AbortController();
