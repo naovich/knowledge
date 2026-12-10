@@ -24,6 +24,7 @@ import { readFlashcardInput, type FlashcardModel } from './revision-flashcards.t
 import { readTutorInput, type TutorModel } from './tutor.ts';
 import { readEnrichmentInput, type EnrichmentModel } from './notion-enrichment.ts';
 import { readAnswerFeedbackInput, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
+import { readBossInput, type BossModel } from './chapter-boss.ts';
 import { registerVisualFeedback, type VisualFeedbackEvaluator } from './revision-visual-feedback.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
 import {
@@ -82,6 +83,7 @@ export type S3ServiceOptions = Readonly<{
   tutorModel?: TutorModel;
   /** Course content for a notion (POST /notion/enrich, model mode only); the route exists only when this is set. */
   enrichmentModel?: EnrichmentModel;
+  chapterBossModel?: BossModel;
   /** Real course outline from a topic alone (POST /learning/topic-preview in model mode). Mock-only when unset. */
   topicPlanModel?: TopicPlanModel;
   /** Real flashcards (POST /revision/flashcards, model mode only); the route exists only when this is set. */
@@ -457,6 +459,27 @@ export function buildS3Service(
       return { mode: 'model', proposal: await options.enrichmentModel!(input, controller.signal) };
     } catch {
       return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('ENRICHMENT_FAILED', 'The model could not write this content.'));
+    } finally { clearTimeout(timer); reply.raw.off('close', closed); }
+  });
+
+  if (options.chapterBossModel) app.post('/chapter/boss', { bodyLimit: 200 * 1024 }, async (request, reply) => {
+    if (hasBrowserFetchMetadata(request))
+      return reply.status(403).send(errorBody('LOCAL_SERVER_REQUIRED', 'Use a local server-to-server request.'));
+    if (request.headers[s3ModeHeader] !== 'model')
+      return reply.status(400).send(errorBody('INVALID_GENERATION_MODE', 'A chapter boss is only written in explicit model mode.'));
+    reply.header(s3ModeHeader, 'model');
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+      return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    const input = readBossInput(request.body);
+    if (!input) return reply.status(400).send(errorBody('INVALID_BOSS_REQUEST', 'Invalid chapter boss input.'));
+    const controller = new AbortController();
+    const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
+    reply.raw.once('close', closed);
+    const timer = setTimeout(() => controller.abort(), 75_000);
+    try {
+      return { mode: 'model', questions: await options.chapterBossModel!(input, controller.signal) };
+    } catch {
+      return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('BOSS_FAILED', 'The model could not write this chapter boss.'));
     } finally { clearTimeout(timer); reply.raw.off('close', closed); }
   });
 

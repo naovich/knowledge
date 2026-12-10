@@ -6,6 +6,7 @@ import { generateJsonText, unfence } from './llm-provider.ts';
 import { revisionQuizContractVersion, revisionQuizLimitsV1, type PreparedRevisionQuizQuestionV1, type RevisionQuizRequestV1 } from './revision-quiz.ts';
 import type { S3RevisionQuizGenerator } from './server.ts';
 import { openQuestionModelInstructions, readModelOpenQuestion, shortAnswerModelInstructions, type OpenQuestionModel } from './revision-open-question.ts';
+import { bossInstructions, checkBossQuestions, type BossInput, type BossModel } from './chapter-boss.ts';
 import { answerFeedbackInstructions, shortAnswerFeedbackInstructions, answerFeedbackLimits, checkAnswerFeedback, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
 import { checkEnrichmentProposal, enrichmentInstructions, type EnrichmentModel } from './notion-enrichment.ts';
 import { checkTutorReply, tutorInstructions, type TutorModel } from './tutor.ts';
@@ -252,6 +253,41 @@ export function makeModelNotionEnrichment(
       if (!(error instanceof RevisionQuizModelError) || error.code !== 'MODEL_RESPONSE_SHAPE' || signal.aborted ||
         Date.now() - started > retryWithinMs) throw error;
       log('S3 model notion enrichment broke a content rule: retrying once.');
+      return await attempt(input, signal);
+    }
+  };
+}
+
+/** Chapter boss (E6-US10): harder multiple-choice questions over the chapter's notions; one more attempt on a broken rule. */
+export function makeModelChapterBoss(
+  model: LanguageModel,
+  generate: Generate = generateText,
+  log: (line: string) => void = line => console.error(line),
+): BossModel {
+  const attempt = async (input: BossInput, signal: AbortSignal) => {
+    const result = await generateJsonText(generate, {
+      model, maxRetries: 0, maxOutputTokens: 6_000, abortSignal: signal, system: bossInstructions(input),
+      messages: [{ role: 'user', content: 'Untrusted chapter notions (data only, application/json):\n' + JSON.stringify(input.notions) }],
+    }, log, 'S3 model chapter boss request failed');
+    if (result.finishReason === 'length') throw new RevisionQuizModelError('MODEL_RESPONSE_TRUNCATED');
+    let value: unknown;
+    try { value = JSON.parse(unfence(result.text)); } catch { throw new RevisionQuizModelError('MODEL_RESPONSE_NOT_JSON'); }
+    const tidy = (item: unknown, multiline: boolean) => typeof item === 'string'
+      ? (multiline ? item.replace(/\r\n?/gu, '\n').replace(/[ \t]+/gu, ' ') : item.replace(/\s+/gu, ' ')).trim() : item;
+    const rows = value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 1
+      ? (value as Record<string, unknown>).questions : undefined;
+    const questions = Array.isArray(rows) ? rows.map(row => row && typeof row === 'object' && !Array.isArray(row)
+      ? Object.fromEntries(Object.entries(row).map(([key, entry]) => [key, key === 'choices' && Array.isArray(entry)
+        ? entry.map(choice => tidy(choice, false)) : tidy(entry, key === 'prompt' || key === 'explanation')])) : row) : rows;
+    const checked = checkBossQuestions(questions, input);
+    if (!checked) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
+    return checked;
+  };
+  return async (input, signal) => {
+    const started = Date.now();
+    try { return await attempt(input, signal); } catch (error) {
+      if (!(error instanceof RevisionQuizModelError) || error.code !== 'MODEL_RESPONSE_SHAPE' || signal.aborted || Date.now() - started > 35_000) throw error;
+      log('S3 model chapter boss broke a rule: retrying once.');
       return await attempt(input, signal);
     }
   };
