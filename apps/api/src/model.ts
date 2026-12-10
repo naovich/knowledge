@@ -10,6 +10,10 @@ export type Prepared = {
 };
 
 export const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const docMime = 'application/msword';
+/** Word sources keep kind `docx`; a legacy binary .doc is recognised by its filename. */
+export const isLegacyWord = (filename: string) => /\.doc$/i.test(filename);
+export const wordMime = (filename: string) => isLegacyWord(filename) ? docMime : docxMime;
 export type SourceKind = 'pdf' | 'text' | 'docx' | 'image';
 export const imageMime=(filename:string)=>/\.png$/i.test(filename)?'image/png':/\.jpe?g$/i.test(filename)?'image/jpeg':null;
 

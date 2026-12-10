@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 
-import { docxMime, imageMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
+import { imageMime, isLegacyWord, wordMime, type PageRef, type Prepared, type Source, type SourceKind } from './model.ts';
 import { isBlockKind } from './prepared-schema.ts';
 import type { SourceStore } from './storage.ts';
 
@@ -38,10 +38,10 @@ async function readS1Json(response: Response): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
 
-export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf'): Prepared {
+export function projectPrepared(raw: unknown, kind: SourceKind = 'pdf', fileFormat: string = kind): Prepared {
   const row = object(raw);
   if (!row || row.sourceKind !== (kind === 'text'||kind==='image' ? kind : 'file') ||
-    (kind !== 'text' && kind!=='image' && row.fileFormat !== kind) || !Array.isArray(row.processingLimits))
+    (kind !== 'text' && kind!=='image' && row.fileFormat !== fileFormat) || !Array.isArray(row.processingLimits))
     throw new Error('Contrat de préparation S1 non reconnu.');
   const fullText = typeof row.fullText === 'string' ? kind==='image'
     ?row.fullText.replace(/^[ \t]*\[asset:image:[a-z0-9._-]+\][ \t]*$/gim,marker=>' '.repeat(marker.length))
@@ -119,8 +119,8 @@ async function sendToS1(store: SourceStore, source: Source, port: number, timeou
     });
   }
   const blob = await store.blob(source);
-  const mimeType = source.kind === 'docx' ? docxMime : source.kind==='image'?imageMime(source.filename)!:'application/pdf';
-  const uploadName = source.kind === 'docx' ? 'source.docx' : mimeType==='image/png'?'source.png':mimeType==='image/jpeg'?'source.jpg':'source.pdf';
+  const mimeType = source.kind === 'docx' ? wordMime(source.filename) : source.kind==='image'?imageMime(source.filename)!:'application/pdf';
+  const uploadName = source.kind === 'docx' ? (isLegacyWord(source.filename) ? 'source.doc' : 'source.docx') : mimeType==='image/png'?'source.png':mimeType==='image/jpeg'?'source.jpg':'source.pdf';
   const boundary = 'knowledge-' + randomBytes(18).toString('hex');
   const json = (name: string, value: object) =>
     '--' + boundary + '\r\nContent-Disposition: form-data; name="' + name + '"\r\n' +
@@ -155,7 +155,8 @@ export async function prepareSource(store: SourceStore, source: Source, port: nu
       await response.body?.cancel();
       throw new Error('S1 n’a pas accepté la source.');
     }
-    const prepared = projectPrepared(await readS1Json(response), source.kind);
+    const prepared = projectPrepared(await readS1Json(response), source.kind,
+      source.kind === 'docx' && isLegacyWord(source.filename) ? 'doc' : source.kind);
     const hasText = Boolean(prepared.fullText?.trim() || prepared.blocks?.some(block => block.text.trim()));
     const { error: _priorError, ...previous } = source;
     return {

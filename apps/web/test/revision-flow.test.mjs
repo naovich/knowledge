@@ -1846,12 +1846,12 @@ for(const mode of ['simulated','native'])test('Chrome imports and cites a DOCX w
   await page.setViewportSize({width:390,height:844});
   const fixtureBytes=await readFile(docxFixture);
   await page.goto(origin+'/sources');
-  await page.getByRole('button',{name:'Word (.docx)',exact:true}).click();
-  const file=page.getByLabel('Fichier Word (.docx)',{exact:true});
+  await page.getByRole('button',{name:'Word (.doc ou .docx)',exact:true}).click();
+  const file=page.getByLabel('Fichier Word (.doc ou .docx)',{exact:true});
   const submit=page.getByRole('button',{name:'Importer le document Word',exact:true});
   await file.setInputFiles({name:'ancien.doc',mimeType:'application/msword',buffer:fixtureBytes});
   await submit.click();
-  await page.getByText('Choisis un document .docx.',{exact:false}).waitFor();
+  await page.getByText('Choisis un document Word .doc ou .docx valide.',{exact:false}).waitFor();
   assert.deepEqual((await app.inject({method:'GET',url:'/api/sources',headers:localHeaders})).json().sources,[]);
   await file.setInputFiles({name:'Géométrie fictive.docx',mimeType:wordMime,buffer:fixtureBytes});
   await submit.click();
@@ -1881,6 +1881,19 @@ for(const mode of ['simulated','native'])test('Chrome imports and cites a DOCX w
   await page.reload();
   await page.getByRole('heading',{name:'Géométrie fictive.docx',exact:true}).waitFor();
   assert.match(await textBox.textContent(),/triangle ALTITUDE EXERCISE/);
+  if(mode==='native'){
+    const legacyBytes=await readFile(new URL('../../../tests/fixtures/office.doc',import.meta.url));
+    await page.goto(origin+'/sources');
+    await page.getByRole('button',{name:'Word (.doc ou .docx)',exact:true}).click();
+    await page.getByLabel('Fichier Word (.doc ou .docx)',{exact:true}).setInputFiles({name:'Ancien support.doc',mimeType:'application/msword',buffer:legacyBytes});
+    await page.getByRole('button',{name:'Importer le document Word',exact:true}).click();
+    await page.getByRole('heading',{name:'Ancien support.doc',exact:true}).waitFor();
+    assert.match(await page.getByLabel('Contenu du texte extrait',{exact:true}).textContent(),/triangle ALTITUDE EXERCISE/);
+    const legacyPath=await page.getByRole('link',{name:'Télécharger le document Word original'}).getAttribute('href');
+    const legacyDownload=await app.inject({method:'GET',url:legacyPath,headers:localHeaders});
+    assert.equal(legacyDownload.headers['content-type'],'application/msword');
+    assert.deepEqual(legacyDownload.rawPayload,legacyBytes);
+  }
 });
 
 test('Chrome opens an exact versioned source passage from an adopted course plan',async t=>{

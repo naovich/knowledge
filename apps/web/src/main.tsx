@@ -222,7 +222,7 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
     const raw=values.get('text');
     if(mode!=='text'){
       if(!(file instanceof File)||!file.size){setFailure('Choisis un fichier non vide.');return;}
-      if(!(mode==='pdf'?/\.pdf$/i:mode==='image'?/\.(?:png|jpe?g)$/i:/\.docx$/i).test(file.name)){setFailure(mode==='pdf'?'Choisis un fichier dont l’extension est .pdf.':mode==='image'?'Choisis une image JPEG ou PNG.':'Choisis un document .docx. Pour un ancien document .doc, enregistre-le au format .docx.');return;}
+      if(!(mode==='pdf'?/\.pdf$/i:mode==='image'?/\.(?:png|jpe?g)$/i:/\.docx?$/i).test(file.name)){setFailure(mode==='pdf'?'Choisis un fichier dont l’extension est .pdf.':mode==='image'?'Choisis une image JPEG ou PNG.':'Choisis un document Word .doc ou .docx.');return;}
     }else if(typeof raw!=='string'||!raw.trim()){setFailure('Saisis ou colle un texte non vide.');return;}
     setLoading(true);
     try{
@@ -238,14 +238,14 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
     <form className="upload-form" onSubmit={submit}>
       <div className="format-selector" role="group" aria-label="Format de la source">
         <button type="button" aria-pressed={mode==='pdf'} disabled={loading} onClick={()=>select('pdf')}>PDF</button>
-        <button type="button" aria-pressed={mode==='docx'} disabled={loading} onClick={()=>select('docx')}>Word (.docx)</button>
+        <button type="button" aria-pressed={mode==='docx'} disabled={loading} onClick={()=>select('docx')}>Word (.doc ou .docx)</button>
         <button type="button" aria-pressed={mode==='image'} disabled={loading} onClick={()=>select('image')}>Image (JPEG ou PNG)</button>
         <button type="button" aria-pressed={mode==='text'} disabled={loading} onClick={()=>select('text')}>Texte brut</button>
       </div>
-      <div className="field" hidden={mode==='text'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.docx)':mode==='image'?'Fichier image':'Fichier PDF'}</label>
-        <input key={mode} id="file" name="file" type="file" accept={mode==='docx'?'.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='image'?'.png,.jpg,.jpeg,image/png,image/jpeg':'.pdf,application/pdf'} required={mode!=='text'} disabled={loading||mode==='text'} aria-describedby={mode==='docx'?'docx-help':mode==='image'?'image-help':undefined}/>
+      <div className="field" hidden={mode==='text'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.doc ou .docx)':mode==='image'?'Fichier image':'Fichier PDF'}</label>
+        <input key={mode} id="file" name="file" type="file" accept={mode==='docx'?'.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='image'?'.png,.jpg,.jpeg,image/png,image/jpeg':'.pdf,application/pdf'} required={mode!=='text'} disabled={loading||mode==='text'} aria-describedby={mode==='docx'?'docx-help':mode==='image'?'image-help':undefined}/>
         {mode==='image'&&<small id="image-help">8 Mio maximum. S1 reconnaît le texte visible sans interpréter le dessin.</small>}
-        {mode==='docx'&&<small id="docx-help">Pour un ancien fichier .doc, enregistre-le d’abord au format .docx.</small>}
+        {mode==='docx'&&<small id="docx-help">Un ancien fichier .doc est converti par le module de préparation ; l’original reste téléchargeable.</small>}
       </div>
       <div className="field" hidden={mode!=='text'}><label htmlFor="text-title">Titre du texte</label>
         <input id="text-title" name="title" placeholder="Texte sans titre" maxLength={160} disabled={loading||mode!=='text'}/>

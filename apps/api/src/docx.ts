@@ -41,3 +41,13 @@ export function isDocxContainer(bytes: Buffer): boolean {
   }
   return false;
 }
+
+const ole2 = Buffer.from('d0cf11e0a1b11ae1', 'hex');
+/** A legacy Word .doc is an OLE2 compound file: check its header and sector layout only.
+ * Native S1 converts and parses it. */
+export function isLegacyDocContainer(bytes: Buffer): boolean {
+  if (bytes.length < 1024 || !bytes.subarray(0, 8).equals(ole2)) return false;
+  const sectorShift = bytes.readUInt16LE(30);
+  return bytes.readUInt16LE(28) === 0xfffe && (sectorShift === 9 || sectorShift === 12) &&
+    (bytes.length % (1 << sectorShift)) === 0;
+}
