@@ -9,6 +9,8 @@ import {
   type S2Citation, type S2ExecutionMode, type S2Input,
 } from './s2.ts';
 import { sourceIdPattern, type SourceStore } from './storage.ts';
+import { bookPartPrepared } from './book-study.ts';
+import { createHash } from 'node:crypto';
 
 type ResultStatus = 'ready' | 'partial' | 'empty';
 export type SourceSummary = {
@@ -198,16 +200,27 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
   const enabled = mode !== 'off';
   const executionMode = enabled ? mode : null;
   const jobs = new Set<string>();
-  const cachePath = (id: string) => join(cacheRoot, mode, id + '.json');
+  // A book part (E11) has its own cache file next to its source's: `<sourceId>.part-<hash>.json`.
+  const cacheKey = (id: string, partId?: string) => partId === undefined ? id :
+    id + '.part-' + createHash('sha256').update(partId).digest('hex').slice(0, 24);
+  const cachePath = (key: string) => join(cacheRoot, mode, key + '.json');
 
-  async function sourceInput(id: string) {
+  async function sourceInput(id: string, partId?: string) {
     if (!sourceIdPattern.test(id)) throw new ApiError(404, 'SOURCE_NOT_FOUND', 'Cette source n’existe pas.');
-    return projectS2Input((await sources.get(id)).prepared);
+    const source = await sources.get(id);
+    if (partId === undefined) return projectS2Input(source.prepared);
+    if (source.kind === 'text' || source.kind === 'image')
+      throw new ApiError(400, 'BOOK_DOCUMENT_REQUIRED', 'Le résumé par chapitre concerne les PDF et les documents Word préparés.');
+    if (!source.prepared) return null;
+    const part = bookPartPrepared(source.prepared, partId);
+    if (!part) throw new ApiError(404, 'BOOK_PART_NOT_FOUND', 'Ce chapitre n’existe plus dans la préparation du livre, ou il ne contient pas de texte.');
+    return projectS2Input(part.prepared);
   }
 
-  async function load(id: string, input: S2Input | null): Promise<Cache | null> {
+  async function load(id: string, input: S2Input | null, partId?: string): Promise<Cache | null> {
     if (!enabled || !input) return null;
-    const paths = [cachePath(id), ...(mode === 'mock' ? [join(cacheRoot, id + '.json')] : [])];
+    const key = cacheKey(id, partId);
+    const paths = [cachePath(key), ...(mode === 'mock' && partId === undefined ? [join(cacheRoot, id + '.json')] : [])];
     for (const path of paths) try {
       const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
@@ -216,7 +229,7 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
           (process.getuid && stat.uid !== process.getuid())) return null;
         const value: unknown = JSON.parse(await file.readFile('utf8'));
         if (!record(value) || value.fingerprint !== input.fingerprint) continue;
-        const legacyMock = mode === 'mock' && path !== cachePath(id) && value.schemaVersion === 1;
+        const legacyMock = mode === 'mock' && path !== cachePath(key) && value.schemaVersion === 1;
         if (!legacyMock && (value.schemaVersion !== 2 || value.executionMode !== executionMode)) continue;
         const summaryValue = legacyMock && record(value.summary) ? { ...value.summary, executionMode: 'mock' } : value.summary;
         const conceptsValue = legacyMock && record(value.concepts) ? { ...value.concepts, executionMode: 'mock' } : value.concepts;
@@ -233,14 +246,14 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
     return null;
   }
 
-  async function save(id: string, cache: Cache) {
+  async function save(key: string, cache: Cache) {
     const body = JSON.stringify(cache);
     if (Buffer.byteLength(body) > maxS2ResponseBytes) throw failed();
     const temp = join(cacheRoot, mode, '.analysis-' + randomUUID());
     try {
       const file = await open(temp, 'wx', 0o600);
       try { await file.writeFile(body); await file.sync(); } finally { await file.close(); }
-      await rename(temp, cachePath(id));
+      await rename(temp, cachePath(key));
     } finally {
       await rm(temp, { force: true });
     }
@@ -258,21 +271,26 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
     return body;
   }
 
-  async function state(id: string, capability: Capability) {
-    const input = await sourceInput(id);
-    let reason: 'disabled' | 'not_prepared' | 'too_large' | null = !enabled ? 'disabled' : !input ? 'not_prepared' : null;
+  async function state(id: string, capability: Capability, partId?: string) {
+    // Reading a book part that holds no text (or no longer exists) is a state to show, not an error.
+    let missingPart = false;
+    const input = await sourceInput(id, partId).catch(error => {
+      if (partId !== undefined && error instanceof ApiError && error.code === 'BOOK_PART_NOT_FOUND') { missingPart = true; return null; }
+      throw error;
+    });
+    let reason: 'disabled' | 'not_prepared' | 'too_large' | 'part_empty' | null = !enabled ? 'disabled' : missingPart ? 'part_empty' : !input ? 'not_prepared' : null;
     if (enabled && input) {
       try { request(input, capability); } catch (error) {
         if (error instanceof ApiError && error.code === 'S2_INPUT_TOO_LARGE') reason = 'too_large'; else throw error;
       }
     }
-    const cache = await load(id, input);
+    const cache = await load(id, input, partId);
     return capability === 'summary'
       ? { enabled, mode, simulated: mode === 'mock', canGenerate: reason === null, reason, summary: cache?.summary ?? null }
       : { enabled, mode, simulated: mode === 'mock', canGenerate: reason === null, reason, analysis: cache?.concepts ?? null };
   }
 
-  async function generate(id: string, capability: Capability, body: unknown) {
+  async function generate(id: string, capability: Capability, body: unknown, partId?: string) {
     if (!record(body)) throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Les options S2 sont invalides.');
     if (!enabled) throw new ApiError(503, 'S2_DISABLED', 'L’analyse S2 est désactivée sur ce pilote.');
     const keys = Object.keys(body);
@@ -286,11 +304,12 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
       throw new ApiError(400, 'INVALID_S2_OPTIONS', 'Le mode S2 est configuré exclusivement par le serveur.');
     }
     const requestedLength = capability === 'summary' && body.summaryLength !== undefined ? summaryLength(body.summaryLength) : undefined;
-    if (jobs.has(id)) throw new ApiError(409, 'S2_IN_PROGRESS', 'Une analyse S2 de cette source est déjà en cours.');
+    const key = cacheKey(id, partId);
+    if (jobs.has(key)) throw new ApiError(409, 'S2_IN_PROGRESS', 'Une analyse S2 de cette source est déjà en cours.');
     if (jobs.size >= 2) throw new ApiError(503, 'S2_BUSY', 'Deux analyses S2 sont déjà en cours. Tu peux réessayer.');
-    jobs.add(id);
+    jobs.add(key);
     try {
-      const input = await sourceInput(id);
+      const input = await sourceInput(id, partId);
       if (!input) throw new ApiError(409, 'S2_NOT_READY', 'Prépare d’abord une source avec des blocs de texte exploitables.');
       const signal = AbortSignal.timeout(options.timeoutMs ?? 60_000);
       const requestBody = request(input, capability, requestedLength);
@@ -302,20 +321,23 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
         throw failed();
       }
       const result = capability === 'summary' ? summaryFrom(payload, input, executionMode!, requestedLength) : conceptsFrom(payload, input, executionMode!);
-      const latest = await sourceInput(id);
+      const latest = await sourceInput(id, partId).catch(error => {
+        if (error instanceof ApiError && error.code === 'BOOK_PART_NOT_FOUND') return null;
+        throw error;
+      });
       if (latest?.fingerprint !== input.fingerprint)
         throw new ApiError(409, 'S2_PREPARATION_CHANGED', 'La préparation S1 a changé. Relance l’analyse sur la nouvelle version.');
-      const previous = await load(id, input);
+      const previous = await load(id, input, partId);
       const cache: Cache = {
         schemaVersion: 2, fingerprint: input.fingerprint, executionMode: executionMode!,
         ...(previous?.summary ? { summary: previous.summary } : {}),
         ...(previous?.concepts ? { concepts: previous.concepts } : {}),
         ...(capability === 'summary' ? { summary: result as SourceSummary } : { concepts: result as ConceptAnalysis }),
       };
-      await save(id, cache);
-      return await state(id, capability);
+      await save(key, cache);
+      return await state(id, capability, partId);
     } finally {
-      jobs.delete(id);
+      jobs.delete(key);
     }
   }
 
@@ -324,6 +346,11 @@ export async function makeSemanticAnalysisStore(dataDir: string, sources: Source
     generateSummary: (id: string, body: unknown) => generate(id, 'summary', body),
     readConcepts: (id: string) => state(id, 'concepts'),
     generateConcepts: (id: string, body: unknown) => generate(id, 'concepts', body),
+    /** E11-US04 and E11-US06: the same analyses limited to one part (chapter) of a book. */
+    readPartSummary: (id: string, partId: string) => state(id, 'summary', partId),
+    generatePartSummary: (id: string, partId: string, body: unknown) => generate(id, 'summary', body, partId),
+    readPartConcepts: (id: string, partId: string) => state(id, 'concepts', partId),
+    generatePartConcepts: (id: string, partId: string, body: unknown) => generate(id, 'concepts', body, partId),
   };
 }
 

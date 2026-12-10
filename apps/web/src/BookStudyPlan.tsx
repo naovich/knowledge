@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {sourceOriginal,type PreparedDocument} from './api';
 import {domainRequest} from './domains/domain-model';
+import {ConceptPanel,SummaryPanel} from './semantic/SemanticPanels';
 
 type Part={id:string;title:string;page?:number;blockId?:string};
 type Book={sourceId:string;preparedVersion:string;title:string;partial:boolean;mode:'chapters'|'sections'|'pages'|'blocks'|'unavailable';
@@ -18,12 +19,14 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
   const [open,setOpen]=useState(false),[reload,retry]=useState(0),[book,setBook]=useState<Book|null>(null);
   const [editingSelection,setEditingSelection]=useState(false),[selectionDraft,setSelectionDraft]=useState<string[]>([]);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  // E11-US04 and E11-US06: one chapter at a time shows its summary and its candidate notions.
+  const [analysedPart,setAnalysedPart]=useState<string|null>(null);
   const request=useRef<AbortController|null>(null);
   const title=useId(),path='/api/sources/'+encodeURIComponent(sourceId)+'/book-study';
   useEffect(()=>{
     request.current?.abort();request.current=null;setBusy(false);
     if(!open)return;
-    const c=new AbortController();setBook(null);setError('');setNotice('');setEditingSelection(false);
+    const c=new AbortController();setBook(null);setError('');setNotice('');setEditingSelection(false);setAnalysedPart(null);
     void domainRequest<{book:Book}>(path,c.signal).then(result=>{
       if(!c.signal.aborted&&result.book.sourceId===sourceId)setBook(result.book);
     }).catch(cause=>{if(!c.signal.aborted)setError(errorText(cause));});
@@ -92,6 +95,13 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
             {openPart(part)}
             {part.id!==book.resumePartId&&<button type="button" className="text-button" disabled={busy||!!error}
               aria-label={'Garder comme point de reprise : '+part.title} onClick={()=>change({partId:part.id,bookmark:true})}>Garder ce repère</button>}
+            <button type="button" className="text-button" aria-expanded={analysedPart===part.id}
+              aria-label={(analysedPart===part.id?'Masquer le résumé et les notions : ':'Résumé et notions : ')+part.title}
+              onClick={()=>setAnalysedPart(current=>current===part.id?null:part.id)}>{analysedPart===part.id?'Masquer le résumé et les notions':'Résumé et notions du passage'}</button>
+            {analysedPart===part.id&&<div className="book-part-analysis">
+              <SummaryPanel key={'summary-'+book.preparedVersion+part.id} id={sourceId} prepared={prepared} part={{id:part.id,title:part.title}}/>
+              <ConceptPanel key={'concepts-'+book.preparedVersion+part.id} source={{id:sourceId}} prepared={prepared} part={{id:part.id,title:part.title}}/>
+            </div>}
           </li>)}</ol></>:
           <p>Tu peux consulter le document original ou relancer sa préparation.</p>}
         {(busy||notice)&&<p role="status">{busy?'Enregistrement de la progression…':notice}</p>}

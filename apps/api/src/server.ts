@@ -739,6 +739,18 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         } else sendJson(res, 200, await qualifiedNotions(qualificationMatch[1]!, input));
         return;
       }
+      // E11-US04 and E11-US06: summary and candidate notions of one part (chapter) of a book.
+      const partMatch = /^\/api\/sources\/([a-f0-9-]+)\/book-parts\/([a-z]+-\d{1,6})\/(summary|concept-candidates)$/.exec(target);
+      if (partMatch && (req.method === 'GET' || req.method === 'POST')) {
+        const [, id, partId, capability] = partMatch;
+        if (req.method === 'GET') {
+          sendJson(res, 200, capability === 'summary' ? await semanticAnalysis.readPartSummary(id!, partId!) : await semanticAnalysis.readPartConcepts(id!, partId!));
+          return;
+        }
+        const body = await readS2Options(req);
+        sendJson(res, 200, capability === 'summary' ? await semanticAnalysis.generatePartSummary(id!, partId!, body) : await semanticAnalysis.generatePartConcepts(id!, partId!, body));
+        return;
+      }
       const analysisMatch = /^\/api\/sources\/([a-f0-9-]+)\/(summary|concept-candidates)$/.exec(target);
       if (analysisMatch) {
         const [, id, capability] = analysisMatch;
