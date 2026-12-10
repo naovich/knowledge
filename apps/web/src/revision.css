@@ -59,3 +59,6 @@
 .revision-answer-photo img { display: block; max-width: 100%; max-height: 28rem; object-fit: contain; }
 .revision-answer-photo input { max-width: 100%; min-width: 0; }
 .revision-answer-photo > button { justify-self: start; }
+.revision-answer-feedback { display: grid; gap: .55rem; margin-block: 1rem; }
+.revision-answer-feedback p,.revision-answer-feedback h4,.revision-answer-feedback ul { margin: 0; }
+.revision-answer-feedback > button { justify-self: start; }

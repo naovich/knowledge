@@ -713,6 +713,21 @@ export async function makeRevisionSessionStore(
         throw new ApiError(409,'VISUAL_OCR_QUESTION_CHANGED','L’exercice à réponse écrite n’est plus actif.');
     },
 
+    /** The saved written answer of an open question or practical case, with its question and saved reference. */
+    async readSubmittedWrittenAnswer(sessionId:string,attemptId:string) {
+      const snapshot=await read();
+      const session=[...snapshot.openSessions,...snapshot.completedSessions].find(item=>uuid(sessionId)&&item.id===sessionId);
+      const attempt=session?.attempts.find(item=>uuid(attemptId)&&item.id===attemptId);
+      const exercise=session?.exercises.find(item=>item.id===attempt?.exerciseId);
+      if(!attempt||!('kind' in attempt)||(attempt.kind!=='open_question'&&attempt.kind!=='practical_case')||exercise?.kind!==attempt.kind)
+        throw new ApiError(404,'ANSWER_FEEDBACK_ATTEMPT_NOT_FOUND','Aucune réponse rédigée n’a été enregistrée pour cet exercice.');
+      const clip=(text:string,max:number)=>{const cut=text.slice(0,max);return /[\uD800-\uDBFF]$/u.test(cut)?cut.slice(0,-1):cut;};
+      return exercise.kind==='practical_case'
+        ? {question:clip([exercise.prompt,exercise.material.context,'Critères attendus :',...exercise.material.criteria.map(criterion=>'- '+criterion)].join('\n'),4_000),
+          reference:clip(exercise.material.referenceAnswer,16_000),answer:attempt.responseText}
+        : {question:exercise.prompt,reference:clip(exercise.support,16_000),answer:attempt.responseText};
+    },
+
     async readSubmittedCaseForVisualFeedback(sessionId:string,attemptId:string):Promise<VisualCorrectionInput> {
       const snapshot=await read();
       const session=[...snapshot.openSessions,...snapshot.completedSessions]

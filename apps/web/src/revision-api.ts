@@ -70,6 +70,13 @@ async function request<T>(path:string,signal:AbortSignal|undefined,method='GET',
 }
 
 const sessionPath=(id:string)=>'/api/revision/sessions/'+encodeURIComponent(id);
+export type AnswerFeedback={verdict:'complete'|'partial'|'incorrect'|'uncertain';correctPoints:string[];errors:string[];missing:string[];nextStep:string};
+export function readAnswerFeedbackEnabled(signal:AbortSignal){
+  return request<{enabled:boolean}>('/api/revision/answer-feedback',signal).then(response=>response.enabled===true);
+}
+export function requestAnswerFeedback(sessionId:string,attemptId:string,signal:AbortSignal){
+  return request<{mode:'model';feedback:AnswerFeedback}>(sessionPath(sessionId)+'/attempts/'+encodeURIComponent(attemptId)+'/answer-feedback',signal,'POST',{});
+}
 export function readVisualFeedbackEnabled(signal:AbortSignal){
   return request<{enabled:boolean}>('/api/revision/visual-feedback',signal).then(response=>response.enabled===true);
 }

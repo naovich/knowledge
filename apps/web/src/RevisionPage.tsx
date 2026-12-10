@@ -13,6 +13,7 @@ import {RevisionQuizTurn} from './RevisionQuizTurn';
 import {sourceOriginal} from './api';
 import {RevisionAnswerPhoto} from './RevisionAnswerPhoto';
 import {RevisionVisualFeedback} from './RevisionVisualFeedback';
+import {RevisionAnswerFeedback} from './RevisionAnswerFeedback';
 import {readLearningPreferences,studyLabels,type StudyPreferences} from './domains/learning-preferences-model';
 import './revision.css';
 
@@ -441,6 +442,8 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         </Link>}
         <p>{openReview.openQuestionFeedback?.nextAction}</p>
         <p>Compare ta réponse à la notion. Aucun score de maîtrise n’est attribué.</p>
+        {'kind' in openReview.attempt&&(openReview.attempt.kind==='open_question'||openReview.attempt.kind==='practical_case')&&
+          <RevisionAnswerFeedback key={openReview.session.id+':'+openReview.attempt.id} sessionId={openReview.session.id} attemptId={openReview.attempt.id}/>}
         {turn.exercise.kind==='practical_case'&&'kind' in openReview.attempt&&openReview.attempt.kind==='practical_case'&&
           verifiedPhoto.current?.sessionId===openReview.session.id&&verifiedPhoto.current.exerciseId===openReview.attempt.exerciseId&&
           verifiedPhoto.current.text===openReview.attempt.responseText&&
