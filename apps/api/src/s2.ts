@@ -82,8 +82,24 @@ export async function analyzeWithS2(port: number, mode: Exclude<S2ExecutionMode,
     },
   });
   if (!response.ok) {
+    if (response.status === 503 && await s2ErrorCode(response) === 'LLM_PROVIDER_NOT_CONFIGURED')
+      throw new S2ProviderNotConfiguredError();
     await response.body?.cancel();
     throw new Error('S2 a refusé la demande.');
   }
   return await responseJson(response);
+}
+
+/** S2 has no API key for its active LLM provider; nothing was sent to a provider. */
+export class S2ProviderNotConfiguredError extends Error {
+  constructor() { super('S2 n’a pas de clé pour son fournisseur actif.'); }
+}
+
+async function s2ErrorCode(response: Response): Promise<string | undefined> {
+  try {
+    const body = await responseJson(response) as { error?: { code?: unknown } } | null;
+    return typeof body?.error?.code === 'string' ? body.error.code : undefined;
+  } catch {
+    return undefined;
+  }
 }
