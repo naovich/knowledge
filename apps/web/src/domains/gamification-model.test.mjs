@@ -5,12 +5,13 @@ import {badges,dailyQuests} from './gamification-model.ts';
 const streak=(best)=>({current:best,best,activeToday:true,keepBy:null,lastActive:null});
 
 test('les badges suivent leur règle visible et montrent la progression',()=>{
-  const list=badges({exercise:1,success:30,read:3,mastered:0},streak(7));
+  const list=badges({exercise:1,success:30,read:3,mastered:0,boss:1},streak(7));
   const by=Object.fromEntries(list.map(badge=>[badge.id,badge]));
   assert.equal(by['first-step'].earned,true);
   assert.deepEqual([by.diligent.earned,by.diligent.value,by.diligent.target],[false,1,50]);
   assert.deepEqual([by.sharp.earned,by.sharp.value],[true,25],'progress is capped at the target');
   assert.equal(by.regular.earned,true);
+  assert.deepEqual([by['boss-slayer'].earned,by['boss-hunter'].value],[true,1]);
   assert.ok(list.every(badge=>badge.rule.length>0));
 });
 

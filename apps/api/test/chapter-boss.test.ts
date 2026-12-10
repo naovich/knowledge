@@ -66,6 +66,18 @@ test('the boss is prepared from the chapter notions, hides its answers and is gr
   assert.equal(result.passed, true, '4 of 5 is 80 %');
   assert.equal(result.corrections[4].correct, false, 'a blank answer counts as wrong');
   assert.deepEqual(result.toReview.map((item: { name: string }) => item.name), [seen[0]!.notions[0]!.name]);
+  // E14-US04: the victory is rewarded once per chapter and stays findable in the progress view.
+  assert.equal(result.reward.xp, 50);
+  const xp = await send('GET', '/api/progress/xp');
+  assert.deepEqual(xp.rules.find((rule: { id: string }) => rule.id === 'boss'), { id: 'boss', label: 'Boss de chapitre vaincu (une fois par chapitre)', points: 50, count: 1, xp: 50 });
+  assert.deepEqual(xp.bosses.map((boss: { chapter: string; score: number }) => [boss.chapter, boss.score]), [['Phase claire', 4]]);
+  const again = await send('POST', boss, {});
+  await send('POST', '/api/chapter-boss/' + again.bossId + '/answers', { answers });
+  assert.equal((await send('GET', '/api/progress/xp')).rules.find((rule: { id: string }) => rule.id === 'boss').count, 1, 'once per chapter');
+  const lost = await send('POST', boss, {});
+  const defeat = await send('POST', '/api/chapter-boss/' + lost.bossId + '/answers', { answers: [null, null, null, null, null] });
+  assert.equal(defeat.passed, false);
+  assert.equal(defeat.reward, undefined);
   // Graded once: another try returns the first result.
   assert.equal((await send('POST', '/api/chapter-boss/' + created.bossId + '/answers', { answers: [0, 0, 0, 0, 0] })).score, 4);
 });

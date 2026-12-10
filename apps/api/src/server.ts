@@ -38,6 +38,7 @@ import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
 import { makeRevisionVisualFeedback } from './revision-visual-feedback.ts';
 import { makePracticeAnswerFeedback, makeRevisionAnswerFeedback } from './revision-answer-feedback.ts';
 import { makeChapterBoss } from './chapter-boss.ts';
+import { makeBossVictoryStore } from './boss-victories.ts';
 import { makeNotionTutor } from './notion-tutor.ts';
 import { makeNotionEnrichment } from './notion-enrichment.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
@@ -311,7 +312,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     port:config.s3AnswerFeedbackModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,32*1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
   });
+  const bossVictories=await makeBossVictoryStore(config.dataDir);
   const chapterBoss=makeChapterBoss({
+    recordVictory:victory=>bossVictories.add(victory),
     port:config.s3BossModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,4*1024,()=>new ApiError(413,'BOSS_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
     readChapter:async(domainId,courseId,chapterId)=>{
@@ -346,7 +349,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readBody:req=>bodyBuffer(req,128*1024,()=>new ApiError(413,'TUTOR_REQUEST_TOO_LARGE','La conversation dépasse la taille maximale.')),
     readContext:readNotionContext,
   });
-  const progress=makeProgress({domains,courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries()});
+  const progress=makeProgress({domains,courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries(),bossVictories:()=>bossVictories.list()});
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
   async function requireAttachmentTarget(target: AttachmentTarget) {
     if (target.kind === 'course') {

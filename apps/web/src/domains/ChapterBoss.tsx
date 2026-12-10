@@ -4,7 +4,7 @@ import {domainRequest} from './domain-model';
 type BossQuestion={notionName:string;prompt:string;choices:string[]};
 type Boss={bossId:string;chapter:string;passRatio:number;questions:BossQuestion[]};
 type Correction={notionName:string;chosen:number|null;answerIndex:number;correct:boolean;explanation:string};
-type BossResult={score:number;total:number;passed:boolean;corrections:Correction[];toReview:Array<{notionId:string;name:string}>};
+type BossResult={score:number;total:number;passed:boolean;corrections:Correction[];toReview:Array<{notionId:string;name:string}>;reward?:{xp:number;rule:string}};
 
 /**
  * Chapter boss (E6-US10): on request, S3's model writes a demanding multiple-choice test over the chapter's notions.
@@ -59,6 +59,7 @@ export function ChapterBoss({domainId,courseId,chapter}:{domainId:string;courseI
     </form>}
     {boss&&result&&<div>
       <h3 ref={resultHeading} tabIndex={-1}>{result.passed?'Boss vaincu !':'Le boss résiste'} · {result.score} sur {result.total}</h3>
+      {result.passed&&result.reward&&<p className="boss-reward"><strong>Récompense :</strong> {result.reward.rule} Retrouve tes boss vaincus et tes badges dans Mon espace.</p>}
       <p>{result.passed?'Tu maîtrises l’essentiel de ce chapitre.':'Il faut '+Math.ceil(result.total*boss.passRatio)+' bonnes réponses sur '+result.total+'. Revois les notions ci-dessous puis retente un nouveau boss.'}</p>
       {result.toReview.length>0&&<><p><strong>Notions à revoir</strong></p><ul>{result.toReview.map(item=><li key={item.notionId}>{item.name}</li>)}</ul></>}
       <ol className="boss-corrections">{result.corrections.map((item,index)=>{
