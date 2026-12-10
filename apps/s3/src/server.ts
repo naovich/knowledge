@@ -16,6 +16,7 @@ import Fastify, {
 } from 'fastify';
 
 import { DeterministicMockLearningPlanGenerator, topicOnlyMockPlan } from './mock-generator.ts';
+import { LearningPlanModelAdapterError } from './model-adapter.ts';
 import {openQuestionMock,readOpenQuestionInput} from './revision-open-question.ts';
 import { registerVisualFeedback, type VisualFeedbackEvaluator } from './revision-visual-feedback.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
@@ -38,7 +39,8 @@ export const s3ModeHeader = 'x-knowledge-s3-mode' as const;
 export const s3SourceAuthorizationHeader = 'x-knowledge-s3-authorize-source-text' as const;
 export const s3RevisionQuizAuthorizationHeader = 'x-knowledge-s3-authorize-revision-quiz' as const;
 export const defaultS3ModelTimeoutMs = 10_000;
-export const maximumS3ModelTimeoutMs = 30_000;
+// A reasoning model writes a full multi-source plan in 25 to 60 s (measured with deepseek-flash): 30 s was too short.
+export const maximumS3ModelTimeoutMs = 120_000;
 export const defaultS3RevisionQuizTimeoutMs = 10_000;
 export const maximumS3RevisionQuizTimeoutMs = 30_000;
 
@@ -471,6 +473,12 @@ export function buildS3Service(
           'MODEL_GENERATION_CANCELLED',
           'The model generation attempt was cancelled.',
         ));
+      // Operator diagnostic for model attempts: issue paths and codes or the adapter code, never values.
+      if (mode === 'model')
+        console.error('S3 model learning plan rejected: ' + (error instanceof LearningPlanValidationError
+          ? error.issues.slice(0, 8).map(issue =>
+            (issue.path.length <= 160 && /^[.$a-zA-Z0-9_\[\]]+$/u.test(issue.path) ? issue.path : '$') + ' ' + issue.code).join('; ')
+          : error instanceof LearningPlanModelAdapterError ? error.code : error instanceof Error ? error.name : typeof error));
       if (error instanceof LearningPlanValidationError)
         return reply.status(500).send(errorBody(
           'INVALID_GENERATOR_RESULT',

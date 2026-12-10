@@ -35,9 +35,10 @@ and the selected provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 key or an unknown provider then stops the start-up. S3 injects
 `ModelLearningPlanGenerator` backed by the AI SDK port in
 [`src/llm-provider.ts`](./src/llm-provider.ts), enables model mode and uses the
-maximum 30-second deadline. Every model request still needs the two headers
+maximum 120-second deadline (a reasoning model needs 25 to 60 seconds for a
+multi-source plan). Every model request still needs the two headers
 described below; the Knowledge API sends them only when started with
-`KNOWLEDGE_S3_MODEL_PREVIEW=1`, and then waits 40 seconds so that S3's own
+`KNOWLEDGE_S3_MODEL_PREVIEW=1`, and then waits 130 seconds so that S3's own
 timeout is the one reported.
 The port sends fixed instructions and the JSON Schema as the system message and
 the untrusted request JSON as a separate user message, makes no retry, and the
@@ -89,7 +90,7 @@ accounting and the required distinction between source-backed blocks and
 `generated_without_source` blocks.
 
 The service also applies a bounded model deadline (10 seconds by default,
-configurable only from 1 to 30 seconds), passes an `AbortSignal` through the
+configurable only from 1 to 120 seconds), passes an `AbortSignal` through the
 generator and model port, and aborts it on timeout or when the real HTTP response
 socket closes before completion (including after the JSON body has been read).
 Request and result byte, field, and cardinality bounds remain those of the v1

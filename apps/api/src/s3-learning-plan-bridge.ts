@@ -93,6 +93,8 @@ export class S3LearningPlanBridgeError extends Error {
 
 export class S3TransportInvalidResponseError extends Error {}
 export class S3TransportUnavailableError extends Error {}
+/** S3 itself reported that the model missed its own deadline (HTTP 504). */
+export class S3TransportTimeoutError extends Error {}
 
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 const versionPattern = /^[a-f0-9]{64}$/u;
@@ -271,8 +273,8 @@ export function makeS3ModelLearningPlanBridge(dependencies: Omit<S3LearningPlanB
 }
 
 function makeValidatedLearningPlanBridge<M extends PlanMode>(dependencies:S3LearningPlanBridgeDependencies, mode:M) {
-  if (!Number.isSafeInteger(dependencies.timeoutMs) || dependencies.timeoutMs < 1 || dependencies.timeoutMs > 120_000)
-    throw new Error('S3 bridge timeout must be between 1 and 120000 milliseconds.');
+  if (!Number.isSafeInteger(dependencies.timeoutMs) || dependencies.timeoutMs < 1 || dependencies.timeoutMs > 180_000)
+    throw new Error('S3 bridge timeout must be between 1 and 180000 milliseconds.');
 
   return {
     async generate(selectionValue: unknown): Promise<ProposalInMode<M>> {
@@ -317,6 +319,10 @@ function makeValidatedLearningPlanBridge<M extends PlanMode>(dependencies:S3Lear
         payload = await withTimeout(dependencies.timeoutMs, signal => dependencies.transport.contextualize(transportRequest, signal));
       } catch (error) {
         if (error instanceof S3LearningPlanBridgeError) throw error;
+        // Operator diagnostic: the transport message carries only an HTTP status and a stable code.
+        if (mode === 'model') console.error('S3 model plan request failed: ' + (error instanceof Error ? error.message : typeof error));
+        if (error instanceof S3TransportTimeoutError)
+          bridgeError('S3_TIMEOUT', 'The model did not answer before the S3 deadline.', error);
         if (error instanceof S3TransportInvalidResponseError)
           bridgeError('S3_INVALID_RESPONSE', 'The configured S3 service returned an unreadable response.', error);
         bridgeError('S3_UNAVAILABLE', 'The configured S3 service is unavailable.', error);
@@ -432,8 +438,8 @@ export function parseTopicLearningPlanInput(value: unknown): TopicLearningPlanIn
  * generated_without_source blocks.
  */
 export function makeS3TopicLearningPlanBridge(dependencies: { transport: {contextualize(request: TopicLearningPlanRequestV2, signal: AbortSignal): Promise<unknown>}; timeoutMs: number }) {
-  if (!Number.isSafeInteger(dependencies.timeoutMs) || dependencies.timeoutMs < 1 || dependencies.timeoutMs > 120_000)
-    throw new Error('S3 bridge timeout must be between 1 and 120000 milliseconds.');
+  if (!Number.isSafeInteger(dependencies.timeoutMs) || dependencies.timeoutMs < 1 || dependencies.timeoutMs > 180_000)
+    throw new Error('S3 bridge timeout must be between 1 and 180000 milliseconds.');
 
   return {
     async generate(inputValue: unknown): Promise<MockTopicLearningPlanProposal> {
@@ -549,6 +555,12 @@ function makeLoopbackPlanTransport(options: LoopbackPlanOptions, mode: PlanMode)
       }
       if (!response.ok) {
         await response.body?.cancel();
+        // In model mode S3 answers 504 when the model misses its deadline and 500 when the model output
+        // fails the v1 contract: both are model outcomes, not an unavailable service.
+        if (mode === 'model' && response.status === 504)
+          throw new S3TransportTimeoutError('Loopback S3 returned HTTP 504 (model deadline).');
+        if (mode === 'model' && response.status === 500)
+          throw new S3TransportInvalidResponseError('Loopback S3 returned HTTP 500 (model result rejected).');
         throw new S3TransportUnavailableError(mode === 'model' && response.status === 403
           ? 'Loopback S3 refused model mode: start S3 with KNOWLEDGE_S3_MODEL_MODE=1 and an LLM key.'
           : `Loopback S3 returned HTTP ${response.status}.`);

@@ -15,7 +15,7 @@ evaluation of model quality.
   framing errors retain the selected tag. Host/Origin rejection happens before
   mode selection, stays closed, and uses the explicit `mock` default. An
   explicit model attempt never falls back to mock.
-- Model execution has a 10-second default deadline, a validated 1–30 second
+- Model execution has a 10-second default deadline, a validated 1–120 second
   configuration range, and an `AbortSignal` propagated to the model port.
 - Existing HTTP byte bounds, v1 request/result validation, provenance checks,
   loopback Host restriction, and browser-Origin rejection remain active.
