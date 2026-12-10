@@ -19,7 +19,7 @@ import './revision.css';
 
 type Home=RevisionDashboard&{courses:RevisionCatalogCourse[]};
 type FocusTarget='landing'|'prompt'|'answer'|'recap';
-type RevisionDraft={selected:ReadonlySet<string>;formatPreference:RevisionFormatPreference};
+type RevisionDraft={selected:ReadonlySet<string>;formatPreference:RevisionFormatPreference;survival?:boolean};
 type PausedAnswer={exerciseId:string;text:string;choice:boolean|null};
 const maxPausedAnswers=10;
 type QuizPickSelection={sourceId:string;blockId:string};
@@ -50,6 +50,10 @@ function PracticalCaseHints({hint}:{hint:string}){
 }
 
 /** E14-US06: same rule as the server: a missed card, or a wrong order, choice or true/false answer. */
+function survivalPassed(attempt:RevisionSession['attempts'][number]){
+  if(!('kind' in attempt))return 'selfAssessment' in attempt&&attempt.selfAssessment==='remembered';
+  return (attempt.kind==='ordered_steps'||attempt.kind==='quiz_single_choice'||attempt.kind==='true_false')&&'correct' in attempt&&attempt.correct;
+}
 function survivalFailed(attempt:RevisionSession['attempts'][number]){
   if(!('kind' in attempt))return 'selfAssessment' in attempt&&attempt.selfAssessment==='missed';
   return (attempt.kind==='ordered_steps'||attempt.kind==='quiz_single_choice'||attempt.kind==='true_false')&&'correct' in attempt&&!attempt.correct;
@@ -164,9 +168,9 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     course.notions.find(item=>item.id===initialNotionId):undefined;
 
   function chooseCourse(id:string){
-    if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
+    if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference,survival});
     const draft=drafts.current.get(id);
-    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');setQuizPick(null);setShortAnswers(false);setSurvival(false);
+    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');setQuizPick(null);setShortAnswers(false);setSurvival(draft?.survival===true);
     setRecap(false);creationId.current='';submissionId.current='';setError('');
   }
   function usePlanningSelection(selection:{courseId:string;notionIds:string[]}){
@@ -175,7 +179,8 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
       setError('Une notion sélectionnée ne permet plus de préparer une séance. Ta sélection est conservée.');
       return false;
     }
-    if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
+    if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference,survival});
+    setSurvival(false);setShortAnswers(false);
     const nextSelected=new Set(selection.notionIds);
     drafts.current.set(selection.courseId,{selected:nextSelected,formatPreference:'adaptive'});
     setCourseId(selection.courseId);setSelected(nextSelected);setFormatPreference('adaptive');setQuizPick(null);setRecap(true);
@@ -209,7 +214,8 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     if(session.survival){
       // E14-US06: a survival run reports its streak of successes, ended by the first error or by the last exercise.
       const ended=session.attempts.length<session.exerciseCount||session.attempts.length>0&&survivalFailed(session.attempts.at(-1)!);
-      const streak=ended?session.attempts.length-1:session.attempts.length;
+      // Only graded successes count: a written answer or a hesitation neither ends the run nor adds to it.
+      const streak=session.attempts.filter(survivalPassed).length;
       messageText=ended?'Survie terminée : '+streak+' réussite'+(streak>1?'s':'')+' d’affilée avant la première erreur. La séance figure dans l’historique.'
         :'Survie réussie : aucune erreur sur les '+streak+' exercices. La séance figure dans l’historique.';
     }
@@ -548,7 +554,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
                 <span>Réponses courtes : un mot, une phrase ou une courte liste, ciblés sur un point précis de la notion</span></label>}
               {survivalAllowed&&<label>
                 <input type="checkbox" checked={survival} disabled={busy} onChange={event=>{setSurvival(event.currentTarget.checked);setRecap(false);creationId.current='';setError('');}}/>
-                <span>Mode survie : la séance s’arrête à la première erreur (carte « À revoir », mauvais ordre, mauvais choix)</span></label>}
+                <span>Mode survie : la séance s’arrête à la première erreur (carte « À revoir », mauvais ordre, mauvais choix). Les réponses rédigées ne l’arrêtent pas.</span></label>}
               {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>{quizLabel}</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).{course?.quizGeneration==='model'?' Le passage choisi est envoyé au modèle d’IA configuré sur ce serveur pour écrire la question.':''}</small></span></label>}
             </fieldset>
             {formatPreference==='quiz_single_choice'&&selectedNotions.length===1&&eligibleQuizPicks.length>0&&<fieldset className="revision-formats"><legend>Passage source pour le {quizLabel}</legend>
@@ -628,9 +634,9 @@ function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:
   return <section className="panel revision-stack"><h2>{title}</h2>{sessions.length===0?<p className="revision-muted">{empty}</p>:<ul className="revision-list">
     {sessions.map(session=>{const action=session.status==='preparation'?'Démarrer':'Reprendre';const created=dateFormat.format(new Date(session.createdAt));return <li className="revision-session" key={session.id}><h3>{session.course.name}</h3>
       <p>{session.notions.map(notion=>notion.name).join(' · ')}</p>
-      <p>{formatLabel(session.formatPreference??'flashcard')} · {session.status==='completed'?'Terminée '+dateFormat.format(new Date(session.completedAt!)):`${session.nextExerciseIndex} sur ${session.exerciseCount} exercice(s) enregistré(s)`}</p>
+      <p>{formatLabel(session.formatPreference??'flashcard')}{session.survival?' · mode survie':''} · {session.status==='completed'?'Terminée '+dateFormat.format(new Date(session.completedAt!)):`${session.nextExerciseIndex} sur ${session.exerciseCount} exercice(s) enregistré(s)`}</p>
       {session.status==='completed'&&<details><summary>Voir le bilan</summary>
-        <p>Exercices enregistrés : {session.attempts.length}</p>
+        <p>Exercices enregistrés : {session.attempts.length}{session.survival&&session.attempts.length<session.exerciseCount?' (arrêtée à la première erreur, mode survie)':''}</p>
         {session.attempts.some(attempt=>!('kind' in attempt))&&<><p>Flashcards retenues : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='remembered').length}</p>
           <p>Flashcards avec hésitation : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='hesitated').length}</p>
           <p>Flashcards à revoir : {session.attempts.filter(attempt=>!('kind' in attempt)&&attempt.selfAssessment==='missed').length}</p></>}

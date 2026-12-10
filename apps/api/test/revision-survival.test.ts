@@ -54,4 +54,15 @@ test('a survival session ends at the first missed card and stays readable', asyn
   assert.equal(second.nextExercise, undefined);
   const read = await send('GET', '/api/revision/sessions/' + sessionId);
   assert.equal((read.session ?? read).status, 'completed', 'the shortened session is still valid when read back');
+  // A run with no error goes to its end; a failure on the last card is a normal end, still readable.
+  const fullId = randomUUID();
+  const full = (await send('POST', '/api/revision/sessions', { ...body, sessionId: fullId })).session;
+  turn = await send('POST', '/api/revision/sessions/' + fullId + '/start', { expectedRevision: full.revision });
+  for (const [index, selfAssessment] of ['remembered', 'hesitated', 'missed'].entries()) {
+    const result = await send('POST', '/api/revision/sessions/' + fullId + '/attempts',
+      { submissionId: randomUUID(), exerciseId: turn.exercise.id, selfAssessment, expectedRevision: turn.session.revision });
+    assert.equal(result.session.status, index < 2 ? 'active' : 'completed', 'a hesitation does not end the run');
+    turn = { session: result.session, exercise: result.nextExercise };
+  }
+  assert.equal((await send('GET', '/api/revision/sessions/' + fullId)).session.attempts.length, 3);
 });
