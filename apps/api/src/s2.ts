@@ -82,7 +82,7 @@ export async function analyzeWithS2(port: number, mode: Exclude<S2ExecutionMode,
     },
   });
   if (!response.ok) {
-    if (response.status === 503 && await s2ErrorCode(response) === 'LLM_PROVIDER_NOT_CONFIGURED')
+    if (await s2ErrorCode(response) === 'LLM_PROVIDER_NOT_CONFIGURED')
       throw new S2ProviderNotConfiguredError();
     await response.body?.cancel();
     throw new Error('S2 a refusé la demande.');
