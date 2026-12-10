@@ -1,3 +1,4 @@
+import { flashcardLimits, questionWithholdsSupport } from '../../s3/src/revision-flashcards.ts';
 import type { AssessmentEntry, AssessmentMode } from './mastery.ts';
 import {maxAdaptiveSourcedFormats,maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +28,9 @@ export type FlashcardExercise = {
   kind: 'flashcard';
   prompt: string;
   answer: string;
+  /** Written by the real model from the saved card; savedAnswer keeps the notion's saved text as the reference. */
+  generation?: 'model';
+  savedAnswer?: string;
 };
 export type OrderedStepsExercise = {
   id: string;
@@ -333,7 +337,10 @@ function isExercise(value: unknown): value is StoredRevisionExercise {
       JSON.stringify(material)===JSON.stringify(value.material);
   }
   if (value.kind === 'flashcard')
-    return Object.keys(value).length === 5 && safeText(value.answer, 50000);
+    return Object.hasOwn(value,'generation')
+      ? Object.keys(value).length === 7 && value.generation === 'model' && safeText(value.prompt, flashcardLimits.question) &&
+        safeText(value.answer, flashcardLimits.answer) && safeText(value.savedAnswer, 50000) && questionWithholdsSupport(value.prompt as string, value.savedAnswer as string)
+      : Object.keys(value).length === 5 && safeText(value.answer, 50000);
   if (value.kind === 'open_question') {
     // generation:'model' marks a question written by the real model; it adds one key to each stored shape.
     const extra=Object.hasOwn(value,'generation')?1:0;

@@ -18,6 +18,7 @@ import Fastify, {
 import { DeterministicMockLearningPlanGenerator, topicOnlyMockPlan } from './mock-generator.ts';
 import { LearningPlanModelAdapterError } from './model-adapter.ts';
 import {openQuestionMock,readOpenQuestionInput,type OpenQuestionModel} from './revision-open-question.ts';
+import { readFlashcardInput, type FlashcardModel } from './revision-flashcards.ts';
 import { registerVisualFeedback, type VisualFeedbackEvaluator } from './revision-visual-feedback.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
 import {
@@ -65,6 +66,8 @@ export type S3ServiceOptions = Readonly<{
   modelTimeoutMs?: number;
   /** Registers the internal revision-quiz route. Defaults to false. */
   revisionQuizEnabled?: boolean;
+  /** Real flashcards (POST /revision/flashcards, model mode only); the route exists only when this is set. */
+  flashcardModel?: FlashcardModel;
   /** Real open revision questions, used only for requests tagged X-Knowledge-S3-Mode: model. */
   openQuestionModel?: OpenQuestionModel;
   /** How the injected quiz generator works, announced on every quiz response as X-Knowledge-S3-Mode. Defaults to mock. */
@@ -394,6 +397,27 @@ export function buildS3Service(
     }catch{
       return reply.status(controller.signal.aborted?504:500).send(errorBody('OPEN_QUESTION_GENERATION_FAILED','The model could not write an open question.'));
     }finally{clearTimeout(timer);reply.raw.off('close',closed);}
+  });
+
+  if (options.flashcardModel) app.post('/revision/flashcards', { bodyLimit: 1_200 * 1024 }, async (request, reply) => {
+    if (hasBrowserFetchMetadata(request))
+      return reply.status(403).send(errorBody('LOCAL_SERVER_REQUIRED', 'Use a local server-to-server request.'));
+    if (request.headers[s3ModeHeader] !== 'model')
+      return reply.status(400).send(errorBody('INVALID_GENERATION_MODE', 'Flashcards are only written in explicit model mode.'));
+    reply.header(s3ModeHeader, 'model');
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+      return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    const cards = readFlashcardInput(request.body);
+    if (!cards) return reply.status(400).send(errorBody('INVALID_FLASHCARD_REQUEST', 'Invalid flashcard input.'));
+    const controller = new AbortController();
+    const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
+    reply.raw.once('close', closed);
+    const timer = setTimeout(() => controller.abort(), 18_000);
+    try {
+      return { mode: 'model', cards: await options.flashcardModel!(cards, controller.signal) };
+    } catch {
+      return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('FLASHCARD_GENERATION_FAILED', 'The model could not write the flashcards.'));
+    } finally { clearTimeout(timer); reply.raw.off('close', closed); }
   });
 
   app.post('/concepts/qualify', { bodyLimit: 160 * 1024 }, async (request, reply) => {

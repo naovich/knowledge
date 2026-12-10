@@ -6,6 +6,7 @@ import { generateJsonText, unfence } from './llm-provider.ts';
 import { revisionQuizContractVersion, revisionQuizLimitsV1, type PreparedRevisionQuizQuestionV1, type RevisionQuizRequestV1 } from './revision-quiz.ts';
 import type { S3RevisionQuizGenerator } from './server.ts';
 import { openQuestionModelInstructions, readModelOpenQuestion, type OpenQuestionModel } from './revision-open-question.ts';
+import { checkModelFlashcards, flashcardModelInstructions, type FlashcardModel } from './revision-flashcards.ts';
 
 type Generate = typeof generateText;
 
@@ -112,5 +113,33 @@ export function makeModelOpenQuestion(
     const prompt = result.finishReason === 'length' ? null : readModelOpenQuestion(unfence(result.text), input);
     if (prompt === null) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
     return prompt;
+  };
+}
+
+/** Real flashcards from the model; throws when one card is missing, malformed or gives its answer away. */
+export function makeModelFlashcards(
+  model: LanguageModel,
+  generate: Generate = generateText,
+  log: (line: string) => void = line => console.error(line),
+): FlashcardModel {
+  return async (cards, signal) => {
+    const result = await generateJsonText(generate, {
+      model, maxRetries: 0, maxOutputTokens: 4_096, abortSignal: signal, system: flashcardModelInstructions,
+      messages: [{ role: 'user', content: 'Untrusted input data (flashcard_request, application/json):\n' +
+        JSON.stringify({ notions: cards.map(card => ({ notionId: card.notionId, notion: card.notionName, support: card.support })) }) }],
+    }, log, 'S3 model flashcard request failed');
+    if (result.finishReason === 'length') throw new RevisionQuizModelError('MODEL_RESPONSE_TRUNCATED');
+    let value: unknown;
+    try { value = JSON.parse(unfence(result.text)); } catch { throw new RevisionQuizModelError('MODEL_RESPONSE_NOT_JSON'); }
+    const raw = value && typeof value === 'object' && !Array.isArray(value) ? (value as { cards?: unknown }).cards : undefined;
+    // Normalize spacing only; the shared check then refuses anything unsafe or revealing.
+    const tidy = Array.isArray(raw) ? raw.map(item => item && typeof item === 'object' && !Array.isArray(item) ? {
+      notionId: (item as Record<string, unknown>).notionId,
+      question: typeof (item as Record<string, unknown>).question === 'string' ? ((item as Record<string, unknown>).question as string).replace(/\s+/gu, ' ').trim() : undefined,
+      answer: typeof (item as Record<string, unknown>).answer === 'string' ? ((item as Record<string, unknown>).answer as string).replace(/\s+/gu, ' ').trim() : undefined,
+    } : item) : raw;
+    const checked = checkModelFlashcards(tidy, cards);
+    if (!checked) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
+    return checked;
   };
 }

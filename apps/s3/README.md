@@ -58,7 +58,19 @@ selects a model QCM in the adaptive session and labels it « QCM » instead of
 « QCM simulé ». Open revision questions follow the same rule with
 `KNOWLEDGE_S3_OPEN_QUESTION_MODEL=1` on both S3 and the API: the model writes one
 question from the notion's support, which must not appear in the question; the
-adaptive session keeps the local template. True/false remains mock-only for now.
+adaptive session keeps the local template. True/false follows it too with
+`KNOWLEDGE_S3_TRUE_FALSE_MODEL=1` on both S3 and the API (it replaces the mock
+in the API): S3 decides whether the statement must be true or false, the model
+writes it with an explanation and the deciding sentence, and the API only
+accepts a passage of the sent support and a quote taken from that passage. One
+attested passage is enough, and the adaptive session never picks it.
+Flashcards use `KNOWLEDGE_S3_FLASHCARD_MODEL=1` on both S3 and the API
+(`POST /revision/flashcards`, model mode only, at most 12 cards per request):
+only for an explicit « Flashcards uniquement » session, the model rewrites each
+saved card as a question and a short expected answer; the saved text stays on
+the back as the reference, and a failed batch keeps its saved cards. Every
+model opt-in must be set on S3 and on the API together: the API flag alone
+announces the model to the learner while S3 would refuse the requests.
 
 ## Inactive injectable model seam
 
