@@ -26,7 +26,17 @@ export function makeProgress(stores: Stores) {
     };
     const byNotion = Map.groupBy(entries, entry => entry.notionId);
     const notions = [];
-    for (const section of nodes.filter(node => node.kind === 'section').sort((a, b) => a.position - b.position)) {
+    // Positions are relative to a parent: walk the tree in reading order.
+    const children = Map.groupBy(nodes, node => node.parentId);
+    const ordered: typeof nodes = [];
+    const walk = (parentId: string, depth: number) => {
+      for (const node of [...(children.get(parentId) ?? [])].sort((a, b) => a.position - b.position)) {
+        ordered.push(node);
+        if (depth < 16) walk(node.id, depth + 1);
+      }
+    };
+    walk(courseId, 0);
+    for (const section of ordered.filter(node => node.kind === 'section')) {
       for (const notion of await stores.notions.list(domainId, courseId, section.id)) {
         const reading = await stores.reading.read({ courseId, notionId: notion.id });
         const mastery = computeNotionMastery(byNotion.get(notion.id) ?? [], reading.status === 'read');

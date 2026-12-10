@@ -205,10 +205,13 @@ function activityScope(url:string){
   return domainId&&courseId?{domainId,courseId}:null;
 }
 
+/** Mastery progress of a course (`/api/domains/:d/courses/:c/progress`) or of a whole domain (`/api/domains/:d/progress`). */
+const progressPath = /^\/api\/domains\/([^/?]+)(?:\/courses\/([^/?]+))?\/progress$/u;
+
 /** Requests that read or write data keyed by a notion's section: they pass the move gate, reads included. */
 export function isSectionKeyedRequest(url: string) {
   const path = url.split('?', 1)[0]!;
-  return notionPath.test(path) || attachmentPath.test(path) || activityScope(url)!==null;
+  return notionPath.test(path) || attachmentPath.test(path) || activityScope(url)!==null || progressPath.test(path);
 }
 
 /**
@@ -224,6 +227,9 @@ export function isAffectedByPendingMove(pending: MoveJournal | 'unknown' | null,
     [pending.from, pending.to].some(place => place.domainId === domainId && place.courseId === courseId);
   const activity=activityScope(url);
   if(activity)return touches(activity.domainId,activity.courseId);
+  const progress=progressPath.exec(path);
+  if(progress)return progress[2]!==undefined?touches(progress[1]!,progress[2]):
+    pending==='unknown'||[pending.from,pending.to].some(place=>place.domainId===progress[1]);
   const match = notionPath.exec(path);
   if (!match) return false;
   return touches(match[1]!, match[2]!);

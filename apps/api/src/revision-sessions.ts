@@ -180,6 +180,11 @@ const modeByFormat={flashcard:'self-reported',ordered_steps:'recorded-order',qui
 type StoredSession = RevisionSession & { exercises: StoredRevisionExercise[] };
 type Snapshot = { openSessions: StoredSession[]; completedSessions: StoredSession[] };
 
+function assessmentEntries(snapshot:Snapshot):AssessmentEntry[]{
+  return [...snapshot.openSessions,...snapshot.completedSessions].flatMap(session=>collectSessionHistory(session).entries
+    .map(({attemptId,notionId,format,outcome,submittedAt})=>({attemptId,notionId,format,outcome,submittedAt,mode:modeByFormat[format]})));
+}
+
 export function collectPlanningEvidence(
   sessions: readonly Pick<StoredSession, 'course' | 'exercises' | 'attempts'>[],
 ) {
@@ -739,9 +744,13 @@ export async function makeRevisionSessionStore(
 
     /** Every recorded attempt with its assessment mode, for the mastery model (E10). No prompts or answers. */
     async listAssessmentEntries(): Promise<AssessmentEntry[]> {
+      return assessmentEntries(await read());
+    },
+
+    /** Recall rows and assessment entries taken from one snapshot, so both always agree. */
+    async learningSnapshot() {
       const snapshot=await read();
-      return [...snapshot.openSessions,...snapshot.completedSessions].flatMap(session=>collectSessionHistory(session).entries
-        .map(({attemptId,notionId,format,outcome,submittedAt})=>({attemptId,notionId,format,outcome,submittedAt,mode:modeByFormat[format]})));
+      return {planning:collectPlanningEvidence([...snapshot.openSessions,...snapshot.completedSessions]),assessments:assessmentEntries(snapshot)};
     },
 
     async history(sessionId: string): Promise<RevisionSessionHistory> {

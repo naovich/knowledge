@@ -373,6 +373,9 @@ test('only requests keyed by the moved notion section are affected by a pending 
     ['/api/domains', false], ['/api/domains/' + id(1) + '/courses/' + id(2) + '/structure', false],
     ['/api/domains/' + id(1) + '/courses/' + id(2) + '/sections/' + id(4) + '/learning-note', false],
     ['/api/tag-associations/notion/' + id(3), false], ['/api/sources', false],
+    // E10: progress of the moving course or its domain waits; another course or domain does not.
+    ['/api/domains/' + id(1) + '/courses/' + id(2) + '/progress', true], ['/api/domains/' + id(1) + '/progress', true],
+    ['/api/domains/' + id(1) + '/courses/' + id(6) + '/progress', false], ['/api/domains/' + id(6) + '/progress', false],
   ];
   for (const [url, affected] of cases) assert.equal(isAffectedByPendingMove(pending, url), affected, url);
   assert.equal(isAffectedByPendingMove(null, inCourse), false);
