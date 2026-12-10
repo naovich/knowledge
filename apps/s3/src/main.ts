@@ -1,7 +1,7 @@
 import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeConfig } from './llm-provider.ts';
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
-import { makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
+import { makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
 import { buildS3Service, listenOnLoopback, maximumS3ModelTimeoutMs } from './server.ts';
 
 function localPort(): number {
@@ -22,9 +22,12 @@ const modelGenerator = llm
 const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
 // A real model QCM sends the cited passage to the provider: it needs its own opt-in, on top of model mode.
 const quizModel = llm && process.env.KNOWLEDGE_S3_QUIZ_MODEL === '1' ? makeModelRevisionQuizGenerator(createLlmModel(llm)) : undefined;
+// Same rule for open revision questions: the notion's support goes to the provider only with this opt-in.
+const openQuestionModel = llm && process.env.KNOWLEDGE_S3_OPEN_QUESTION_MODEL === '1' ? makeModelOpenQuestion(createLlmModel(llm)) : undefined;
 const app = buildS3Service({
   modelModeEnabled:modelGenerator !== undefined,
   ...(modelGenerator ? { modelGenerator, modelTimeoutMs:maximumS3ModelTimeoutMs } : {}),
+  ...(openQuestionModel ? { openQuestionModel } : {}),
   revisionTrueFalseMockEnabled:process.env.KNOWLEDGE_S3_TRUE_FALSE_MOCK==='1',
   ...(quizModel ? { revisionQuizEnabled:true, revisionQuizGenerator:quizModel, revisionQuizGeneration:'model' as const, revisionQuizTimeoutMs:25_000 }
     : quizMock ? { revisionQuizEnabled:true, revisionQuizGenerator:revisionQuizMockGenerator } : {}),

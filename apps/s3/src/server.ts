@@ -17,7 +17,7 @@ import Fastify, {
 
 import { DeterministicMockLearningPlanGenerator, topicOnlyMockPlan } from './mock-generator.ts';
 import { LearningPlanModelAdapterError } from './model-adapter.ts';
-import {openQuestionMock,readOpenQuestionInput} from './revision-open-question.ts';
+import {openQuestionMock,readOpenQuestionInput,type OpenQuestionModel} from './revision-open-question.ts';
 import { registerVisualFeedback, type VisualFeedbackEvaluator } from './revision-visual-feedback.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
 import {
@@ -64,6 +64,8 @@ export type S3ServiceOptions = Readonly<{
   modelTimeoutMs?: number;
   /** Registers the internal revision-quiz route. Defaults to false. */
   revisionQuizEnabled?: boolean;
+  /** Real open revision questions, used only for requests tagged X-Knowledge-S3-Mode: model. */
+  openQuestionModel?: OpenQuestionModel;
   /** How the injected quiz generator works, announced on every quiz response as X-Knowledge-S3-Mode. Defaults to mock. */
   revisionQuizGeneration?: S3GenerationMode;
   /** Provider-neutral revision-quiz capability. No implementation is bundled. */
@@ -370,13 +372,25 @@ export function buildS3Service(
   if (options.visualFeedbackEvaluator) registerVisualFeedback(app, options.visualFeedbackEvaluator, hasBrowserFetchMetadata);
 
   app.post('/revision/open-question', {bodyLimit: 100 * 1024}, async (request, reply) => {
-    if(request.headers[s3ModeHeader]!=='mock')
-      return reply.status(400).send(errorBody('INVALID_GENERATION_MODE','This open question pilot requires explicit mock mode.'));
+    const mode=request.headers[s3ModeHeader];
+    if(mode!=='mock'&&!(mode==='model'&&options.openQuestionModel))
+      return reply.status(400).send(errorBody('INVALID_GENERATION_MODE','This open question route requires mock mode, or model mode when S3 enables it.'));
+    reply.header(s3ModeHeader,mode);
     if(!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type']??''))
       return reply.status(415).send(errorBody('JSON_REQUIRED','Use the application/json media type.'));
     const input=readOpenQuestionInput(request.body);
     if(!input)return reply.status(400).send(errorBody('INVALID_OPEN_QUESTION_REQUEST','Invalid open question input.'));
-    return openQuestionMock(input);
+    if(mode==='mock')return openQuestionMock(input);
+    const controller=new AbortController();
+    const closed=()=>{if(!reply.raw.writableFinished)controller.abort();};
+    reply.raw.once('close',closed);
+    const timer=setTimeout(()=>controller.abort(),12_000);
+    try{
+      const prompt=await options.openQuestionModel!(input,controller.signal);
+      return {mode:'model',notionId:input.notionId,prompt,support:input.support};
+    }catch{
+      return reply.status(controller.signal.aborted?504:500).send(errorBody('OPEN_QUESTION_GENERATION_FAILED','The model could not write an open question.'));
+    }finally{clearTimeout(timer);reply.raw.off('close',closed);}
   });
 
   app.post('/concepts/qualify', { bodyLimit: 160 * 1024 }, async (request, reply) => {

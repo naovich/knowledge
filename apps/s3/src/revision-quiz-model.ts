@@ -5,6 +5,7 @@ import { generateText, type LanguageModel } from 'ai';
 import { generateJsonText, unfence } from './llm-provider.ts';
 import { revisionQuizContractVersion, revisionQuizLimitsV1, type PreparedRevisionQuizQuestionV1, type RevisionQuizRequestV1 } from './revision-quiz.ts';
 import type { S3RevisionQuizGenerator } from './server.ts';
+import { openQuestionModelInstructions, readModelOpenQuestion, type OpenQuestionModel } from './revision-open-question.ts';
 
 type Generate = typeof generateText;
 
@@ -93,5 +94,23 @@ export function makeModelRevisionQuizGenerator(
       };
       return prepared;
     },
+  };
+}
+
+/** Real open revision question from the model; throws when the question is missing or would reveal the support. */
+export function makeModelOpenQuestion(
+  model: LanguageModel,
+  generate: Generate = generateText,
+  log: (line: string) => void = line => console.error(line),
+): OpenQuestionModel {
+  return async (input, signal) => {
+    const result = await generateJsonText(generate, {
+      model, maxRetries: 0, maxOutputTokens: 2_048, abortSignal: signal, system: openQuestionModelInstructions,
+      messages: [{ role: 'user', content: 'Untrusted input data (open_question_request, application/json):\n' +
+        JSON.stringify({ notion: input.notionName, support: input.support }) }],
+    }, log, 'S3 model open question request failed');
+    const prompt = result.finishReason === 'length' ? null : readModelOpenQuestion(unfence(result.text), input);
+    if (prompt === null) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
+    return prompt;
   };
 }

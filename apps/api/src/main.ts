@@ -47,6 +47,8 @@ const configuredPorts = [portNumber, s1Port, webPort, ...(s2Port === undefined ?
 if (new Set(configuredPorts).size !== configuredPorts.length) throw new Error('Choisis des ports API, S1, S2, S3 et web différents.');
 const s3QuizMockEnabled = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
 const s3QuizModelEnabled = process.env.KNOWLEDGE_S3_QUIZ_MODEL === '1';
+const s3OpenQuestionModelEnabled = process.env.KNOWLEDGE_S3_OPEN_QUESTION_MODEL === '1';
+if(s3OpenQuestionModelEnabled&&s3Port===undefined)throw new Error('Les questions ouvertes écrites par le modèle exigent un port S3 explicite.');
 if(s3QuizModelEnabled&&s3Port===undefined)throw new Error('Le QCM généré par le modèle exige un port S3 explicite.');
 const s3TrueFalseMockEnabled = process.env.KNOWLEDGE_S3_TRUE_FALSE_MOCK === '1';
 if(s3TrueFalseMockEnabled&&s3Port===undefined)throw new Error('Le vrai/faux simulé exige un port S3 explicite.');
@@ -55,7 +57,7 @@ if(s3QuizMockEnabled&&s3Port===undefined)throw new Error('Le QCM simulé exige u
 const s3ModelPreviewEnabled = process.env.KNOWLEDGE_S3_MODEL_PREVIEW === '1';
 if(s3ModelPreviewEnabled&&s3Port===undefined)throw new Error('L’aperçu de plan par le modèle S3 exige un port S3 explicite.');
 // S3 gives the model up to 120 s after receiving the request: the API waits longer so S3's own timeout is reported.
-const server = await makeApi({ s3QuizMockEnabled, s3QuizModelEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled, ...(s3ModelPreviewEnabled ? { s3ModelTimeoutMs: 130_000 } : {}), revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
+const server = await makeApi({ s3QuizMockEnabled, s3QuizModelEnabled, s3OpenQuestionModelEnabled, s3TrueFalseMockEnabled, s3ModelPreviewEnabled, ...(s3ModelPreviewEnabled ? { s3ModelTimeoutMs: 130_000 } : {}), revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });

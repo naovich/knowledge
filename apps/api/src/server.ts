@@ -181,6 +181,8 @@ export type ApiConfig = {
   s3QuizMockEnabled?: boolean;
   /** Real QCM from S3 model mode (KNOWLEDGE_S3_QUIZ_MODEL=1); takes precedence over the simulated pilot. */
   s3QuizModelEnabled?: boolean;
+  /** Real open revision questions from S3 model mode (KNOWLEDGE_S3_OPEN_QUESTION_MODEL=1). */
+  s3OpenQuestionModelEnabled?: boolean;
   s3TrueFalseMockEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
@@ -262,7 +264,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const trueFalse=config.s3TrueFalseMockEnabled===true&&config.s3Port!==undefined ?
     {sources:store,transport:makeLoopbackTrueFalseTransport(config.s3Port,8_000)}:undefined;
   const openQuestion = config.s3Port===undefined ? undefined :
-    {sources:store,transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000})};
+    {sources:store,transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000}),
+      ...(config.s3OpenQuestionModelEnabled===true?{modelTransport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:14_000,mode:'model'})}:{})};
   const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions,
     ...(quiz?{quiz}:{}),...(trueFalse?{trueFalse}:{}),...(openQuestion?{openQuestion}:{}) });
   const revisionVisualOcr=makeRevisionVisualOcr({

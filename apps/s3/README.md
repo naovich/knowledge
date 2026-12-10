@@ -55,7 +55,10 @@ passage; S3 assigns the identifiers, shuffles the choices, tags the response
 `X-Knowledge-S3-Mode: model` and still validates it with the revision_quiz v1
 contract. The API refuses any quiz reply not tagged `model` in that mode, never
 selects a model QCM in the adaptive session and labels it « QCM » instead of
-« QCM simulé ». True/false and open questions remain mock-only for now.
+« QCM simulé ». Open revision questions follow the same rule with
+`KNOWLEDGE_S3_OPEN_QUESTION_MODEL=1` on both S3 and the API: the model writes one
+question from the notion's support, which must not appear in the question; the
+adaptive session keeps the local template. True/false remains mock-only for now.
 
 ## Inactive injectable model seam
 
