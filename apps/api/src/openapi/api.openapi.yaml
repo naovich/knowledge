@@ -467,6 +467,35 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         default:
           $ref: '#/components/responses/Error'
+  /api/progress/fragile:
+    get:
+      operationId: getFragileNotions
+      summary: Fragile notions (mastery model v1) of the library, a domain or a course, with their hierarchy.
+      description: Read-only. The mastery model alone decides fragility; at most 60 notions, lowest scores first.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      parameters:
+        - { name: domainId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: courseId, in: query, required: false, description: Requires domainId., schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Fragile notions with their context Domaine › Cours › Module › Chapitre › Section.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FragileNotions' }
+        '400':
+          description: INVALID_PROGRESS_SCOPE when an identifier or parameter is invalid.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: NOTION_MOVE_UNFINISHED while an interrupted move affecting this scope is unresolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        default:
+          $ref: '#/components/responses/Error'
   /api/domains/{domainId}/progress:
     parameters:
       - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1061,6 +1090,29 @@ components:
               name: { type: string }
               targetLevel: { type: string, enum: [beginner, intermediate, advanced, expert] }
               summary: { $ref: '#/components/schemas/ProgressSummary' }
+    FragileNotions:
+      type: object
+      additionalProperties: false
+      required: [model, notions, total]
+      properties:
+        model: { type: string, enum: [mastery-v1] }
+        total: { type: integer, minimum: 0 }
+        notions:
+          type: array
+          maxItems: 60
+          items:
+            type: object
+            additionalProperties: false
+            required: [domainId, courseId, sectionId, notionId, title, context, score, reason]
+            properties:
+              domainId: { type: string, format: uuid }
+              courseId: { type: string, format: uuid }
+              sectionId: { type: string, format: uuid }
+              notionId: { type: string, format: uuid }
+              title: { type: string }
+              context: { type: array, minItems: 5, maxItems: 5, items: { type: string } }
+              score: { type: integer, minimum: 0, maximum: 100 }
+              reason: { type: string, enum: [low-score, drop, recent-failures] }
     ErrorResponse:
       type: object
       additionalProperties: false

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import type { AssessmentEntry } from '../src/mastery.ts';
+import { type AssessmentEntry, computeNotionMastery, fragilityReason } from '../src/mastery.ts';
 import { makeProgress } from '../src/progress.ts';
 import { buildApi } from '../src/server.ts';
 
@@ -35,9 +35,10 @@ test('progress aggregates notions by chapter, course and domain and validates a 
   const entries = [...mastered(a1!), ...mastered(a2!), answer(b1!, 1, 'flashcard', 'missed'), answer(b1!, 2, 'ordered_steps', 'incorrect'),
     { ...answer(b1!, 3, 'ordered_steps', 'correct'), format: 'quiz_single_choice' as const, mode: 'simulated' as const }];
   const progress = makeProgress({
+    domains: { list: async () => [{ id: domainId, name: 'Domaine' }] as never },
     courses: { list: async () => [{ id: courseId, name: 'Cours', level: 'advanced' }, { id: emptyCourse, name: 'Vide', level: 'beginner' }] as never },
     structure: { list: async (_d: string, c: string) => (c === courseId ? nodes : []) as never },
-    notions: { list: async (_d: string, _c: string, s: string) => (notionsBySection.get(s) ?? []).map(notionId => ({ id: notionId, name: 'N ' + notionId.slice(0, 4) })) as never },
+    notions: { list: async (_d: string, _c: string, s: string) => (notionsBySection.get(s) ?? []).map(notionId => ({ id: notionId, name: 'N ' + notionId.slice(0, 4), title: notionId === b1 ? 'Titre B' : '' })) as never },
     reading: { read: async ({ notionId }: { notionId: string }) => ({ status: notionId === b1 ? 'read' : 'not-marked' }) as never },
     assessments: async () => entries,
   });
@@ -54,6 +55,17 @@ test('progress aggregates notions by chapter, course and domain and validates a 
   const domain = await progress.domain(domainId);
   assert.deepEqual(domain.summary, course.summary);
   assert.deepEqual(domain.courses.map(c => [c.name, c.summary.notions, c.summary.score]), [['Cours', 4, 50], ['Vide', 0, null]]);
+  assert.equal('title' in course.notions[0]!, false);
+
+  // E1-US21: E10 alone decides fragility; the library gets the fragile notions with their full context.
+  const fragile = await progress.fragile({});
+  assert.deepEqual(fragile.notions, [{ domainId, courseId, sectionId: sectionB, notionId: b1, title: 'Titre B',
+    context: ['Domaine', 'Cours', 'Module', 'Chapitre B', 'Section B'], score: 0, reason: 'low-score' }]);
+  assert.equal(fragile.total, 1);
+  assert.deepEqual((await progress.fragile({ domainId, courseId: emptyCourse })).notions, []);
+  assert.equal((await progress.fragile({ domainId, courseId })).total, 1);
+  await assert.rejects(progress.fragile({ courseId }), { code: 'INVALID_PROGRESS_SCOPE' });
+  await assert.rejects(progress.fragile({ domainId: 'x' }), { code: 'INVALID_PROGRESS_SCOPE' });
   await assert.rejects(progress.course(domainId, id()), { code: 'COURSE_NOT_FOUND' });
   await assert.rejects(progress.course('x', courseId), { code: 'INVALID_PROGRESS_SCOPE' });
 });
@@ -92,4 +104,20 @@ test('progress routes report a flashcard recall for the course and the domain', 
   assert.equal(domainProgress.statusCode, 200, domainProgress.body);
   assert.deepEqual(domainProgress.json().summary, body.summary);
   assert.equal((await call('GET', `/api/domains/${domain.id}/courses/${randomUUID()}/progress`)).statusCode, 404);
+});
+
+test('fragility reasons follow the mastery v1 rules', () => {
+  let n = 0;
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day)).toISOString();
+  const step = (day: number, ok: boolean): AssessmentEntry => ({ attemptId: 'r' + ++n, notionId: 'n', format: 'ordered_steps',
+    mode: 'recorded-order', outcome: ok ? 'correct' : 'incorrect', submittedAt: at(day) });
+  const steady = computeNotionMastery([step(1, true), step(2, true), step(3, true)], false);
+  assert.equal(fragilityReason(steady), null);
+  assert.equal(fragilityReason(computeNotionMastery([step(1, false), step(2, false)], false)), 'low-score');
+  // A high established score followed by two failures: score above 50 but two recent failures.
+  const answers = [1, 2, 3, 4, 5, 6].map(day => step(day, true));
+  const dropped = computeNotionMastery([...answers, step(7, false), step(8, false)], false);
+  assert.equal(dropped.state, 'fragile');
+  assert.ok(dropped.score! >= 50);
+  assert.equal(fragilityReason(dropped), 'drop');
 });

@@ -208,10 +208,18 @@ function activityScope(url:string){
 /** Mastery progress of a course (`/api/domains/:d/courses/:c/progress`) or of a whole domain (`/api/domains/:d/progress`). */
 const progressPath = /^\/api\/domains\/([^/?]+)(?:\/courses\/([^/?]+))?\/progress$/u;
 
+/** Fragile notions of the library, optionally scoped by `domainId` and `courseId` (`/api/progress/fragile`). */
+function fragileScope(url: string) {
+  const [path, query] = url.split('?', 2);
+  if (path !== '/api/progress/fragile') return null;
+  const params = new URLSearchParams(query ?? '');
+  return { domainId: params.get('domainId'), courseId: params.get('courseId') };
+}
+
 /** Requests that read or write data keyed by a notion's section: they pass the move gate, reads included. */
 export function isSectionKeyedRequest(url: string) {
   const path = url.split('?', 1)[0]!;
-  return notionPath.test(path) || attachmentPath.test(path) || activityScope(url)!==null || progressPath.test(path);
+  return notionPath.test(path) || attachmentPath.test(path) || activityScope(url)!==null || progressPath.test(path) || fragileScope(url) !== null;
 }
 
 /**
@@ -227,6 +235,12 @@ export function isAffectedByPendingMove(pending: MoveJournal | 'unknown' | null,
     [pending.from, pending.to].some(place => place.domainId === domainId && place.courseId === courseId);
   const activity=activityScope(url);
   if(activity)return touches(activity.domainId,activity.courseId);
+  const fragile = fragileScope(url);
+  if (fragile) {
+    if (pending === 'unknown' || !fragile.domainId) return true;
+    return fragile.courseId ? touches(fragile.domainId, fragile.courseId)
+      : [pending.from, pending.to].some(place => place.domainId === fragile.domainId);
+  }
   const progress=progressPath.exec(path);
   if(progress)return progress[2]!==undefined?touches(progress[1]!,progress[2]):
     pending==='unknown'||[pending.from,pending.to].some(place=>place.domainId===progress[1]);

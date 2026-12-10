@@ -101,6 +101,20 @@ export function computeNotionMastery(entries: readonly AssessmentEntry[], read: 
   };
 }
 
+export type FragilityReason = 'low-score' | 'drop' | 'recent-failures';
+
+/**
+ * Why a fragile notion is fragile, read from its own history (most recent first): a score under 50, a drop of 20 points
+ * or more from the best established score still in the window, or otherwise two failures among the last three answers.
+ */
+export function fragilityReason(mastery: NotionMastery): FragilityReason | null {
+  if (mastery.state !== 'fragile' || mastery.score === null) return null;
+  if (mastery.score < masteryRules.fragileBelow) return 'low-score';
+  const best = Math.max(0, ...mastery.history.slice(1, masteryRules.window)
+    .filter(point => point.state !== 'discovery').map(point => point.score));
+  return best - mastery.score >= masteryRules.fragileDrop ? 'drop' : 'recent-failures';
+}
+
 export type NotionProgress = { notionId: string; mastery: NotionMastery };
 export type ProgressSummary = {
   /** Mean of notion scores, a notion without counted answers counting as 0. Null when there is no notion. */

@@ -1,16 +1,22 @@
 import type { CourseStructureStore } from './course-structure.ts';
 import type { CourseStore } from './courses.ts';
-import { type AssessmentEntry, chapterValidated, computeNotionMastery, type NotionProgress, summarize } from './mastery.ts';
+import type { DomainStore } from './domains.ts';
+import { type AssessmentEntry, chapterValidated, computeNotionMastery, type FragilityReason, fragilityReason, type NotionProgress, summarize } from './mastery.ts';
 import { ApiError } from './model.ts';
 import type { NotionStore } from './notions.ts';
 import type { makeReadingMarkStore } from './reading-marks.ts';
 
 type Stores = {
+  domains: Pick<DomainStore, 'list'>;
   courses: Pick<CourseStore, 'list'>;
   structure: Pick<CourseStructureStore, 'list'>;
   notions: Pick<NotionStore, 'list'>;
   reading: Pick<Awaited<ReturnType<typeof makeReadingMarkStore>>, 'read'>;
   assessments: () => Promise<AssessmentEntry[]>;
+};
+export type FragileNotion = {
+  domainId: string; courseId: string; sectionId: string; notionId: string; title: string;
+  context: [string, string, string, string, string]; score: number; reason: FragilityReason;
 };
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
@@ -40,7 +46,7 @@ export function makeProgress(stores: Stores) {
       for (const notion of await stores.notions.list(domainId, courseId, section.id)) {
         const reading = await stores.reading.read({ courseId, notionId: notion.id });
         const mastery = computeNotionMastery(byNotion.get(notion.id) ?? [], reading.status === 'read');
-        notions.push({ notionId: notion.id, name: notion.name, sectionId: section.id, chapterId: chapterOf(section.id), mastery });
+        notions.push({ notionId: notion.id, name: notion.name, title: notion.title?.trim() || notion.name, sectionId: section.id, chapterId: chapterOf(section.id), mastery });
       }
     }
     return { nodes, notions };
@@ -59,8 +65,39 @@ export function makeProgress(stores: Stores) {
       return {
         model: 'mastery-v1' as const, courseId, courseName: course.name, targetLevel: course.level,
         summary: summarize(notions), chapters,
-        notions: notions.map(({ mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
+        notions: notions.map(({ title: _title, mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
       };
+    },
+    /**
+     * Fragile notions of the library, of a domain or of a course, with their place in the hierarchy (E1-US21 shows
+     * them; this module alone decides fragility). Read-only; capped at 60 rows, lowest scores first.
+     */
+    async fragile(scope: { domainId?: string; courseId?: string }) {
+      if ((scope.domainId !== undefined && !uuid.test(scope.domainId)) ||
+        (scope.courseId !== undefined && (scope.domainId === undefined || !uuid.test(scope.courseId))))
+        throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine ou un cours de ta bibliothèque.');
+      const entries = await stores.assessments();
+      const rows: FragileNotion[] = [];
+      for (const domain of await stores.domains.list()) {
+        if (scope.domainId && domain.id !== scope.domainId) continue;
+        for (const course of await stores.courses.list(domain.id)) {
+          if (scope.courseId && course.id !== scope.courseId) continue;
+          const { nodes, notions } = await courseRows(domain.id, course.id, entries);
+          const byId = new Map(nodes.map(node => [node.id, node]));
+          for (const row of notions) {
+            const reason = fragilityReason(row.mastery);
+            if (!reason) continue;
+            const section = byId.get(row.sectionId), chapter = section && byId.get(section.parentId);
+            const module = chapter?.kind === 'chapter' ? byId.get(chapter.parentId) : undefined;
+            if (!section || !chapter || module?.kind !== 'module' || module.parentId !== course.id) continue;
+            rows.push({ domainId: domain.id, courseId: course.id, sectionId: row.sectionId, notionId: row.notionId, title: row.title,
+              context: [domain.name, course.name, module.name, chapter.name, section.name], score: row.mastery.score!, reason });
+          }
+        }
+      }
+      rows.sort((a, b) => a.score - b.score || a.context.join(' / ').localeCompare(b.context.join(' / '), 'fr') ||
+        a.title.localeCompare(b.title, 'fr') || a.notionId.localeCompare(b.notionId));
+      return { model: 'mastery-v1' as const, notions: rows.slice(0, 60), total: rows.length };
     },
     async domain(domainId: string) {
       if (!uuid.test(domainId)) throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine de ta bibliothèque.');

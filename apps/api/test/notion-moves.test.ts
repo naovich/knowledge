@@ -376,6 +376,10 @@ test('only requests keyed by the moved notion section are affected by a pending 
     // E10: progress of the moving course or its domain waits; another course or domain does not.
     ['/api/domains/' + id(1) + '/courses/' + id(2) + '/progress', true], ['/api/domains/' + id(1) + '/progress', true],
     ['/api/domains/' + id(1) + '/courses/' + id(6) + '/progress', false], ['/api/domains/' + id(6) + '/progress', false],
+    // E1-US21: fragile notions of the whole library, of the moving domain or course wait; another scope does not.
+    ['/api/progress/fragile', true], ['/api/progress/fragile?domainId=' + id(1), true],
+    ['/api/progress/fragile?domainId=' + id(1) + '&courseId=' + id(2), true],
+    ['/api/progress/fragile?domainId=' + id(1) + '&courseId=' + id(6), false], ['/api/progress/fragile?domainId=' + id(6), false],
   ];
   for (const [url, affected] of cases) assert.equal(isAffectedByPendingMove(pending, url), affected, url);
   assert.equal(isAffectedByPendingMove(null, inCourse), false);

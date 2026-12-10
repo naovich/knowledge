@@ -267,7 +267,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'VISUAL_FEEDBACK_COMMAND_TOO_LARGE','La confirmation dépasse la limite.')),
     readSubmittedCase:(sessionId,attemptId)=>revision.sessions.readSubmittedCaseForVisualFeedback(sessionId,attemptId),
   });
-  const progress=makeProgress({courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries()});
+  const progress=makeProgress({domains,courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries()});
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
   async function requireAttachmentTarget(target: AttachmentTarget) {
     if (target.kind === 'course') {
@@ -391,6 +391,14 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       // unfinished move affecting them cannot be replayed (see notion-moves.ts). Other routes are not gated.
       if(isSectionKeyedRequest(req.url??''))release=await notionMoves.admit(req.url??'');
 
+      if(req.method==='GET'&&(req.url==='/api/progress/fragile'||req.url?.startsWith('/api/progress/fragile?'))){
+        const params=new URLSearchParams(req.url.split('?',2)[1]??'');
+        const keys=[...params.keys()];
+        if(keys.some(key=>key!=='domainId'&&key!=='courseId')||new Set(keys).size!==keys.length)
+          throw new ApiError(400,'INVALID_PROGRESS_SCOPE','Choisis un domaine ou un cours de ta bibliothèque.');
+        sendJson(res,200,await progress.fragile({domainId:params.get('domainId')??undefined,courseId:params.get('courseId')??undefined}));
+        return;
+      }
       const progressMatch=/^\/api\/domains\/([^/?]+)(?:\/courses\/([^/?]+))?\/progress$/.exec(req.url??'');
       if(progressMatch&&req.method==='GET'){
         sendJson(res,200,progressMatch[2]?await progress.course(progressMatch[1]!,progressMatch[2]):await progress.domain(progressMatch[1]!));
