@@ -5,6 +5,7 @@ import {loadRevisionPlanning,type RevisionPlanningDashboard} from '../revision-p
 import {LocalOnboarding} from './LocalOnboarding';
 import {LocalWorkspace} from './LocalWorkspace';
 import {LocalActivityHistory} from './LocalActivityHistory';
+import {ExperiencePoints} from './ExperiencePoints';
 
 type Home=Awaited<ReturnType<typeof loadRevisionHome>>;
 const date=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
@@ -70,6 +71,7 @@ export function LocalDashboard(){
         {history.state==='error'&&<p>Activité indisponible.</p>}
         <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Voir les notions à revoir dans la bibliothèque</Link>
       </section>
+      <ExperiencePoints/>
     </div>
     <LocalActivityHistory/>
     <LocalWorkspace/>

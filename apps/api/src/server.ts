@@ -428,6 +428,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res,200,await progress.fragile({domainId:params.get('domainId')??undefined,courseId:params.get('courseId')??undefined}));
         return;
       }
+      if(req.method==='GET'&&req.url==='/api/progress/xp'){sendJson(res,200,await progress.xp());return;}
       const progressMatch=/^\/api\/domains\/([^/?]+)(?:\/courses\/([^/?]+))?\/progress$/.exec(req.url??'');
       if(progressMatch&&req.method==='GET'){
         sendJson(res,200,progressMatch[2]?await progress.course(progressMatch[1]!,progressMatch[2]):await progress.domain(progressMatch[1]!));

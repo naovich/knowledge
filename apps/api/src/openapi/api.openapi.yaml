@@ -676,6 +676,30 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
         default:
           $ref: '#/components/responses/Error'
+  /api/progress/xp:
+    get:
+      operationId: getExperiencePoints
+      summary: E14-US01 — experience points earned by real learning activity, with the rules that grant them.
+      description: >-
+        Read-only and derived, never stored: recorded exercises (10), recorded successes (5 bonus, not for
+        simulated exercises), notions marked read (5) and notions mastered or advanced in mastery model v1
+        (20). Only notions of the active library count. A level every 100 points.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      responses:
+        '200':
+          description: Total, level, rules with counts and the 10 latest exercise gains.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExperiencePoints' }
+        '503':
+          description: NOTION_MOVE_UNFINISHED while an interrupted move is unresolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        default:
+          $ref: '#/components/responses/Error'
   /api/progress/fragile:
     get:
       operationId: getFragileNotions
@@ -1095,6 +1119,40 @@ components:
             chapters: { type: integer, minimum: 0 }
             sections: { type: integer, minimum: 0 }
             notions: { type: integer, minimum: 0 }
+    ExperiencePoints:
+      type: object
+      additionalProperties: false
+      required: [model, total, level, intoLevel, perLevel, rules, recent]
+      properties:
+        model: { type: string, enum: [xp-v1] }
+        total: { type: integer, minimum: 0 }
+        level: { type: integer, minimum: 1 }
+        intoLevel: { type: integer, minimum: 0 }
+        perLevel: { type: integer, minimum: 1 }
+        rules:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, points, count, xp]
+            properties:
+              id: { type: string, enum: [exercise, success, read, mastered] }
+              label: { type: string }
+              points: { type: integer }
+              count: { type: integer, minimum: 0 }
+              xp: { type: integer, minimum: 0 }
+        recent:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [at, notionId, title, xp]
+            properties:
+              at: { type: string, format: date-time }
+              notionId: { type: string, format: uuid }
+              title: { type: string }
+              xp: { type: integer, minimum: 0 }
     NotionDeleteCommand:
       type: object
       additionalProperties: false
