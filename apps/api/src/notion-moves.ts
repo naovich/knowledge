@@ -65,6 +65,11 @@ export type NotionMoveDeps = {
     rebindNotion(from: Ref, to: Place): Promise<number>;
     rebindScope?(from: CoursePlace & { sectionId?: string }, to: CoursePlace & { sectionId?: string }): Promise<number>;
   };
+  /** E1-US08: cleanup of records keyed by deleted elements; optional for move-only fixtures. */
+  cleanup?: {
+    links?: { dropNotions(notionIds: readonly string[]): Promise<number> };
+    attachments?: { dropTargets(ids: readonly string[]): Promise<number> };
+  };
   /** Structure moves to another course; optional so that notion-only fixtures keep working. */
   structure?: {
     relocateSubtree(from: CoursePlace, nodeId: string, to: CoursePlace & { parentId: string },
@@ -561,6 +566,12 @@ export async function makeNotionMoves(dataDir: string, deps: NotionMoveDeps) {
       return await locked(async () => {
         await recoverLocked();
         const notion = await remove(domainId, courseId, sectionId, notionId, expectedRevision);
+        // The notion is already out of the active library; links and attachments to it are only housekeeping
+        // (views ignore unreachable ends). A failure here must not turn a completed deletion into an error.
+        await deps.cleanup?.links?.dropNotions([notion.id]).catch(() =>
+          console.error('Knowledge : les liens d’une notion supprimée n’ont pas pu être nettoyés ; ils restent invisibles.'));
+        await deps.cleanup?.attachments?.dropTargets([notion.id]).catch(() =>
+          console.error('Knowledge : les rattachements d’une notion supprimée n’ont pas pu être nettoyés ; ils restent masqués.'));
         return { deleted: { kind: 'notion' as const, id: notion.id, name: notion.name, domainId, courseId, sectionId } };
       });
     },

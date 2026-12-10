@@ -5,7 +5,7 @@ import { DomainApiError } from './domain-model';
 import { NotionEditor } from './NotionEditor';
 import { MoveNotion,notionMovedEvent,type NotionMovedDetail } from './MoveNotion';
 import { DeleteNotion } from './DeleteNotion';
-import { createNotion,listNotions,notionCreatedEvent,notionNameError,type Notion,type NotionScope } from './notion-model';
+import { createNotion,listNotions,notionCreatedEvent,notionDeletedEvent,notionNameError,type Notion,type NotionScope } from './notion-model';
 import {NotionMastery,type StructureMasteryData} from './StructureMastery';
 
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les notions. Réessaie.';
@@ -46,6 +46,16 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName,courseName,
     };
     window.addEventListener(notionCreatedEvent,refresh);
     return ()=>window.removeEventListener(notionCreatedEvent,refresh);
+  },[sectionId,courseId,domainId]);
+  useEffect(()=>{
+    // E1-US08: a notion of this section deleted from another panel disappears here too.
+    const removed=(event:Event)=>{
+      const detail=(event as CustomEvent<{id?:string}&Partial<NotionScope>>).detail;
+      if(detail?.id&&detail.sectionId===sectionId&&detail.courseId===courseId&&detail.domainId===domainId)
+        setNotions(current=>current.filter(item=>item.id!==detail.id));
+    };
+    window.addEventListener(notionDeletedEvent,removed);
+    return ()=>window.removeEventListener(notionDeletedEvent,removed);
   },[sectionId,courseId,domainId]);
   useEffect(()=>{if(forming)nameInput.current?.focus();},[forming]);
   const updated=useCallback((notion:Notion)=>setNotions(current=>current.map(item=>item.id===notion.id&&item.revision<=notion.revision?notion:item)),[]);
@@ -96,7 +106,7 @@ export function NotionPanel({domainId,courseId,sectionId,sectionName,courseName,
             setNotions(current=>current.filter(item=>item.id!==notion.id));
             setVisited(current=>{const next=new Set(current);next.delete(notion.id);return next;});
             setNotice('Notion « '+name+' » supprimée de ta bibliothèque active.');
-          }}/>
+          }} onMissing={()=>setReload(n=>n+1)}/>
           {opened===notion.id&&<p>Ferme l’éditeur pour déplacer ou supprimer cette notion.</p>}
 
           <button type="button" aria-expanded={opened===notion.id} aria-controls={prefix+notion.id}

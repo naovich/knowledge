@@ -292,6 +292,17 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
         return { value: count, changed: count > 0 };
       });
     },
+    /** E1-US08: drops every link with an end among the deleted notions (by notion ID, unique). Idempotent. */
+    async dropNotions(notionIds: readonly string[]) {
+      if (!notionIds.every(uuid)) throw invalid('La suppression de notion est invalide.');
+      const removed = new Set(notionIds);
+      return await write(async links => {
+        const before = links.length;
+        const kept = links.filter(link => !removed.has(link.a.notionId) && !removed.has(link.b.notionId));
+        links.splice(0, links.length, ...kept);
+        return { value: before - kept.length, changed: before !== kept.length };
+      });
+    },
     async remove(current: NotionRef, id: string, input: unknown) {
       if (!record(input) || !keys(input, ['expectedRevision']) || !integer(input.expectedRevision))
         throw invalid('Renseigne la révision actuelle du lien.');

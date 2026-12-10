@@ -545,7 +545,8 @@ test('finishes an interrupted cross-course move from its journal on startup', as
 });
 
 test('E1-US08: deletes a notion after confirmation; its links, tag contents and attachments disappear from active views', async t => {
-  const s = await seed(await tempDir(t));
+  const dir = await tempDir(t);
+  const s = await seed(dir);
   closing(t, s.app);
   const { call } = s;
   const url = s.scoped(s.ref(s.from.id));
@@ -570,6 +571,11 @@ test('E1-US08: deletes a notion after confirmation; its links, tag contents and 
   await call('GET', '/api/sources/' + s.sourceId, undefined, 200);
   const bySource = (await call('GET', '/api/source-attachments?sourceId=' + s.sourceId, undefined, 200)).body;
   assert.deepEqual([bySource.items, bySource.total], [[], 0]);
+  // Links and attachments of the deleted notion are purged from storage, so they no longer count toward limits.
+  assert.equal((await readFile(join(dir, 'notion-links', 'links.json'), 'utf8')).includes(s.notion.id), false);
+  assert.equal((await readdir(join(dir, 'source-attachments'))).length > 0, true);
+  for (const file of await readdir(join(dir, 'source-attachments')))
+    assert.equal((await readFile(join(dir, 'source-attachments', file), 'utf8')).includes(s.notion.id), false, file);
   // A second deletion is a clean 404.
   assert.equal((await call('DELETE', url, { expectedRevision: s.notion.revision, confirm: true }, 404)).body.error.code, 'NOTION_NOT_FOUND');
 });
@@ -585,8 +591,9 @@ test('E1-US08: a notion deletion requires JSON and waits for the move gate', asy
     s.call('POST', url + '/move', { destinationId: s.to.id, expectedRevision: s.notion.revision, confirm: true }),
     s.call('DELETE', url, { expectedRevision: s.notion.revision, confirm: true }),
   ]);
-  // The move was queued first: the deletion then finds no notion at the origin and changes nothing.
-  assert.equal(move.status, 200);
-  assert.equal(removal.status, 404);
-  await s.call('GET', s.scoped(s.ref(s.to.id)), undefined, 200);
+  // Whichever takes the gate first wins; the other then finds no notion at the origin and changes nothing.
+  assert.deepEqual([move.status, removal.status].sort(), [200, 404]);
+  const atDestination = (await s.call('GET', s.scoped(s.ref(s.to.id)))).status;
+  assert.equal(atDestination, move.status === 200 ? 200 : 404);
+  assert.equal((await s.call('GET', url)).status, 404);
 });

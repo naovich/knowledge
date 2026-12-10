@@ -292,6 +292,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     notions, links: notionLinks, attachments, notes: learningNotes, reading: readingMarks,
     structure: courseStructure, sectionFiles: notions, structureAttachments: attachments,
     courses, courseFiles: courseStructure,
+    cleanup: { links: notionLinks, attachments },
     courseTags: { relocateCourseScope: (courseId, from, to) => tags.relocateCourseScope(courseId, from, to) },
     // `tags` is created just below; journals are only replayed after that (see the recover call).
     tags: { notionTagsOutside: (notionId, to) => tags.notionTagsOutside(notionId, to), tagsOutside: targets => tags.tagsOutside(targets) },
@@ -539,8 +540,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
           if (query.size === 1 && query.has('sourceId')) {
             const sourceId = query.get('sourceId')!;
             const result = await attachments.listBySource(sourceId, undefined, async target => {
+              // Only a proven absence hides an attachment; any other failure keeps it listed, as before E1-US08.
               try { await requireAttachmentTarget(target); return true; }
-              catch (error) { if (error instanceof ApiError && error.status === 404) return false; throw error; }
+              catch (error) { return !(error instanceof ApiError && error.status === 404); }
             });
             await store.get(sourceId);
             sendJson(res, 200, result);
