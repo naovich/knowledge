@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import type { AssessmentEntry } from '../src/mastery.ts';
+import { makeProgress } from '../src/progress.ts';
+import { buildApi } from '../src/server.ts';
+
+const localHeaders = { host: '127.0.0.1:undefined' };
+const id = (): string => randomUUID();
+
+test('progress aggregates notions by chapter, course and domain and validates a chapter at the threshold', async () => {
+  const domainId = id(), courseId = id(), emptyCourse = id(), module = id(), chapterA = id(), chapterB = id();
+  const sectionA = id(), sectionB = id(), loose = id();
+  const notionsBySection = new Map([[sectionA, [id(), id()]], [sectionB, [id()]], [loose, [id()]]]);
+  const nodes = [
+    { id: module, parentId: courseId, kind: 'module', name: 'Module', position: 0 },
+    { id: chapterA, parentId: module, kind: 'chapter', name: 'Chapitre A', position: 0 },
+    { id: chapterB, parentId: module, kind: 'chapter', name: 'Chapitre B', position: 1 },
+    { id: sectionA, parentId: chapterA, kind: 'section', name: 'Section A', position: 0 },
+    { id: sectionB, parentId: chapterB, kind: 'section', name: 'Section B', position: 1 },
+    { id: loose, parentId: module, kind: 'section', name: 'Hors chapitre', position: 2 },
+  ];
+  const [a1, a2] = notionsBySection.get(sectionA)!, [b1] = notionsBySection.get(sectionB)!;
+  let n = 0;
+  const answer = (notionId: string, day: number, format: 'flashcard' | 'ordered_steps', outcome: string): AssessmentEntry => ({
+    attemptId: 'x' + ++n, notionId, format, outcome, submittedAt: new Date(Date.UTC(2026, 11, day)).toISOString(),
+    mode: format === 'flashcard' ? 'self-reported' : 'recorded-order',
+  });
+  const mastered = (notionId: string) => [answer(notionId, 1, 'flashcard', 'remembered'), answer(notionId, 2, 'flashcard', 'remembered'),
+    answer(notionId, 3, 'ordered_steps', 'correct')];
+  const entries = [...mastered(a1!), ...mastered(a2!), answer(b1!, 1, 'flashcard', 'missed'), answer(b1!, 2, 'ordered_steps', 'incorrect'),
+    { ...answer(b1!, 3, 'ordered_steps', 'correct'), format: 'quiz_single_choice' as const, mode: 'simulated' as const }];
+  const progress = makeProgress({
+    courses: { list: async () => [{ id: courseId, name: 'Cours', level: 'advanced' }, { id: emptyCourse, name: 'Vide', level: 'beginner' }] as never },
+    structure: { list: async (_d: string, c: string) => (c === courseId ? nodes : []) as never },
+    notions: { list: async (_d: string, _c: string, s: string) => (notionsBySection.get(s) ?? []).map(notionId => ({ id: notionId, name: 'N ' + notionId.slice(0, 4) })) as never },
+    reading: { read: async ({ notionId }: { notionId: string }) => ({ status: notionId === b1 ? 'read' : 'not-marked' }) as never },
+    assessments: async () => entries,
+  });
+  const course = await progress.course(domainId, courseId);
+  assert.equal(course.targetLevel, 'advanced');
+  assert.deepEqual(course.summary, { score: 50, coverage: 75, notions: 4, mastered: 2, fragile: 1 });
+  assert.deepEqual(course.chapters.map(c => [c.name, c.summary.score, c.validated]), [['Chapitre A', 100, true], ['Chapitre B', 0, false]]);
+  const b = course.notions.find(row => row.notionId === b1)!;
+  assert.equal(b.mastery.state, 'fragile');
+  assert.equal(b.mastery.evidenceCount, 2, 'the simulated answer is excluded');
+  assert.equal(b.mastery.markers.read, true);
+  assert.equal('history' in b.mastery, false);
+  assert.equal(course.notions.find(row => row.sectionId === loose)!.chapterId, null);
+  const domain = await progress.domain(domainId);
+  assert.deepEqual(domain.summary, course.summary);
+  assert.deepEqual(domain.courses.map(c => [c.name, c.summary.notions, c.summary.score]), [['Cours', 4, 50], ['Vide', 0, null]]);
+  await assert.rejects(progress.course(domainId, id()), { code: 'COURSE_NOT_FOUND' });
+  await assert.rejects(progress.course('x', courseId), { code: 'INVALID_PROGRESS_SCOPE' });
+});
+
+test('progress routes report a flashcard recall for the course and the domain', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-progress-'));
+  const app = await buildApi({ dataDir, s1Port: 1, webPort: 5173, s2Mode: 'off' });
+  await app.ready();
+  t.after(async () => { await app.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const call = (method: string, url: string, payload?: unknown) => app.inject({ method, url,
+    headers: { ...localHeaders, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
+    ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  const domain = (await call('POST', '/api/domains', { name: 'Domaine' })).json().domain;
+  const course = (await call('POST', `/api/domains/${domain.id}/courses`, { name: 'Cours', level: 'intermediate' })).json().course;
+  const structure = `/api/domains/${domain.id}/courses/${course.id}/structure`;
+  const module = (await call('POST', structure, { kind: 'module', parentId: course.id, name: 'Module' })).json().node;
+  const chapter = (await call('POST', structure, { kind: 'chapter', parentId: module.id, name: 'Chapitre' })).json().node;
+  const section = (await call('POST', structure, { kind: 'section', parentId: chapter.id, name: 'Section' })).json().node;
+  const notions = `/api/domains/${domain.id}/courses/${course.id}/sections/${section.id}/notions`;
+  const bare = (await call('POST', notions, { name: 'Notion' })).json().notion;
+  const notion = (await call('PATCH', `${notions}/${bare.id}`, { expectedRevision: bare.revision, definition: 'Définition fictive.' })).json().notion;
+  const sessionId = randomUUID();
+  const prepared = (await call('POST', '/api/revision/sessions', { sessionId, courseId: course.id, notionIds: [notion.id] })).json().session;
+  const started = (await call('POST', `/api/revision/sessions/${sessionId}/start`, { expectedRevision: prepared.revision })).json();
+  const attempt = await call('POST', `/api/revision/sessions/${sessionId}/attempts`, {
+    submissionId: randomUUID(), exerciseId: notion.id, selfAssessment: 'remembered', expectedRevision: started.session.revision });
+  assert.equal(attempt.statusCode, 200, attempt.body);
+  const result = await call('GET', `/api/domains/${domain.id}/courses/${course.id}/progress`);
+  assert.equal(result.statusCode, 200, result.body);
+  const body = result.json();
+  assert.equal(body.targetLevel, 'intermediate');
+  assert.deepEqual(body.summary, { score: 100, coverage: 100, notions: 1, mastered: 0, fragile: 0 });
+  assert.equal(body.notions[0].mastery.state, 'discovery');
+  assert.equal(body.chapters[0].validated, false);
+  const domainProgress = await call('GET', `/api/domains/${domain.id}/progress`);
+  assert.equal(domainProgress.statusCode, 200, domainProgress.body);
+  assert.deepEqual(domainProgress.json().summary, body.summary);
+  assert.equal((await call('GET', `/api/domains/${domain.id}/courses/${randomUUID()}/progress`)).statusCode, 404);
+});

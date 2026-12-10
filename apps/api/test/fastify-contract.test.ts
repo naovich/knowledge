@@ -160,7 +160,7 @@ test('contract documents guarded imports separately from glue-mounted reads', as
     'getSourceSummary', 'generateSourceSummary', 'getSourceConceptCandidates', 'generateSourceConceptCandidates']) {
     assert.match(contract, new RegExp('operationId: ' + operationId + '\\b'));
   }
-  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 12);
+  assert.equal(contract.match(/x-no-fastify-config: true/g)?.length, 14);
   // E1-US07: the raw notion move is documented, with its body and the refusal/uncertain statuses clients must handle.
   assert.match(contract, /operationId: moveNotionWithinCourse\b/);
   const move = contract.slice(contract.indexOf('operationId: moveNotionWithinCourse'), contract.indexOf('\ncomponents:'));
@@ -173,7 +173,10 @@ test('contract documents guarded imports separately from glue-mounted reads', as
   for (const status of ['200', '400', '404', '409', '413', '415', '422']) assert.match(reading, new RegExp("'" + status + "':"));
   assert.match(reading, /READING_MARK_CHANGED/);
   assert.match(contract, /required: \[read, expectedRevision\]/);
-  assert.match(contract, /score: \{ type: number, nullable: true, enum: \[null\] \}/);
+  // E10: mastery model v1 is documented, with its states and the progress aggregations.
+  assert.match(contract, /model: \{ type: string, enum: \[mastery-v1\] \}/);
+  assert.match(contract, /enum: \[not-started, discovery, fragile, in-progress, mastered, advanced\]/);
+  for (const operationId of ['getCourseProgress', 'getDomainProgress']) assert.match(contract, new RegExp('operationId: ' + operationId + '\\b'));
   assert.match(contract, /maxLength: 2000/);
   assert.match(contract, /Limited to 512 KiB after UTF-8 encoding/);
   assert.match(contract, /S2GenerationAuthorization:/);

@@ -467,6 +467,43 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         default:
           $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/progress:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getDomainProgress
+      summary: Mastery progression of every course in a domain (model v1).
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      responses:
+        '200':
+          description: Domain and course summaries; notions without counted answers count as 0.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainProgress' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}/progress:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getCourseProgress
+      summary: Mastery progression of a course by chapter and notion (model v1).
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      responses:
+        '200':
+          description: Course summary, chapters with their validation, and notion states.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CourseProgress' }
+        '404':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /api/domains/{domainId}/courses/{courseId}/sections/{sectionId}/notions/{notionId}/learning-evidence:
     parameters:
       - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -860,12 +897,7 @@ components:
         notionId: { type: string, format: uuid }
         targetLevel: { type: string, enum: [beginner, intermediate, advanced, expert] }
         mastery:
-          type: object
-          additionalProperties: false
-          required: [state, score]
-          properties:
-            state: { type: string, enum: [limited-evidence, no-confirmed-assessment] }
-            score: { type: number, nullable: true, enum: [null] }
+          $ref: '#/components/schemas/NotionMastery'
         recall:
           type: object
           additionalProperties: false
@@ -886,15 +918,113 @@ components:
         reading:
           $ref: '#/components/schemas/NotionReadingMark'
         comprehension:
-          $ref: '#/components/schemas/NoVerifiedLearningSignal'
+          $ref: '#/components/schemas/LearningSignal'
         application:
-          $ref: '#/components/schemas/NoVerifiedLearningSignal'
-    NoVerifiedLearningSignal:
+          $ref: '#/components/schemas/LearningSignal'
+    LearningSignal:
       type: object
       additionalProperties: false
       required: [status]
       properties:
-        status: { type: string, enum: [no-verified-signal] }
+        status: { type: string, enum: [verified, no-verified-signal] }
+    MasteryState:
+      type: string
+      enum: [not-started, discovery, fragile, in-progress, mastered, advanced]
+    NotionMastery:
+      type: object
+      description: >-
+        Mastery model v1. Simulated exercises and uncorrected written answers never count; a self-assessed
+        flashcard weighs half. Score is the recency-weighted mean of the last 10 counted answers (0-100).
+      additionalProperties: false
+      required: [model, state, score, evidenceCount, markers, history]
+      properties:
+        model: { type: string, enum: [mastery-v1] }
+        state: { $ref: '#/components/schemas/MasteryState' }
+        score: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        evidenceCount: { type: integer, minimum: 0 }
+        markers:
+          type: object
+          additionalProperties: false
+          required: [read, understood, applied]
+          properties:
+            read: { type: boolean }
+            understood: { type: boolean }
+            applied: { type: boolean }
+        history:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [at, score, state]
+            properties:
+              at: { type: string, format: date-time }
+              score: { type: integer, minimum: 0, maximum: 100 }
+              state: { $ref: '#/components/schemas/MasteryState' }
+    ProgressSummary:
+      type: object
+      additionalProperties: false
+      required: [score, coverage, notions, mastered, fragile]
+      properties:
+        score: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        coverage: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        notions: { type: integer, minimum: 0 }
+        mastered: { type: integer, minimum: 0 }
+        fragile: { type: integer, minimum: 0 }
+    CourseProgress:
+      type: object
+      additionalProperties: false
+      required: [model, courseId, courseName, targetLevel, summary, chapters, notions]
+      properties:
+        model: { type: string, enum: [mastery-v1] }
+        courseId: { type: string, format: uuid }
+        courseName: { type: string }
+        targetLevel: { type: string, enum: [beginner, intermediate, advanced, expert] }
+        summary: { $ref: '#/components/schemas/ProgressSummary' }
+        chapters:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [chapterId, name, summary, validated]
+            properties:
+              chapterId: { type: string, format: uuid }
+              name: { type: string }
+              summary: { $ref: '#/components/schemas/ProgressSummary' }
+              validated: { type: boolean, description: 'At least 80 % of notions mastered and a mean of 80 or more.' }
+        notions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [notionId, name, sectionId, chapterId, mastery]
+            properties:
+              notionId: { type: string, format: uuid }
+              name: { type: string }
+              sectionId: { type: string, format: uuid }
+              chapterId: { type: string, format: uuid, nullable: true }
+              mastery:
+                type: object
+                description: NotionMastery without its history.
+    DomainProgress:
+      type: object
+      additionalProperties: false
+      required: [model, domainId, summary, courses]
+      properties:
+        model: { type: string, enum: [mastery-v1] }
+        domainId: { type: string, format: uuid }
+        summary: { $ref: '#/components/schemas/ProgressSummary' }
+        courses:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [courseId, name, targetLevel, summary]
+            properties:
+              courseId: { type: string, format: uuid }
+              name: { type: string }
+              targetLevel: { type: string, enum: [beginner, intermediate, advanced, expert] }
+              summary: { $ref: '#/components/schemas/ProgressSummary' }
     ErrorResponse:
       type: object
       additionalProperties: false

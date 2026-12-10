@@ -9,7 +9,7 @@ test('only displays self-assessed recall for the exact notion, wherever it was s
   const recent={...past,occurredAt:'2026-12-02T10:00:00Z',outcome:'hesitated'} as const;
   const rows=[past,{...recent,courseId:'other'},{...recent,notionId:'other'},{...recent,occurredAt:'broken'},recent];
   const result=buildLearningEvidence(scope,rows);
-  assert.deepEqual(result.mastery,{state:'limited-evidence',score:null});
+  assert.equal(result.mastery.score,null,'recall rows alone are not scored; assessments are');
   assert.equal(result.targetLevel,'intermediate');
   // A notion ID is unique: recall recorded before a move to another course still belongs to it (E1-US07).
   assert.equal(result.recall.total,3);
@@ -20,7 +20,8 @@ test('only displays self-assessed recall for the exact notion, wherever it was s
 
 test('missing recall is unknown mastery, never zero; current level is contextual only',()=>{
   const result=buildLearningEvidence({...scope,targetLevel:'advanced'},[]);
-  assert.deepEqual(result.mastery,{state:'no-confirmed-assessment',score:null});
+  assert.equal(result.mastery.state,'not-started');
+  assert.equal(result.mastery.score,null);
   assert.equal(result.targetLevel,'advanced');
   assert.equal(result.recall.total,0);
 });
