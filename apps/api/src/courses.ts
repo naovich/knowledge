@@ -4,6 +4,7 @@ import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import { syncDirectory } from './durable.ts';
 import { ApiError } from './model.ts';
 
 export const courseLevels = ['beginner', 'intermediate', 'advanced', 'expert'] as const;
@@ -168,6 +169,40 @@ export async function makeCourseStore(dataDir: string, requireDomain: (domainId:
   }
 
   return {
+    /**
+     * E1-US07: moves a course to another domain, keeping its ID. The destination snapshot is written and synced before
+     * the origin loses the course; with `recover`, a course already at the destination is only removed from the origin.
+     */
+    async relocate(fromDomainId: string, id: string, toDomainId: string, options: { expectedRevision?: number; name?: string; recover?: boolean }) {
+      if (fromDomainId === toDomainId) throw invalid('Choisis un autre domaine comme destination.');
+      const source = await requireScope(fromDomainId), target = await requireScope(toDomainId);
+      const keys = [source, target].sort();
+      const pending = Promise.all(keys.map(key => writes.get(key) ?? Promise.resolve())).then(async () => {
+        const origin = await read(source, fromDomainId), destination = await read(target, toDomainId);
+        const already = destination.find(course => course.id === id);
+        const index = idPattern.test(id) ? origin.findIndex(course => course.id === id) : -1;
+        if (already && options.recover) {
+          if (index >= 0) { origin.splice(index, 1); await persist(source, origin); }
+          return already;
+        }
+        const course = origin[index];
+        if (!course || already) throw courseMissing();
+        if (!options.recover && course.revision !== options.expectedRevision) throw stale();
+        const name = options.name ?? course.name;
+        if (destination.some(other => courseNameKey(other.name) === courseNameKey(name))) throw duplicate();
+        const moved: Course = { ...course, domainId: toDomainId, name, revision: course.revision + 1, updatedAt: new Date().toISOString() };
+        destination.unshift(moved);
+        await persist(target, destination);
+        await syncDirectory(dir);
+        origin.splice(index, 1);
+        await persist(source, origin);
+        return moved;
+      });
+      const tail = pending.then(() => undefined, () => undefined);
+      for (const key of keys) writes.set(key, tail);
+      try { return await pending; }
+      finally { for (const key of keys) if (writes.get(key) === tail) writes.delete(key); }
+    },
     async list(domainId: string) {
       return await read(await requireScope(domainId), domainId);
     },
@@ -209,6 +244,9 @@ export type CourseStore = {
   get(domainId: string, id: string): Promise<Course>;
   create(domainId: string, input: unknown): Promise<Course>;
   update(domainId: string, id: string, input: unknown): Promise<Course>;
+  /** E1-US07: moves a course to another domain (see the file store). */
+  relocate?(fromDomainId: string, id: string, toDomainId: string,
+    options: { expectedRevision?: number; name?: string; recover?: boolean }): Promise<Course>;
 };
 
 async function json(req: IncomingMessage): Promise<unknown> {

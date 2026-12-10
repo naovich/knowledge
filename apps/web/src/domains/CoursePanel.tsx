@@ -8,7 +8,8 @@ import { CourseStructurePanel } from './CourseStructurePanel';
 import { CoursePlanPanel } from './CoursePlanPanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import {readLearningPreferences,type StartingLevel} from './learning-preferences-model';
-import { courseErrors,createCourse,listCourses,targetLevels,type Course,type CourseFields } from './course-model';
+import { courseErrors,courseMovedEvent,createCourse,listCourses,targetLevels,type Course,type CourseFields,type CourseMovedDetail } from './course-model';
+import { MoveCourse } from './MoveCourse';
 
 const empty:CourseFields={name:'',level:'',description:'',goal:''};
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les cours. Réessaie.';
@@ -33,6 +34,12 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
     return ()=>abort.abort();
   },[domainId,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
+  useEffect(()=>{
+    // A course moved into this domain from another panel: reload the list so it appears here.
+    const refresh=(event:Event)=>{if((event as CustomEvent<CourseMovedDetail>).detail?.to===domainId)setReload(n=>n+1);};
+    window.addEventListener(courseMovedEvent,refresh);
+    return ()=>window.removeEventListener(courseMovedEvent,refresh);
+  },[domainId]);
   useEffect(()=>{
     if(!forming)return;
     const c=new AbortController();
@@ -100,6 +107,10 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
           <div id={id+'edit-'+course.id} hidden={editing!==course.id}>
             {edited.has(course.id)&&<HierarchyEditor element={course} domainId={domainId} courseId={course.id} onUpdated={updateCourse}/>}
           </div>
+          <MoveCourse domainId={domainId} course={course} disabled={editing===course.id} onMoved={(moved,destination)=>{
+            setCourses(current=>current.filter(item=>item.id!==moved.id));
+            setNotice('Cours « '+moved.name+' » déplacé vers le domaine « '+destination+' ».');
+          }}/>
           <button type="button" aria-expanded={structure===course.id} aria-controls={id+'structure-'+course.id}
             onClick={()=>{setVisited(current=>new Set([...current,course.id]));setStructure(current=>current===course.id?null:course.id);}}>
             {structure===course.id?'Masquer la structure':'Ouvrir la structure du cours'}

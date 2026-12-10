@@ -179,3 +179,86 @@ test('finishes an interrupted structure move from its journal on startup', async
   assert.equal(nodes.find((n: any) => n.id === s.chapter.id).parentId, s.target.id);
   assert.ok(!(await reopened.call('GET', s.base(s.course) + '/structure', undefined, 200)).body.nodes.some((n: any) => n.id === s.chapter.id));
 });
+
+test('moves a course to another domain with its structure, notions, records and course-scoped tags', async t => {
+  const dir = await tempDir(t);
+  const s = await seed(dir);
+  t.after(() => s.app.close());
+  const { call } = s;
+  const domain = (await call('POST', '/api/domains', { name: 'Domaine d’accueil' }, 201)).body.domain;
+  const own = (await call('POST', '/api/tags', { label: 'Propre au cours', scope: { kind: 'course', domainId: s.domain.id, courseId: s.course.id } }, 201)).body.tag;
+  await call('PUT', '/api/tag-associations/notion/' + s.notion.id + '/' + own.id + '?domainId=' + s.domain.id + '&courseId=' + s.course.id +
+    '&sectionId=' + s.section.id, undefined, 200);
+  await call('PATCH', s.base(s.course) + '/learning-note', { text: 'Note de cours', expectedRevision: 0 }, 200);
+  const courseAttachment = (await call('POST', '/api/source-attachments', { sourceId: s.sourceId, role: 'reference', blockIds: ['b0001'],
+    target: { kind: 'course', id: s.course.id, domainId: s.domain.id } }, 201)).body.attachment;
+  const moved = (await call('POST', s.base(s.course) + '/move-to-domain', { destinationDomainId: domain.id,
+    expectedRevision: s.course.revision, confirm: true }, 200)).body;
+  assert.deepEqual([moved.course.id, moved.course.domainId, moved.course.name], [s.course.id, domain.id, s.course.name]);
+  assert.deepEqual((await call('GET', '/api/domains/' + s.domain.id + '/courses', undefined, 200)).body.courses.map((c: any) => c.id), [s.other.id]);
+  const nodes = (await call('GET', s.base(s.course, domain) + '/structure', undefined, 200)).body.nodes.map((n: any) => n.id);
+  assert.ok([s.module.id, s.chapter.id, s.section.id, s.keep.id, s.stay.id].every(id => nodes.includes(id)));
+  const at = s.notionsAt(s.course, s.section, domain) + '/' + s.notion.id;
+  assert.equal((await call('GET', at, undefined, 200)).body.notion.id, s.notion.id);
+  assert.equal((await call('GET', at + '/links', undefined, 200)).body.links[0].target.notionId, s.neighbour.id);
+  assert.equal((await call('GET', at + '/learning-note', undefined, 200)).body.note.text, 'Note de notion');
+  assert.equal((await call('GET', s.base(s.course, domain) + '/learning-note', undefined, 200)).body.note.text, 'Note de cours');
+  assert.equal((await call('GET', at + '/learning-evidence', undefined, 200)).body.reading.status, 'read');
+  const courseTarget = { kind: 'course', id: s.course.id, domainId: domain.id };
+  assert.deepEqual((await call('GET', '/api/source-attachments?' + new URLSearchParams(courseTarget), undefined, 200)).body.items.map((a: any) => a.id),
+    [courseAttachment.id]);
+  const tags = (await call('GET', '/api/tag-associations/notion/' + s.notion.id + '?domainId=' + domain.id + '&courseId=' + s.course.id +
+    '&sectionId=' + s.section.id, undefined, 200)).body.tags;
+  assert.deepEqual(tags.map((tag: any) => [tag.id, tag.scope.domainId ?? null]).sort(), [[own.id, domain.id], [s.tag.id, null]].sort());
+  await call('POST', s.notionsAt(s.course, s.section, domain), { name: 'Après le déplacement' }, 201);
+  await assert.rejects(access(join(dir, 'notion-moves', 'pending.json')));
+});
+
+test('refuses a course move while a domain tag cannot follow, or to the same, unknown or crowded domain', async t => {
+  const dir = await tempDir(t);
+  const s = await seed(dir);
+  t.after(() => s.app.close());
+  const { call } = s;
+  const domain = (await call('POST', '/api/domains', { name: 'Domaine d’accueil' }, 201)).body.domain;
+  await call('POST', '/api/domains/' + domain.id + '/courses', { name: 'COURS DE DÉPART', level: 'beginner' }, 201);
+  const url = s.base(s.course) + '/move-to-domain';
+  const command = { destinationDomainId: domain.id, expectedRevision: s.course.revision, confirm: true };
+  const rejected: [unknown, number, string][] = [
+    [{ ...command, confirm: false }, 400, 'INVALID_COURSE_MOVE'],
+    [{ ...command, destinationDomainId: s.domain.id }, 400, 'INVALID_COURSE_DESTINATION'],
+    [{ ...command, destinationDomainId: s.other.id }, 404, 'DOMAIN_NOT_FOUND'],
+    [{ ...command, expectedRevision: 9 }, 409, 'COURSE_MOVE_CHANGED'],
+    [command, 409, 'DUPLICATE_COURSE'],
+  ];
+  for (const [body, status, code] of rejected) {
+    const result = await call('POST', url, body);
+    assert.deepEqual([result.status, result.body.error?.code], [status, code], JSON.stringify(body));
+  }
+  const local = (await call('POST', '/api/tags', { label: 'Propre au domaine', scope: { kind: 'domain', domainId: s.domain.id } }, 201)).body.tag;
+  await call('PUT', '/api/tag-associations/chapter/' + s.chapter.id + '/' + local.id + '?domainId=' + s.domain.id + '&courseId=' + s.course.id, undefined, 200);
+  const refused = await call('POST', url, { ...command, name: 'Cours renommé' });
+  assert.deepEqual([refused.status, refused.body.error.code], [409, 'COURSE_MOVE_TAG_SCOPE']);
+  assert.match(refused.body.error.message, /Propre au domaine/);
+  assert.equal((await call('GET', s.base(s.course), undefined, 200)).body.course.domainId, s.domain.id);
+  await assert.rejects(access(join(dir, 'notion-moves', 'pending.json')));
+});
+
+test('finishes an interrupted course move from its journal on startup', async t => {
+  const dir = await tempDir(t);
+  const s = await seed(dir);
+  const domain = (await s.call('POST', '/api/domains', { name: 'Domaine d’accueil' }, 201)).body.domain;
+  const structure = (await s.call('GET', s.base(s.course) + '/structure', undefined, 200)).body.nodes;
+  await s.app.close();
+  const journal = { schemaVersion: 2, kind: 'course', courseId: s.course.id, expectedRevision: s.course.revision,
+    from: { domainId: s.domain.id, courseId: s.course.id }, to: { domainId: domain.id, courseId: s.course.id },
+    nodes: structure.map((n: any) => n.id), sections: structure.filter((n: any) => n.kind === 'section').map((n: any) => n.id),
+    notions: [{ sectionId: s.section.id, notionId: s.notion.id }, { sectionId: s.stay.id, notionId: s.neighbour.id }] };
+  await writeFile(join(dir, 'notion-moves', 'pending.json'), JSON.stringify(journal), { mode: 0o600 });
+  const reopened = await open(dir);
+  t.after(() => reopened.app.close());
+  await assert.rejects(access(join(dir, 'notion-moves', 'pending.json')));
+  assert.equal((await reopened.call('GET', s.base(s.course, domain), undefined, 200)).body.course.domainId, domain.id);
+  const at = s.notionsAt(s.course, s.section, domain) + '/' + s.notion.id;
+  assert.equal((await reopened.call('GET', at + '/links', undefined, 200)).body.links[0].id, s.link.id);
+  assert.equal((await reopened.call('GET', s.base(s.course)).then(r => r.status)), 404);
+});

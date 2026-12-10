@@ -501,6 +501,28 @@ async function browserChecks(){
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
     console.log('Chrome E1-US07 : chapitre déplacé vers un cours d’un autre domaine, avec sa section et sa notion.');
     }
+    {// E1-US07 course to another domain: the course leaves its domain card and appears in the other one, with its content.
+    const homeDomain=await createDomain('Départ du cours '+nameSuffix);
+    const newHome=await createDomain('Arrivée du cours '+nameSuffix);
+    const travelling=await createCourse(homeDomain,'Cours voyageur');
+    const tPath=endpoint(homeDomain.id,travelling.id);
+    const tSection=await makeNode(tPath,'section',(await makeNode(tPath,'chapter',(await makeNode(tPath,'module',travelling.id,'M')).id,'C')).id,'S');
+    const tNotion=(await json(courseRoot(homeDomain.id)+'/'+travelling.id+'/sections/'+tSection.id+'/notions',201,'POST',{name:'Bagage'})).notion;
+    await page.goto(web+'/domains?domainId='+homeDomain.id+'&courseId='+travelling.id);
+    const homeCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:homeDomain.name,exact:true})});
+    await homeCard.getByRole('button',{name:'Déplacer le cours : Cours voyageur',exact:true}).click();
+    const courseForm=homeCard.getByRole('form',{name:'Déplacer le cours Cours voyageur',exact:true});
+    await courseForm.getByLabel('Domaine de destination',{exact:true}).selectOption(newHome.id);
+    await expect(courseForm.getByText('Nouvel emplacement : '+newHome.name+'.',{exact:true})).toBeVisible();
+    await courseForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
+    await expect(homeCard.getByText('Cours « Cours voyageur » déplacé vers le domaine « '+newHome.name+' ».',{exact:true})).toBeVisible();
+    await expect(homeCard.getByRole('heading',{name:'Cours voyageur',exact:true})).toHaveCount(0);
+    assert.deepEqual((await json(courseRoot(newHome.id),200)).courses.map(item=>item.id),[travelling.id]);
+    assert.deepEqual((await json(courseRoot(homeDomain.id),200)).courses,[]);
+    assert.equal((await json(courseRoot(newHome.id)+'/'+travelling.id+'/sections/'+tSection.id+'/notions/'+tNotion.id,200)).notion.name,'Bagage');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Chrome E1-US07 : cours déplacé vers un autre domaine, avec sa structure et ses notions.');
+    }
     {// E1-US07 notions: synthetic course, a notion with content, link, tag and personal note moved to a homonymous section.
     const notionDomain=await createDomain('Déplacement de notions '+nameSuffix);
     const notionCourse=await createCourse(notionDomain,'Cours synthétique des notions');

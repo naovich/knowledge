@@ -295,6 +295,12 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
         assert.equal((await marks.read(identity)).revision,0);
         assert.equal(await marks.rebindCourse(moved,identity.courseId),1);
         assert.deepEqual(await marks.read(identity),undone);
+        // E1-US07: a course moves to another domain with its ID; the old domain no longer lists it.
+        const relocated=await persistence.courses.relocate!(other.id,destination.id,domain.id,{expectedRevision:destination.revision});
+        assert.deepEqual([relocated.id,relocated.domainId,relocated.revision],[destination.id,domain.id,destination.revision+1]);
+        assert.deepEqual(await persistence.courses.list(other.id),[]);
+        assert.deepEqual(await persistence.courses.relocate!(other.id,destination.id,domain.id,{recover:true}),relocated,'replay is idempotent');
+        await assert.rejects(persistence.courses.relocate!(domain.id,destination.id,other.id,{expectedRevision:1}),expectedError(409,'STALE_REVISION'));
       }finally{await rm(legacyReadingRoot,{recursive:true,force:true});}
 
       const app = await buildApi({ dataDir: fileRoot, s1Port: 1, webPort: 5173,

@@ -1,7 +1,7 @@
 import {topicSkeletonLimits} from '../../../packages/topic-skeleton-limits.mts';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
@@ -683,6 +683,38 @@ export async function makeCourseStructureStore(
         await syncDirectory(dir);
         await detach();
         return { node: moved, nodes: destination.nodes, structureRevision: destination.structureRevision };
+      });
+    },
+    /**
+     * E1-US07: after a course moved to another domain, carries its structure snapshot to the new domain key (new
+     * file synced first, then the old one removed). The origin is not checked against the course store, the move
+     * journal being the authority. Idempotent for crash recovery.
+     */
+    async relocateCourse(fromDomainId: string, courseId: string, toDomainId: string) {
+      if (![fromDomainId, courseId, toDomainId].every(uuid)) throw missing();
+      const source = join(dir, fromDomainId + '-' + courseId + '.json'), target = await scope(toDomainId, courseId);
+      if (source === target) return 0;
+      return await locked([source, target], async () => {
+        let raw: Buffer | null = null;
+        try { raw = await readFile(source); }
+        catch (error) { if (!(record(error) && error.code === 'ENOENT')) throw error; }
+        if (!raw) return 0;
+        await read(source, courseId); // Refuse to carry an unreadable snapshot.
+        let existing: Buffer | null = null;
+        try { existing = await readFile(target); }
+        catch (error) { if (!(record(error) && error.code === 'ENOENT')) throw error; }
+        if (!existing) {
+          const temp = join(dir, '.structure-' + randomUUID());
+          try {
+            const file = await open(temp, 'wx', 0o600);
+            try { await file.writeFile(raw); await file.sync(); }
+            finally { await file.close(); }
+            await rename(temp, target);
+          } finally { await rm(temp, { force: true }); }
+          await syncDirectory(dir);
+        } else if (!existing.equals(raw)) throw new Error('La structure d’un cours déplacé existe à deux emplacements différents.');
+        await rm(source, { force: true });
+        return 1;
       });
     },
     async reorder(domainId: string, courseId: string, input: unknown) {

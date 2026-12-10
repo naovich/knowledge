@@ -268,9 +268,15 @@ export async function makeSourceAttachmentStore(dataDir: string, deps: Attachmen
         let count = 0;
         for (const attachment of data.attachments) {
           const target = attachment.target;
-          if (target.kind === 'course' || !moved.has(target.id) || !('courseId' in target) ||
-            target.domainId !== from.domainId || target.courseId !== from.courseId) continue;
-          attachment.target = parseAttachmentTarget({ ...target, domainId: to.domainId, courseId: to.courseId });
+          if (!moved.has(target.id) || target.domainId !== from.domainId) continue;
+          if (target.kind === 'course') {
+            // Only a course moving to another domain (same course ID) retargets the course itself.
+            if (target.id !== from.courseId || from.courseId !== to.courseId) continue;
+            attachment.target = parseAttachmentTarget({ ...target, domainId: to.domainId });
+          } else {
+            if (target.courseId !== from.courseId) continue;
+            attachment.target = parseAttachmentTarget({ ...target, domainId: to.domainId, courseId: to.courseId });
+          }
           count++;
         }
         if (new Set(data.attachments.map(a => tupleKey(a.sourceId, a.target, a.role))).size !== data.attachments.length)

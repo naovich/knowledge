@@ -288,6 +288,23 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
       }
       return [...out.values()];
     },
+    /**
+     * E1-US07: after a course moved to another domain, its course-scoped tags (and their merge history) follow it.
+     * Idempotent; returns how many tags were rescoped.
+     */
+    async relocateCourseScope(courseId:string,fromDomainId:string,toDomainId:string){
+      if(![courseId,fromDomainId,toDomainId].every(uuid))throw invalid('Le déplacement du cours est invalide.');
+      const follows=(scope:TagScope)=>scope.kind==='course'&&scope.courseId===courseId&&scope.domainId===fromDomainId;
+      const moved=(tag:Tag):Tag=>follows(tag.scope)?{...tag,scope:{kind:'course',domainId:toDomainId,courseId}}:tag;
+      return write(data=>{
+        const count=data.tags.filter(tag=>follows(tag.scope)).length;
+        const archived=data.merges.some(merge=>follows(merge.targetTag.scope));
+        if(!count&&!archived)return {value:0,changed:false};
+        data.tags=data.tags.map(moved);
+        data.merges=data.merges.map(merge=>({...merge,targetTag:moved(merge.targetTag),sourceTags:merge.sourceTags.map(moved)}));
+        return {value:count,changed:true};
+      });
+    },
     async list(){return (await read()).tags;},
     async get(id:string){const data=await read();return data.tags[index(data,id)]!;},
     async create(input:unknown){

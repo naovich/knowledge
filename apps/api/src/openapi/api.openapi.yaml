@@ -253,6 +253,65 @@ paths:
                 $ref: '#/components/schemas/ConceptState'
         default:
           $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}/move-to-domain:
+    parameters:
+      - { name: domainId, in: path, required: true, description: Origin domain., schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: moveCourseToDomain
+      summary: E1-US07 — move a course with everything it holds to another domain.
+      description: >-
+        Journaled move served by the raw local adapter, with the same journal and gate
+        as notion and structure moves. The course keeps its ID; its structure, notions,
+        links, source attachments, personal notes and course-scoped tags follow. Refused
+        while a tag of the course or its content is scoped to the old domain. Saved model
+        previews and S3 proposals stay attached to the old place.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      requestBody:
+        required: true
+        description: JSON, at most 4096 bytes.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [destinationDomainId, expectedRevision, confirm]
+              properties:
+                destinationDomainId: { type: string, format: uuid }
+                expectedRevision: { type: integer, minimum: 1, description: Course revision as just read. }
+                name: { type: string, maxLength: 160, description: Optional distinct name in the destination domain. }
+                confirm: { type: boolean, enum: [true] }
+      responses:
+        '200':
+          description: Move completed and every record of the course rebound.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                required: [course, from, to, rebound]
+        '400':
+          description: INVALID_COURSE_MOVE or INVALID_COURSE_DESTINATION (same domain). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '404':
+          description: DOMAIN_NOT_FOUND or COURSE_NOT_FOUND. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '409':
+          description: >-
+            COURSE_MOVE_CHANGED, DUPLICATE_COURSE or COURSE_MOVE_TAG_SCOPE. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '413':
+          description: COURSE_MOVE_TOO_LARGE. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '415':
+          description: JSON_REQUIRED. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '503':
+          description: >-
+            NOTION_MOVE_UNFINISHED: the outcome is unknown and the journal is replayed before the affected requests.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
   /api/domains/{domainId}/courses/{courseId}/structure/move-to-course:
     parameters:
       - { name: domainId, in: path, required: true, description: Origin domain., schema: { type: string, format: uuid } }
