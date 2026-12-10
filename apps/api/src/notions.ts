@@ -57,6 +57,7 @@ const tooLarge = () => new ApiError(413, 'NOTION_BODY_TOO_LARGE', 'Le contenu de
 const limit = 512 * 1024;
 const writes = new Map<string, Promise<void>>();
 const nameKey = (name: string) => name.normalize('NFC').trim().toLocaleLowerCase('fr');
+export type SectionScope = { domainId: string; courseId: string; sectionId: string };
 const textFields = { name: 160, title: 160, definition: 4000, explanation: 12000, example: 4000, caution: 4000 } as const;
 
 function text(value: unknown, max: number, multiline = true, trim = true) {
@@ -355,13 +356,18 @@ export async function makeNotionStore(
      * The destination snapshot is written before the source one, so an interruption can only leave a duplicate
      * that `recover` finishes; it never loses the notion. Callers journal the move before calling this.
      */
-    async relocate(domainId: string, courseId: string, fromSectionId: string, id: string, toSectionId: string,
+    /**
+     * E1-US07: moves a notion to another section, possibly of another course or domain. The destination snapshot is
+     * written (and its directory synced) before the origin entry is removed, so a crash leaves at worst a duplicate
+     * that `recover` resolves in favour of the destination.
+     */
+    async relocate(from: SectionScope, id: string, to: SectionScope,
       options: { expectedRevision?: number; name?: string; recover?: boolean }) {
-      if (fromSectionId === toSectionId) throw sameSection();
-      const source = await scope(domainId, courseId, fromSectionId);
-      const target = await scope(domainId, courseId, toSectionId);
+      if (from.domainId === to.domainId && from.courseId === to.courseId && from.sectionId === to.sectionId) throw sameSection();
+      const source = await scope(from.domainId, from.courseId, from.sectionId);
+      const target = await scope(to.domainId, to.courseId, to.sectionId);
       return await locked([source, target], async () => {
-        const origin = await read(source, fromSectionId), destination = await read(target, toSectionId);
+        const origin = await read(source, from.sectionId), destination = await read(target, to.sectionId);
         const atOrigin = uuid(id) ? origin.findIndex(notion => notion.id === id) : -1;
         const already = destination.find(notion => notion.id === id);
         if (already && options.recover) {
@@ -373,7 +379,7 @@ export async function makeNotionStore(
         if (!options.recover && notion.revision !== options.expectedRevision) throw moveChanged();
         const name = options.name ?? notion.name;
         if (destination.some(other => nameKey(other.name) === nameKey(name))) throw moveDuplicate();
-        const moved: Notion = { ...notion, sectionId: toSectionId, name, revision: notion.revision + 1,
+        const moved: Notion = { ...notion, sectionId: to.sectionId, name, revision: notion.revision + 1,
           updatedAt: new Date().toISOString() };
         destination.unshift(moved);
         await persist(target, destination);

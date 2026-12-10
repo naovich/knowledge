@@ -270,12 +270,13 @@ export async function makeNotionLinkStore(dataDir: string, library: Library) {
       });
     },
     /**
-     * E1-US07: after a same-course notion move, rewrites the stored references of that notion from its old section
-     * to its new one. Link IDs, notes, revisions and relation meaning are kept; idempotent for crash recovery.
+     * E1-US07: after a notion move (within its course or to another course or domain), rewrites the stored
+     * references of that notion from its old place to its new one. Link IDs, notes, revisions and relation meaning
+     * are kept; idempotent for crash recovery.
      */
-    async rebindSection(from: NotionRef, toSectionId: string) {
-      if (!isRef(from) || !uuid(toSectionId)) throw invalid('Le déplacement de la notion est invalide.');
-      const to = { ...from, sectionId: toSectionId };
+    async rebindNotion(from: NotionRef, place: Omit<NotionRef, 'notionId'>) {
+      const to = { domainId: place.domainId, courseId: place.courseId, sectionId: place.sectionId, notionId: from.notionId };
+      if (!isRef(from) || !isRef(to)) throw invalid('Le déplacement de la notion est invalide.');
       return await write(async links => {
         let count = 0;
         for (const [index, link] of links.entries()) {

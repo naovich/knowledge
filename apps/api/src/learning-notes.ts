@@ -67,10 +67,10 @@ export async function makeLearningNoteStore(dataDir:string){
 
   return {
     read,
-    /** E1-US07: carries a notion note to its new section key (new file first, then old removed); idempotent. */
-    async rebindNotionSection(from:LearningNoteScope&{sectionId:string;notionId:string},toSectionId:string){
-      if(!uuid.test(toSectionId))throw bad();
-      const to={...from,sectionId:toSectionId},oldPath=filename(from),newPath=filename(to);
+    /** E1-US07: carries a notion note to its new place key (new file first, then old removed); idempotent. */
+    async rebindNotion(from:LearningNoteScope&{sectionId:string;notionId:string},place:{domainId:string;courseId:string;sectionId:string}){
+      if(![place.domainId,place.courseId,place.sectionId].every(id=>uuid.test(id)))throw bad();
+      const to={domainId:place.domainId,courseId:place.courseId,sectionId:place.sectionId,notionId:from.notionId},oldPath=filename(from),newPath=filename(to);
       const paths=[oldPath,newPath].sort();
       const pending=Promise.all(paths.map(path=>queues.get(path)??Promise.resolve())).then(async()=>{
         const previous=await read(from);

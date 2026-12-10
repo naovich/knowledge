@@ -103,7 +103,7 @@ export function makeRevisionDashboardPlanningService(
             const introducedOn = civilDate(notion.createdAt, timeZone);
             if (!introducedOn || introducedOn > today) { excludedWithoutValidCreatedAt++; continue; }
             const activities = evidence
-              .filter(item => item.courseId === course.id && item.notionId === notion.id)
+              .filter(item => item.notionId === notion.id) // follows a notion moved from another course (E1-US07)
               .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt))
               .flatMap(item => {
                 const occurredOn = civilDate(item.occurredAt, timeZone);

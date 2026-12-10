@@ -719,12 +719,15 @@ export async function makeRevisionSessionStore(
       };
     },
 
-    /** Read-only assessment evidence for a single verified notion. No prompts, answers, scores or material are returned. */
-    async notionAssessmentHistory(courseId:string,notionId:string) {
+    /**
+     * Read-only assessment evidence for a single verified notion. No prompts, answers, scores or material are returned.
+     * Notion IDs are unique across the library, so the history follows a notion moved to another course (E1-US07).
+     */
+    async notionAssessmentHistory(notionId:string) {
       const modeByFormat={flashcard:'self-reported',ordered_steps:'recorded-order',quiz_single_choice:'simulated',open_question:'simulated',practical_case:'written',true_false:'simulated'} as const satisfies Record<RevisionReviewHistoryEntry['format'],string>;
       const snapshot=await read();
       const items=[...snapshot.openSessions,...snapshot.completedSessions]
-        .filter(session=>session.course.id===courseId&&session.notions.some(notion=>notion.id===notionId))
+        .filter(session=>session.notions.some(notion=>notion.id===notionId))
         .flatMap(session=>collectSessionHistory(session).entries
           .filter(entry=>entry.notionId===notionId&&Number.isFinite(Date.parse(entry.submittedAt)))
           .map(({attemptId,format,outcome,submittedAt})=>({attemptId,format,outcome,submittedAt,

@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {lstat,mkdir,open,realpath,rename,rm} from 'node:fs/promises';
 import {join} from 'node:path';
+import {syncDirectory} from './durable.ts';
 import {ApiError} from './model.ts';
 
 /**
@@ -10,7 +11,8 @@ import {ApiError} from './model.ts';
  * nothing else (viewing, reading time, book passages, flashcards) writes it.
  *
  * Identity is course + notion, not section: sections can move inside a course
- * and a notion keeps its mark. Current membership is checked by the caller's
+ * and a notion keeps its mark. A move to another course carries the mark along
+ * (`rebindCourse`). Current membership is checked by the caller's
  * `verify` against the authoritative notion store, inside the write queue.
  */
 export type ReadingMarkIdentity={courseId:string;notionId:string};
@@ -22,6 +24,8 @@ export type ReadingMark={
 export type ReadingMarkStore={
   read(identity:ReadingMarkIdentity):Promise<ReadingMark>;
   set(identity:ReadingMarkIdentity,input:unknown,verify:()=>Promise<unknown>):Promise<ReadingMark>;
+  /** E1-US07: carries a notion's mark to its new course after a cross-course move; idempotent, returns 0 or 1. */
+  rebindCourse(from:ReadingMarkIdentity,toCourseId:string):Promise<number>;
 };
 export type ReadingMarkState={revision:number;events:ReadingMarkEvent[]};
 export const maxReadingMarkEvents=200;
@@ -119,6 +123,31 @@ export async function makeReadingMarkStore(dataDir:string):Promise<ReadingMarkSt
       });
       const tail=pending.then(()=>{},()=>{});writes.set(filename,tail);
       try{return await pending;}finally{if(writes.get(filename)===tail)writes.delete(filename);}
+    },
+    async rebindCourse(identity:ReadingMarkIdentity,toCourseId:string){
+      const from=checkReadingMarkIdentity(identity),to=checkReadingMarkIdentity({courseId:toCourseId,notionId:from.notionId});
+      if(from.courseId===to.courseId)return 0;
+      const oldPath=path(from),newPath=path(to),paths=[oldPath,newPath].sort();
+      const pending=Promise.all(paths.map(file=>writes.get(file)??Promise.resolve())).then(async()=>{
+        const before=await load(from);
+        if(!before.revision)return 0;
+        const current=await load(to);
+        if(!current.revision){
+          const data=Buffer.from(JSON.stringify({schemaVersion:1,courseId:to.courseId,notionId:to.notionId,revision:before.revision,events:before.events}));
+          const temp=join(dir,'.reading-'+randomUUID());
+          try{
+            const handle=await open(temp,'wx',0o600);
+            try{await handle.writeFile(data);await handle.sync();}finally{await handle.close();}
+            await rename(temp,newPath);
+          }finally{await rm(temp,{force:true});}
+        }else if(JSON.stringify(current)!==JSON.stringify(before))throw unreadable();
+        await syncDirectory(dir);
+        await rm(oldPath,{force:true});
+        return 1;
+      });
+      const tail=pending.then(()=>{},()=>{});
+      for(const file of paths)writes.set(file,tail);
+      try{return await pending;}finally{for(const file of paths)if(writes.get(file)===tail)writes.delete(file);}
     },
   };
 }

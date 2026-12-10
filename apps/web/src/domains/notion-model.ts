@@ -210,9 +210,13 @@ export function storeNotionDraft(scope:NotionScope,baseline:Notion,draft:NotionD
   }catch{return false;}
 }
 
-export type NotionMoveResult={notion:Notion;fromSectionId:string;rebound:{links:number;attachments:number;notes:number}};
-/** E1-US07: same-course move; the server keeps the ID, content, tags, links, attachments and personal note. */
-export async function moveNotion(scope:NotionScope,id:string,command:{destinationId:string;expectedRevision:number;name?:string},signal:AbortSignal){
+export type NotionMoveResult={notion:Notion;fromSectionId:string;rebound:{links:number;attachments:number;notes:number;reading?:number}};
+/**
+ * E1-US07: moves a notion to another section, possibly of another course (destinationCourseId) or domain
+ * (destinationDomainId too); the server keeps the ID, content, tags, links, attachments, note and reading mark.
+ */
+export async function moveNotion(scope:NotionScope,id:string,command:{destinationId:string;expectedRevision:number;name?:string;
+  destinationCourseId?:string;destinationDomainId?:string},signal:AbortSignal){
   return await domainRequest<NotionMoveResult>(endpoint(scope)+'/'+encodeURIComponent(id)+'/move',signal,'POST',{...command,confirm:true});
 }
 

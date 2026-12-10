@@ -271,6 +271,16 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
   }
 
   return {
+    /**
+     * E1-US07: active tags of a notion that could not follow it to another place (course or domain scope elsewhere).
+     * A move is refused while any remains, so no association ever ends up outside its tag's scope.
+     */
+    async notionTagsOutside(notionId:string,place:{domainId:string;courseId:string;sectionId:string}){
+      const data=await read();
+      const target:TagTarget={kind:'notion',id:notionId,domainId:place.domainId,courseId:place.courseId,sectionId:place.sectionId};
+      const ids=new Set(data.associations.filter(a=>a.kind==='notion'&&a.targetId===notionId).map(a=>a.tagId));
+      return data.tags.filter(tag=>ids.has(tag.id)&&!fits(tag.scope,target));
+    },
     async list(){return (await read()).tags;},
     async get(id:string){const data=await read();return data.tags[index(data,id)]!;},
     async create(input:unknown){
