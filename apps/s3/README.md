@@ -81,7 +81,8 @@ ending with one recommended next step, from the notion's saved text; the convers
 stays in the browser and a reply can be added to the personal note. Course
 content for a notion uses `KNOWLEDGE_S3_ENRICHMENT_MODEL=1`
 (`POST /notion/enrich`): examples, a revision sheet or a practical case at a
-chosen level, proposed for review; saved examples and cases carry an « IA »
+chosen level, or a lesson in one of three approaches (from zero, 80/20 with
+essential / useful / further tiers, in depth), proposed for review; saved examples, lessons and cases carry an « IA »
 source on the notion, and a sheet goes to the personal note. A course outline
 from a topic alone uses `KNOWLEDGE_S3_TOPIC_MODEL=1` (`POST /learning/topic-preview`
 in model mode, 60 s): only the topic, the objective and the level go to the provider,
