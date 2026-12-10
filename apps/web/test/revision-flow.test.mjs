@@ -3167,6 +3167,8 @@ test('Chrome guides first use without writes until choice or explicit domain cre
   await input.fill('Sciences synthétiques');
   await create.click();
   await guide.getByRole('alert').filter({hasText:'Un domaine porte déjà ce nom'}).waitFor();
+  // Wait for the list instead of sampling it once: on a slow runner it may still be loading here.
+  await known.getByRole('link',{name:'Sciences synthétiques',exact:true}).waitFor();
   assert.equal(await known.getByRole('link',{name:'Sciences synthétiques',exact:true}).count(),1);
   await input.fill('Mathématiques du pilote');
   await create.click();
