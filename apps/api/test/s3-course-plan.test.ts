@@ -282,10 +282,10 @@ test('model preview is off by default, requires per-request consent and makes no
 
   invalidReference=true;
   const invalid=await trial.post(trial.model,{...selection,authorizeSourceText:true});
-  // S3's own generateLearningPlanV1 rejects this fake generator output before HTTP returns.
-  // Non-success upstream HTTP is exposed as unavailable, without relaying upstream details.
-  assert.equal(invalid.statusCode,503,invalid.body);
-  assert.equal(invalid.json().error.code,'S3_UNAVAILABLE');
+  // S3's own generateLearningPlanV1 rejects this fake generator output before HTTP returns (500
+  // INVALID_GENERATOR_RESULT). It is reported as an invalid response, without relaying upstream details.
+  assert.equal(invalid.statusCode,502,invalid.body);
+  assert.equal(invalid.json().error.code,'S3_INVALID_RESPONSE');
   assert(!Object.hasOwn(invalid.json(),'proposal'));
   assert.equal(modelInputs.length,2);
   assert.equal(mockCalls,0);

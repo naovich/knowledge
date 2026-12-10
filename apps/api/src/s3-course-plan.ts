@@ -56,6 +56,8 @@ type Dependencies = {
   proposals?: S3CourseProposalRegistry;
   port?: number;
   timeoutMs?: number;
+  /** Real model generation only: S3 gives the model up to 120 s, so the API waits longer. */
+  modelTimeoutMs?: number;
   modelPreviewEnabled?: boolean;
   notions: NotionStore;
   notionLinks: NotionLinkStore;
@@ -361,7 +363,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
   };
   const bridge = transport===null ? null : makeS3LearningPlanBridge({...sharedBridgeDependencies,transport});
   const modelBridge = dependencies.modelPreviewEnabled===true&&dependencies.port!==undefined ?
-    makeS3ModelLearningPlanBridge({...sharedBridgeDependencies,
+    makeS3ModelLearningPlanBridge({...sharedBridgeDependencies,timeoutMs:dependencies.modelTimeoutMs??130_000,
       transport:makeAuthorizedLoopbackS3ModelTransport({port:dependencies.port})}) : null;
 
   const modelProposals=modelBridge?makeS3CourseProposalRegistry():null;
@@ -687,7 +689,13 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
     const startingCourse = await dependencies.courses.get(domainId!, courseId!);
     const startingStructure = await dependencies.courseStructure.snapshot(domainId!, courseId!);
     try {
-      const generated = await selectedBridge.generate(selection);
+      // Stop the (paid) model attempt when the browser stops waiting or goes away.
+      const clientGone = new AbortController();
+      const onClose = () => { if (!res.writableFinished) clientGone.abort(); };
+      res.once('close', onClose);
+      let generated;
+      try { generated = await selectedBridge.generate(selection, clientGone.signal); }
+      finally { res.off('close', onClose); }
       const currentCourse = await dependencies.courses.get(domainId!, courseId!);
       if (currentCourse.revision !== startingCourse.revision || currentCourse.level !== startingCourse.level)
         throw new ApiError(409, 'S3_COURSE_CHANGED', 'Le cours a changé pendant la préparation. La proposition S3 n’a pas remplacé l’aperçu courant.');

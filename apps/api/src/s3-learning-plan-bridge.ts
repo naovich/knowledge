@@ -241,8 +241,11 @@ function projectMockSemantic(
   return Object.keys(semantic).length ? semantic : undefined;
 }
 
-async function withTimeout<T>(timeoutMs: number, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withTimeout<T>(timeoutMs: number, action: (signal: AbortSignal) => Promise<T>, external?: AbortSignal): Promise<T> {
   const controller = new AbortController();
+  const forward = () => controller.abort(new Error('S3 request abandoned by the client'));
+  if (external?.aborted) throw new Error('S3 request abandoned by the client');
+  external?.addEventListener('abort', forward, { once: true });
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -258,6 +261,7 @@ async function withTimeout<T>(timeoutMs: number, action: (signal: AbortSignal) =
     throw error;
   } finally {
     clearTimeout(timer);
+    external?.removeEventListener('abort', forward);
   }
 }
 
@@ -277,7 +281,7 @@ function makeValidatedLearningPlanBridge<M extends PlanMode>(dependencies:S3Lear
     throw new Error('S3 bridge timeout must be between 1 and 180000 milliseconds.');
 
   return {
-    async generate(selectionValue: unknown): Promise<ProposalInMode<M>> {
+    async generate(selectionValue: unknown, abandoned?: AbortSignal): Promise<ProposalInMode<M>> {
       const selection = parseSelection(selectionValue);
       const sources: PersistedPreparedSourceSnapshot[] = [];
       for (const sourceId of selection.sourceIds) {
@@ -316,9 +320,10 @@ function makeValidatedLearningPlanBridge<M extends PlanMode>(dependencies:S3Lear
       let payload: unknown;
       try {
         const transportRequest = parseLearningPlanRequestV1(authoritativeRequest);
-        payload = await withTimeout(dependencies.timeoutMs, signal => dependencies.transport.contextualize(transportRequest, signal));
+        payload = await withTimeout(dependencies.timeoutMs, signal => dependencies.transport.contextualize(transportRequest, signal), abandoned);
       } catch (error) {
         if (error instanceof S3LearningPlanBridgeError) throw error;
+        if (abandoned?.aborted) bridgeError('S3_UNAVAILABLE', 'The client stopped waiting for S3.', error);
         // Operator diagnostic: the transport message carries only an HTTP status and a stable code.
         if (mode === 'model') console.error('S3 model plan request failed: ' + (error instanceof Error ? error.message : typeof error));
         if (error instanceof S3TransportTimeoutError)
@@ -515,6 +520,17 @@ async function boundedResponseJson(response: Response): Promise<unknown> {
   }
 }
 
+/** Reads only a bounded, well-formed S3 error code; anything else is reported as UNKNOWN. */
+async function errorCode(response: Response): Promise<string> {
+  try {
+    const text = await response.text();
+    if (text.length > 4096) return 'UNKNOWN';
+    const body = JSON.parse(text) as { error?: { code?: unknown } };
+    const code = body?.error?.code;
+    return typeof code === 'string' && /^[A-Z_]{1,64}$/.test(code) ? code : 'UNKNOWN';
+  } catch { return 'UNKNOWN'; }
+}
+
 type LoopbackPlanOptions = { port: number; fetch?: typeof globalThis.fetch };
 
 export function makeLoopbackS3LearningPlanTransport(options: LoopbackPlanOptions) {
@@ -554,13 +570,17 @@ function makeLoopbackPlanTransport(options: LoopbackPlanOptions, mode: PlanMode)
         throw new S3TransportUnavailableError('Loopback S3 request failed.', { cause: error });
       }
       if (!response.ok) {
-        await response.body?.cancel();
-        // In model mode S3 answers 504 when the model misses its deadline and 500 when the model output
-        // fails the v1 contract: both are model outcomes, not an unavailable service.
-        if (mode === 'model' && response.status === 504)
-          throw new S3TransportTimeoutError('Loopback S3 returned HTTP 504 (model deadline).');
-        if (mode === 'model' && response.status === 500)
-          throw new S3TransportInvalidResponseError('Loopback S3 returned HTTP 500 (model result rejected).');
+        // In model mode S3 answers 504 MODEL_GENERATION_TIMEOUT when the model misses its deadline and
+        // 500 INVALID_GENERATOR_RESULT when the model output fails the v1 contract: model outcomes, not an
+        // unavailable service. Any other failure (provider error, misconfiguration) stays "unavailable".
+        const code = mode === 'model' && [500, 504].includes(response.status) ? await errorCode(response) : undefined;
+        if (code === undefined) await response.body?.cancel();
+        if (code === 'MODEL_GENERATION_TIMEOUT')
+          throw new S3TransportTimeoutError('Loopback S3 returned HTTP 504 MODEL_GENERATION_TIMEOUT.');
+        if (code === 'INVALID_GENERATOR_RESULT')
+          throw new S3TransportInvalidResponseError('Loopback S3 returned HTTP 500 INVALID_GENERATOR_RESULT.');
+        if (code !== undefined)
+          throw new S3TransportUnavailableError(`Loopback S3 returned HTTP ${response.status} ${code}.`);
         throw new S3TransportUnavailableError(mode === 'model' && response.status === 403
           ? 'Loopback S3 refused model mode: start S3 with KNOWLEDGE_S3_MODEL_MODE=1 and an LLM key.'
           : `Loopback S3 returned HTTP ${response.status}.`);

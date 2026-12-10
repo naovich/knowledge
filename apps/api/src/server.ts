@@ -177,6 +177,7 @@ export type ApiConfig = {
   s2Mode?: S2ExecutionMode;
   s3Port?: number;
   s3TimeoutMs?: number;
+  s3ModelTimeoutMs?: number;
   s3QuizMockEnabled?: boolean;
   s3TrueFalseMockEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
@@ -222,6 +223,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     ...(s3Proposals ? { proposals: s3Proposals } : {}),
     port: config.s3Port,
     timeoutMs: config.s3TimeoutMs,
+    modelTimeoutMs: config.s3ModelTimeoutMs,
     modelPreviewEnabled: config.s3ModelPreviewEnabled,
     ...(config.s3ModelPreviewEnabled&&config.s3Port!==undefined ? {modelPreviewReports:await makeModelPreviewReports(config.dataDir)} : {}),
   });

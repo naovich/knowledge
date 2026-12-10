@@ -2286,7 +2286,7 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   },{times:1});
   await inspect.click();
   await confirm.click();
-  await pilot.getByRole('alert').filter({hasText:'La réponse ne correspond pas à la demande'}).waitFor();
+  await pilot.getByRole('alert').filter({hasText:'La réponse reçue ne correspond pas à la demande'}).waitFor();
   assert.equal(await pilot.getByRole('heading',{name:'Sortie mal étiquetée'}).count(),0);
   await output.waitFor();
   assert.deepEqual(await snapshot(),before);
@@ -2862,7 +2862,7 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   },{times:1});
   await pilot.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
   await pilot.getByRole('button',{name:'Autoriser l’envoi et créer l’aperçu'}).click();
-  await pilot.getByRole('alert').filter({hasText:'La réponse ne correspond pas à la demande'}).waitFor();
+  await pilot.getByRole('alert').filter({hasText:'La réponse reçue ne correspond pas à la demande'}).waitFor();
   assert.deepEqual(await snapshot(),before);
 
   // The added notion itself, not just its section, now supplies the cited passage for revision.
