@@ -147,12 +147,12 @@ async function wordChecks(browser){
   try{
     const page=await session.newPage();
     await page.goto(web+'/sources');
-    await page.getByRole('button',{name:'Word (.docx)',exact:true}).click();
-    await expect(page.getByText('Pour un ancien fichier .doc',{exact:false})).toBeVisible({timeout});
+    await page.getByRole('button',{name:'Word (.doc ou .docx)',exact:true}).click();
+    await expect(page.getByText('Un ancien fichier .doc est converti',{exact:false})).toBeVisible({timeout});
     const buffer=await readFile(new URL('./fixtures/office.docx',import.meta.url));
     const mimeType='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     const name='Exercice synthétique '+runId+'.docx';
-    await page.getByLabel('Fichier Word (.docx)').setInputFiles({name,mimeType,buffer});
+    await page.getByLabel('Fichier Word (.doc ou .docx)').setInputFiles({name,mimeType,buffer});
     await page.getByLabel('Contexte pédagogique').fill(contextName);
     const pending=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath+'/docx'&&r.request().method()==='POST',{timeout});
     await page.getByRole('button',{name:'Importer le document Word'}).click();

@@ -8,3 +8,5 @@ This fictitious handout names triangle ALTITUDE EXERCISE.
 | Symbol | Meaning |
 | ------ | ------- |
 | b | Hypothetical base |
+
+`office.doc` is the same synthetic content saved by LibreOffice as a legacy binary Word 97 file.

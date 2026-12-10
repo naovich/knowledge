@@ -82,6 +82,7 @@ paths:
   /api/sources/docx:
     post:
       operationId: importDocx
+      description: Imports a Word document, either .docx or a legacy binary .doc that S1 converts.
       x-no-fastify-config: true
       x-contract-enforcement: hardened-raw-body-adapter
       tags: [Sources]
@@ -147,6 +148,8 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
             application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+            application/msword:
               schema: { type: string, format: binary }
             image/png:
               schema: { type: string, format: binary }
