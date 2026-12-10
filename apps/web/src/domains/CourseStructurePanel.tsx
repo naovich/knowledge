@@ -9,6 +9,8 @@ import {MoveWithinCourse} from './MoveWithinCourse';
 import { preserveNewerNodeEdits,type EditableElement } from './element-edit-model';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import { addStructureNode,listStructure,neighboringOrder,nextStructureKind,orderedChildren,saveStructureOrder,structureLabels,structureNameError,type StructureFields,type StructureKind,type StructureNode } from './structure-model';
+import {readCourseProgress} from './learning-evidence-model';
+import {levelName,NodeMastery,structureMastery,type StructureMasteryData} from './StructureMastery';
 
 const blank:StructureFields={name:'',description:'',goal:''};
 const label=(kind:StructureKind)=>structureLabels[kind];
@@ -30,6 +32,15 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
     void listStructure(domainId,courseId,abort.signal)
       .then(result=>{if(!abort.signal.aborted){setNodes(current=>preserveNewerNodeEdits(current,result));setLoading(false);}})
       .catch(cause=>{if(!abort.signal.aborted){setLoadError(failure(cause));setLoading(false);}});
+    return ()=>abort.abort();
+  },[domainId,courseId,reload]);
+  // Mastery comes from E10 and loads beside the structure: missing or failing, it never blocks navigation or editing.
+  const [mastery,setMastery]=useState<StructureMasteryData|null>(null),[masteryError,setMasteryError]=useState(false);
+  useEffect(()=>{
+    const abort=new AbortController();setMasteryError(false);
+    void readCourseProgress(domainId,courseId,abort.signal)
+      .then(progress=>{if(!abort.signal.aborted)setMastery(structureMastery(progress));})
+      .catch(()=>{if(!abort.signal.aborted){setMastery(null);setMasteryError(true);}});
     return ()=>abort.abort();
   },[domainId,courseId,reload]);
   useEffect(()=>()=>{request.current?.abort();},[]);
@@ -139,6 +150,7 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
               setNotice('« '+next.node.name+' » déplacé vers '+destination+'.');
               requestAnimationFrame(()=>document.getElementById('course-node-'+next.node.id)?.focus());
             }}/>
+          <NodeMastery entry={mastery?.byNode.get(node.id)}/>
           <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
           <TargetSourceAttachments target={{kind:node.kind,id:node.id,domainId,courseId}} label={identity}/>
           {node.description&&<p>{node.description}</p>}
@@ -163,7 +175,7 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
               {sectionOpen===node.id?'Masquer les notions':'Voir les notions de la section'}
             </button>
             <div id={id+'notions-'+node.id} hidden={sectionOpen!==node.id}>
-              {visitedSections.has(node.id)&&<NotionPanel domainId={domainId} courseId={courseId} sectionId={node.id} sectionName={node.name} courseName={courseName}/>}
+              {visitedSections.has(node.id)&&<NotionPanel domainId={domainId} courseId={courseId} sectionId={node.id} sectionName={node.name} courseName={courseName} mastery={mastery?.byNotion}/>}
             </div>
           </>}
           {child&&<>
@@ -178,6 +190,10 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
 
   return <section className="domains-structure" aria-labelledby={id+'heading'}>
     <h5 id={id+'heading'}>Structure du cours « {courseName} »</h5>
+    {mastery?<p className="hint">Maîtrise mesurée (modèle de maîtrise) au regard du niveau cible <strong>{levelName(mastery.targetLevel)}</strong>.
+      {' '}<button type="button" onClick={()=>setReload(n=>n+1)}>Actualiser</button></p>:
+      masteryError?<p className="hint">Maîtrise indisponible pour le moment ; la structure reste utilisable.{' '}
+        <button type="button" onClick={()=>setReload(n=>n+1)}>Réessayer</button></p>:null}
     {loading&&<p role="status">Chargement de la structure…</p>}
     {loadError&&<><p role="alert" className="domains-error">{loadError}</p>
       <button type="button" disabled={busy} onClick={()=>{setLoading(true);setLoadError('');setError('');setReload(n=>n+1);}}>Recharger la structure</button></>}

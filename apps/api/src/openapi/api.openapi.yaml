@@ -1046,13 +1046,35 @@ components:
     CourseProgress:
       type: object
       additionalProperties: false
-      required: [model, courseId, courseName, targetLevel, summary, chapters, notions]
+      required: [model, courseId, courseName, targetLevel, summary, modules, chapters, sections, notions]
       properties:
         model: { type: string, enum: [mastery-v1] }
         courseId: { type: string, format: uuid }
         courseName: { type: string }
         targetLevel: { type: string, enum: [beginner, intermediate, advanced, expert] }
         summary: { $ref: '#/components/schemas/ProgressSummary' }
+        modules:
+          type: array
+          description: Same aggregation as the course, over the notions of each module.
+          items:
+            type: object
+            additionalProperties: false
+            required: [moduleId, name, summary]
+            properties:
+              moduleId: { type: string, format: uuid }
+              name: { type: string }
+              summary: { $ref: '#/components/schemas/ProgressSummary' }
+        sections:
+          type: array
+          description: Same aggregation as the course, over the notions of each section.
+          items:
+            type: object
+            additionalProperties: false
+            required: [sectionId, name, summary]
+            properties:
+              sectionId: { type: string, format: uuid }
+              name: { type: string }
+              summary: { $ref: '#/components/schemas/ProgressSummary' }
         chapters:
           type: array
           items:

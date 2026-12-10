@@ -63,6 +63,8 @@ export async function setReadingMark(identity:NotionIdentity,read:boolean,expect
 export type ProgressSummary={score:number|null;coverage:number|null;notions:number;mastered:number;fragile:number};
 export type CourseProgress={
   model:'mastery-v1';courseId:string;courseName:string;targetLevel:string;summary:ProgressSummary;
+  modules:Array<{moduleId:string;name:string;summary:ProgressSummary}>;
+  sections:Array<{sectionId:string;name:string;summary:ProgressSummary}>;
   chapters:Array<{chapterId:string;name:string;summary:ProgressSummary;validated:boolean}>;
   notions:Array<{notionId:string;name:string;sectionId:string;chapterId:string|null;mastery:Omit<NotionMastery,'history'>}>;
 };
@@ -76,7 +78,8 @@ const isSummary=(s:ProgressSummary|undefined)=>!!s&&(s.score===null||isScore(s.s
 export async function readCourseProgress(domainId:string,courseId:string,signal:AbortSignal){
   const result=await domainRequest<CourseProgress>('/api/domains/'+encodeURIComponent(domainId)+'/courses/'+encodeURIComponent(courseId)+'/progress',signal);
   if(result.model!=='mastery-v1'||result.courseId!==courseId||!isSummary(result.summary)||!Array.isArray(result.chapters)||!Array.isArray(result.notions)||
-    !result.chapters.every(c=>isSummary(c.summary)&&typeof c.validated==='boolean')||!result.notions.every(n=>isMastery(n.mastery,false)))throw unknown();
+    !result.chapters.every(c=>isSummary(c.summary)&&typeof c.validated==='boolean')||!result.notions.every(n=>isMastery(n.mastery,false))||
+    !Array.isArray(result.modules)||!Array.isArray(result.sections)||![...result.modules,...result.sections].every(x=>isSummary(x.summary)))throw unknown();
   return result;
 }
 
