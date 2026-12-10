@@ -25,6 +25,8 @@ export type RevisionSession={
   updatedAt:string;
   completedAt?:string;
   formatPreference?:RevisionFormatPreference;
+  /** E14-US06: survival mode, the session ends at the first error. */
+  survival?:true;
 };
 export type FlashcardExercise={id:string;notionId:string;kind:'flashcard';prompt:string;answer:string;generation?:'model';savedAnswer?:string};
 export type OrderedStepsExercise={id:string;notionId:string;kind:'ordered_steps';prompt:string;steps:Array<{id:string;text:string}>};
@@ -92,8 +94,8 @@ export async function loadRevisionHome(signal:AbortSignal){
   ]);
   return {courses:materials.courses,...dashboard};
 }
-export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal,quizPick?:{sourceId:string;blockId:string},openQuestionPick?:{sourceId:string;blockId:string},openQuestionStyle?:'short'){
-  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference,...(quizPick?{quizPick}:{}),...(openQuestionPick?{openQuestionPick}:{}),...(openQuestionStyle?{openQuestionStyle}:{})}).then(result=>result.session);
+export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal,quizPick?:{sourceId:string;blockId:string},openQuestionPick?:{sourceId:string;blockId:string},openQuestionStyle?:'short',survival?:true){
+  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference,...(quizPick?{quizPick}:{}),...(openQuestionPick?{openQuestionPick}:{}),...(openQuestionStyle?{openQuestionStyle}:{}),...(survival?{survival}:{})}).then(result=>result.session);
 }
 export function readRevisionSession(sessionId:string,signal?:AbortSignal){
   return request<{session:RevisionSession}>(sessionPath(sessionId),signal).then(result=>result.session);

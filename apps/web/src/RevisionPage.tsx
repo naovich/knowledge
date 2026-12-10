@@ -49,6 +49,12 @@ function PracticalCaseHints({hint}:{hint:string}){
   </details>;
 }
 
+/** E14-US06: same rule as the server: a missed card, or a wrong order, choice or true/false answer. */
+function survivalFailed(attempt:RevisionSession['attempts'][number]){
+  if(!('kind' in attempt))return 'selfAssessment' in attempt&&attempt.selfAssessment==='missed';
+  return (attempt.kind==='ordered_steps'||attempt.kind==='quiz_single_choice'||attempt.kind==='true_false')&&'correct' in attempt&&!attempt.correct;
+}
+
 export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?:string;initialNotionId?:string}){
   const [home,setHome]=useState<Home|null>(null),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [study,setStudy]=useState<StudyPreferences|null>(null);
@@ -56,6 +62,8 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   const [formatPreference,setFormatPreference]=useState<RevisionFormatPreference>('adaptive');
   // E6-US03: short-answer questions, written by the model only.
   const [shortAnswers,setShortAnswers]=useState(false);
+  const [survival,setSurvival]=useState(false);
+  const survivalAllowed=formatPreference!=='open_question'&&formatPreference!=='practical_case';
   const [quizPick,setQuizPick]=useState<QuizPickSelection|null>(null);
   const [recap,setRecap]=useState(false),[turn,setTurn]=useState<ExerciseTurn|null>(null),[revealed,setRevealed]=useState(false);
   const [orderedStepIds,setOrderedStepIds]=useState<string[]>([]),[orderedReview,setOrderedReview]=useState<SubmissionResult|null>(null);
@@ -74,7 +82,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   const landingHeading=useRef<HTMLHeadingElement>(null),promptHeading=useRef<HTMLHeadingElement>(null),answerHeading=useRef<HTMLHeadingElement>(null),recapHeading=useRef<HTMLHeadingElement>(null);
   const moveFocus=useRef<{id:string;direction:-1|1}|null>(null),moveButtons=useRef(new Map<string,HTMLButtonElement>());
 
-  function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setShortAnswers(false);setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
+  function resetDraft(){if(courseId)drafts.current.delete(courseId);setSelected(new Set());setFormatPreference('adaptive');setShortAnswers(false);setSurvival(false);setQuizPick(null);setRecap(false);creationId.current='';submissionId.current='';}
   function resetForRoute(){
     pausedAnswers.current.clear();
     verifiedPhoto.current=null;
@@ -158,7 +166,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   function chooseCourse(id:string){
     if(courseId)drafts.current.set(courseId,{selected:new Set(selected),formatPreference});
     const draft=drafts.current.get(id);
-    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');setQuizPick(null);setShortAnswers(false);
+    setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');setQuizPick(null);setShortAnswers(false);setSurvival(false);
     setRecap(false);creationId.current='';submissionId.current='';setError('');
   }
   function usePlanningSelection(selection:{courseId:string;notionIds:string[]}){
@@ -198,6 +206,13 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     focusTarget.current='landing';setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice(nextNotice);refresh();
   }
   function completeSession(session:RevisionSession,messageText='Session terminée. Elle apparaît maintenant dans l’historique.'){
+    if(session.survival){
+      // E14-US06: a survival run reports its streak of successes, ended by the first error or by the last exercise.
+      const ended=session.attempts.length<session.exerciseCount||session.attempts.length>0&&survivalFailed(session.attempts.at(-1)!);
+      const streak=ended?session.attempts.length-1:session.attempts.length;
+      messageText=ended?'Survie terminée : '+streak+' réussite'+(streak>1?'s':'')+' d’affilée avant la première erreur. La séance figure dans l’historique.'
+        :'Survie réussie : aucune erreur sur les '+streak+' exercices. La séance figure dans l’historique.';
+    }
     setCompletedRecall(session.attempts.some(attempt=>'selfAssessment' in attempt)?session:null);
     leaveTurn(messageText);
   }
@@ -226,6 +241,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         formatPreference==='quiz_single_choice'&&chosenQuizPick?{sourceId:chosenQuizPick.sourceId,blockId:chosenQuizPick.blockId}:undefined,
         chosenOpenPick?{sourceId:chosenOpenPick.sourceId,blockId:chosenOpenPick.blockId}:undefined,
         formatPreference==='open_question'&&shortAnswers&&course.openQuestionGeneration==='model'?'short':undefined,
+        survival&&survivalAllowed?true:undefined,
       );
       if(session.status==='completed'){resetDraft();setNotice('Cette session est déjà terminée et figure dans l’historique.');refresh();return;}
       await openSession(session,signal);
@@ -530,6 +546,9 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
               {hasOpenOption&&formatPreference==='open_question'&&course?.openQuestionGeneration==='model'&&<label>
                 <input type="checkbox" checked={shortAnswers} disabled={busy} onChange={event=>{setShortAnswers(event.currentTarget.checked);setRecap(false);creationId.current='';setError('');}}/>
                 <span>Réponses courtes : un mot, une phrase ou une courte liste, ciblés sur un point précis de la notion</span></label>}
+              {survivalAllowed&&<label>
+                <input type="checkbox" checked={survival} disabled={busy} onChange={event=>{setSurvival(event.currentTarget.checked);setRecap(false);creationId.current='';setError('');}}/>
+                <span>Mode survie : la séance s’arrête à la première erreur (carte « À revoir », mauvais ordre, mauvais choix)</span></label>}
               {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>{quizLabel}</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).{course?.quizGeneration==='model'?' Le passage choisi est envoyé au modèle d’IA configuré sur ce serveur pour écrire la question.':''}</small></span></label>}
             </fieldset>
             {formatPreference==='quiz_single_choice'&&selectedNotions.length===1&&eligibleQuizPicks.length>0&&<fieldset className="revision-formats"><legend>Passage source pour le {quizLabel}</legend>
@@ -556,7 +575,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
                 'Choisis jusqu’à '+maxOpenQuestionNotions+' notions éligibles aux questions ouvertes.'}</p>}
             <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?`Le ${quizLabel} nécessite exactement une seule notion sélectionnée et un passage source choisi.`:eligibleQuizPicks.length===0?`${quizLabel} indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:`Choisis explicitement un passage source pour le ${quizLabel}.`):''}</p>
             {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
-              <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference,quizLabel,course?.trueFalseGeneration==='model'?'Vrai/faux':'Vrai/faux simulé')}{formatPreference==='open_question'&&shortAnswers&&course?.openQuestionGeneration==='model'?' · réponses courtes':''}</p>
+              <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference,quizLabel,course?.trueFalseGeneration==='model'?'Vrai/faux':'Vrai/faux simulé')}{formatPreference==='open_question'&&shortAnswers&&course?.openQuestionGeneration==='model'?' · réponses courtes':''}{survival&&survivalAllowed?' · mode survie':''}</p>
               {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>{quizLabel} · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
               {chosenOpenPick&&<p>Passage choisi : {chosenOpenPick.sourceName} · Bloc {chosenOpenPick.blockId}</p>}
               {formatPreference==='open_question'?<ol aria-label="Ordre des questions ouvertes">{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ol>:

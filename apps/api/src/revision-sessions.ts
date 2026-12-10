@@ -158,6 +158,8 @@ export type RevisionSession = {
   completedAt?: string;
   /** Missing on sessions created before format selection existed; those are legacy flashcard sessions. */
   formatPreference?: RevisionFormatPreference;
+  /** E14-US06: survival mode, the session ends at the first error (or at its end). */
+  survival?: true;
 };
 export type RevisionExerciseTurn = { session: RevisionSession; exercise: RevisionExercise };
 export type RevisionSubmissionResult = {
@@ -402,6 +404,12 @@ function isAttempt(value: unknown): value is RevisionAttempt {
     (value.selfAssessment === 'remembered' || value.selfAssessment === 'hesitated' || value.selfAssessment === 'missed');
 }
 
+/** E14-US06: what ends a survival session: a missed card, or a wrong order, quiz choice or true/false answer. */
+export function survivalFailure(attempt: RevisionAttempt) {
+  if (!('kind' in attempt)) return attempt.selfAssessment === 'missed';
+  return (attempt.kind === 'ordered_steps' || attempt.kind === 'quiz_single_choice' || attempt.kind === 'true_false') && !attempt.correct;
+}
+
 function isStoredSession(value: unknown, completed: boolean): value is StoredSession {
   if (!record(value) || !uuid(value.id) || !isCourse(value.course) ||
     !Array.isArray(value.notions) || !value.notions.every(isNotion) ||
@@ -442,13 +450,17 @@ function isStoredSession(value: unknown, completed: boolean): value is StoredSes
     typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt)) ||
     typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt)) ||
     (value.formatPreference !== undefined && !formatPreferences.includes(value.formatPreference)) ||
+    (value.survival !== undefined && value.survival !== true) ||
     !exercisesMatchFormat(exercises, (value.formatPreference ?? 'flashcard') as RevisionFormatPreference, notions.map(notion=>notion.id))) return false;
   if (completed) {
-    return value.status === 'completed' && value.nextExerciseIndex === exercises.length &&
+    // A survival session may end before its last exercise, right after a failed attempt.
+    const endedBySurvival = value.survival === true && attempts.length > 0 && survivalFailure(attempts.at(-1)!);
+    return value.status === 'completed' && (value.nextExerciseIndex === exercises.length || endedBySurvival) &&
       typeof value.completedAt === 'string' && Number.isFinite(Date.parse(value.completedAt));
   }
   return ((value.status === 'preparation' && value.nextExerciseIndex === 0 && attempts.length === 0) ||
-    ((value.status === 'active' || value.status === 'paused') && Number(value.nextExerciseIndex) < exercises.length)) &&
+    ((value.status === 'active' || value.status === 'paused') && Number(value.nextExerciseIndex) < exercises.length &&
+      !(value.survival === true && attempts.length > 0 && survivalFailure(attempts.at(-1)!)))) &&
     value.completedAt === undefined;
 }
 
@@ -609,7 +621,7 @@ export async function makeRevisionSessionStore(
 
   return {
     async prepare(input: unknown) {
-      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds', 'formatPreference', 'quizPick', 'openQuestionPick', 'openQuestionStyle'].includes(key)) ||
+      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds', 'formatPreference', 'quizPick', 'openQuestionPick', 'openQuestionStyle', 'survival'].includes(key)) ||
         (input.sessionId !== undefined && !uuid(input.sessionId)) ||
         !uuid(input.courseId) || !Array.isArray(input.notionIds) || !input.notionIds.length || input.notionIds.length > maxNotionsPerSession ||
         !input.notionIds.every(uuid) || new Set(input.notionIds).size !== input.notionIds.length ||
@@ -635,6 +647,9 @@ export async function makeRevisionSessionStore(
       if(input.openQuestionStyle!==undefined&&(input.openQuestionStyle!=='short'||formatPreference!=='open_question'))
         throw invalid('Le style « réponse courte » concerne uniquement les questions ouvertes.');
       const openQuestionStyle=input.openQuestionStyle==='short'?'short' as const:undefined;
+      if(input.survival!==undefined&&(input.survival!==true||formatPreference==='open_question'||formatPreference==='practical_case'))
+        throw invalid('Le mode survie demande des exercices corrigés : il ne s’applique pas aux réponses rédigées.');
+      const survival=input.survival===true;
       const rawOpenPick=input.openQuestionPick;
       let openQuestionPick:RevisionQuizPick|undefined;
       if(rawOpenPick!==undefined){
@@ -667,7 +682,7 @@ export async function makeRevisionSessionStore(
           existing.notions.some((notion, index) => notion.id !== notionIds[index]) || !matchesPick(existing) ||
           (existing.formatPreference === undefined
             ? input.formatPreference !== undefined && input.formatPreference !== 'flashcard'
-            : existing.formatPreference !== formatPreference))
+            : existing.formatPreference !== formatPreference) || (existing.survival === true) !== survival)
           throw new ApiError(409, 'SESSION_ID_MISMATCH', 'Cet identifiant de session a déjà servi pour une autre sélection.');
         return publicSession(existing);
       }
@@ -692,7 +707,7 @@ export async function makeRevisionSessionStore(
             replay.notions.some((notion, index) => notion.id !== notionIds[index]) || !matchesPick(replay) ||
             (replay.formatPreference === undefined
               ? input.formatPreference !== undefined && input.formatPreference !== 'flashcard'
-              : replay.formatPreference !== formatPreference))
+              : replay.formatPreference !== formatPreference) || (replay.survival === true) !== survival)
             throw new ApiError(409, 'SESSION_ID_MISMATCH', 'Cet identifiant de session a déjà servi pour une autre sélection.');
           return { value: publicSession(replay), changed: false };
         }
@@ -701,6 +716,7 @@ export async function makeRevisionSessionStore(
           id: sessionId, course: structuredClone(material.course), notions: structuredClone(material.notions),
           exercises: structuredClone(material.exercises), status: 'preparation', exerciseCount: material.exercises.length,
           nextExerciseIndex: 0, attempts: [], revision: 1, createdAt: now, updatedAt: now, formatPreference,
+          ...(survival ? { survival: true as const } : {}),
         };
         snapshot.openSessions.unshift(session);
         return { value: publicSession(session), changed: true };
@@ -973,7 +989,7 @@ export async function makeRevisionSessionStore(
         session.nextExerciseIndex++;
         touch(session);
         let nextExercise: RevisionExercise | undefined;
-        if (session.nextExerciseIndex === session.exercises.length) {
+        if (session.nextExerciseIndex === session.exercises.length || (session.survival === true && survivalFailure(attempt))) {
           session.status = 'completed';
           session.completedAt = submittedAt;
           snapshot.openSessions.splice(index, 1);
