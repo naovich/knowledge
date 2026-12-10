@@ -905,11 +905,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         } else if (qualificationMatch[2] === 'decision') {
           sendJson(res, 200, await detectedNotionActions.decide(qualificationMatch[1]!, input));
         } else if (qualificationMatch[2] === 'compare') {
-          // The comparison of two or three courses stays on the title match: one model call per course would be slow.
-          const result = await compareSelectedCourses(qualificationMatch[1]!, input, async (sourceId, scope) => {
-            const row = await qualifiedNotions(sourceId, scope, { semantic: false });
-            return { ...row, mode: 'mock' as const };
-          }, async sourceId => {
+          const result = await compareSelectedCourses(qualificationMatch[1]!, input, qualifiedNotions, async sourceId => {
             const { analysis } = await semanticAnalysis.readConcepts(sourceId);
             if (!analysis) return undefined;
             const { preparedVersion } = await store.preparedReferences(sourceId, []);

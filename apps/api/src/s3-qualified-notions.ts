@@ -164,7 +164,7 @@ export function makeQualifiedNotions(deps:Dependencies){
           while(modelCache.size>40)modelCache.delete(modelCache.keys().next().value!);
         }catch(error){
           modelCache.delete(key);
-          if(error instanceof ModelDisabled){modelDisabled=true;console.error('Knowledge API: S3 refuses semantic qualification (KNOWLEDGE_S3_QUALIFICATION_MODEL is off on S3); using the title match.');}
+          if(error instanceof ModelDisabled){if(!modelDisabled)console.error('Knowledge API: S3 refuses semantic qualification (KNOWLEDGE_S3_QUALIFICATION_MODEL is off on S3); using the title match.');modelDisabled=true;}
           else modelFallback=semantic===true;
         }
       }
