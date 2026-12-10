@@ -34,8 +34,8 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
     calls.push({ url: String(input), init, body });
     const document = body.document as { documentId: string };
     const options = body.options as Record<string, unknown>;
+    if (missingProviderKey) return new Response(JSON.stringify({ error: { code: 'LLM_PROVIDER_NOT_CONFIGURED', message: 'Provider "deepseek" has no API key configured on this server.' } }), { status: 500, headers: { 'content-type': 'application/json' } });
     if (Array.isArray(options.outputs) && options.outputs[0] === 'summary') {
-      if (missingProviderKey) return new Response(JSON.stringify({ error: { code: 'LLM_PROVIDER_NOT_CONFIGURED', message: 'Provider "deepseek" has no API key configured on this server.' } }), { status: 503, headers: { 'content-type': 'application/json' } });
       if (rejectSummary) return new Response(JSON.stringify({ error: 'indisponible' }), { status: 503, headers: { 'content-type': 'application/json' } });
       return new Response(JSON.stringify({
         documentId: document.documentId,
@@ -126,6 +126,10 @@ test('requests S2 explicitly and keeps only provenance resolved to actual S1 blo
   assert.doesNotMatch(unconfigured.body, /deepseek/, 'S2 diagnostics stay on the S2 side');
   const kept = await app.inject({ method: 'GET', url: path + '/summary', headers });
   assert.equal(kept.json().summary.text, summary.json().summary.text);
+  const unconfiguredConcepts = await app.inject({
+    method: 'POST', url: path + '/concept-candidates', headers: { ...headers, 'content-type': 'application/json' }, payload: '{}',
+  });
+  assert.equal(unconfiguredConcepts.json().error.code, 'S2_PROVIDER_NOT_CONFIGURED');
 
   missingProviderKey = false;
   const retried = await app.inject({

@@ -51,7 +51,7 @@ export class ApiError extends Error {
       PREPARATION_FAILED:'La préparation n’a pas abouti. Tu peux la relancer.',
       S2_ANALYSIS_FAILED:'L’analyse S2 n’a pas abouti. Tu peux réessayer sans perdre le dernier résultat.',
       S2_TIMEOUT:'L’analyse S2 a pris trop de temps. Tu peux réessayer sans perdre le dernier résultat.',
-      S2_PROVIDER_NOT_CONFIGURED:'S2 n’a pas de clé API pour son fournisseur actif. Ajoute la clé dans le fichier .env de S2 ou choisis un fournisseur configuré.',
+      S2_PROVIDER_NOT_CONFIGURED:'S2 n’a pas de clé API pour son fournisseur actif. Ajoute la clé dans le fichier .env de S2 ou choisis un fournisseur configuré. Le dernier résultat est conservé.',
     };
     super(labels[code]??(status===404?'Cette source n’est plus disponible.':status>=500?'Le service Knowledge est indisponible. Réessaie dans un instant.':serverMessage??'Cette action n’a pas pu aboutir.'));
   }
