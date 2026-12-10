@@ -259,7 +259,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
       return result;
     },
 
-    async validateSelection(courseId, notionIds, formatPreference: RevisionFormatPreference = 'flashcard', quizPick, openQuestionPick) {
+    async validateSelection(courseId, notionIds, formatPreference: RevisionFormatPreference = 'flashcard', quizPick, openQuestionPick, openQuestionStyle) {
       const { domain, course } = await locateCourse(stores, courseId);
       const rows = await usableNotions(stores, domain.id, course.id);
       const selected = notionIds.map(id => rows.find(row => row.notion.id === id));
@@ -313,7 +313,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         if(!exercise)throw unavailable();
         return {course:{id:course.id,name:course.name},notions:[{id:row.notion.id,name:row.notion.title||row.notion.name}],exercises:[exercise]};
       }
-      async function generateOpenQuestion(row:UsableNotion,adaptive:boolean,pick?:RevisionQuizPick,deadline?:AbortSignal,recheck?:(validate:()=>Promise<boolean>)=>void){
+      async function generateOpenQuestion(row:UsableNotion,adaptive:boolean,pick?:RevisionQuizPick,deadline?:AbortSignal,recheck?:(validate:()=>Promise<boolean>)=>void,style?:'short'){
         const baseRequest=openQuestionSupport(row.notion);
         const pilot=stores.openQuestion;
         if(!baseRequest||!pilot)return null;
@@ -330,9 +330,10 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         if(ref&&(!citation||citation.preparedVersion!==ref.preparedVersion||material?.notionRevision!==row.notion.revision))return null;
         const passage=material?.request.support[0]?.blocks[0];
         if(material&&!passage)return null;
-        const request=passage?{...baseRequest,support:passage.text}:baseRequest;
+        const request={...(passage?{...baseRequest,support:passage.text}:baseRequest),...(style?{style}:{})};
         if(!isS3OpenQuestionRequest(request))return null;
         const model=!adaptive&&pilot.modelTransport?pilot.modelTransport:undefined;
+        if(style&&!model)return null;
         const {prompt}=await (model??pilot.transport).generate(request,deadline??AbortSignal.timeout(model?15_000:10_000));
         if(scope){
           const validate=async()=>JSON.stringify(await resolveRevisionQuizMaterial(scope,readers))===JSON.stringify(material);
@@ -343,7 +344,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           reviewReason:citation?'Rappel actif à partir d’un passage cité dans cette notion.':
             adaptive?'Rappel actif proposé à partir de la définition ou de l’explication de cette notion.':openQuestionReviewReason,
           support:request.support,
-          ...(model?{generation:'model' as const}:{}),
+          ...(model?{generation:'model' as const}:{}),...(style?{answerStyle:style}:{}),
           ...(citation?{sourceReference:{...citation,domainId:domain.id,courseId:course.id},...(pick?{explicitSourcePick:true as const}:{})}:{})};
       }
       if(formatPreference==='practical_case'){
@@ -356,6 +357,8 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         return {course:{id:course.id,name:course.name},notions:eligible.map(row=>row.notion),exercises:eligible.map(row=>row.exercise)};
       }
       if (formatPreference === 'open_question') {
+        if(openQuestionStyle&&!stores.openQuestion?.modelTransport)
+          throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Les réponses courtes sont écrites par l’IA, qui n’est pas activée pour les questions sur ce serveur.');
         if(!stores.openQuestion||!selected.length||selected.length>maxOpenQuestionNotions)
           throw new ApiError(422,'REVISION_FORMAT_UNAVAILABLE','Les questions ouvertes exigent S3 local et jusqu’à '+maxOpenQuestionNotions+' notions.');
         const rows=selected as UsableNotion[];
@@ -370,7 +373,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
         // One deadline across the whole preparation, with no partial session on a failure.
         const deadline=AbortSignal.timeout(stores.openQuestion.modelTransport?15_000:10_000);
         const checks:Array<()=>Promise<boolean>>=[];
-        const exercises=await Promise.all(rows.map(row=>generateOpenQuestion(row,false,openQuestionPick,deadline,check=>checks.push(check)).catch(()=>null)));
+        const exercises=await Promise.all(rows.map(row=>generateOpenQuestion(row,false,openQuestionPick,deadline,check=>checks.push(check),openQuestionStyle).catch(()=>null)));
         if(exercises.some(exercise=>exercise===null)||deadline.aborted||
           !(await Promise.all(checks.map(check=>check().catch(()=>false)))).every(Boolean))
           throw new ApiError(422,'REVISION_OPEN_QUESTION_UNAVAILABLE',

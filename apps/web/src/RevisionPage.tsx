@@ -54,6 +54,8 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   const [study,setStudy]=useState<StudyPreferences|null>(null);
   const [courseId,setCourseId]=useState(''),[selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
   const [formatPreference,setFormatPreference]=useState<RevisionFormatPreference>('adaptive');
+  // E6-US03: short-answer questions, written by the model only.
+  const [shortAnswers,setShortAnswers]=useState(false);
   const [quizPick,setQuizPick]=useState<QuizPickSelection|null>(null);
   const [recap,setRecap]=useState(false),[turn,setTurn]=useState<ExerciseTurn|null>(null),[revealed,setRevealed]=useState(false);
   const [orderedStepIds,setOrderedStepIds]=useState<string[]>([]),[orderedReview,setOrderedReview]=useState<SubmissionResult|null>(null);
@@ -223,6 +225,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         creationId.current,course.id,selectedNotions.map(notion=>notion.id),formatPreference,signal,
         formatPreference==='quiz_single_choice'&&chosenQuizPick?{sourceId:chosenQuizPick.sourceId,blockId:chosenQuizPick.blockId}:undefined,
         chosenOpenPick?{sourceId:chosenOpenPick.sourceId,blockId:chosenOpenPick.blockId}:undefined,
+        formatPreference==='open_question'&&shortAnswers&&course.openQuestionGeneration==='model'?'short':undefined,
       );
       if(session.status==='completed'){resetDraft();setNotice('Cette session est déjà terminée et figure dans l’historique.');refresh();return;}
       await openSession(session,signal);
@@ -415,7 +418,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         <button type="button" className="primary" disabled={busy} onClick={finishOpen}>{openReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
       </div>}
     </article>:(turn.exercise.kind==='open_question'||turn.exercise.kind==='practical_case')?<article className="panel" aria-labelledby="open-question-prompt">
-      <p className="revision-progress">{turn.exercise.kind==='practical_case'?`Cas pratique ${turn.session.nextExerciseIndex+1} sur ${turn.session.exerciseCount}`:turn.exercise.generation==='model'?`Question ouverte ${turn.session.nextExerciseIndex+1} sur ${turn.session.exerciseCount}`:'Question ouverte · aperçu local'}</p>
+      <p className="revision-progress">{turn.exercise.kind==='practical_case'?`Cas pratique ${turn.session.nextExerciseIndex+1} sur ${turn.session.exerciseCount}`:turn.exercise.generation==='model'?`${turn.exercise.answerStyle==='short'?'Réponse courte':'Question ouverte'} ${turn.session.nextExerciseIndex+1} sur ${turn.session.exerciseCount}`:'Question ouverte · aperçu local'}</p>
       <h2 id="open-question-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
       {turn.exercise.kind==='practical_case'?<>
         <p>{turn.exercise.context}</p><p><strong>Critères</strong></p><ul>{turn.exercise.criteria.map(criterion=><li key={criterion}>{criterion}</li>)}</ul>
@@ -428,9 +431,12 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
           setOpenDraft(text);document.getElementById('open-question-answer')?.focus();
         }}/>}
       {!openReview?<form className="revision-open-response" onSubmit={event=>{event.preventDefault();submitOpen();}}>
-        <label htmlFor="open-question-answer">Ta réponse</label>
-        <textarea id="open-question-answer" value={openDraft} maxLength={3000} rows={6} disabled={busy}
-          onChange={event=>{verifiedPhoto.current=null;setOpenDraft(event.currentTarget.value);}}/>
+        <label htmlFor="open-question-answer">{turn.exercise.kind==='open_question'&&turn.exercise.answerStyle==='short'?'Ta réponse courte (un mot, une phrase ou une courte liste)':'Ta réponse'}</label>
+        {turn.exercise.kind==='open_question'&&turn.exercise.answerStyle==='short'
+          ?<input id="open-question-answer" type="text" value={openDraft} maxLength={300} disabled={busy} autoComplete="off"
+            onChange={event=>{verifiedPhoto.current=null;setOpenDraft(event.currentTarget.value);}}/>
+          :<textarea id="open-question-answer" value={openDraft} maxLength={3000} rows={6} disabled={busy}
+            onChange={event=>{verifiedPhoto.current=null;setOpenDraft(event.currentTarget.value);}}/>}
         <p>En pause, seul le texte du brouillon est gardé sur cette page, sans envoi. Quitter ou recharger la page efface ce brouillon.</p>
         <button type="submit" className="primary" disabled={busy||!openDraft.trim()}>Enregistrer ma réponse</button>
       </form>:<div className="flashcard-answer">
@@ -521,6 +527,9 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
               {hasTrueFalseOption&&<label><input type="radio" name="revision-format" value="true_false" checked={formatPreference==='true_false'} disabled={busy} onChange={()=>chooseFormat('true_false')}/><span><strong>{course?.trueFalseGeneration==='model'?'Vrai/faux':'Vrai/faux simulé'}</strong><br/><small>{course?.trueFalseGeneration==='model'?'Juger une affirmation sur une notion et justifier son choix. Les passages de la notion sont envoyés au modèle d’IA configuré sur ce serveur pour écrire l’affirmation.':'Vérifier une citation sur une notion et justifier son choix.'}</small></span></label>}
               {hasPracticalCase&&<label><input type="radio" name="revision-format" value="practical_case" checked={formatPreference==='practical_case'} disabled={busy} onChange={()=>chooseFormat('practical_case')}/><span><strong>Cas pratique</strong><br/><small>Répondre aux cas dans l’ordre de sélection, puis comparer sa démarche aux corrigés, sans score.</small></span></label>}
               {hasOpenOption&&<label><input type="radio" name="revision-format" value="open_question" checked={formatPreference==='open_question'} disabled={busy} onChange={()=>chooseFormat('open_question')}/><span><strong>{course?.openQuestionGeneration==='model'?'Question ouverte':'Question ouverte (aperçu local)'}</strong><br/><small>Jusqu’à {maxOpenQuestionNotions} notions, une réponse écrite par notion. Aucun score.{course?.openQuestionGeneration==='model'?' La définition ou le passage de chaque notion est envoyé au modèle d’IA configuré sur ce serveur pour écrire la question.':''}</small></span></label>}
+              {hasOpenOption&&formatPreference==='open_question'&&course?.openQuestionGeneration==='model'&&<label>
+                <input type="checkbox" checked={shortAnswers} disabled={busy} onChange={event=>{setShortAnswers(event.currentTarget.checked);creationId.current='';setError('');}}/>
+                <span>Réponses courtes : un mot, une phrase ou une courte liste, ciblés sur un point précis de la notion</span></label>}
               {hasQuizOption&&<label><input type="radio" name="revision-format" value="quiz_single_choice" checked={formatPreference==='quiz_single_choice'} disabled={busy} onChange={()=>chooseFormat('quiz_single_choice')}/><span><strong>{quizLabel}</strong><br/><small>Question à choix unique générée sur une seule notion et un passage source choisi (distinct des flashcards et mises en ordre).{course?.quizGeneration==='model'?' Le passage choisi est envoyé au modèle d’IA configuré sur ce serveur pour écrire la question.':''}</small></span></label>}
             </fieldset>
             {formatPreference==='quiz_single_choice'&&selectedNotions.length===1&&eligibleQuizPicks.length>0&&<fieldset className="revision-formats"><legend>Passage source pour le {quizLabel}</legend>

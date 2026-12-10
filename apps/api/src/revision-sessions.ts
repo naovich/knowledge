@@ -57,6 +57,8 @@ export type OpenQuestionExercise = {
   reviewReason: string;
   /** Present when the question was written by the real model. */
   generation?: 'model';
+  /** A short-answer question (a word, a phrase or a short list), written by the model only (E6-US03). */
+  answerStyle?: 'short';
 };
 type TrueFalsePrompt={id:string;notionId:string;kind:'true_false';prompt:string};
 export type TrueFalseExercise=TrueFalsePrompt & {passage:{sourceId:string;blockId:string};generation?:'model'};
@@ -102,6 +104,8 @@ export type RevisionMaterialBoundary = {
     formatPreference?: RevisionFormatPreference,
     quizPick?: RevisionQuizPick,
     openQuestionPick?: RevisionQuizPick,
+    /** 'short' asks the model for a short-answer question (E6-US03). */
+    openQuestionStyle?: 'short',
   ): Promise<RevisionMaterial>;
 };
 export type FlashcardAttempt = {
@@ -343,8 +347,10 @@ function isExercise(value: unknown): value is StoredRevisionExercise {
       : Object.keys(value).length === 5 && safeText(value.answer, 50000);
   if (value.kind === 'open_question') {
     // generation:'model' marks a question written by the real model; it adds one key to each stored shape.
-    const extra=Object.hasOwn(value,'generation')?1:0;
-    if(extra&&value.generation!=='model')return false;
+    const short=Object.hasOwn(value,'answerStyle');
+    if(short&&(value.answerStyle!=='short'||value.generation!=='model'))return false;
+    const extra=(Object.hasOwn(value,'generation')?1:0)+(short?1:0);
+    if(Object.hasOwn(value,'generation')&&value.generation!=='model')return false;
     return (Object.hasOwn(value,'explicitSourcePick')?Object.keys(value).length===8+extra&&value.explicitSourcePick===true&&isOpenQuestionSourceReference(value.sourceReference):
       Object.hasOwn(value,'sourceReference')?Object.keys(value).length===7+extra&&isOpenQuestionSourceReference(value.sourceReference):Object.keys(value).length===6+extra) &&
       safeText(value.prompt, openQuestionLimits.promptChars) &&
@@ -493,7 +499,8 @@ function publicExercise(exercise: StoredRevisionExercise): RevisionExercise {
   if (exercise.kind === 'open_question') {
     // Explicit allow-list: the stored support must never reach a pre-answer DTO.
     return { kind: 'open_question', id: exercise.id, notionId: exercise.notionId,
-      prompt: exercise.prompt, reviewReason: exercise.reviewReason, ...(exercise.generation === 'model' ? { generation: 'model' as const } : {}) };
+      prompt: exercise.prompt, reviewReason: exercise.reviewReason, ...(exercise.generation === 'model' ? { generation: 'model' as const } : {}),
+      ...(exercise.answerStyle === 'short' ? { answerStyle: 'short' as const } : {}) };
   }
   if (exercise.kind === 'quiz_single_choice') {
     const safePrompt = createRevisionQuizPromptV1(exercise.question, exercise.request);
@@ -602,7 +609,7 @@ export async function makeRevisionSessionStore(
 
   return {
     async prepare(input: unknown) {
-      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds', 'formatPreference', 'quizPick', 'openQuestionPick'].includes(key)) ||
+      if (!record(input) || Object.keys(input).some(key => !['sessionId', 'courseId', 'notionIds', 'formatPreference', 'quizPick', 'openQuestionPick', 'openQuestionStyle'].includes(key)) ||
         (input.sessionId !== undefined && !uuid(input.sessionId)) ||
         !uuid(input.courseId) || !Array.isArray(input.notionIds) || !input.notionIds.length || input.notionIds.length > maxNotionsPerSession ||
         !input.notionIds.every(uuid) || new Set(input.notionIds).size !== input.notionIds.length ||
@@ -625,6 +632,9 @@ export async function makeRevisionSessionStore(
           throw invalid('Choisis une notion et un passage attesté pour ce QCM simulé.');
         quizPick = { sourceId: rawPick.sourceId, blockId: rawPick.blockId };
       } else if (rawPick !== undefined) throw invalid('Un passage peut être sélectionné uniquement pour le QCM.');
+      if(input.openQuestionStyle!==undefined&&(input.openQuestionStyle!=='short'||formatPreference!=='open_question'))
+        throw invalid('Le style « réponse courte » concerne uniquement les questions ouvertes.');
+      const openQuestionStyle=input.openQuestionStyle==='short'?'short' as const:undefined;
       const rawOpenPick=input.openQuestionPick;
       let openQuestionPick:RevisionQuizPick|undefined;
       if(rawOpenPick!==undefined){
@@ -634,6 +644,7 @@ export async function makeRevisionSessionStore(
         openQuestionPick={sourceId:rawOpenPick.sourceId,blockId:rawOpenPick.blockId};
       }
       const matchesOpenPick=(exercise:StoredRevisionExercise|undefined)=>{
+        if(exercise?.kind==='open_question'&&exercise.answerStyle!==openQuestionStyle)return false;
         if(!openQuestionPick)return !(exercise?.kind==='open_question'&&exercise.explicitSourcePick);
         return exercise?.kind==='open_question'&&exercise.explicitSourcePick===true&&
           exercise.sourceReference?.sourceId===openQuestionPick.sourceId&&exercise.sourceReference.blockId===openQuestionPick.blockId;
@@ -661,7 +672,7 @@ export async function makeRevisionSessionStore(
         return publicSession(existing);
       }
       const material = validateMaterial(
-        await materialBoundary.validateSelection(courseId, [...notionIds], formatPreference, quizPick, openQuestionPick),
+        await materialBoundary.validateSelection(courseId, [...notionIds], formatPreference, quizPick, openQuestionPick, openQuestionStyle),
         courseId, notionIds, formatPreference,
       );
       if (quizPick) {

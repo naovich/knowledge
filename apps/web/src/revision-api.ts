@@ -29,7 +29,7 @@ export type RevisionSession={
 export type FlashcardExercise={id:string;notionId:string;kind:'flashcard';prompt:string;answer:string;generation?:'model';savedAnswer?:string};
 export type OrderedStepsExercise={id:string;notionId:string;kind:'ordered_steps';prompt:string;steps:Array<{id:string;text:string}>};
 export type QuizSingleChoiceExercise={id:string;notionId:string;kind:'quiz_single_choice';prompt:string;choices:Array<{id:string;text:string}>;generation?:'model'};
-export type OpenQuestionExercise={id:string;notionId:string;kind:'open_question';prompt:string;reviewReason:string;generation?:'model'};
+export type OpenQuestionExercise={id:string;notionId:string;kind:'open_question';prompt:string;reviewReason:string;generation?:'model';answerStyle?:'short'};
 export type TrueFalseExercise={id:string;notionId:string;kind:'true_false';prompt:string;passage:{sourceId:string;blockId:string};generation?:'model'};
 export type PracticalCaseExercise={id:string;notionId:string;kind:'practical_case';prompt:string;context:string;instruction:string;criteria:string[];hint?:string};
 export type RevisionExercise=PracticalCaseExercise|FlashcardExercise|OrderedStepsExercise|QuizSingleChoiceExercise|OpenQuestionExercise|TrueFalseExercise;
@@ -92,8 +92,8 @@ export async function loadRevisionHome(signal:AbortSignal){
   ]);
   return {courses:materials.courses,...dashboard};
 }
-export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal,quizPick?:{sourceId:string;blockId:string},openQuestionPick?:{sourceId:string;blockId:string}){
-  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference,...(quizPick?{quizPick}:{}),...(openQuestionPick?{openQuestionPick}:{})}).then(result=>result.session);
+export function prepareRevision(sessionId:string,courseId:string,notionIds:string[],formatPreference:RevisionFormatPreference,signal?:AbortSignal,quizPick?:{sourceId:string;blockId:string},openQuestionPick?:{sourceId:string;blockId:string},openQuestionStyle?:'short'){
+  return request<{session:RevisionSession}>('/api/revision/sessions',signal,'POST',{sessionId,courseId,notionIds,formatPreference,...(quizPick?{quizPick}:{}),...(openQuestionPick?{openQuestionPick}:{}),...(openQuestionStyle?{openQuestionStyle}:{})}).then(result=>result.session);
 }
 export function readRevisionSession(sessionId:string,signal?:AbortSignal){
   return request<{session:RevisionSession}>(sessionPath(sessionId),signal).then(result=>result.session);
