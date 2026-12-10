@@ -1,4 +1,4 @@
-import { createLlmModel, makeLlmModelPort, readLlmConfig } from './llm-provider.ts';
+import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeConfig } from './llm-provider.ts';
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
 import { buildS3Service, listenOnLoopback, maximumS3ModelTimeoutMs } from './server.ts';
@@ -11,10 +11,12 @@ function localPort(): number {
   return value;
 }
 
-// Real learning-plan generation uses the same provider configuration as S2 (LLM_PROVIDER, LLM_MODEL and the
-// provider key). Without a key the runtime stays mock-only. Each request must still opt in with the model headers.
-const llm = readLlmConfig(process.env);
-const modelGenerator = llm ? new ModelLearningPlanGenerator(makeLlmModelPort(createLlmModel(llm))) : undefined;
+// Real learning-plan generation needs KNOWLEDGE_S3_MODEL_MODE=1 and uses the same provider configuration as S2
+// (LLM_PROVIDER, LLM_MODEL and the provider key). Each request must still opt in with the model headers.
+const llm = readModelModeConfig(process.env);
+const modelGenerator = llm
+  ? new ModelLearningPlanGenerator(makeLlmModelPort(createLlmModel(llm), undefined, { maxOutputTokens: readMaxOutputTokens(process.env) }))
+  : undefined;
 // Revision quizzes need separate explicit opt-in.
 const quizMock = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
 const app = buildS3Service({
@@ -26,4 +28,4 @@ const app = buildS3Service({
 const address = await listenOnLoopback(app, localPort());
 console.log(llm
   ? `Knowledge S3: ${address} (loopback only; learning plans via ${llm.provider} ${llm.model} on explicit model requests, mock otherwise)`
-  : `Knowledge S3 mock: ${address} (loopback only; no LLM key configured, not a production generator)`);
+  : `Knowledge S3 mock: ${address} (loopback only; model mode off, not a production generator)`);

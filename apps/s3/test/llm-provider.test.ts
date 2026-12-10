@@ -4,7 +4,7 @@ import test from 'node:test';
 import { learningPlanContractVersion, type LearningPlanRequestV1, type LearningPlanResultV1 } from '@knowledge/s3-learning-plan-contract';
 import { MockLanguageModelV3 } from 'ai/test';
 
-import { defaultLlmModels, makeLlmModelPort, readLlmConfig, unfence } from '../src/llm-provider.ts';
+import { defaultLlmModels, makeLlmModelPort, readLlmConfig, readMaxOutputTokens, readModelModeConfig, unfence } from '../src/llm-provider.ts';
 import { LearningPlanModelAdapterError, ModelLearningPlanGenerator } from '../src/model-adapter.ts';
 import { buildS3Service } from '../src/server.ts';
 
@@ -35,9 +35,38 @@ test('reads the same LLM configuration as S2 and stays mock-only without a key',
   assert.throws(() => readLlmConfig({ LLM_PROVIDER: 'other' }), /Invalid LLM_PROVIDER/u);
 });
 
-test('removes one Markdown fence only', () => {
+test('model mode needs its own flag, and the flag needs a key', () => {
+  assert.equal(readModelModeConfig({ ANTHROPIC_API_KEY: 'k' }), null, 'an exported key alone never enables model mode');
+  assert.equal(readModelModeConfig({ LLM_PROVIDER: 'mistral' }), null, 'without the flag the provider variables are not read');
+  assert.deepEqual(readModelModeConfig({ KNOWLEDGE_S3_MODEL_MODE: '1', ANTHROPIC_API_KEY: 'k' }),
+    { provider: 'anthropic', apiKey: 'k', model: defaultLlmModels.anthropic });
+  assert.throws(() => readModelModeConfig({ KNOWLEDGE_S3_MODEL_MODE: '1', LLM_PROVIDER: 'deepseek' }), /DEEPSEEK_API_KEY/u);
+  assert.throws(() => readModelModeConfig({ KNOWLEDGE_S3_MODEL_MODE: '1', LLM_PROVIDER: 'mistral', ANTHROPIC_API_KEY: 'k' }), /Invalid LLM_PROVIDER/u);
+  assert.equal(readMaxOutputTokens({}), 16_384);
+  assert.equal(readMaxOutputTokens({ LLM_MAX_OUTPUT_TOKENS: '8192' }), 8_192);
+  assert.throws(() => readMaxOutputTokens({ LLM_MAX_OUTPUT_TOKENS: '10' }), /LLM_MAX_OUTPUT_TOKENS/u);
+});
+
+test('removes one Markdown fence, also without a final newline or after a short preamble', () => {
   assert.equal(unfence('```json\n{"a":1}\n```'), '{"a":1}');
-  assert.equal(unfence('  {"a":1} '), '{"a":1}');
+  assert.equal(unfence('```json\n{"a":1}```'), '{"a":1}');
+  assert.equal(unfence('Here is the plan:\n```json\n{"a":1}\n```'), '{"a":1}');
+  assert.equal(unfence('  {"a":"```"} '), '{"a":"```"}');
+});
+
+test('a reply cut at the output limit is reported as truncated, and failures log no content', async () => {
+  const lines: string[] = [];
+  const cut = new MockLanguageModelV3({
+    doGenerate: async () => ({ content: [{ type: 'text', text: '{"contractVersion":' }], finishReason: { unified: 'length', raw: 'max_tokens' }, usage, warnings: [] }),
+  });
+  await assert.rejects(new ModelLearningPlanGenerator(makeLlmModelPort(cut, undefined, { log: line => lines.push(line) })).generate(request()),
+    (error: unknown) => error instanceof LearningPlanModelAdapterError && error.code === 'MODEL_RESPONSE_TRUNCATED');
+  assert.equal(cut.doGenerateCalls[0]!.maxOutputTokens, 16_384);
+  const failing = new MockLanguageModelV3({ doGenerate: async () => { throw Object.assign(new Error('secret prompt echo'), { statusCode: 401 }); } });
+  await assert.rejects(new ModelLearningPlanGenerator(makeLlmModelPort(failing, undefined, { log: line => lines.push(line) })).generate(request()),
+    (error: unknown) => error instanceof LearningPlanModelAdapterError && error.code === 'MODEL_REQUEST_FAILED');
+  assert.match(lines.join('\n'), /HTTP 401/u);
+  assert.doesNotMatch(lines.join('\n'), /secret prompt echo|Optique/u);
 });
 
 test('the provider port sends instructions, schema and untrusted data separately and passes the abort signal', async () => {

@@ -26,18 +26,26 @@ API/UI. Callers must supply already-prepared synthetic contract data.
 
 ## Real learning-plan generation (same configuration as S2)
 
-`src/main.ts` reads the same variables as S2: `LLM_PROVIDER` (`anthropic` by
+Real generation is off unless S3 starts with `KNOWLEDGE_S3_MODEL_MODE=1`, so a
+provider key exported for S2 or other tools never turns it on by itself. With the
+flag, `src/main.ts` reads the same variables as S2: `LLM_PROVIDER` (`anthropic` by
 default, or `openai`, `google`, `deepseek`, `grok`/`xai`), optional `LLM_MODEL`,
 and the selected provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
-`GOOGLE_GENERATIVE_AI_API_KEY`, `DEEPSEEK_API_KEY` or `XAI_API_KEY`). With a key,
-it injects `ModelLearningPlanGenerator` backed by the AI SDK port in
+`GOOGLE_GENERATIVE_AI_API_KEY`, `DEEPSEEK_API_KEY` or `XAI_API_KEY`). A missing
+key or an unknown provider then stops the start-up. S3 injects
+`ModelLearningPlanGenerator` backed by the AI SDK port in
 [`src/llm-provider.ts`](./src/llm-provider.ts), enables model mode and uses the
-maximum 30-second deadline. Without a key, nothing changes: the service stays
-mock-only. Every model request still needs the two headers described below; the
-Knowledge API sends them only when started with `KNOWLEDGE_S3_MODEL_PREVIEW=1`.
+maximum 30-second deadline. Every model request still needs the two headers
+described below; the Knowledge API sends them only when started with
+`KNOWLEDGE_S3_MODEL_PREVIEW=1`, and then waits 40 seconds so that S3's own
+timeout is the one reported.
 The port sends fixed instructions and the JSON Schema as the system message and
 the untrusted request JSON as a separate user message, makes no retry, and the
 returned text is validated by the adapter and the v1 contract (no mock fallback).
+Output is capped at 16,384 tokens (`LLM_MAX_OUTPUT_TOKENS` changes it); a reply
+cut at that limit fails as `MODEL_RESPONSE_TRUNCATED`. A failed provider call
+logs only the error class and HTTP status on stderr, never the prompt, the output
+or the key.
 Quizzes, true/false and open questions remain mock-only for now.
 
 ## Inactive injectable model seam

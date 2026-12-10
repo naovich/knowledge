@@ -549,7 +549,9 @@ function makeLoopbackPlanTransport(options: LoopbackPlanOptions, mode: PlanMode)
       }
       if (!response.ok) {
         await response.body?.cancel();
-        throw new S3TransportUnavailableError(`Loopback S3 returned HTTP ${response.status}.`);
+        throw new S3TransportUnavailableError(mode === 'model' && response.status === 403
+          ? 'Loopback S3 refused model mode: start S3 with KNOWLEDGE_S3_MODEL_MODE=1 and an LLM key.'
+          : `Loopback S3 returned HTTP ${response.status}.`);
       }
       if (response.headers.get('x-knowledge-s3-mode') !== mode) {
         await response.body?.cancel();
