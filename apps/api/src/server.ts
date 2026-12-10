@@ -37,6 +37,7 @@ import { makeRevisionApi } from './revision-api.ts';
 import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
 import { makeRevisionVisualFeedback } from './revision-visual-feedback.ts';
 import { makeRevisionAnswerFeedback } from './revision-answer-feedback.ts';
+import { makeNotionTutor } from './notion-tutor.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
 import type { S2ExecutionMode } from './s2.ts';
@@ -190,6 +191,8 @@ export type ApiConfig = {
   s3TrueFalseModelEnabled?: boolean;
   /** Real flashcards written by the model through S3 (KNOWLEDGE_S3_FLASHCARD_MODEL=1). */
   s3FlashcardModelEnabled?: boolean;
+  /** Contextual AI tutor on a notion through S3 (KNOWLEDGE_S3_TUTOR_MODEL=1). */
+  s3TutorModelEnabled?: boolean;
   /** Real correction of written answers by the model through S3 (KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL=1). */
   s3AnswerFeedbackModelEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
@@ -292,6 +295,15 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     port:config.s3AnswerFeedbackModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
     readSubmittedAnswer:(sessionId,attemptId)=>revision.sessions.readSubmittedWrittenAnswer(sessionId,attemptId),
+  });
+  const notionTutor=makeNotionTutor({
+    port:config.s3TutorModelEnabled===true?config.s3Port:undefined,
+    readBody:req=>bodyBuffer(req,128*1024,()=>new ApiError(413,'TUTOR_REQUEST_TOO_LARGE','La conversation dépasse la taille maximale.')),
+    readContext:async(domainId,courseId,sectionId,notionId)=>{
+      const domain=await domains.get(domainId),course=await courses.get(domainId,courseId);
+      const section=await courseStructure.get(domainId,courseId,sectionId),notion=await notions.get(domainId,courseId,sectionId,notionId);
+      return {domain:domain.name,course:course.name,section:section.name,level:course.level,notion};
+    },
   });
   const progress=makeProgress({domains,courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries()});
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
@@ -512,6 +524,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(visualDraft){sendJson(res,200,visualDraft);return;}
       const visualFeedback=await revisionVisualFeedback(req,res);
       if(visualFeedback){sendJson(res,200,visualFeedback);return;}
+      const tutor=await notionTutor(req,res,()=>{release?.();release=undefined;});
+      if(tutor){sendJson(res,200,tutor);return;}
       const answerFeedback=await revisionAnswerFeedback(req,res);
       if(answerFeedback){sendJson(res,200,answerFeedback);return;}
       if (await revision.handle(req, res)) return;

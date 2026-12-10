@@ -1,4 +1,5 @@
 import {LearningNotePanel} from './LearningNotePanel';
+import {NotionTutor} from './NotionTutor';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {NotionEditor} from './NotionEditor';
@@ -12,7 +13,7 @@ import './domains.css';
 export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionIdentity;fromMindMap?:boolean}){
   const {domainId,courseId,sectionId,notionId}=identity;
   const scope=useMemo(()=>({domainId,courseId,sectionId}),[domainId,courseId,sectionId]);
-  const [notion,setNotion]=useState<Notion|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
+  const [notion,setNotion]=useState<Notion|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0),[noteVersion,setNoteVersion]=useState(0);
   const title=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{
     const controller=new AbortController();
@@ -42,7 +43,8 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
           </li>)}</ul>
         </section>}
         <LearningEvidence identity={identity} canMark/>
-        <LearningNotePanel scope={identity} title={notion.name} label="Note personnelle de la notion"/>
+        <NotionTutor identity={identity} notionName={notion.title||notion.name} onNoteChanged={()=>setNoteVersion(value=>value+1)}/>
+        <LearningNotePanel key={noteVersion} scope={identity} title={notion.name} label="Note personnelle de la notion"/>
         <NotionEditor notion={notion} scope={scope} onUpdated={setNotion}/></>
       :<p role="status">Chargement de la notion…</p>}
   </section>;
