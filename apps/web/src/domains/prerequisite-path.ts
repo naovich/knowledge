@@ -1,3 +1,4 @@
+import type {MasteryState} from './learning-evidence-model.ts';
 import type {NotionIdentity,NotionLink} from './notion-links-model.ts';
 
 type Node=NotionIdentity&{name:string};
@@ -43,4 +44,22 @@ export async function buildPrerequisitePath(root:Node,load:(node:NotionIdentity,
   }
   await visit(root,0);
   return {order:cycle?[]:order,reasons,cycle,unreadable,limited};
+}
+
+export type PathStep={node:Node;state:MasteryState|null;score:number|null;acquired:boolean};
+export type AdaptedPath={steps:PathStep[];next:Node|null;unknown:Node[]};
+
+/**
+ * Adapts a valid reading order to measured mastery (model v1) without reordering it: a prerequisite whose mastery is
+ * `mastered` or `advanced` is marked as acquired (optional reading), and the first step that is not acquired is
+ * proposed as the place to start. Reading marks and self-assessment alone never reach `mastered` in model v1.
+ * A notion whose mastery could not be read is never treated as acquired.
+ */
+export function adaptPathToMastery(order:readonly Node[],mastery:ReadonlyMap<string,{state:MasteryState;score:number|null}|null>):AdaptedPath{
+  const steps=order.map((node,index)=>{
+    const known=mastery.get(pathNodeKey(node))??null;
+    const acquired=index<order.length-1&&!!known&&(known.state==='mastered'||known.state==='advanced');
+    return {node,state:known?.state??null,score:known?.score??null,acquired};
+  });
+  return {steps,next:steps.find(step=>!step.acquired)?.node??null,unknown:steps.filter(step=>!step.state).map(step=>step.node)};
 }
