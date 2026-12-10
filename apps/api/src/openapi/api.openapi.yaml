@@ -467,6 +467,59 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         default:
           $ref: '#/components/responses/Error'
+  /api/domains/{domainId}/courses/{courseId}/sections/{sectionId}/notions/{notionId}:
+    parameters:
+      - { name: domainId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: courseId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: sectionId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: notionId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: deleteNotion
+      summary: E1-US08 — remove a notion from the active library after explicit confirmation.
+      description: >-
+        Served by the raw local adapter under the exclusive move gate, after any
+        pending move journal is replayed. The notion disappears from its section
+        and from every view that walks the active library (structure, tags,
+        links, map, progress, revision). Imported sources are never deleted;
+        attachments, notes and history keyed by the notion stay on disk but are
+        no longer listed. The section stays visible, even when it becomes empty.
+      x-no-fastify-config: true
+      x-contract-enforcement: hardened-raw-body-adapter
+      tags: [Notions]
+      requestBody:
+        required: true
+        description: JSON, at most 1024 bytes.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotionDeleteCommand'
+      responses:
+        '200':
+          description: Notion removed from the active library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotionDeleteResult'
+        '400':
+          description: INVALID_NOTION_DELETE (body, confirm missing, revision missing). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '404':
+          description: NOTION_NOT_FOUND (already deleted or moved) or SECTION_NOT_FOUND. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '409':
+          description: NOTION_DELETE_CHANGED (expectedRevision is stale; reload the notion). Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '413':
+          description: NOTION_DELETE_TOO_LARGE. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '415':
+          description: JSON_REQUIRED. Nothing changed.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        '503':
+          description: NOTION_MOVE_UNFINISHED (a pending move could not be replayed). Nothing changed; retry later.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+        default:
+          $ref: '#/components/responses/Error'
   /api/progress/fragile:
     get:
       operationId: getFragileNotions
@@ -834,6 +887,34 @@ components:
           type: object
           additionalProperties: true
         error: { type: string }
+    NotionDeleteCommand:
+      type: object
+      additionalProperties: false
+      required: [expectedRevision, confirm]
+      properties:
+        expectedRevision:
+          type: integer
+          minimum: 1
+          description: Revision of the notion as shown in the confirmation.
+        confirm:
+          type: boolean
+          enum: [true]
+    NotionDeleteResult:
+      type: object
+      additionalProperties: false
+      required: [deleted]
+      properties:
+        deleted:
+          type: object
+          additionalProperties: false
+          required: [kind, id, name, domainId, courseId, sectionId]
+          properties:
+            kind: { type: string, enum: [notion] }
+            id: { type: string, format: uuid }
+            name: { type: string }
+            domainId: { type: string, format: uuid }
+            courseId: { type: string, format: uuid }
+            sectionId: { type: string, format: uuid }
     NotionMoveCommand:
       type: object
       additionalProperties: false

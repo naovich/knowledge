@@ -51,6 +51,7 @@ const missing = () => new ApiError(404, 'NOTION_NOT_FOUND', 'Cette notion n’ex
 const missingSection = () => new ApiError(404, 'SECTION_NOT_FOUND', 'Cette section n’existe pas dans ce cours.');
 const stale = () => new ApiError(409, 'STALE_REVISION', 'Cette notion a changé. Recharge-la avant de reprendre la modification.');
 const sameSection = () => new ApiError(400, 'INVALID_NOTION_DESTINATION', 'Choisis une autre section de ce cours comme destination.');
+const deleteChanged = () => new ApiError(409, 'NOTION_DELETE_CHANGED', 'Cette notion a changé. Vérifie-la de nouveau avant de confirmer la suppression.');
 const moveChanged = () => new ApiError(409, 'NOTION_MOVE_CHANGED', 'Cette notion a changé. Vérifie de nouveau le déplacement avant de confirmer.');
 const moveDuplicate = () => new ApiError(409, 'NOTION_MOVE_DUPLICATE', 'Une notion porte déjà ce nom dans la section de destination. Choisis un nom distinct.');
 const tooLarge = () => new ApiError(413, 'NOTION_BODY_TOO_LARGE', 'Le contenu de la notion dépasse la taille maximale.');
@@ -351,6 +352,19 @@ export async function makeNotionStore(
         const value = { ...notion, ...fields, revision: notion.revision + 1, updatedAt: new Date().toISOString() };
         notions[index] = value;
         return { value, changed: true };
+      });
+    },
+    /**
+     * E1-US08: removes a notion from its section, the active library. Callers hold the move gate exclusively, so no
+     * move journal can still refer to it. Revision history, notes, links and attachments keyed by its ID stay on disk
+     * but are no longer reachable: every view walks the active library.
+     */
+    async remove(domainId: string, courseId: string, sectionId: string, id: string, expectedRevision: number) {
+      return await write(domainId, courseId, sectionId, notions => {
+        const { notion, index } = find(notions, id);
+        if (notion.revision !== expectedRevision) throw deleteChanged();
+        notions.splice(index, 1);
+        return { value: notion, changed: true };
       });
     },
     /**

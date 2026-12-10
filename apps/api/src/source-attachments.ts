@@ -212,11 +212,16 @@ export async function makeSourceAttachmentStore(dataDir: string, deps: Attachmen
         return { value: { attachment, revision: data.revision }, changed: true };
       });
     },
-    async listBySource(sourceId: string, limit?: number) {
+    /** `reachable` (E1-US08) hides attachments whose target was deleted from the active library. */
+    async listBySource(sourceId: string, limit?: number, reachable?: (target: AttachmentTarget) => Promise<boolean>) {
       if (!uuid(sourceId)) throw invalid('L’identifiant de source est invalide.');
       const max = parseLimit(limit);
       const data = await read();
-      const matches = data.attachments.filter(a => a.sourceId === sourceId);
+      let matches = data.attachments.filter(a => a.sourceId === sourceId);
+      if (reachable) {
+        const kept = await Promise.all(matches.map(a => reachable(a.target)));
+        matches = matches.filter((_, index) => kept[index]);
+      }
       return { items: matches.slice(0, max), total: matches.length, revision: data.revision };
     },
     async listByTarget(target: AttachmentTarget, limit?: number) {

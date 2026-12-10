@@ -3,7 +3,7 @@ import {Link} from '@tanstack/react-router';
 import {DomainApiError} from './domain-model';
 import {NotionRelationMap} from './NotionRelationMap';
 import {NotionPrerequisites} from './NotionPrerequisites';
-import {getNotion,safeSourceUrl,sourceLabels,type NotionScope,type NotionSource} from './notion-model';
+import {getNotion,notionDeletedEvent,safeSourceUrl,sourceLabels,type NotionScope,type NotionSource} from './notion-model';
 import {citationKey,citationLabel,distinctCitations,RelationCitation} from './RelationCitation';
 import {
   createNotionLink,deleteNotionLink,hierarchy,identity,listLinkCandidates,listNotionLinks,matchesTarget,updateNotionLink,
@@ -36,6 +36,15 @@ export function NotionLinks({scope,notionId,notionName,sources,active=true}:{sco
     });
     return ()=>controller.abort();
   },[active,from,reload]);
+  // E1-US08: a deleted target notion disappears from the relations at once (the server already hides it).
+  useEffect(()=>{
+    const refresh=(event:Event)=>{
+      const deleted=(event as CustomEvent<{id?:string}>).detail?.id;
+      if(deleted&&deleted!==notionId&&links.some(link=>link.target.notionId===deleted))setReload(value=>value+1);
+    };
+    window.addEventListener(notionDeletedEvent,refresh);
+    return ()=>window.removeEventListener(notionDeletedEvent,refresh);
+  },[links,notionId]);
   useEffect(()=>{
     if(!forming&&focusCreate.current){focusCreate.current=false;createButton.current?.focus();}
   },[forming]);
