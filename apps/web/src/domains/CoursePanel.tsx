@@ -4,6 +4,7 @@ import { HierarchyEditor } from './HierarchyEditor';
 import type { EditableElement } from './element-edit-model';
 import {ContentTags} from './TagPanels';
 import {TargetSourceAttachments} from '../SourceAttachments';
+import { Enrichments } from './Enrichments';
 import { CourseStructurePanel } from './CourseStructurePanel';
 import { CoursePlanPanel } from './CoursePlanPanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
@@ -136,6 +137,9 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId,planS
           <div id={id+'structure-'+course.id} hidden={structure!==course.id}>
             {visited.has(course.id)&&<CourseStructurePanel key={course.id} domainId={domainId} courseId={course.id} courseName={course.name} focusNodeId={focusCourseId===course.id&&structure===course.id?focusNodeId:undefined}/>}
           </div>
+          <details><summary>Enrichir ce cours par l’IA</summary>
+            <Enrichments target={{kind:'course',domainId,courseId:course.id}} label={course.name}/>
+          </details>
           <Link to="/sources" search={{context:domainName+' · '+course.name,domainId,courseId:course.id}} className="text-button">
             Importer une source pour ce cours
           </Link>

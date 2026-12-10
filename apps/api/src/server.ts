@@ -44,6 +44,7 @@ import { makeShop, makeShopStore } from './shop.ts';
 import { makeNotionTutor, notionTutorText } from './notion-tutor.ts';
 import { makeNotionEnrichment } from './notion-enrichment.ts';
 import { makeAnnotationStore, makeCriticalAnnotations } from './critical-annotations.ts';
+import { makeAdditionStore, makeEnrichments, type KnownNotion } from './enrichments.ts';
 import { makeS4Client, type S4Mode } from './s4.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
@@ -395,6 +396,65 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readContext:readNotionContext,
   });
   const progress=makeProgress({domains,courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries(),bossVictories:()=>bossVictories.list()});
+  // E8: notions of a course with their mastery, the known context S4 compares its findings with.
+  const courseKnown=async(domainId:string,courseId:string):Promise<KnownNotion[]>=>{
+    const report=await progress.course(domainId,courseId);
+    const states=new Map(report.notions.map(row=>[row.notionId,row.mastery.state]));
+    const found:KnownNotion[]=[];
+    for(const section of report.sections){
+      let listed:Awaited<ReturnType<typeof notions.list>>;
+      try{listed=await notions.list(domainId,courseId,section.sectionId);}
+      catch(error){if(error instanceof ApiError&&error.status===404)continue;throw error;}
+      for(const notion of listed)found.push({domainId,courseId,sectionId:section.sectionId,notionId:notion.id,name:notion.title||notion.name,
+        course:report.courseName,text:notionTutorText(notion),state:states.get(notion.id)??null});
+    }
+    return found;
+  };
+  const enrichments=makeEnrichments(await makeAdditionStore(config.dataDir),{
+    ...(s4?{client:s4}:{}),
+    readBody:req=>bodyBuffer(req,8*1024,()=>new ApiError(413,'ENRICHMENT_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
+    readTarget:async target=>{
+      const domain=await domains.get(target.domainId);
+      if(target.kind==='domain'){
+        // Up to 30 notions taken in turn from each course, so every course of the domain is represented.
+        const lists=[];
+        for(const course of await courses.list(target.domainId))lists.push(await courseKnown(target.domainId,course.id));
+        const known:KnownNotion[]=[];
+        for(let at=0;known.length<30&&lists.some(list=>at<list.length);at++)for(const list of lists)if(list[at]&&known.length<30)known.push(list[at]!);
+        return {domain:domain.name,title:domain.name,known};
+      }
+      const course=await courses.get(target.domainId,target.courseId);
+      const all=await courseKnown(target.domainId,target.courseId);
+      if(target.kind==='course')return {domain:domain.name,level:course.level,title:course.name,known:all.slice(0,30)};
+      const notion=await notions.get(target.domainId,target.courseId,target.sectionId,target.notionId);
+      // The notion first, then its section, then the rest of the course.
+      const known=[...all.filter(item=>item.notionId===notion.id),...all.filter(item=>item.sectionId===target.sectionId&&item.notionId!==notion.id),
+        ...all.filter(item=>item.sectionId!==target.sectionId)].slice(0,30);
+      return {domain:domain.name,level:course.level,title:notion.title||notion.name,text:notionTutorText(notion),known};
+    },
+    readNotion:place=>notions.get(place.domainId,place.courseId,place.sectionId,place.notionId),
+    locateNotion:async place=>{
+      try{await notions.get(place.domainId,place.courseId,place.sectionId,place.notionId);return place;}
+      catch(error){if(!(error instanceof ApiError&&error.status===404))throw error;}
+      // A notion keeps its id when it moves to another section of its course.
+      let nodes:Awaited<ReturnType<typeof courseStructure.list>>;
+      try{nodes=await courseStructure.list(place.domainId,place.courseId);}
+      catch(error){if(error instanceof ApiError&&error.status===404)return null;throw error;}
+      for(const section of nodes.filter(node=>node.kind==='section')){
+        try{if((await notions.list(place.domainId,place.courseId,section.id)).some(notion=>notion.id===place.notionId))return {...place,sectionId:section.id};}
+        catch(error){if(!(error instanceof ApiError&&error.status===404))throw error;}
+      }
+      return null;
+    },
+    removeNotion:(place,expectedRevision)=>notions.remove(place.domainId,place.courseId,place.sectionId,place.notionId,expectedRevision),
+    writeNotion:(place,change)=>notions.update(place.domainId,place.courseId,place.sectionId,place.notionId,change),
+    createNotion:(section,name)=>notions.create(section.domainId,section.courseId,section.sectionId,{name}),
+    ...(annotationQuestion?{makeQuestion:async(addition,signal)=>{
+      const place=addition.integration??(addition.target.kind==='notion'?addition.target:undefined);
+      return annotationQuestion.generate({notionId:place?.notionId??addition.id,notionName:addition.title.replace(/[\r\n]+/gu,' ').slice(0,250),
+        support:[addition.title,addition.content,'Pourquoi c’est utile : '+addition.reason].join('\n\n')},signal);
+    }}:{}),
+  });
   const shop=makeShop({store:()=>makeShopStore(config.dataDir),counts:async()=>(await progress.xp()).rules,
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'SHOP_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.'))});
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
@@ -623,6 +683,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(enrichment){sendJson(res,200,enrichment);return;}
       const annotationResult=await criticalAnnotations(req,res,()=>{release?.();release=undefined;});
       if(annotationResult){sendJson(res,200,annotationResult);return;}
+      const enrichmentResult=await enrichments(req,res,()=>{release?.();release=undefined;});
+      if(enrichmentResult){sendJson(res,200,enrichmentResult);return;}
       const tutor=await notionTutor(req,res,()=>{release?.();release=undefined;});
       if(tutor){sendJson(res,200,tutor);return;}
       const shopResult=await shop(req);
