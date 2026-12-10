@@ -489,6 +489,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: DOMAIN_NOT_FOUND or COURSE_NOT_FOUND when the scope no longer exists.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '503':
           description: NOTION_MOVE_UNFINISHED while an interrupted move affecting this scope is unresolved.
           content:
@@ -1103,7 +1108,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [domainId, courseId, sectionId, notionId, title, context, score, reason]
+            required: [domainId, courseId, sectionId, notionId, title, context, score, reasons]
             properties:
               domainId: { type: string, format: uuid }
               courseId: { type: string, format: uuid }
@@ -1112,7 +1117,12 @@ components:
               title: { type: string }
               context: { type: array, minItems: 5, maxItems: 5, items: { type: string } }
               score: { type: integer, minimum: 0, maximum: 100 }
-              reason: { type: string, enum: [low-score, drop, recent-failures] }
+              reasons:
+                type: array
+                minItems: 1
+                maxItems: 3
+                description: Every mastery v1 rule that makes the notion fragile, in this order.
+                items: { type: string, enum: [low-score, drop, recent-failures] }
     ErrorResponse:
       type: object
       additionalProperties: false

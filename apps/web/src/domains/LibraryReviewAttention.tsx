@@ -6,10 +6,10 @@ type Row={domainId:string;courseId:string;sectionId:string;notionId:string;title
   due:boolean;dueOn:string;reason:string;priority:'high'|'normal';recall:'missed'|'hesitated'|null;recalledOn:string|null};
 type Result={referenceDate:string;due:Row[];recalls:Row[];totals:{due:number;recalls:number}};
 type FragileRow={domainId:string;courseId:string;sectionId:string;notionId:string;title:string;context:string[];
-  score:number;reason:'low-score'|'drop'|'recent-failures'};
+  score:number;reasons:('low-score'|'drop'|'recent-failures')[]};
 type Fragile={notions:FragileRow[];total:number};
 const key=(row:{courseId:string;notionId:string})=>row.courseId+':'+row.notionId;
-const reasons:Record<FragileRow['reason'],string>={
+const reasons:Record<FragileRow['reasons'][number],string>={
   'low-score':'score sous 50',
   drop:'baisse de 20 points ou plus',
   'recent-failures':'deux échecs parmi les trois dernières réponses',
@@ -30,7 +30,7 @@ function FragileItems({fragile,due}:{fragile:Fragile;due:ReadonlySet<string>}){
       <div>
         <NotionLink row={row}/>
         <p>{row.context.join(' › ')}</p>
-        <p>Score de maîtrise : {row.score} sur 100 · {reasons[row.reason]}{due.has(key(row))&&<> · <strong>aussi à revoir maintenant</strong></>}</p>
+        <p>Score de maîtrise : {row.score} sur 100 · {row.reasons.map(reason=>reasons[reason]).join(', ')}{due.has(key(row))&&<> · <strong>aussi à revoir maintenant</strong></>}</p>
       </div>
     </li>)}</ul>
   </>;
@@ -55,18 +55,21 @@ function AttentionItems({rows,total,kind,fragile}:{rows:Row[];total:number;kind:
 
 export function LibraryReviewAttention({domainId,courseId}:{domainId?:string;courseId?:string}){
   const [open,setOpen]=useState(false),[reload,setReload]=useState(0),[result,setResult]=useState<Result|null>(null);
-  const [fragile,setFragile]=useState<Fragile|null>(null);
+  const [fragile,setFragile]=useState<Fragile|null>(null),[fragileError,setFragileError]=useState('');
   const [error,setError]=useState(''),title=useId(),dueTitle=useId(),recallTitle=useId(),fragileTitle=useId();
   useEffect(()=>{
     if(!open)return;
-    const c=new AbortController();setResult(null);setFragile(null);setError('');
+    const c=new AbortController();setResult(null);setFragile(null);setError('');setFragileError('');
     const scope=new URLSearchParams();
     if(domainId){scope.set('domainId',domainId);if(courseId)scope.set('courseId',courseId);}
     const params=new URLSearchParams({timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',...Object.fromEntries(scope)});
-    const fragileQuery=scope.size?'?'+scope:'';
-    void Promise.all([domainRequest<Result>('/api/revision/attention?'+params,c.signal),
-      domainRequest<Fragile>('/api/progress/fragile'+fragileQuery,c.signal)])
-      .then(([data,fragileData])=>{if(!c.signal.aborted){setResult(data);setFragile(fragileData);}})
+    const fragileQuery=scope.toString();
+    // Fragility (E10) and the planning (E7) load separately: one failing never hides the other.
+    void domainRequest<Fragile>('/api/progress/fragile'+(fragileQuery?'?'+fragileQuery:''),c.signal)
+      .then(data=>{if(!c.signal.aborted)setFragile(data);})
+      .catch(cause=>{if(!c.signal.aborted)setFragileError(cause instanceof Error?cause.message:'Impossible de consulter les notions fragiles.');});
+    void domainRequest<Result>('/api/revision/attention?'+params,c.signal)
+      .then(data=>{if(!c.signal.aborted)setResult(data);})
       .catch(cause=>{if(!c.signal.aborted)setError(cause instanceof Error?cause.message:'Impossible de consulter les révisions pour cette vue.');});
     return ()=>c.abort();
   },[open,reload,domainId,courseId]);
@@ -77,13 +80,15 @@ export function LibraryReviewAttention({domainId,courseId}:{domainId?:string;cou
       <p>{courseId?'Cours affiché.':domainId?'Domaine affiché.':'Tous les domaines.'} Ouvrir une notion ne démarre pas de révision.</p>
       <p>Un oubli ou une hésitation autoévalués ne constituent pas un score de maîtrise. La fragilité vient du modèle de maîtrise, les échéances du planning de révision.</p>
       {error?<><p role="alert">{error}</p><button type="button" onClick={()=>setReload(value=>value+1)}>Réessayer</button></>:
-        !result||!fragile?<p role="status">Chargement des notions à revoir…</p>:<>
+        !result||(!fragile&&!fragileError)?<p role="status">Chargement des notions à revoir…</p>:<>
+          <p>Les mentions « aussi fragile » et « aussi à revoir » portent sur les notions listées ici.</p>
           <section aria-labelledby={fragileTitle}><h3 id={fragileTitle}>Notions fragiles</h3>
-            <FragileItems fragile={fragile} due={new Set(result.due.map(key))}/></section>
+            {fragile?<FragileItems fragile={fragile} due={new Set(result.due.map(key))}/>:<>
+              <p role="alert">{fragileError}</p><button type="button" onClick={()=>setReload(value=>value+1)}>Réessayer</button></>}</section>
           <section aria-labelledby={dueTitle}><h3 id={dueTitle}>Échéances du planning</h3>
-            <AttentionItems rows={result.due} total={result.totals.due} kind="due" fragile={new Set(fragile.notions.map(key))}/></section>
+            <AttentionItems rows={result.due} total={result.totals.due} kind="due" fragile={new Set(fragile?.notions.map(key))}/></section>
           <section aria-labelledby={recallTitle}><h3 id={recallTitle}>Oublis et hésitations observés</h3>
-            <AttentionItems rows={result.recalls} total={result.totals.recalls} kind="recalls" fragile={new Set(fragile.notions.map(key))}/></section>
+            <AttentionItems rows={result.recalls} total={result.totals.recalls} kind="recalls" fragile={new Set(fragile?.notions.map(key))}/></section>
         </>}
     </section>}
   </details>;

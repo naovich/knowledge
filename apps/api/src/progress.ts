@@ -1,7 +1,7 @@
 import type { CourseStructureStore } from './course-structure.ts';
 import type { CourseStore } from './courses.ts';
 import type { DomainStore } from './domains.ts';
-import { type AssessmentEntry, chapterValidated, computeNotionMastery, type FragilityReason, fragilityReason, type NotionProgress, summarize } from './mastery.ts';
+import { type AssessmentEntry, assessNotion, chapterValidated, type FragilityReason, type NotionProgress, summarize } from './mastery.ts';
 import { ApiError } from './model.ts';
 import type { NotionStore } from './notions.ts';
 import type { makeReadingMarkStore } from './reading-marks.ts';
@@ -16,13 +16,13 @@ type Stores = {
 };
 export type FragileNotion = {
   domainId: string; courseId: string; sectionId: string; notionId: string; title: string;
-  context: [string, string, string, string, string]; score: number; reason: FragilityReason;
+  context: [string, string, string, string, string]; score: number; reasons: FragilityReason[];
 };
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
 /** Mastery progression aggregated by chapter, course and domain (E10-US07, E10-US09). Read-only. */
 export function makeProgress(stores: Stores) {
-  async function courseRows(domainId: string, courseId: string, entries: readonly AssessmentEntry[]) {
+  async function courseRows(domainId: string, courseId: string, entries: readonly AssessmentEntry[], fragileOnly = false) {
     const nodes = await stores.structure.list(domainId, courseId);
     const byId = new Map(nodes.map(node => [node.id, node]));
     const chapterOf = (id: string) => {
@@ -44,9 +44,12 @@ export function makeProgress(stores: Stores) {
     walk(courseId, 0);
     for (const section of ordered.filter(node => node.kind === 'section')) {
       for (const notion of await stores.notions.list(domainId, courseId, section.id)) {
+        const answers = byNotion.get(notion.id) ?? [];
+        // Without any recorded answer a notion can be neither scored nor fragile: only the read marker remains.
+        if (fragileOnly && !answers.length) continue;
         const reading = await stores.reading.read({ courseId, notionId: notion.id });
-        const mastery = computeNotionMastery(byNotion.get(notion.id) ?? [], reading.status === 'read');
-        notions.push({ notionId: notion.id, name: notion.name, title: notion.title?.trim() || notion.name, sectionId: section.id, chapterId: chapterOf(section.id), mastery });
+        const { mastery, fragility } = assessNotion(answers, reading.status === 'read');
+        notions.push({ notionId: notion.id, name: notion.name, title: notion.title?.trim() || notion.name, sectionId: section.id, chapterId: chapterOf(section.id), mastery, fragility });
       }
     }
     return { nodes, notions };
@@ -65,7 +68,7 @@ export function makeProgress(stores: Stores) {
       return {
         model: 'mastery-v1' as const, courseId, courseName: course.name, targetLevel: course.level,
         summary: summarize(notions), chapters,
-        notions: notions.map(({ title: _title, mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
+        notions: notions.map(({ title: _title, fragility: _fragility, mastery: { history: _history, ...mastery }, ...row }) => ({ ...row, mastery })),
       };
     },
     /**
@@ -78,23 +81,28 @@ export function makeProgress(stores: Stores) {
         throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine ou un cours de ta bibliothèque.');
       const entries = await stores.assessments();
       const rows: FragileNotion[] = [];
+      let found = !scope.domainId;
       for (const domain of await stores.domains.list()) {
         if (scope.domainId && domain.id !== scope.domainId) continue;
-        for (const course of await stores.courses.list(domain.id)) {
+        const courses = await stores.courses.list(domain.id);
+        if (scope.courseId && !courses.some(course => course.id === scope.courseId))
+          throw new ApiError(404, 'COURSE_NOT_FOUND', 'Ce cours n’existe plus dans ce domaine.');
+        found = true;
+        for (const course of courses) {
           if (scope.courseId && course.id !== scope.courseId) continue;
-          const { nodes, notions } = await courseRows(domain.id, course.id, entries);
+          const { nodes, notions } = await courseRows(domain.id, course.id, entries, true);
           const byId = new Map(nodes.map(node => [node.id, node]));
           for (const row of notions) {
-            const reason = fragilityReason(row.mastery);
-            if (!reason) continue;
+            if (row.mastery.state !== 'fragile') continue;
             const section = byId.get(row.sectionId), chapter = section && byId.get(section.parentId);
             const module = chapter?.kind === 'chapter' ? byId.get(chapter.parentId) : undefined;
             if (!section || !chapter || module?.kind !== 'module' || module.parentId !== course.id) continue;
             rows.push({ domainId: domain.id, courseId: course.id, sectionId: row.sectionId, notionId: row.notionId, title: row.title,
-              context: [domain.name, course.name, module.name, chapter.name, section.name], score: row.mastery.score!, reason });
+              context: [domain.name, course.name, module.name, chapter.name, section.name], score: row.mastery.score!, reasons: row.fragility });
           }
         }
       }
+      if (!found) throw new ApiError(404, 'DOMAIN_NOT_FOUND', 'Ce domaine n’existe plus dans ta bibliothèque.');
       rows.sort((a, b) => a.score - b.score || a.context.join(' / ').localeCompare(b.context.join(' / '), 'fr') ||
         a.title.localeCompare(b.title, 'fr') || a.notionId.localeCompare(b.notionId));
       return { model: 'mastery-v1' as const, notions: rows.slice(0, 60), total: rows.length };
