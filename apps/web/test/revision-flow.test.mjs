@@ -1086,7 +1086,7 @@ test('Chrome links to exact library notions and separates due dates from self-re
   const attention=page.getByRole('region',{name:'À revoir dans la bibliothèque'});
   const dates=attention.getByRole('region',{name:'Échéances du planning'});
   const recalls=attention.getByRole('region',{name:'Oublis et hésitations observés'});
-  await page.getByText('Notions à revoir',{exact:true}).click();
+  await page.getByText('Notions fragiles ou à revoir',{exact:true}).click();
   const link=dates.getByRole('link',{name:'Loi de la réflexion',exact:true});
   await link.waitFor();
   assert.equal(await link.getAttribute('href'),exact);
@@ -1107,7 +1107,7 @@ test('Chrome links to exact library notions and separates due dates from self-re
   await page.getByRole('region',{name:'Prochaines révisions de cette séance'}).waitFor();
   const priorCommands=commands.length;
   await page.goto(origin+'/domains');
-  await page.getByText('Notions à revoir',{exact:true}).click();
+  await page.getByText('Notions fragiles ou à revoir',{exact:true}).click();
   const recallLink=recalls.getByRole('link',{name:'Loi de la réflexion',exact:true});
   await recallLink.waitFor();
   assert.equal(await recallLink.getAttribute('href'),exact);
@@ -1117,6 +1117,30 @@ test('Chrome links to exact library notions and separates due dates from self-re
   await attention.getByText(/ne constituent pas un score de maîtrise/).waitFor();
   assert.equal(commands.length,priorCommands,'reading attention from either scope is not a new attempt');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  // E1-US21: one self-assessed answer is only a discovery; a second, missed one makes the notion fragile for E10.
+  const fragile=attention.getByRole('region',{name:'Notions fragiles'});
+  await fragile.getByText('Aucune notion fragile selon le modèle de maîtrise dans cette vue.').waitFor();
+  await page.goto(origin+'/revision?courseId='+optics.course.id);
+  await page.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
+  await page.getByRole('radio',{name:/Flashcards uniquement/}).check();
+  await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
+  await page.getByRole('button',{name:'Démarrer',exact:true}).click();
+  await flash.getByRole('button',{name:'Retourner la carte'}).click();
+  await flash.getByRole('button',{name:'À revoir',exact:true}).click();
+  await page.getByRole('region',{name:'Prochaines révisions de cette séance'}).waitFor();
+  const beforeFragile=commands.length;
+  await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id);
+  await page.getByText('Notions fragiles ou à revoir',{exact:true}).click();
+  const fragileLink=fragile.getByRole('link',{name:'Loi de la réflexion',exact:true});
+  await fragileLink.waitFor();
+  assert.equal(await fragileLink.getAttribute('href'),exact);
+  await fragile.getByText('Sciences synthétiques › Optique locale › Module › Chapitre › Lois',{exact:true}).waitFor();
+  await fragile.getByText(/Score de maîtrise : \d+ sur 100 · score sous 50/).waitFor();
+  await recalls.getByText('Aussi fragile',{exact:true}).waitFor();
+  assert.equal(commands.length,beforeFragile,'reading fragile notions is not an attempt');
+  const otherCourseFragile=await app.inject({method:'GET',url:'/api/progress/fragile?domainId='+domain.id+'&courseId='+mechanics.course.id,headers:localHeaders});
+  assert.equal(otherCourseFragile.statusCode,200);
+  assert.equal(otherCourseFragile.json().total,0,'the fragile notion stays in its own course');
   const wrongScope=await app.inject({method:'GET',url:'/api/revision/attention?timeZone=Europe%2FParis&courseId='+mechanics.course.id,headers:localHeaders});
   assert.equal(wrongScope.statusCode,400);
 });
