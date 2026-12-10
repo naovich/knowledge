@@ -30,8 +30,18 @@ import { readNotionName, type Notion } from './notions.ts';
  */
 export type Place = { domainId: string; courseId: string; sectionId: string };
 export type NotionMoveJournal = {
-  schemaVersion: 2; notionId: string; from: Place; to: Place; name?: string; expectedRevision: number;
+  schemaVersion: 2; kind?: 'notion'; notionId: string; from: Place; to: Place; name?: string; expectedRevision: number;
 };
+type CoursePlace = { domainId: string; courseId: string };
+/**
+ * A module, chapter or section moved to another course with its descendants. The IDs of the moved structure nodes,
+ * sections and notions are recorded when the move is confirmed, so a replay rebinds exactly what was moved.
+ */
+export type StructureMoveJournal = {
+  schemaVersion: 2; kind: 'structure'; nodeId: string; from: CoursePlace; to: CoursePlace & { parentId: string };
+  name?: string; expectedRevision: number; nodes: string[]; sections: string[]; notions: { sectionId: string; notionId: string }[];
+};
+export type MoveJournal = NotionMoveJournal | StructureMoveJournal;
 type Ref = Place & { notionId: string };
 export type NotionMoveDeps = {
   sections(domainId: string, courseId: string): Promise<StructureNode[]>;
@@ -44,10 +54,25 @@ export type NotionMoveDeps = {
   links: { rebindNotion(from: Ref, to: Place): Promise<number> };
   attachments: { rebindNotion(from: { kind: 'notion'; id: string; domainId: string; courseId: string; sectionId: string },
     to: Place): Promise<number> };
-  notes: { rebindNotion(from: Ref, to: Place): Promise<number> };
+  notes: {
+    rebindNotion(from: Ref, to: Place): Promise<number>;
+    rebindScope?(from: CoursePlace & { sectionId?: string }, to: CoursePlace & { sectionId?: string }): Promise<number>;
+  };
+  /** Structure moves to another course; optional so that notion-only fixtures keep working. */
+  structure?: {
+    relocateSubtree(from: CoursePlace, nodeId: string, to: CoursePlace & { parentId: string },
+      options: { expectedStructureRevision?: number; name?: string; recover?: boolean }): Promise<unknown>;
+    snapshot(domainId: string, courseId: string): Promise<{ nodes: StructureNode[]; structureRevision: number }>;
+  };
+  sectionFiles?: { relocateSection(from: CoursePlace, sectionId: string, to: CoursePlace): Promise<number> };
+  structureAttachments?: { relocateTargets(ids: readonly string[], from: CoursePlace, to: CoursePlace): Promise<number> };
   /** Optional so that unit fixtures without these stores keep working; the API always provides them. */
   reading?: { rebindCourse(from: { courseId: string; notionId: string }, toCourseId: string): Promise<number> };
-  tags?: { notionTagsOutside(notionId: string, to: Place): Promise<{ label: string }[]> };
+  tags?: {
+    notionTagsOutside(notionId: string, to: Place): Promise<{ label: string }[]>;
+    tagsOutside?(targets: readonly ({ kind: 'module' | 'chapter' | 'section'; id: string } & CoursePlace |
+      { kind: 'notion'; id: string } & Place)[]): Promise<{ label: string }[]>;
+  };
 };
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -77,8 +102,24 @@ export function readNotionMove(input: unknown) {
 
 const isPlace = (value: unknown): value is Place =>
   record(value) && uuid(value.domainId) && uuid(value.courseId) && uuid(value.sectionId) && Object.keys(value).length === 3;
-/** Accepts the current journal and the same-course journal written before cross-course moves (schema 1). */
-function readJournalValue(value: unknown): NotionMoveJournal | null {
+const isCourse = (value: unknown): value is CoursePlace => record(value) && uuid(value.domainId) && uuid(value.courseId);
+const idList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 5000 && value.every(uuid);
+function readStructureJournal(value: Record<string, unknown>): StructureMoveJournal | null {
+  if (!uuid(value.nodeId) || !Number.isSafeInteger(value.expectedRevision) || (value.name !== undefined && typeof value.name !== 'string') ||
+    !isCourse(value.from) || Object.keys(value.from).length !== 2 || !isCourse(value.to) || !record(value.to) || !uuid((value.to as Record<string, unknown>).parentId) ||
+    Object.keys(value.to).length !== 3 || (value.from.domainId === value.to.domainId && value.from.courseId === value.to.courseId) ||
+    !idList(value.nodes) || !idList(value.sections) || !Array.isArray(value.notions) || value.notions.length > 20000 ||
+    !value.notions.every(item => record(item) && uuid(item.sectionId) && uuid(item.notionId) && Object.keys(item).length === 2))
+    return null;
+  return { schemaVersion: 2, kind: 'structure', nodeId: value.nodeId, expectedRevision: Number(value.expectedRevision),
+    from: { domainId: value.from.domainId, courseId: value.from.courseId },
+    to: { domainId: value.to.domainId, courseId: value.to.courseId, parentId: (value.to as Record<string, unknown>).parentId as string },
+    ...(value.name === undefined ? {} : { name: value.name as string }), nodes: value.nodes, sections: value.sections,
+    notions: (value.notions as { sectionId: string; notionId: string }[]).map(({ sectionId, notionId }) => ({ sectionId, notionId })) };
+}
+/** Accepts the current journals and the same-course journal written before cross-course moves (schema 1). */
+function readJournalValue(value: unknown): MoveJournal | null {
+  if (record(value) && value.schemaVersion === 2 && value.kind === 'structure') return readStructureJournal(value);
   if (!record(value) || !uuid(value.notionId) || !Number.isSafeInteger(value.expectedRevision) ||
     (value.name !== undefined && typeof value.name !== 'string')) return null;
   const name = value.name === undefined ? {} : { name: value.name as string };
@@ -88,7 +129,8 @@ function readJournalValue(value: unknown): NotionMoveJournal | null {
     return { schemaVersion: 2, notionId: value.notionId, expectedRevision: Number(value.expectedRevision), ...name,
       from: { ...course, sectionId: value.fromSectionId }, to: { ...course, sectionId: value.toSectionId } };
   }
-  if (value.schemaVersion === 2 && isPlace(value.from) && isPlace(value.to) && !samePlace(value.from, value.to))
+  if (value.schemaVersion === 2 && (value.kind === undefined || value.kind === 'notion') && isPlace(value.from) && isPlace(value.to) &&
+    !samePlace(value.from, value.to))
     return { schemaVersion: 2, notionId: value.notionId, expectedRevision: Number(value.expectedRevision), ...name,
       from: value.from, to: value.to };
   return null;
@@ -148,7 +190,7 @@ export function isSectionKeyedRequest(url: string) {
  * point across courses, so all their requests are affected; other notion requests only within the move's origin and
  * destination courses. When the journal cannot be read, every section-keyed request is affected. Other routes never are.
  */
-export function isAffectedByPendingMove(pending: NotionMoveJournal | 'unknown' | null, url: string) {
+export function isAffectedByPendingMove(pending: MoveJournal | 'unknown' | null, url: string) {
   if (!pending) return false;
   const path = url.split('?', 1)[0]!;
   if (attachmentPath.test(path) || (notionPath.test(path) && linkPath.test(path))) return true;
@@ -178,12 +220,12 @@ export async function makeNotionMoves(dataDir: string, deps: NotionMoveDeps) {
   const gate = makeWriteGate();
 
   /** Reads the journal. An unexpected file is never removed or rewritten: it is reported as unreadable instead. */
-  async function readJournal(): Promise<NotionMoveJournal | null> {
+  async function readJournal(): Promise<MoveJournal | null> {
     try {
       const file = await open(journalPath, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const info = await file.stat();
-        if (!info.isFile() || (info.mode & 0o077) !== 0 || info.size > 16 * 1024) throw unreadableJournal();
+        if (!info.isFile() || (info.mode & 0o077) !== 0 || info.size > 2 * 1024 * 1024) throw unreadableJournal();
         const value: unknown = JSON.parse(await file.readFile('utf8'));
         const journal = readJournalValue(value);
         if (!journal) throw unreadableJournal();
@@ -194,11 +236,11 @@ export async function makeNotionMoves(dataDir: string, deps: NotionMoveDeps) {
       throw unreadableJournal();
     }
   }
-  const onDisk = async (): Promise<NotionMoveJournal | 'unknown' | null> => await readJournal().catch(() => 'unknown' as const);
+  const onDisk = async (): Promise<MoveJournal | 'unknown' | null> => await readJournal().catch(() => 'unknown' as const);
   /** What the journal on disk blocks; reloaded after each exclusive section of the gate. */
   let pending = await onDisk();
 
-  async function writeJournal(journal: NotionMoveJournal) {
+  async function writeJournal(journal: MoveJournal) {
     const temp = join(directory, '.pending-' + randomUUID());
     try {
       const file = await open(temp, 'wx', 0o600);
@@ -237,13 +279,70 @@ export async function makeNotionMoves(dataDir: string, deps: NotionMoveDeps) {
     return { links, attachments, notes, reading };
   }
 
+  function structureDeps() {
+    const { structure, sectionFiles, structureAttachments } = deps;
+    if (!structure || !sectionFiles || !structureAttachments || !deps.notes.rebindScope)
+      throw new ApiError(501, 'STRUCTURE_MOVE_UNAVAILABLE', 'Le déplacement vers un autre cours n’est pas disponible.');
+    return { structure, sectionFiles, structureAttachments, rebindScope: deps.notes.rebindScope.bind(deps.notes) };
+  }
+
+  /** True only if the origin structure still holds the node and the destination does not. */
+  async function structureUntouched(journal: StructureMoveJournal) {
+    try {
+      const { structure } = structureDeps();
+      const [origin, destination] = await Promise.all([structure.snapshot(journal.from.domainId, journal.from.courseId),
+        structure.snapshot(journal.to.domainId, journal.to.courseId)]);
+      return origin.nodes.some(node => node.id === journal.nodeId) && !destination.nodes.some(node => node.id === journal.nodeId);
+    } catch { return false; }
+  }
+
+  /** Carries every record keyed by the old course of the moved items; each step is idempotent. */
+  async function rebindStructure(journal: StructureMoveJournal) {
+    const { sectionFiles, structureAttachments, rebindScope } = structureDeps();
+    const to = { domainId: journal.to.domainId, courseId: journal.to.courseId };
+    let notions = 0, links = 0, notes = 0, reading = 0;
+    for (const sectionId of journal.sections) {
+      notions += await sectionFiles.relocateSection(journal.from, sectionId, to);
+      notes += await rebindScope({ ...journal.from, sectionId }, { ...to, sectionId });
+    }
+    for (const { sectionId, notionId } of journal.notions) {
+      const ref = { ...journal.from, sectionId, notionId }, place = { ...to, sectionId };
+      links += await deps.links.rebindNotion(ref, place);
+      notes += await deps.notes.rebindNotion(ref, place);
+      if (deps.reading) reading += await deps.reading.rebindCourse({ courseId: journal.from.courseId, notionId }, to.courseId);
+    }
+    const attachments = await structureAttachments.relocateTargets(
+      [...journal.nodes, ...journal.notions.map(item => item.notionId)], journal.from, to);
+    return { notions, links, attachments, notes, reading };
+  }
+
+  async function recoverStructure(journal: StructureMoveJournal) {
+    try {
+      await structureDeps().structure.relocateSubtree(journal.from, journal.nodeId, journal.to,
+        { recover: true, ...(journal.name === undefined ? {} : { name: journal.name }) });
+    } catch (error) {
+      if (error instanceof ApiError && error.status < 500 && await structureUntouched(journal)) {
+        console.error('Knowledge : un déplacement de structure jamais commencé a été abandonné ; rien n’a bougé.');
+        await removeJournal();
+        return null;
+      }
+      throw unfinished();
+    }
+    let rebound;
+    try { rebound = await rebindStructure(journal); }
+    catch { throw unfinished(); }
+    await removeJournal();
+    return rebound;
+  }
+
   /**
-   * Replays a pending journal. It is dropped only once the move completes, or when the notion store refuses the
+   * Replays a pending journal. It is dropped only once the move completes, or when the store refuses the
    * replay (4xx) and the stores prove nothing moved. Otherwise it is kept and a retryable 503 is thrown.
    */
   async function recoverLocked() {
     const journal = await readJournal();
     if (!journal) return null;
+    if (journal.kind === 'structure') return await recoverStructure(journal);
     try {
       await deps.notions.relocate(journal.from, journal.notionId, journal.to,
         { recover: true, ...(journal.name === undefined ? {} : { name: journal.name }) });
@@ -339,7 +438,92 @@ export async function makeNotionMoves(dataDir: string, deps: NotionMoveDeps) {
         return { notion: moved, fromSectionId, from, to, rebound };
       });
     },
+    /**
+     * E1-US07: moves a module, chapter or section, with its descendants and their notions, to a parent of another
+     * course (possibly of another domain). Same journal, gate and guarantees as a notion move.
+     */
+    async moveStructure(domainId: string, courseId: string, input: unknown) {
+      const command = readStructureMove(input);
+      const { structure } = structureDeps();
+      const from = { domainId, courseId };
+      const to = { domainId: command.destinationDomainId ?? domainId, courseId: command.destinationCourseId, parentId: command.destinationId };
+      if (to.domainId === domainId && to.courseId === courseId)
+        throw new ApiError(400, 'INVALID_STRUCTURE_DESTINATION', 'Pour rester dans ce cours, utilise le déplacement dans le cours.');
+      return await locked(async () => {
+        await recoverLocked();
+        const origin = await structure.snapshot(domainId, courseId);
+        const root = origin.nodes.find(node => node.id === command.nodeId);
+        if (!root) throw new ApiError(404, 'STRUCTURE_NODE_NOT_FOUND', 'Cet élément n’existe pas dans la structure de ce cours.');
+        if (origin.structureRevision !== command.expectedStructureRevision)
+          throw new ApiError(409, 'STRUCTURE_MOVE_CHANGED', 'La structure a changé. Vérifie de nouveau le nouvel emplacement avant de confirmer.');
+        let destination;
+        try { destination = await structure.snapshot(to.domainId, to.courseId); }
+        catch (error) {
+          if (error instanceof ApiError && error.status === 404)
+            throw new ApiError(400, 'INVALID_STRUCTURE_DESTINATION', 'Choisis un cours existant comme destination.');
+          throw error;
+        }
+        const parentKind = to.parentId === to.courseId ? 'course' : destination.nodes.find(node => node.id === to.parentId)?.kind;
+        const expected = root.kind === 'module' ? 'course' : root.kind === 'chapter' ? 'module' : 'chapter';
+        if (parentKind !== expected)
+          throw new ApiError(400, 'INVALID_STRUCTURE_DESTINATION', 'Cet emplacement ne peut pas recevoir ce type d’élément.');
+        const name = command.name ?? root.name;
+        if (destination.nodes.some(node => node.parentId === to.parentId && nameKey(node.name) === nameKey(name)))
+          throw new ApiError(409, 'STRUCTURE_MOVE_DUPLICATE', 'Un élément porte déjà ce nom dans cette destination. Choisis un nom distinct.');
+        const ids = new Set([root.id]);
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const node of origin.nodes) if (!ids.has(node.id) && ids.has(node.parentId)) { ids.add(node.id); grew = true; }
+        }
+        const moved = origin.nodes.filter(node => ids.has(node.id));
+        const sections = moved.filter(node => node.kind === 'section').map(node => node.id);
+        const notions = (await Promise.all(sections.map(async sectionId =>
+          (await deps.notions.list(domainId, courseId, sectionId)).map(notion => ({ sectionId, notionId: notion.id }))))).flat();
+        const place = { domainId: to.domainId, courseId: to.courseId };
+        const stranded = await deps.tags?.tagsOutside?.([
+          ...moved.map(node => ({ kind: node.kind, id: node.id, ...place })),
+          ...notions.map(item => ({ kind: 'notion' as const, id: item.notionId, ...place, sectionId: item.sectionId })),
+        ]) ?? [];
+        if (stranded.length)
+          throw new ApiError(409, 'STRUCTURE_MOVE_TAG_SCOPE', 'Ces tags sont propres à l’ancien emplacement et ne peuvent pas suivre le déplacement : ' +
+            stranded.map(tag => '« ' + tag.label + ' »').join(', ') + '. Retire-les des éléments concernés avant de déplacer.');
+        const journal: StructureMoveJournal = { schemaVersion: 2, kind: 'structure', nodeId: root.id, from, to,
+          expectedRevision: command.expectedStructureRevision, ...(command.name === undefined ? {} : { name: command.name }),
+          nodes: moved.map(node => node.id), sections, notions };
+        await writeJournal(journal);
+        let result;
+        try {
+          result = await structure.relocateSubtree(from, root.id, to,
+            { expectedStructureRevision: command.expectedStructureRevision, ...(command.name === undefined ? {} : { name: command.name }) });
+        } catch (error) {
+          if (error instanceof ApiError && error.status < 500 && await structureUntouched(journal)) {
+            await removeJournal();
+            throw error;
+          }
+          throw unfinished();
+        }
+        let rebound;
+        try { rebound = await rebindStructure(journal); }
+        catch { throw unfinished(); }
+        await removeJournal();
+        return { ...(result as object), from, to, rebound };
+      });
+    },
   };
+}
+
+const structureMoveKeys = ['nodeId', 'destinationId', 'destinationCourseId', 'destinationDomainId', 'expectedStructureRevision', 'name', 'confirm'];
+export function readStructureMove(input: unknown) {
+  if (!record(input) || Object.keys(input).some(key => !structureMoveKeys.includes(key)) || !uuid(input.nodeId) ||
+    !uuid(input.destinationId) || !uuid(input.destinationCourseId) ||
+    (input.destinationDomainId !== undefined && !uuid(input.destinationDomainId)) ||
+    !Number.isSafeInteger(input.expectedStructureRevision) || Number(input.expectedStructureRevision) < 0 || input.confirm !== true)
+    throw new ApiError(400, 'INVALID_STRUCTURE_MOVE',
+      'Choisis un élément, un cours et un emplacement de destination, puis confirme le déplacement après prévisualisation.');
+  return { nodeId: input.nodeId, destinationId: input.destinationId, destinationCourseId: input.destinationCourseId,
+    ...(input.destinationDomainId === undefined ? {} : { destinationDomainId: input.destinationDomainId as string }),
+    expectedStructureRevision: Number(input.expectedStructureRevision),
+    ...(input.name === undefined ? {} : { name: readNotionName(input.name) }) };
 }
 
 export type NotionMoves = Awaited<ReturnType<typeof makeNotionMoves>>;

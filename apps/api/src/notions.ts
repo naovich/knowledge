@@ -203,10 +203,12 @@ export async function makeNotionStore(
   const dir = join(await realpath(dataDir), 'notions');
   await ensurePrivateDir(dir);
 
+  const sectionFile = (domainId: string, courseId: string, sectionId: string) =>
+    join(dir, domainId + '-' + courseId + '-' + sectionId + '.json');
   async function scope(domainId: string, courseId: string, sectionId: string) {
     if (!uuid(domainId) || !uuid(courseId) || !uuid(sectionId)) throw missingSection();
     await requireSection(domainId, courseId, sectionId);
-    return join(dir, domainId + '-' + courseId + '-' + sectionId + '.json');
+    return sectionFile(domainId, courseId, sectionId);
   }
 
   async function read(snapshot: string, sectionId: string): Promise<Notion[]> {
@@ -356,6 +358,28 @@ export async function makeNotionStore(
      * The destination snapshot is written before the source one, so an interruption can only leave a duplicate
      * that `recover` finishes; it never loses the notion. Callers journal the move before calling this.
      */
+    /**
+     * E1-US07: after a section moved to another course (keeping its ID), carries its notions file to the new course
+     * key. The section is no longer checked against either structure: the move journal is the authority. The new
+     * file is written and synced before the old one is removed; idempotent for crash recovery.
+     */
+    async relocateSection(from: { domainId: string; courseId: string }, sectionId: string, to: { domainId: string; courseId: string }) {
+      if (![from.domainId, from.courseId, to.domainId, to.courseId, sectionId].every(uuid)) throw missingSection();
+      const source = sectionFile(from.domainId, from.courseId, sectionId), target = sectionFile(to.domainId, to.courseId, sectionId);
+      if (source === target) return 0;
+      return await locked([source, target], async () => {
+        const origin = await read(source, sectionId), destination = await read(target, sectionId);
+        if (origin.length) {
+          if (!destination.length) {
+            await persist(target, origin);
+            await syncDirectory(dir);
+          } else if (JSON.stringify(destination) !== JSON.stringify(origin))
+            throw new Error('Les notions d’une section déplacée existent à deux emplacements différents.');
+        }
+        await rm(source, { force: true });
+        return origin.length;
+      });
+    },
     /**
      * E1-US07: moves a notion to another section, possibly of another course or domain. The destination snapshot is
      * written (and its directory synced) before the origin entry is removed, so a crash leaves at worst a duplicate

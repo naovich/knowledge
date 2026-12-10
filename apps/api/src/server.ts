@@ -287,8 +287,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   const notionMoves = await makeNotionMoves(config.dataDir, {
     sections: (domainId, courseId) => courseStructure.list(domainId, courseId),
     notions, links: notionLinks, attachments, notes: learningNotes, reading: readingMarks,
+    structure: courseStructure, sectionFiles: notions, structureAttachments: attachments,
     // `tags` is created just below; a move only runs once the API serves requests.
-    tags: { notionTagsOutside: (notionId, to) => tags.notionTagsOutside(notionId, to) },
+    tags: { notionTagsOutside: (notionId, to) => tags.notionTagsOutside(notionId, to), tagsOutside: targets => tags.tagsOutside(targets) },
   });
   // Finish a move interrupted by a crash before serving requests. On failure the journal is kept, affected requests
   // get a retryable 503 and each of them retries the replay; unrelated routes keep working.
@@ -356,6 +357,17 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
         catch{throw new ApiError(400,'INVALID_NOTION_MOVE','Le JSON du déplacement est invalide.');}
         sendJson(res,200,await notionMoves.move(notionMove[1]!,notionMove[2]!,notionMove[3]!,notionMove[4]!,input));
+        return;
+      }
+      const structureMove=/^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/structure\/move-to-course$/u.exec(req.url??'');
+      if(structureMove&&req.method==='POST'){
+        if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
+          throw new ApiError(415,'JSON_REQUIRED','Envoie le déplacement au format JSON.');
+        const bytes=await bodyBuffer(req,4096,()=>new ApiError(413,'STRUCTURE_MOVE_TOO_LARGE','La commande de déplacement est trop longue.'));
+        let input:unknown;
+        try{input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+        catch{throw new ApiError(400,'INVALID_STRUCTURE_MOVE','Le JSON du déplacement est invalide.');}
+        sendJson(res,200,await notionMoves.moveStructure(structureMove[1]!,structureMove[2]!,input));
         return;
       }
       // Reads and writes keyed by a notion's section wait while a move runs, and get a retryable 503 while an

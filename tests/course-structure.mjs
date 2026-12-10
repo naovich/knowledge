@@ -477,6 +477,30 @@ async function browserChecks(){
     assert.equal((await load(movePath)).find(item=>item.id===child.id).parentId,chapterToMove.id);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
     console.log('Chrome E1-US07 : destination explicite, annulation sans écriture, confirmation, enfants conservés au nouvel emplacement.');
+    {// E1-US07 to another course (another domain): the chapter leaves with its section and notion.
+    const awayDomain=await createDomain('Accueil du déplacement '+nameSuffix);
+    const awayCourse=await createCourse(awayDomain,'Cours d’accueil');
+    const awayPath=endpoint(awayDomain.id,awayCourse.id);
+    const awayModule=await makeNode(awayPath,'module',awayCourse.id,'Module d’accueil');
+    const childNotions=courseRoot(moveDomain.id)+'/'+moveCourse.id+'/sections/'+child.id+'/notions';
+    const passenger=(await json(childNotions,201,'POST',{name:'Notion embarquée'})).notion;
+    await page.reload();
+    await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+    await moveButton.click();
+    await moveForm.getByLabel('Cours de destination',{exact:true}).selectOption(awayDomain.id+'/'+awayCourse.id);
+    await target.selectOption(awayModule.id);
+    const awayLabel=awayDomain.name+' › '+awayCourse.name+' › Module d’accueil';
+    await expect(moveForm.getByText('Nouvel emplacement : '+awayLabel+'.',{exact:true})).toBeVisible();
+    await moveForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
+    await expect(moveUI.getByText('« Chapitre mobile » déplacé vers '+awayLabel+'.',{exact:true})).toBeVisible();
+    await expect(moveUI.getByText('Chapitre 1 : Chapitre mobile',{exact:true})).toHaveCount(0);
+    assert.ok(!(await load(movePath)).some(item=>item.id===chapterToMove.id));
+    const arrived=await load(awayPath);
+    assert.deepEqual([arrived.find(item=>item.id===chapterToMove.id).parentId,arrived.find(item=>item.id===child.id).parentId],[awayModule.id,chapterToMove.id]);
+    assert.equal((await json(courseRoot(awayDomain.id)+'/'+awayCourse.id+'/sections/'+child.id+'/notions/'+passenger.id,200)).notion.name,'Notion embarquée');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Chrome E1-US07 : chapitre déplacé vers un cours d’un autre domaine, avec sa section et sa notion.');
+    }
     {// E1-US07 notions: synthetic course, a notion with content, link, tag and personal note moved to a homonymous section.
     const notionDomain=await createDomain('Déplacement de notions '+nameSuffix);
     const notionCourse=await createCourse(notionDomain,'Cours synthétique des notions');
