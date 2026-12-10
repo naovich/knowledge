@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import type { MasteryState } from './mastery.ts';
 import { ApiError } from './model.ts';
 import type { Notion, NotionBlock, NotionSource } from './notions.ts';
+import { comparePlanTag } from './s3-plan-tag-preview.ts';
+import type { TagStore } from './tags.ts';
 import { cleanText, readS4Source, S4Error, type S4Client, type S4Decision, type S4Source } from './s4.ts';
 
 /**
@@ -41,6 +43,8 @@ export type Addition = {
   newToReview: boolean;
   integration?: NotionPlace & { blocks: NotionBlock[]; sources: NotionSource[]; at: string };
   question?: { prompt: string; answer: string };
+  /** E8-US14: tags the learner put on the notion through this addition; `linked` when the addition made the link itself. */
+  tags?: Array<{ tagId: string; label: string; linked: boolean }>;
   createdAt: string; updatedAt: string;
 };
 
@@ -158,6 +162,15 @@ export function readAddition(value: unknown): Addition {
     if (!record(q) || typeof q.prompt !== 'string' || !q.prompt.trim() || q.prompt.length > 1000 || typeof q.answer !== 'string' || !q.answer.trim() || q.answer.length > 3000) throw unreadable();
     question = { prompt: q.prompt, answer: q.answer };
   }
+  let tags: Addition['tags'];
+  if (value.tags !== undefined) {
+    if (!Array.isArray(value.tags) || value.tags.length > 10) throw unreadable();
+    tags = value.tags.map(item => {
+      if (!record(item) || typeof item.tagId !== 'string' || !uuid.test(item.tagId) || typeof item.label !== 'string' || !item.label || item.label.length > 80 ||
+        typeof item.linked !== 'boolean') throw unreadable();
+      return { tagId: item.tagId, label: item.label, linked: item.linked };
+    });
+  }
   return {
     id: value.id, revision: value.revision as number, target, origin: value.origin as AdditionOrigin, framing,
     decision: value.decision as S4Decision, title: text('title', 200), content: text('content', 3000), reason: text('reason', 2000),
@@ -165,7 +178,7 @@ export function readAddition(value: unknown): Addition {
     relevance: { score: r.score as number, link: r.link as number, freshness: r.freshness as number | null, reliability: r.reliability as number, pedagogy: r.pedagogy as number },
     related, alreadyStudied: value.alreadyStudied as Addition['alreadyStudied'], sources: value.sources.map(readSource),
     status: value.status as AdditionStatus, mode: value.mode, newToReview: value.newToReview,
-    ...(integration ? { integration } : {}), ...(question ? { question } : {}), createdAt: value.createdAt, updatedAt: value.updatedAt,
+    ...(integration ? { integration } : {}), ...(question ? { question } : {}), ...(tags ? { tags } : {}), createdAt: value.createdAt, updatedAt: value.updatedAt,
   };
 }
 
@@ -278,14 +291,30 @@ type Options = {
   createNotion: (section: { domainId: string; courseId: string; sectionId: string }, name: string) => Promise<Notion>;
   /** E8-US11: writes a revision question from an addition. */
   makeQuestion?: (addition: Addition, signal: AbortSignal) => Promise<{ prompt: string }>;
+  /** E8-US14: the tag store, reached lazily. */
+  tags?: () => Pick<TagStore, 'list' | 'applySuggestedToNotion' | 'associate'>;
   now?: () => Date;
 };
+
+/**
+ * E8-US14: the tags proposed for an integrated addition: one that gathers every enriched content, and one for the
+ * subject of the request. Each is compared with the visible tags of the same label (homonyms) by its context.
+ */
+export function tagSuggestions(addition: Addition) {
+  const subject = cut(addition.framing.subject, 60);
+  return [
+    { label: 'Enrichissement IA', context: 'Contenus complétés par une recherche web proposée par l’IA et validée par l’apprenant.' },
+    { label: subject, context: 'Ajouts IA sur « ' + subject + ' » (' + { any: 'tout type', complement: 'compléments', update: 'nouveautés', example: 'exemples' }[addition.framing.infoType] + ').' },
+  ];
+}
 
 const capability = '/api/enrichments/capability';
 const searchRoute = '/api/enrichments/search';
 const itemRoute = /^\/api\/enrichments\/([a-f0-9-]{36})$/u;
 const integrateRoute = /^\/api\/enrichments\/([a-f0-9-]{36})\/integrate$/u;
 const questionRoute = /^\/api\/enrichments\/([a-f0-9-]{36})\/question$/u;
+const tagsRoute = /^\/api\/enrichments\/([a-f0-9-]{36})\/tags$/u;
+const tagRemoveRoute = /^\/api\/enrichments\/([a-f0-9-]{36})\/tags\/remove$/u;
 
 async function json(req: IncomingMessage, readBody: Options['readBody']): Promise<Record<string, unknown>> {
   if (!/^application\/json(?:\s*;|$)/iu.test(req.headers['content-type'] ?? '')) throw new ApiError(415, 'JSON_REQUIRED', 'Envoie la demande au format JSON.');
@@ -338,14 +367,18 @@ export function makeEnrichments(store: AdditionStore, options: Options) {
   let inFlight = false;
 
   async function search(body: Record<string, unknown>, signal: AbortSignal) {
-    const client = options.client;
-    if (!client) throw new ApiError(503, 'RESEARCH_UNAVAILABLE', 'La recherche externe (S4) n’est pas activée sur ce serveur.');
+    if (!options.client) throw new ApiError(503, 'RESEARCH_UNAVAILABLE', 'La recherche externe (S4) n’est pas activée sur ce serveur.');
     if (Object.keys(body).some(key => !['target', 'framing', 'origin'].includes(key)))
       throw new ApiError(400, 'INVALID_ENRICHMENT_REQUEST', 'La demande d’enrichissement est invalide.');
     const target = readTarget(body.target);
     const origin = body.origin === undefined ? 'manual' : (['manual', 'request', 'deepen', 'domain'] as const).find(item => item === body.origin);
     if (!target || !origin) throw new ApiError(400, 'INVALID_ENRICHMENT_REQUEST', 'Choisis une notion, un cours ou un domaine à enrichir.');
-    const framing = readFraming(body.framing, origin === 'request');
+    return await run(target, readFraming(body.framing, origin === 'request'), origin, signal);
+  }
+
+  async function run(target: EnrichmentTarget, framing: Framing, origin: AdditionOrigin, signal: AbortSignal) {
+    const client = options.client;
+    if (!client) throw new ApiError(503, 'RESEARCH_UNAVAILABLE', 'La recherche externe (S4) n’est pas activée sur ce serveur.');
     const context = await options.readTarget(target);
     if (await store.room(target) <= 0)
       throw new ApiError(409, 'ADDITIONS_TARGET_FULL', 'Ce contenu a déjà trop d’ajouts en attente. Rejette ou masque ceux qui ne servent plus.');
@@ -454,7 +487,11 @@ export function makeEnrichments(store: AdditionStore, options: Options) {
       return { status, ...(item.status === 'integrated' ? { newToReview: false } : {}) };
     });
     if (current.status !== 'integrated') return { addition };
-    return { addition, notionChanged: await unintegrate(current) };
+    const notionChanged = await unintegrate(current);
+    if (!current.tags?.length) return { addition, notionChanged };
+    // The tags this addition linked leave the notion with its blocks; links the learner had made stay.
+    await unlinkTags(current, current.tags.filter(tag => tag.linked).map(tag => tag.tagId));
+    return { addition: await store.update(id, addition.revision, () => ({ tags: [] })), notionChanged };
   }
 
   async function integrate(id: string, body: Record<string, unknown>) {
@@ -507,9 +544,95 @@ export function makeEnrichments(store: AdditionStore, options: Options) {
     }
   }
 
-  return async (req: IncomingMessage, res: ServerResponse, release?: () => void): Promise<unknown> => {
+  async function unlinkTags(addition: Addition, tagIds: string[]) {
+    const tagStore = options.tags?.();
+    if (!tagStore || !addition.integration || !tagIds.length) return;
+    const place = await options.locateNotion(addition.integration).catch(() => null);
+    if (!place) return;
+    const target = { kind: 'notion' as const, id: place.notionId, domainId: place.domainId, courseId: place.courseId, sectionId: place.sectionId };
+    for (const tagId of tagIds) {
+      // A tag deleted or merged meanwhile is already unlinked.
+      try { await tagStore.associate(target, tagId, false); }
+      catch (error) { if (!(error instanceof ApiError && (error.status === 404 || error.status === 410))) throw error; }
+    }
+  }
+
+  async function integrated(id: string) {
+    const addition = (await store.list()).find(item => item.id === id);
+    if (!addition) throw notFound();
+    if (addition.status !== 'integrated' || !addition.integration) throw new ApiError(409, 'ADDITION_NOT_INTEGRATED', 'Intègre d’abord cet ajout dans une notion pour le classer par tags.');
+    const tagStore = options.tags?.();
+    if (!tagStore) throw new ApiError(503, 'TAGS_UNAVAILABLE', 'Les tags ne sont pas disponibles sur ce serveur.');
+    const place = await options.locateNotion(addition.integration);
+    if (!place) throw new ApiError(404, 'NOTION_NOT_FOUND', 'La notion de cet ajout n’existe plus.');
+    return { addition, tagStore, place, target: { kind: 'notion' as const, id: place.notionId, domainId: place.domainId, courseId: place.courseId, sectionId: place.sectionId } };
+  }
+
+  async function describeTags(id: string) {
+    const { addition, tagStore, place } = await integrated(id);
+    const all = await tagStore.list();
+    return {
+      suggestions: tagSuggestions(addition).map(suggestion => {
+        const { exact, version } = comparePlanTag(suggestion, all, place.domainId, place.courseId);
+        const norm = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+        const homonyms = all.filter(tag => norm(tag.label) === norm(suggestion.label) && (tag.scope.kind === 'global' || (tag.scope.domainId === place.domainId &&
+          (tag.scope.kind === 'domain' || tag.scope.courseId === place.courseId))));
+        homonyms.sort((a, b) => Number(exact.some(tag => tag.id === b.id)) - Number(exact.some(tag => tag.id === a.id)));
+        return {
+          ...suggestion, comparisonVersion: version, applied: addition.tags?.some(tag => exact.some(other => other.id === tag.tagId)) ?? false,
+          // Reuse only when exactly one visible tag has the same label and context; several make the ambiguity visible.
+          choice: exact.length === 1 ? 'reuse' as const : exact.length === 0 ? 'create' as const : null,
+          candidates: homonyms.slice(0, 5).map(tag => ({ id: tag.id, label: tag.label, description: tag.description, scope: tag.scope.kind, sameContext: exact.some(other => other.id === tag.id) })),
+        };
+      }),
+    };
+  }
+
+  async function applyTag(id: string, body: Record<string, unknown>) {
+    if (!Number.isSafeInteger(body.expectedRevision) || typeof body.label !== 'string' || typeof body.comparisonVersion !== 'string' ||
+      (body.choice !== 'reuse' && body.choice !== 'create') || Object.keys(body).length !== 4)
+      throw new ApiError(400, 'INVALID_ADDITION_TAG', 'Choisis un tag proposé et confirme sa réutilisation ou sa création.');
+    const { addition, tagStore, target } = await integrated(id);
+    if (addition.revision !== body.expectedRevision) throw stale();
+    const suggestion = tagSuggestions(addition).find(item => item.label === body.label);
+    if (!suggestion) throw new ApiError(400, 'INVALID_ADDITION_TAG', 'Ce tag n’est pas proposé pour cet ajout.');
+    const saved = await tagStore.applySuggestedToNotion(target, suggestion, body.choice, body.comparisonVersion, async () => {
+      const latest = (await store.list()).find(item => item.id === id);
+      if (latest?.revision !== addition.revision) throw stale();
+    });
+    let updated: Addition;
+    try {
+      updated = await store.update(id, addition.revision, item => ({
+        tags: [...(item.tags ?? []).filter(tag => tag.tagId !== saved.tag.id), { tagId: saved.tag.id, label: saved.tag.label, linked: !saved.replayed }].slice(-10),
+      }));
+    } catch (error) {
+      // The addition changed meanwhile: a link it just made does not stay behind unknown to it.
+      if (!saved.replayed) await unlinkTags(addition, [saved.tag.id]).catch(() => {});
+      throw error;
+    }
+    return { addition: updated, tag: { id: saved.tag.id, label: saved.tag.label, created: saved.created } };
+  }
+
+  async function removeTag(id: string, body: Record<string, unknown>) {
+    if (!Number.isSafeInteger(body.expectedRevision) || typeof body.tagId !== 'string' || !uuid.test(body.tagId) || Object.keys(body).length !== 2)
+      throw new ApiError(400, 'INVALID_ADDITION_TAG', 'Choisis le tag à retirer.');
+    const { addition } = await integrated(id);
+    if (addition.revision !== body.expectedRevision) throw stale();
+    const recorded = addition.tags?.find(tag => tag.tagId === body.tagId);
+    if (!recorded) throw new ApiError(404, 'ADDITION_TAG_NOT_FOUND', 'Ce tag n’a pas été ajouté par cet ajout.');
+    // The tag itself stays (other contents may use it): only the link this addition made goes, and the addition is kept.
+    if (recorded.linked) await unlinkTags(addition, [recorded.tagId]);
+    return { addition: await store.update(id, addition.revision, item => ({ tags: (item.tags ?? []).filter(tag => tag.tagId !== body.tagId) })) };
+  }
+
+  const handler = async (req: IncomingMessage, res: ServerResponse, release?: () => void): Promise<unknown> => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (!url.pathname.startsWith('/api/enrichments')) return null;
+    const tagged = tagsRoute.exec(url.pathname);
+    if (tagged && req.method === 'GET' && !url.search) return await describeTags(tagged[1]!);
+    if (tagged && req.method === 'POST') return await applyTag(tagged[1]!, await json(req, options.readBody));
+    const untagged = tagRemoveRoute.exec(url.pathname);
+    if (untagged && req.method === 'POST') return await removeTag(untagged[1]!, await json(req, options.readBody));
     if (req.method === 'GET' && url.pathname === capability && !url.search)
       return { enabled: !!options.client, mode: options.client?.mode ?? null, questions: !!options.makeQuestion };
     if (req.method === 'GET' && url.pathname === '/api/enrichments') return { additions: filter(url, await store.list()) };
@@ -548,4 +671,6 @@ export function makeEnrichments(store: AdditionStore, options: Options) {
     }
     return null;
   };
+  /** E8-US03: the same search, run by a schedule. */
+  return Object.assign(handler, { run });
 }

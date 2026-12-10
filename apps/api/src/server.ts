@@ -45,6 +45,7 @@ import { makeNotionTutor, notionTutorText } from './notion-tutor.ts';
 import { makeNotionEnrichment } from './notion-enrichment.ts';
 import { makeAnnotationStore, makeCriticalAnnotations } from './critical-annotations.ts';
 import { makeAdditionStore, makeEnrichments, type KnownNotion } from './enrichments.ts';
+import { makeEnrichmentSchedules, makeScheduleStore } from './enrichment-schedules.ts';
 import { makeS4Client, type S4Mode } from './s4.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
@@ -238,6 +239,8 @@ export type ApiConfig = {
   /** S4 (Research & Critique API) on the loopback; `off` or no port disables external research (E8, E9). */
   s4Port?: number;
   s4Mode?: S4Mode | 'off';
+  /** E8-US03: how often due enrichment schedules are run (main.ts sets it; tests leave it off). */
+  enrichmentScheduleEveryMs?: number;
   /** Integration-test pilot only: the production entrypoint never enables simulated grading. */
   revisionVisualFeedbackMockEnabled?: boolean;
   persistence?: PersistenceConfig;
@@ -474,11 +477,16 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     removeNotion:(place,expectedRevision)=>notions.remove(place.domainId,place.courseId,place.sectionId,place.notionId,expectedRevision),
     writeNotion:(place,change)=>notions.update(place.domainId,place.courseId,place.sectionId,place.notionId,change),
     createNotion:(section,name)=>notions.create(section.domainId,section.courseId,section.sectionId,{name}),
+    tags:()=>tags,
     ...(annotationQuestion?{makeQuestion:async(addition,signal)=>{
       const place=addition.integration??(addition.target.kind==='notion'?addition.target:undefined);
       return annotationQuestion.generate({notionId:place?.notionId??addition.id,notionName:addition.title.replace(/[\r\n]+/gu,' ').slice(0,250),
         support:[addition.title,addition.content,'Pourquoi c’est utile : '+addition.reason].join('\n\n')},signal);
     }}:{}),
+  });
+  const enrichmentSchedules=makeEnrichmentSchedules(await makeScheduleStore(config.dataDir),{
+    ...(s4?{run:enrichments.run}:{}),
+    readBody:req=>bodyBuffer(req,8*1024,()=>new ApiError(413,'SCHEDULE_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
   });
   const shop=makeShop({store:()=>makeShopStore(config.dataDir),counts:async()=>(await progress.xp()).rules,
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'SHOP_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.'))});
@@ -708,6 +716,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(enrichment){sendJson(res,200,enrichment);return;}
       const annotationResult=await criticalAnnotations(req,res,()=>{release?.();release=undefined;});
       if(annotationResult){sendJson(res,200,annotationResult);return;}
+      const scheduleResult=await enrichmentSchedules(req,res);
+      if(scheduleResult){sendJson(res,200,scheduleResult);return;}
       const enrichmentResult=await enrichments(req,res,()=>{release?.();release=undefined;});
       if(enrichmentResult){sendJson(res,200,enrichmentResult);return;}
       const tutor=await notionTutor(req,res,()=>{release?.();release=undefined;});
@@ -1011,6 +1021,12 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   });
 
   app.addHook('onClose', async () => { await persistence.close(); });
+  if(config.enrichmentScheduleEveryMs&&enrichmentSchedules.enabled){
+    const stop=new AbortController();
+    const timer=setInterval(()=>void enrichmentSchedules.tick(stop.signal).catch(()=>{}),config.enrichmentScheduleEveryMs);
+    timer.unref();
+    app.addHook('onClose',async()=>{clearInterval(timer);stop.abort();});
+  }
   // makeApi exposes the raw node:http server for compatibility with the pilot.
   // Closing that server directly must release PostgreSQL connections too.
   app.server.once('close', () => {

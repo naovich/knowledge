@@ -18,7 +18,82 @@ export type Addition={
   relevance:{score:number;link:number;freshness:number|null;reliability:number;pedagogy:number};
   related:Array<Place&{name:string;course:string;state:string|null}>;alreadyStudied:'no'|'present'|'mastered';
   sources:Source[];status:Status;mode:'mock'|'llm';newToReview:boolean;integration?:Place&{at:string};question?:{prompt:string;answer:string};createdAt:string;
+  tags?:Array<{tagId:string;label:string;linked:boolean}>;
 };
+type TagSuggestion={label:string;context:string;comparisonVersion:string;applied:boolean;choice:'reuse'|'create'|null;
+  candidates:Array<{id:string;label:string;description:string;scope:string;sameContext:boolean}>};
+type Frequency='daily'|'weekly'|'monthly';
+type Schedule={id:string;revision:number;target:EnrichmentTarget;framing:Framing;frequency:Frequency;active:boolean;nextRunAt:string;
+  lastRun?:{at:string;added:number;error?:string}};
+const frequencyLabel:Record<Frequency,string>={daily:'Chaque jour',weekly:'Chaque semaine',monthly:'Chaque mois'};
+const scopeLabel:Record<string,string>={global:'toute la bibliothèque',domain:'le domaine',course:'le cours'};
+
+/**
+ * E8-US14: tags for an integrated addition. Each proposed tag is compared with the visible tags of the same label: one
+ * with the same context is reused, homonyms with another meaning stay distinct, several matches are shown, not merged.
+ */
+function AdditionTags({addition,onChanged}:{addition:Addition;onChanged:(next:Addition)=>void}){
+  const [items,setItems]=useState<TagSuggestion[]|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0);
+  useEffect(()=>{
+    const c=new AbortController();
+    void domainRequest<{suggestions:TagSuggestion[]}>('/api/enrichments/'+addition.id+'/tags',c.signal)
+      .then(value=>{if(!c.signal.aborted)setItems(value.suggestions);}).catch(cause=>{if(!c.signal.aborted)setError(message(cause,'Impossible de proposer des tags.'));});
+    return ()=>c.abort();
+  },[addition.id,reload]);
+  async function act(path:string,body:Record<string,unknown>){
+    setBusy(true);setError('');
+    try{
+      const result=await domainRequest<{addition:Addition}>('/api/enrichments/'+addition.id+path,new AbortController().signal,'POST',{expectedRevision:addition.revision,...body});
+      onChanged(result.addition);setReload(value=>value+1);
+    }catch(cause){setError(message(cause,'La demande n’a pas abouti.'));}
+    finally{setBusy(false);}
+  }
+  return <div aria-label={'Tags : '+addition.title}>
+    {(addition.tags??[]).length>0&&<p>Tags ajoutés :{' '}{addition.tags!.map(tag=><span key={tag.tagId} className="badge">{tag.label}{' '}
+      <button type="button" className="text-button" disabled={busy} aria-label={'Retirer le tag '+tag.label} onClick={()=>void act('/tags/remove',{tagId:tag.tagId})}>retirer</button></span>)}</p>}
+    {error&&<p role="alert">{error}</p>}
+    {items?.filter(item=>!item.applied).map(item=><div key={item.label} className="tag-suggestion">
+      <p><strong>{item.label}</strong> <span className="assist-note">· {item.context}</span></p>
+      {item.candidates.length>0&&<ul className="assist-note">{item.candidates.map(tag=><li key={tag.id}>Tag existant « {tag.label} » ({scopeLabel[tag.scope]??tag.scope}) :{' '}
+        {tag.sameContext?'même sens, il sera réutilisé':'autre sens ('+(tag.description||'sans description')+'), il reste distinct'}</li>)}</ul>}
+      {item.choice?<button type="button" className="secondary" disabled={busy} onClick={()=>void act('/tags',{label:item.label,choice:item.choice,comparisonVersion:item.comparisonVersion})}>
+        {item.choice==='reuse'?'Ajouter le tag existant':'Créer ce tag pour la notion'}</button>
+        :<p className="assist-note">Plusieurs tags existants ont ce sens : fusionne-les d’abord depuis la gestion des tags.</p>}
+    </div>)}
+  </div>;
+}
+
+/** E8-US03: searches repeated every day, week or month for this content; their findings arrive as proposals. */
+function EnrichmentSchedules({target,framing,reloadKey,onRan}:{target:EnrichmentTarget;framing:Framing;reloadKey:number;onRan:()=>void}){
+  const [items,setItems]=useState<Schedule[]>([]),[frequency,setFrequency]=useState<Frequency>('weekly');
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
+  const key=query(target).toString();
+  useEffect(()=>{
+    const c=new AbortController();
+    void domainRequest<{schedules:Schedule[]}>('/api/enrichments/schedules?'+key,c.signal).then(value=>{if(!c.signal.aborted)setItems(value.schedules);}).catch(()=>{});
+    return ()=>c.abort();
+  },[key,reload,reloadKey]);
+  async function act(method:string,path:string,body:unknown,done:string){
+    setBusy(true);setError('');setNotice('');
+    try{await domainRequest('/api/enrichments/schedules'+path,new AbortController().signal,method,body);setNotice(done);setReload(value=>value+1);if(path.endsWith('/run'))onRan();}
+    catch(cause){setError(message(cause,'La demande n’a pas abouti.'));}
+    finally{setBusy(false);}
+  }
+  return <div className="enrichment-schedules">
+    <p><label>Programmer cette demande{' '}<select value={frequency} onChange={event=>setFrequency(event.target.value as Frequency)}>
+      {Object.entries(frequencyLabel).map(([value,text])=><option key={value} value={value}>{text.toLowerCase()}</option>)}</select></label>{' '}
+      <button type="button" className="secondary" disabled={busy||!framing.subject.trim()} onClick={()=>void act('POST','',{target,framing,frequency},'Enrichissement programmé.')}>Programmer</button></p>
+    {error&&<p role="alert">{error}</p>}
+    {notice&&<p role="status">{notice}</p>}
+    {items.length>0&&<ul aria-label="Enrichissements programmés">{items.map(item=><li key={item.id}>
+      « {item.framing.subject} » · {frequencyLabel[item.frequency].toLowerCase()} · {item.active?'prochaine recherche le '+new Date(item.nextRunAt).toLocaleDateString('fr-FR'):'en pause'}
+      {item.lastRun&&<span className="assist-note"> · dernière le {new Date(item.lastRun.at).toLocaleDateString('fr-FR')} : {item.lastRun.error??item.lastRun.added+' ajout(s) proposé(s)'}</span>}{' '}
+      <button type="button" className="text-button" disabled={busy} onClick={()=>void act('PATCH','/'+item.id,{expectedRevision:item.revision,active:!item.active},item.active?'Programme mis en pause.':'Programme repris.')}>{item.active?'Mettre en pause':'Reprendre'}</button>{' '}
+      <button type="button" className="text-button" disabled={busy} onClick={()=>void act('POST','/'+item.id+'/run',{expectedRevision:item.revision},'Recherche lancée : les ajouts trouvés sont proposés ci-dessous.')}>Lancer maintenant</button>{' '}
+      <button type="button" className="text-button" disabled={busy} onClick={()=>void act('DELETE','/'+item.id+'?expectedRevision='+item.revision,undefined,'Programme supprimé.')}>Supprimer</button>
+    </li>)}</ul>}
+  </div>;
+}
 type Capability={enabled:boolean;mode:'mock'|'llm'|null;questions:boolean};
 type Section={id:string;name:string};
 
@@ -199,6 +274,7 @@ export function Enrichments({target,label,onNotionChanged}:{target:EnrichmentTar
           ?<button type="button" className="secondary" disabled={busy} onClick={()=>void patch(addition,{status:'deleted'},'Ajout supprimé.')}>Confirmer la suppression</button>
           :<button type="button" className="secondary" disabled={busy} onClick={()=>setConfirm(addition.id)}>Supprimer</button>}
       </div>
+      {locked&&<details><summary>Classer par tags</summary><AdditionTags addition={addition} onChanged={replace}/></details>}
     </article>;
   };
   const subject=target.kind==='notion'?'cette notion':target.kind==='course'?'ce cours':'ce domaine';
@@ -222,6 +298,7 @@ export function Enrichments({target,label,onNotionChanged}:{target:EnrichmentTar
           {Object.entries(infoLabel).map(([value,text])=><option key={value} value={value}>{text}</option>)}</select></label>
         <button type="submit" className="primary" disabled={busy}>Demander un ajout à l’IA</button>
       </form>
+      <EnrichmentSchedules target={target} framing={framing} reloadKey={reload} onRan={()=>setReload(value=>value+1)}/>
     </details>
     {busy&&<p role="status">Recherche en cours…</p>}
     {error&&<p role="alert">{error}</p>}
