@@ -19,6 +19,7 @@ import { DeterministicMockLearningPlanGenerator, topicOnlyMockPlan } from './moc
 import { LearningPlanModelAdapterError } from './model-adapter.ts';
 import {openQuestionMock,readOpenQuestionInput,type OpenQuestionModel} from './revision-open-question.ts';
 import { readFlashcardInput, type FlashcardModel } from './revision-flashcards.ts';
+import { readAnswerFeedbackInput, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
 import { registerVisualFeedback, type VisualFeedbackEvaluator } from './revision-visual-feedback.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
 import {
@@ -66,6 +67,8 @@ export type S3ServiceOptions = Readonly<{
   modelTimeoutMs?: number;
   /** Registers the internal revision-quiz route. Defaults to false. */
   revisionQuizEnabled?: boolean;
+  /** Real correction of written answers (POST /revision/answer-feedback, model mode only); route only when set. */
+  answerFeedbackModel?: AnswerFeedbackModel;
   /** Real flashcards (POST /revision/flashcards, model mode only); the route exists only when this is set. */
   flashcardModel?: FlashcardModel;
   /** Real open revision questions, used only for requests tagged X-Knowledge-S3-Mode: model. */
@@ -397,6 +400,27 @@ export function buildS3Service(
     }catch{
       return reply.status(controller.signal.aborted?504:500).send(errorBody('OPEN_QUESTION_GENERATION_FAILED','The model could not write an open question.'));
     }finally{clearTimeout(timer);reply.raw.off('close',closed);}
+  });
+
+  if (options.answerFeedbackModel) app.post('/revision/answer-feedback', { bodyLimit: 100 * 1024 }, async (request, reply) => {
+    if (hasBrowserFetchMetadata(request))
+      return reply.status(403).send(errorBody('LOCAL_SERVER_REQUIRED', 'Use a local server-to-server request.'));
+    if (request.headers[s3ModeHeader] !== 'model')
+      return reply.status(400).send(errorBody('INVALID_GENERATION_MODE', 'Answers are only corrected in explicit model mode.'));
+    reply.header(s3ModeHeader, 'model');
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+      return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    const input = readAnswerFeedbackInput(request.body);
+    if (!input) return reply.status(400).send(errorBody('INVALID_ANSWER_FEEDBACK_REQUEST', 'Invalid answer feedback input.'));
+    const controller = new AbortController();
+    const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
+    reply.raw.once('close', closed);
+    const timer = setTimeout(() => controller.abort(), 25_000);
+    try {
+      return { mode: 'model', feedback: await options.answerFeedbackModel!(input, controller.signal) };
+    } catch {
+      return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('ANSWER_FEEDBACK_FAILED', 'The model could not correct the answer.'));
+    } finally { clearTimeout(timer); reply.raw.off('close', closed); }
   });
 
   if (options.flashcardModel) app.post('/revision/flashcards', { bodyLimit: 1_200 * 1024 }, async (request, reply) => {

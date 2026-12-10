@@ -36,6 +36,7 @@ import { makeLoopbackS3FlashcardTransport } from './s3-revision-flashcard-transp
 import { makeRevisionApi } from './revision-api.ts';
 import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
 import { makeRevisionVisualFeedback } from './revision-visual-feedback.ts';
+import { makeRevisionAnswerFeedback } from './revision-answer-feedback.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
 import type { S2ExecutionMode } from './s2.ts';
@@ -189,6 +190,8 @@ export type ApiConfig = {
   s3TrueFalseModelEnabled?: boolean;
   /** Real flashcards written by the model through S3 (KNOWLEDGE_S3_FLASHCARD_MODEL=1). */
   s3FlashcardModelEnabled?: boolean;
+  /** Real correction of written answers by the model through S3 (KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL=1). */
+  s3AnswerFeedbackModelEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
   /** Integration-test pilot only: the production entrypoint never enables simulated grading. */
@@ -284,6 +287,11 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     port:config.revisionVisualFeedbackMockEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'VISUAL_FEEDBACK_COMMAND_TOO_LARGE','La confirmation dépasse la limite.')),
     readSubmittedCase:(sessionId,attemptId)=>revision.sessions.readSubmittedCaseForVisualFeedback(sessionId,attemptId),
+  });
+  const revisionAnswerFeedback=makeRevisionAnswerFeedback({
+    port:config.s3AnswerFeedbackModelEnabled===true?config.s3Port:undefined,
+    readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
+    readSubmittedAnswer:(sessionId,attemptId)=>revision.sessions.readSubmittedWrittenAnswer(sessionId,attemptId),
   });
   const progress=makeProgress({domains,courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries()});
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
@@ -504,6 +512,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(visualDraft){sendJson(res,200,visualDraft);return;}
       const visualFeedback=await revisionVisualFeedback(req,res);
       if(visualFeedback){sendJson(res,200,visualFeedback);return;}
+      const answerFeedback=await revisionAnswerFeedback(req,res);
+      if(answerFeedback){sendJson(res,200,answerFeedback);return;}
       if (await revision.handle(req, res)) return;
       if (await handleNotionLinkRequest(req, res, notionLinks)) return;
       if (await handleTagRequest(req, res, tags, async request => {

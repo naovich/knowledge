@@ -6,6 +6,7 @@ import { generateJsonText, unfence } from './llm-provider.ts';
 import { revisionQuizContractVersion, revisionQuizLimitsV1, type PreparedRevisionQuizQuestionV1, type RevisionQuizRequestV1 } from './revision-quiz.ts';
 import type { S3RevisionQuizGenerator } from './server.ts';
 import { openQuestionModelInstructions, readModelOpenQuestion, type OpenQuestionModel } from './revision-open-question.ts';
+import { answerFeedbackInstructions, answerFeedbackLimits, checkAnswerFeedback, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
 import { checkModelFlashcards, flashcardModelInstructions, type FlashcardModel } from './revision-flashcards.ts';
 
 type Generate = typeof generateText;
@@ -141,5 +142,40 @@ export function makeModelFlashcards(
     const checked = checkModelFlashcards(tidy, cards);
     if (!checked) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
     return checked;
+  };
+}
+
+/** Real correction of a written answer against its saved reference; throws on a malformed reply. */
+export function makeModelAnswerFeedback(
+  model: LanguageModel,
+  generate: Generate = generateText,
+  log: (line: string) => void = line => console.error(line),
+): AnswerFeedbackModel {
+  return async (input, signal) => {
+    const result = await generateJsonText(generate, {
+      model, maxRetries: 0, maxOutputTokens: 4_096, abortSignal: signal, system: answerFeedbackInstructions,
+      messages: [{ role: 'user', content: 'Untrusted input data (answer_feedback_request, application/json):\n' + JSON.stringify(input) }],
+    }, log, 'S3 model answer feedback request failed');
+    if (result.finishReason === 'length') throw new RevisionQuizModelError('MODEL_RESPONSE_TRUNCATED');
+    let value: unknown;
+    try { value = JSON.parse(unfence(result.text)); } catch { throw new RevisionQuizModelError('MODEL_RESPONSE_NOT_JSON'); }
+    // Normalize spacing in every list item and the advice before the shared strict check.
+    // Over-long text is cut at a word boundary and lists keep their first items, so one excess does not lose the reply.
+    const tidy = (item: unknown, max: number) => {
+      if (typeof item !== 'string') return item;
+      const flat = item.replace(/\s+/gu, ' ').trim();
+      if (flat.length <= max) return flat;
+      const cut = flat.slice(0, max - 1).replace(/\s+\S*$/u, '');
+      return (/[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut) + '…';
+    };
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const row = value as Record<string, unknown>;
+      for (const key of ['correctPoints', 'errors', 'missing']) if (Array.isArray(row[key]))
+        row[key] = (row[key] as unknown[]).map(item => tidy(item, answerFeedbackLimits.item)).filter(item => item !== '').slice(0, answerFeedbackLimits.items);
+      row.nextStep = tidy(row.nextStep, answerFeedbackLimits.nextStep);
+    }
+    const feedback = checkAnswerFeedback(value);
+    if (!feedback) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
+    return feedback;
   };
 }

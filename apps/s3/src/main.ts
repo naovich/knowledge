@@ -1,7 +1,7 @@
 import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeConfig } from './llm-provider.ts';
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
-import { makeModelFlashcards, makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
+import { makeModelAnswerFeedback, makeModelFlashcards, makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
 import { makeModelTrueFalse } from './revision-true-false-model.ts';
 import { buildS3Service, listenOnLoopback, maximumS3ModelTimeoutMs } from './server.ts';
 
@@ -29,7 +29,10 @@ const openQuestionModel = llm && process.env.KNOWLEDGE_S3_OPEN_QUESTION_MODEL ==
 const trueFalseModel = llm && process.env.KNOWLEDGE_S3_TRUE_FALSE_MODEL === '1' ? makeModelTrueFalse(createLlmModel(llm)) : undefined;
 // And for flashcards: the saved text of each chosen notion goes to the provider.
 const flashcardModel = llm && process.env.KNOWLEDGE_S3_FLASHCARD_MODEL === '1' ? makeModelFlashcards(createLlmModel(llm)) : undefined;
+// And for correcting written answers: the question, the saved reference and the learner's answer go to the provider.
+const answerFeedbackModel = llm && process.env.KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL === '1' ? makeModelAnswerFeedback(createLlmModel(llm)) : undefined;
 const app = buildS3Service({
+  ...(answerFeedbackModel ? { answerFeedbackModel } : {}),
   ...(flashcardModel ? { flashcardModel } : {}),
   ...(trueFalseModel ? { trueFalseModel } : {}),
   modelModeEnabled:modelGenerator !== undefined,

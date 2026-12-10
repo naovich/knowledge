@@ -68,7 +68,12 @@ Flashcards use `KNOWLEDGE_S3_FLASHCARD_MODEL=1` on both S3 and the API
 (`POST /revision/flashcards`, model mode only, at most 12 cards per request):
 only for an explicit « Flashcards uniquement » session, the model rewrites each
 saved card as a question and a short expected answer; the saved text stays on
-the back as the reference, and a failed batch keeps its saved cards. Every
+the back as the reference, and a failed batch keeps its saved cards. Written answers
+(open questions and practical cases) can be corrected on request with
+`KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL=1` (`POST /revision/answer-feedback`): the
+model compares the saved answer with the saved reference and returns a verdict
+(complete, partial, incorrect or uncertain), what is right, the errors, what is
+missing and one next step, with no score. Every
 model opt-in must be set on S3 and on the API together: the API flag alone
 announces the model to the learner while S3 would refuse the requests.
 
