@@ -4,6 +4,7 @@ import {Link} from '@tanstack/react-router';
 import {listDomains,type Domain} from './domain-model';
 import {listCourses,targetLevels,type Course} from './course-model';
 import {listStructure,orderedChildren,type StructureNode} from './structure-model';
+import {ReaderAnnotations,useCourseAnnotations} from './CriticalAnnotations';
 import {listNotions,safeSourceUrl,sourceLabels,type Notion} from './notion-model';
 import {LibraryTree} from './LibraryTree';
 import {SectionMindMap} from './SectionMindMap';
@@ -67,6 +68,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen,cardView}:{domainId:
   const sectionId=item.section.id;
   const [load,setLoad]=useState<Loaded<Notion[]>>({state:'loading'}),[retry,setRetry]=useState(0);
   const title=useRef<HTMLHeadingElement>(null);
+  const annotations=useCourseAnnotations(domainId,courseId);
   useEffect(()=>{
     const c=new AbortController();setLoad({state:'loading'});
     listNotions({domainId,courseId,sectionId},c.signal).then(value=>{if(!c.signal.aborted)setLoad({state:'ready',value});})
@@ -95,6 +97,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen,cardView}:{domainId:
       <h3>{notion.title||notion.name}</h3>
       {!cardView&&![notion.definition,notion.explanation,notion.example,notion.caution].some(text=>text.trim())&&!notion.blocks.length&&<p>Le contenu de cette notion est encore vide.</p>}
       {cardView?<StudyCard notion={notion}/>:<TextBlocks notion={notion}/>}
+      <ReaderAnnotations annotations={annotations.filter(item=>item.target.kind==='notion'&&item.target.notionId===notion.id&&item.target.sectionId===sectionId)}/>
       <Link to={notionRoute} params={{domainId,courseId,sectionId,notionId:notion.id}}>Ouvrir la fiche « {notion.name} »</Link>
     </section>))}
   </article>;

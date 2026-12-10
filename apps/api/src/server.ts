@@ -11,7 +11,7 @@ import openapiGlue from 'fastify-openapi-glue';
 
 import { ApiError, docMime, docxMime, imageMime, isLegacyWord, type Source, wordMime } from './model.ts';
 import { makeSourceStore } from './storage.ts';
-import {bookPartPassages,bookParts,makeBookStudy} from './book-study.ts';
+import {bookPartPassages,bookPartPrepared,bookParts,makeBookStudy} from './book-study.ts';
 import { buildLearningEvidence } from './learning-evidence.ts';
 import { makeReadingMarkStore } from './reading-marks.ts';
 import {makeLearningPreferences} from './learning-preferences.ts';
@@ -41,8 +41,10 @@ import { makePracticeAnswerFeedback, makeRevisionAnswerFeedback } from './revisi
 import { makeChapterBoss } from './chapter-boss.ts';
 import { makeBossVictoryStore } from './boss-victories.ts';
 import { makeShop, makeShopStore } from './shop.ts';
-import { makeNotionTutor } from './notion-tutor.ts';
+import { makeNotionTutor, notionTutorText } from './notion-tutor.ts';
 import { makeNotionEnrichment } from './notion-enrichment.ts';
+import { makeAnnotationStore, makeCriticalAnnotations } from './critical-annotations.ts';
+import { makeS4Client, type S4Mode } from './s4.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { makeLoopbackS3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
 import type { S2ExecutionMode } from './s2.ts';
@@ -207,6 +209,9 @@ export type ApiConfig = {
   /** Real course outline from a topic alone; S3 needs KNOWLEDGE_S3_TOPIC_MODEL=1 too. */
   s3TopicModelEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
+  /** S4 (Research & Critique API) on the loopback; `off` or no port disables external research (E8, E9). */
+  s4Port?: number;
+  s4Mode?: S4Mode | 'off';
   /** Integration-test pilot only: the production entrypoint never enables simulated grading. */
   revisionVisualFeedbackMockEnabled?: boolean;
   persistence?: PersistenceConfig;
@@ -356,6 +361,33 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     port:config.s3EnrichmentModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'ENRICHMENT_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
     readContext:readNotionContext,
+  });
+  const s4=config.s4Port!==undefined&&config.s4Mode!==undefined&&config.s4Mode!=='off'?makeS4Client(config.s4Port,config.s4Mode):undefined;
+  // E9-US07: a revision question from an annotation, written by S3 (model when enabled, fixed template otherwise).
+  const annotationQuestion=config.s3Port===undefined?undefined:makeLoopbackS3OpenQuestionTransport(config.s3OpenQuestionModelEnabled===true
+    ?{port:config.s3Port,deadlineMs:14_000,mode:'model'}:{port:config.s3Port,deadlineMs:8_000});
+  const criticalAnnotations=makeCriticalAnnotations(await makeAnnotationStore(config.dataDir),{
+    ...(s4?{client:s4}:{}),
+    readBody:req=>bodyBuffer(req,8*1024,()=>new ApiError(413,'ANNOTATION_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
+    readNotion:async({domainId,courseId,sectionId,notionId})=>{
+      const context=await readNotionContext(domainId,courseId,sectionId,notionId);
+      return {domain:context.domain,course:context.course,title:context.notion.title||context.notion.name,text:notionTutorText(context.notion)};
+    },
+    readBookPart:async(sourceId,partId)=>{
+      const snapshot=await store.preparedSnapshot(sourceId);
+      const part=bookPartPrepared(snapshot.prepared,partId);
+      if(!part)throw new ApiError(404,'BOOK_PART_NOT_FOUND','Ce chapitre n’existe plus dans ce livre.');
+      return {book:snapshot.source.title||snapshot.source.filename,chapter:part.title,preparedVersion:snapshot.preparedVersion,
+        blocks:(part.prepared.blocks??[]).filter(block=>block.text.trim()).map(block=>({blockId:block.blockId,text:block.text,
+          ...(block.sourceRef?.page?{page:block.sourceRef.page}:{})}))};
+    },
+    ...(annotationQuestion?{makeQuestion:async(annotation,signal)=>{
+      const support=[annotation.title,'Passage : '+annotation.passage,annotation.explanation,annotation.alternative&&'Approche actuelle : '+annotation.alternative,
+        annotation.comparison&&'Ce qui reste vrai : '+annotation.comparison.stillTrue+'\nCe qui change : '+annotation.comparison.changed].filter(Boolean).join('\n\n');
+      const name=annotation.title.replace(/[\r\n]+/gu,' ').slice(0,250);
+      const result=await annotationQuestion.generate({notionId:annotation.target.kind==='notion'?annotation.target.notionId:annotation.id,notionName:name,support},signal);
+      return {prompt:result.prompt,answer:(annotation.alternative??annotation.explanation).slice(0,2000)};
+    }}:{}),
   });
   const notionTutor=makeNotionTutor({
     port:config.s3TutorModelEnabled===true?config.s3Port:undefined,
@@ -589,6 +621,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(visualFeedback){sendJson(res,200,visualFeedback);return;}
       const enrichment=await notionEnrichment(req,res,()=>{release?.();release=undefined;});
       if(enrichment){sendJson(res,200,enrichment);return;}
+      const annotationResult=await criticalAnnotations(req,res,()=>{release?.();release=undefined;});
+      if(annotationResult){sendJson(res,200,annotationResult);return;}
       const tutor=await notionTutor(req,res,()=>{release?.();release=undefined;});
       if(tutor){sendJson(res,200,tutor);return;}
       const shopResult=await shop(req);

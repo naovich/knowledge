@@ -1,6 +1,7 @@
 import {LearningNotePanel} from './LearningNotePanel';
 import {NotionTutor} from './NotionTutor';
 import {NotionEnrichment} from './NotionEnrichment';
+import {CriticalAnnotations} from './CriticalAnnotations';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {NotionEditor} from './NotionEditor';
@@ -45,6 +46,8 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
         </section>}
         <LearningEvidence identity={identity} canMark/>
         <NotionEnrichment identity={identity} notion={notion} onUpdated={updated=>{setNotion(updated);setEditorVersion(value=>value+1);}} onNoteChanged={()=>setNoteVersion(value=>value+1)}/>
+        <CriticalAnnotations key={notionId} target={{kind:'notion',domainId,courseId,sectionId,notionId}} label={notion.title||notion.name}
+          noteBase={'/api/domains/'+encodeURIComponent(domainId)+'/courses/'+encodeURIComponent(courseId)+'/sections/'+encodeURIComponent(sectionId)+'/notions/'+encodeURIComponent(notionId)}/>
         <NotionTutor identity={identity} notionName={notion.title||notion.name} onNoteChanged={()=>setNoteVersion(value=>value+1)}/>
         <LearningNotePanel key={noteVersion} scope={identity} title={notion.name} label="Note personnelle de la notion"/>
         <NotionEditor key={editorVersion} notion={notion} scope={scope} onUpdated={setNotion}/></>

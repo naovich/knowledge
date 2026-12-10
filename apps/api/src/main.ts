@@ -30,6 +30,13 @@ function s2Mode() {
   return value as 'mock' | 'llm' | 'off';
 }
 
+function s4Mode() {
+  const value = process.env.KNOWLEDGE_S4_MODE ?? 'off';
+  if (!['mock', 'llm', 'off'].includes(value))
+    throw new Error('KNOWLEDGE_S4_MODE doit valoir mock, llm ou off.');
+  return value as 'mock' | 'llm' | 'off';
+}
+
 const persistence = persistenceConfigFromEnv(process.env);
 if (persistence.driver === 'postgres' && !process.env.KNOWLEDGE_DATA_DIR?.trim())
   throw new Error('Le pilote PostgreSQL exige un KNOWLEDGE_DATA_DIR explicite et séparé.');
@@ -43,8 +50,11 @@ const mode = s2Mode();
 const s2Port = mode === 'off' ? undefined : port('KNOWLEDGE_S2_PORT', 4332);
 const s3Port = optionalPort('KNOWLEDGE_S3_PORT');
 const webPort = port('KNOWLEDGE_WEB_PORT', 5173);
-const configuredPorts = [portNumber, s1Port, webPort, ...(s2Port === undefined ? [] : [s2Port]), ...(s3Port === undefined ? [] : [s3Port])];
-if (new Set(configuredPorts).size !== configuredPorts.length) throw new Error('Choisis des ports API, S1, S2, S3 et web différents.');
+// S4 (external research, E8 and E9) is off unless KNOWLEDGE_S4_MODE asks for it: it needs its own server.
+const researchMode = s4Mode();
+const s4Port = researchMode === 'off' ? undefined : port('KNOWLEDGE_S4_PORT', 4334);
+const configuredPorts = [portNumber, s1Port, webPort, ...(s2Port === undefined ? [] : [s2Port]), ...(s3Port === undefined ? [] : [s3Port]), ...(s4Port === undefined ? [] : [s4Port])];
+if (new Set(configuredPorts).size !== configuredPorts.length) throw new Error('Choisis des ports API, S1, S2, S3, S4 et web différents.');
 const s3QuizMockEnabled = process.env.KNOWLEDGE_S3_QUIZ_MOCK === '1';
 const s3QuizModelEnabled = process.env.KNOWLEDGE_S3_QUIZ_MODEL === '1';
 const s3OpenQuestionModelEnabled = process.env.KNOWLEDGE_S3_OPEN_QUESTION_MODEL === '1';
@@ -71,7 +81,7 @@ if(s3TopicModelEnabled&&s3Port===undefined)throw new Error('Le plan par l’IA d
 const s3ModelPreviewEnabled = process.env.KNOWLEDGE_S3_MODEL_PREVIEW === '1';
 if(s3ModelPreviewEnabled&&s3Port===undefined)throw new Error('L’aperçu de plan par le modèle S3 exige un port S3 explicite.');
 // S3 gives the model up to 120 s after receiving the request: the API waits longer so S3's own timeout is reported.
-const server = await makeApi({ s3QuizMockEnabled, s3QuizModelEnabled, s3OpenQuestionModelEnabled, s3TrueFalseMockEnabled, s3TrueFalseModelEnabled, s3FlashcardModelEnabled, s3AnswerFeedbackModelEnabled, s3TutorModelEnabled, s3EnrichmentModelEnabled, s3BossModelEnabled, s3TopicModelEnabled, s3ModelPreviewEnabled, ...(s3ModelPreviewEnabled ? { s3ModelTimeoutMs: 130_000 } : {}), revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, webPort, persistence });
+const server = await makeApi({ s3QuizMockEnabled, s3QuizModelEnabled, s3OpenQuestionModelEnabled, s3TrueFalseMockEnabled, s3TrueFalseModelEnabled, s3FlashcardModelEnabled, s3AnswerFeedbackModelEnabled, s3TutorModelEnabled, s3EnrichmentModelEnabled, s3BossModelEnabled, s3TopicModelEnabled, s3ModelPreviewEnabled, ...(s3ModelPreviewEnabled ? { s3ModelTimeoutMs: 130_000 } : {}), revisionPhotoOcrEnabled, dataDir, s1Port, s2Port, s2Mode: mode, s3Port, s4Port, s4Mode: researchMode, webPort, persistence });
 server.listen(portNumber, '127.0.0.1', () => {
   console.log('Knowledge API : http://127.0.0.1:' + portNumber + ' (local uniquement)');
 });

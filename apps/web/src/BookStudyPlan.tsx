@@ -3,6 +3,7 @@ import {sourceOriginal,type PreparedDocument} from './api';
 import {domainRequest} from './domains/domain-model';
 import {BookCoursePlan} from './BookCoursePlan';
 import {BookKnownNotions} from './BookKnownNotions';
+import {CriticalAnnotations} from './domains/CriticalAnnotations';
 import {BookPartQuestions} from './domains/ChapterBoss';
 import {ConceptPanel,SummaryPanel} from './semantic/SemanticPanels';
 
@@ -141,6 +142,7 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
               <ConceptPanel key={'concepts-'+book.preparedVersion+part.id} source={{id:sourceId}} prepared={prepared} part={{id:part.id,title:part.title}}/>
               <BookKnownNotions key={'known-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
               <BookPartQuestions key={'questions-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
+              <CriticalAnnotations key={'annotations-'+book.preparedVersion+part.id} target={{kind:'book',sourceId,partId:part.id}} label={part.title} onOpenPassage={onBlock} preparedVersion={book.preparedVersion}/>
             </div>}
           </li>)}</ol></>:
           <p>Tu peux consulter le document original ou relancer sa préparation.</p>}
