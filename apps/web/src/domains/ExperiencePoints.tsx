@@ -1,11 +1,14 @@
 import {useEffect,useId,useState} from 'react';
 import {domainRequest} from './domain-model';
+import {softStreak,streakPause} from './streak-model';
 
 /** E14-US01: what /api/progress/xp returns (derived from real activity, never stored). */
 export type ExperiencePointsData={
   model:'xp-v1';total:number;level:number;intoLevel:number;perLevel:number;
   rules:{id:'exercise'|'success'|'read'|'mastered';label:string;points:number;count:number;xp:number}[];
   recent:{at:string;notionId:string;title:string;xp:number}[];
+  /** E14-US05: dates of the actions that count, for the soft streak. */
+  activity:string[];
 };
 const date=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
 const stamp=(value:string)=>{const parsed=new Date(value);return Number.isFinite(parsed.getTime())?date.format(parsed):'Date indisponible';};
@@ -30,6 +33,7 @@ export function ExperiencePoints(){
     return ()=>document.removeEventListener('visibilitychange',refresh);
   },[]);
   const remaining=data?data.perLevel-data.intoLevel:0;
+  const streak=data?softStreak(data.activity??[]):null;
   return <section className="domains-card" aria-labelledby={id+'title'}><h2 id={id+'title'}>Points d’expérience</h2>
     {!data&&!error&&<p role="status">Calcul des points d’expérience…</p>}
     {error&&<><p role="alert">{error}</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>Réessayer</button></>}
@@ -45,6 +49,19 @@ export function ExperiencePoints(){
         <p>Les points viennent seulement de ton activité réelle sur les notions de ta bibliothèque : ouvrir une page n’en rapporte pas,
           et une notion supprimée retire ses points. Un exercice simulé ne rapporte pas de points.</p>
       </details>
+      {streak&&<div className="learning-streak">
+        <h3>Série souple</h3>
+        <p><strong>{streak.current} jour{streak.current>1?'s':''} actif{streak.current>1?'s':''}</strong> dans ta série · record : {streak.best} jour{streak.best>1?'s':''}</p>
+        <p>{streak.activeToday?'Tu as déjà appris aujourd’hui : ta série est à jour.'
+          :streak.keepBy==='today'?'Fais une révision ou marque une notion comme lue aujourd’hui pour garder ta série.'
+          :streak.keepBy==='tomorrow'?'Ta série tient : apprends aujourd’hui pour l’allonger, ou au plus tard demain pour la garder.'
+          :streak.best>0?'Ta série s’est arrêtée : une activité aujourd’hui en commence une nouvelle.':'Fais une première révision pour commencer une série.'}</p>
+        <details><summary>Règle de la série</summary>
+          <p>Un jour compte quand tu termines au moins un exercice de révision ou marques une notion comme lue (heure locale).
+            {' '}{streakPause} jour de pause est toléré entre deux jours actifs ; deux jours sans activité de suite arrêtent la série.
+            Les jours de pause ne s’ajoutent pas au compteur.</p>
+        </details>
+      </div>}
       {data.recent.length>0?<details><summary>Derniers gains ({data.recent.length})</summary>
         <ul>{data.recent.map((gain,index)=><li key={gain.notionId+gain.at+index}>+{gain.xp} XP · {gain.title} · {stamp(gain.at)}</li>)}</ul>
       </details>:<p>Termine un premier exercice de révision pour gagner tes premiers XP.</p>}
