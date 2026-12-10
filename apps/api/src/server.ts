@@ -39,6 +39,7 @@ import { makeRevisionVisualFeedback } from './revision-visual-feedback.ts';
 import { makePracticeAnswerFeedback, makeRevisionAnswerFeedback } from './revision-answer-feedback.ts';
 import { makeChapterBoss } from './chapter-boss.ts';
 import { makeBossVictoryStore } from './boss-victories.ts';
+import { makeShop, makeShopStore } from './shop.ts';
 import { makeNotionTutor } from './notion-tutor.ts';
 import { makeNotionEnrichment } from './notion-enrichment.ts';
 import { makeLoopbackS3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
@@ -350,6 +351,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readContext:readNotionContext,
   });
   const progress=makeProgress({domains,courses,structure:courseStructure,notions,reading:readingMarks,assessments:()=>revision.sessions.listAssessmentEntries(),bossVictories:()=>bossVictories.list()});
+  const shop=makeShop({store:()=>makeShopStore(config.dataDir),counts:async()=>(await progress.xp()).rules,
+    readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'SHOP_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.'))});
   const activity=makeLocalActivity({domains,courses,structure:courseStructure,notions,notes:learningNotes,reading:readingMarks,revisions:revision.sessions,sources:store});
   async function requireAttachmentTarget(target: AttachmentTarget) {
     if (target.kind === 'course') {
@@ -576,6 +579,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(enrichment){sendJson(res,200,enrichment);return;}
       const tutor=await notionTutor(req,res,()=>{release?.();release=undefined;});
       if(tutor){sendJson(res,200,tutor);return;}
+      const shopResult=await shop(req);
+      if(shopResult){sendJson(res,200,shopResult);return;}
       const boss=await chapterBoss(req,res,()=>{release?.();release=undefined;});
       if(boss){sendJson(res,200,boss);return;}
       const answerFeedback=await revisionAnswerFeedback(req,res);

@@ -6,6 +6,7 @@ import {LocalOnboarding} from './LocalOnboarding';
 import {LocalWorkspace} from './LocalWorkspace';
 import {LocalActivityHistory} from './LocalActivityHistory';
 import {ExperiencePoints} from './ExperiencePoints';
+import {Decorations,Shop} from './Shop';
 
 type Home=Awaited<ReturnType<typeof loadRevisionHome>>;
 const date=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
@@ -32,7 +33,7 @@ export function LocalDashboard(){
   const due=planning.state==='ready'?planning.value.courses.filter(course=>course.dueSuggestions.length>0):[];
   return <section className="domains-page local-dashboard" aria-labelledby="local-dashboard-title">
     <header className="domains-header">
-      <div><h1 id="local-dashboard-title">Mon espace</h1><p>Ce qui a été fait et ce que tu peux reprendre dans le pilote local.</p></div>
+      <div><h1 id="local-dashboard-title">Mon espace</h1><p>Ce qui a été fait et ce que tu peux reprendre dans le pilote local.</p><Decorations where="Mon espace"/></div>
       <div className="domains-actions"><a href="#knowledge-onboarding">Configurer mes débuts</a>
         <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Retour à la bibliothèque</Link></div>
     </header>
@@ -72,6 +73,7 @@ export function LocalDashboard(){
         <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Voir les notions à revoir dans la bibliothèque</Link>
       </section>
       <ExperiencePoints/>
+      <Shop/>
     </div>
     <LocalActivityHistory/>
     <LocalWorkspace/>
