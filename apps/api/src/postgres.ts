@@ -147,6 +147,23 @@ function makePostgresDomainStore(pool: Pool): DomainStore {
         return domainFromRow(result.rows[0]!);
       });
     },
+    async remove(id, expectedRevision) {
+      if (!idPattern.test(id)) throw domainMissing();
+      return await transaction(pool, async client => {
+        await client.query('SELECT pg_advisory_xact_lock($1, $2)', [81015, 1401]);
+        const currentResult = await client.query<DomainRow>(`SELECT ${rowColumns} FROM knowledge.domains WHERE id = $1 FOR UPDATE`, [id]);
+        const currentRow = currentResult.rows[0];
+        if (!currentRow) throw domainMissing();
+        const current = domainFromRow(currentRow);
+        if (current.revision !== expectedRevision) throw staleDomain();
+        // E1-US08: the domain's courses (and their reading marks) leave the library with it, in one transaction.
+        await client.query(`DELETE FROM knowledge.reading_marks WHERE course_id IN
+          (SELECT id FROM knowledge.courses WHERE domain_id = $1)`, [id]);
+        await client.query('DELETE FROM knowledge.courses WHERE domain_id = $1', [id]);
+        await client.query('DELETE FROM knowledge.domains WHERE id = $1', [id]);
+        return current;
+      });
+    },
   };
 }
 
@@ -208,6 +225,22 @@ function makePostgresCourseStore(pool: Pool): CourseStore {
         if ((error as PgError).code === '23505') throw duplicateCourse();
         throw error;
       }
+    },
+    async remove(domainId, id, expectedRevision) {
+      return await transaction(pool, async client => {
+        await requireDomain(client, domainId);
+        if (!idPattern.test(id)) throw courseMissing();
+        const currentResult = await client.query<CourseRow>(`SELECT ${courseColumns} FROM knowledge.courses
+          WHERE domain_id = $1 AND id = $2 FOR UPDATE`, [domainId, id]);
+        const currentRow = currentResult.rows[0];
+        if (!currentRow) throw courseMissing();
+        const current = courseFromRow(currentRow);
+        if (current.revision !== expectedRevision) throw staleCourse();
+        // E1-US08: reading marks reference the course row; they leave the library with it.
+        await client.query('DELETE FROM knowledge.reading_marks WHERE course_id = $1', [id]);
+        await client.query('DELETE FROM knowledge.courses WHERE domain_id = $1 AND id = $2', [domainId, id]);
+        return current;
+      });
     },
     async relocate(fromDomainId, id, toDomainId, options) {
       if (!idPattern.test(id)) throw courseMissing();

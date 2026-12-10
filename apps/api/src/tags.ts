@@ -305,6 +305,24 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
         return {value:count,changed:true};
       });
     },
+    /**
+     * E1-US08: forgets the associations of elements removed from the active library, and the tags scoped to a deleted
+     * course or domain (they could no longer be used anywhere). Tags themselves never delete contents. Idempotent.
+     */
+    async dropRemoved(removed:{targetIds:readonly string[];courseIds?:readonly string[];domainIds?:readonly string[]}){
+      const targets=new Set(removed.targetIds),courses=new Set(removed.courseIds??[]),domainIds=new Set(removed.domainIds??[]);
+      if(![...targets,...courses,...domainIds].every(uuid))throw invalid('La suppression est invalide.');
+      const gone=(scope:TagScope)=>(scope.kind==='course'&&(courses.has(scope.courseId)||domainIds.has(scope.domainId)))||
+        (scope.kind==='domain'&&domainIds.has(scope.domainId));
+      return write(data=>{
+        const droppedTags=new Set(data.tags.filter(tag=>gone(tag.scope)).map(tag=>tag.id));
+        const before=data.associations.length;
+        data.tags=data.tags.filter(tag=>!droppedTags.has(tag.id));
+        data.associations=data.associations.filter(a=>!targets.has(a.targetId)&&!droppedTags.has(a.tagId));
+        const changed=droppedTags.size>0||data.associations.length!==before;
+        return {value:{tags:droppedTags.size,associations:before-data.associations.length},changed};
+      });
+    },
     async list(){return (await read()).tags;},
     async get(id:string){const data=await read();return data.tags[index(data,id)]!;},
     async create(input:unknown){

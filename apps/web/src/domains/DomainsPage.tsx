@@ -6,6 +6,9 @@ import {LibraryTree} from './LibraryTree';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
 import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,readDomainDraft,rebaseFields,saveDomain,storeDomainDraft } from './domain-model';
 import { CoursePanel } from './CoursePanel';
+import {DeleteElement} from './DeleteElement';
+import {affectedText,deleteDomain,type DeleteResult} from './delete-model';
+import {listCourses} from './course-model';
 import './domains.css';
 
 const empty:DomainFields={name:'',description:'',goal:''};
@@ -93,8 +96,8 @@ function CreateDomain({domains,onCreated,onCancel}:{
 
 type SavePhase='saved'|'pending'|'saving'|'error'|'conflict'|'duplicate'|'recovered';
 
-function DomainCard({domain,onUpdated,initialOpen=false,focusCourseId,focusNodeId}:{
-  domain:Domain;onUpdated:(domain:Domain)=>void;initialOpen?:boolean;focusCourseId?:string;focusNodeId?:string;
+function DomainCard({domain,onUpdated,onDeleted,initialOpen=false,focusCourseId,focusNodeId}:{
+  domain:Domain;onUpdated:(domain:Domain)=>void;onDeleted:(result:DeleteResult)=>void;initialOpen?:boolean;focusCourseId?:string;focusNodeId?:string;
 }){
   const [recovered]=useState(()=>readDomainDraft(domain));
   const [open,setOpen]=useState(initialOpen||Boolean(recovered)),[visited,setVisited]=useState(initialOpen||Boolean(recovered));
@@ -202,6 +205,15 @@ function DomainCard({domain,onUpdated,initialOpen=false,focusCourseId,focusNodeI
       </button>
       <span className="domains-status" role="status">{status}</span>
     </div>
+    <DeleteElement label={'le domaine « '+lastName+' »'} disabled={phase==='saving'||phase==='pending'}
+      check={async signal=>{
+        const fresh=(await listDomains(signal)).find(item=>item.id===domain.id);
+        if(!fresh)throw new DomainApiError('DOMAIN_NOT_FOUND','Ce domaine n’existe plus.');
+        return {domain:fresh,courses:(await listCourses(domain.id,signal)).length};
+      }}
+      describe={({courses})=>courses?affectedText({courses},false)+' avec toute leur structure et leurs notions':''}
+      remove={({domain:fresh},signal)=>deleteDomain(fresh.id,fresh.revision,signal)}
+      onDeleted={onDeleted}/>
     <div id={id} hidden={!open}><div className="domains-form">
       <DomainFieldsForm draft={draft} change={change} error={updateName}/>
       <p>Les modifications valides sont enregistrées automatiquement. Un nom invalide ne remplace jamais le dernier nom valide.</p>
@@ -262,6 +274,10 @@ export function DomainsPage({focusDomainId,focusCourseId,focusNodeId}:{focusDoma
   const updated=useCallback((domain:Domain)=>{
     setDomains(current=>current.map(item=>item.id===domain.id&&item.revision<=domain.revision?domain:item));
   },[]);
+  const removed=useCallback((result:DeleteResult)=>{
+    setDomains(current=>current.filter(item=>item.id!==result.deleted.id));
+    setNotice('Domaine « '+result.deleted.name+' » supprimé de ta bibliothèque active.');
+  },[]);
   const add=useCallback((domain:Domain)=>{
     setDomains(current=>[...current.filter(item=>item.id!==domain.id),domain]);
     setCreated(domain.id);setCreating(false);setNotice('Domaine « '+domain.name+' » créé.');
@@ -287,7 +303,7 @@ export function DomainsPage({focusDomainId,focusCourseId,focusNodeId}:{focusDoma
     {notice&&<p role="status">{notice}</p>}
     {!loading&&!error&&domains.length===0&&!creating&&<p>Aucun domaine pour le moment.</p>}
     {domains.length>0&&<ul className="domains-list" aria-label="Liste des domaines">
-      {domains.map(domain=><li key={domain.id}><DomainCard domain={domain} onUpdated={updated}
+      {domains.map(domain=><li key={domain.id}><DomainCard domain={domain} onUpdated={updated} onDeleted={removed}
         initialOpen={created===domain.id||focusDomainId===domain.id} focusCourseId={focusDomainId===domain.id?focusCourseId:undefined} focusNodeId={focusDomainId===domain.id?focusNodeId:undefined}/></li>)}
     </ul>}
   </section>;

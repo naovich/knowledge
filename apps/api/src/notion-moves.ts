@@ -69,6 +69,17 @@ export type NotionMoveDeps = {
   cleanup?: {
     links?: { dropNotions(notionIds: readonly string[]): Promise<number> };
     attachments?: { dropTargets(ids: readonly string[]): Promise<number> };
+    tags?: { dropRemoved(removed: { targetIds: readonly string[]; courseIds?: readonly string[]; domainIds?: readonly string[] }): Promise<unknown> };
+  };
+  /** E1-US08: parent deletions (structure item, course, domain); optional for move-only fixtures. */
+  library?: {
+    domains: { get(id: string): Promise<{ id: string; name: string; revision: number }>;
+      remove(id: string, expectedRevision: number): Promise<{ id: string; name: string }> };
+    courses: { list(domainId: string): Promise<{ id: string; name: string; revision: number }[]>;
+      remove(domainId: string, id: string, expectedRevision: number): Promise<{ id: string; name: string }> };
+    structure: { list(domainId: string, courseId: string): Promise<StructureNode[]>;
+      removeSubtree(domainId: string, courseId: string, nodeId: string, expectedStructureRevision: number):
+        Promise<{ node: StructureNode; removed: StructureNode[]; structureRevision: number }> };
   };
   /** Structure moves to another course; optional so that notion-only fixtures keep working. */
   structure?: {
@@ -118,6 +129,16 @@ export function readNotionMove(input: unknown) {
     ...(input.destinationCourseId === undefined ? {} : { destinationCourseId: input.destinationCourseId as string }),
     ...(input.destinationDomainId === undefined ? {} : { destinationDomainId: input.destinationDomainId as string }),
     ...(input.name === undefined ? {} : { name: readNotionName(input.name) }) };
+}
+
+const deleteInvalid = () => new ApiError(400, 'INVALID_DELETE', 'Renseigne la révision connue et confirme la suppression.');
+/** E1-US08: parent deletions carry the revision shown in the confirmation (`expectedStructureRevision` for structure). */
+export function readDelete(input: unknown, key: 'expectedRevision' | 'expectedStructureRevision', extra?: 'nodeId') {
+  const allowed = [key, 'confirm', ...(extra ? [extra] : [])];
+  if (!record(input) || Object.keys(input).some(name => !allowed.includes(name)) || input.confirm !== true ||
+    !Number.isSafeInteger(input[key]) || Number(input[key]) < (key === 'expectedRevision' ? 1 : 0) ||
+    (extra && !uuid(input[extra]))) throw deleteInvalid();
+  return { revision: Number(input[key]), nodeId: extra ? input[extra] as string : '' };
 }
 
 /** E1-US08: a deletion is sent only after the user confirmed it, with the revision they saw. */
@@ -486,6 +507,36 @@ export async function makeNotionMoves(dataDir: string, deps: NotionMoveDeps) {
     });
   }
 
+  function requireLibrary() {
+    if (!deps.library) throw new Error('La suppression d’éléments n’est pas disponible.');
+    return deps.library;
+  }
+  /** Notion IDs of the given sections; a section whose notions cannot be read contributes none (housekeeping only). */
+  async function notionsOf(domainId: string, courseId: string, nodes: StructureNode[]) {
+    const ids: string[] = [];
+    for (const node of nodes) if (node.kind === 'section') {
+      try { ids.push(...(await deps.notions.list(domainId, courseId, node.id)).map(notion => notion.id)); }
+      catch { /* unreachable notions are already out of every view */ }
+    }
+    return ids;
+  }
+  /**
+   * Housekeeping after an element left the active library: links, attachments and tag associations keyed by the
+   * removed IDs. Views already ignore unreachable ends, so a failure here never turns a completed deletion into an error.
+   */
+  async function clean(targetIds: string[], notionIds: string[], scopes: { courseIds?: string[]; domainIds?: string[] }) {
+    const steps: [string, (() => Promise<unknown>) | undefined][] = [
+      ['liens', notionIds.length && deps.cleanup?.links ? () => deps.cleanup!.links!.dropNotions(notionIds) : undefined],
+      ['rattachements', deps.cleanup?.attachments ? () => deps.cleanup!.attachments!.dropTargets(targetIds) : undefined],
+      ['tags', deps.cleanup?.tags ? () => deps.cleanup!.tags!.dropRemoved({ targetIds, ...scopes }) : undefined],
+    ];
+    for (const [name, step] of steps) if (step) await step().catch(() =>
+      console.error('Knowledge : les ' + name + ' d’un élément supprimé n’ont pas pu être nettoyés ; ils restent invisibles.'));
+  }
+  const count = (nodes: StructureNode[], notionIds: string[]) => ({
+    modules: nodes.filter(node => node.kind === 'module').length, chapters: nodes.filter(node => node.kind === 'chapter').length,
+    sections: nodes.filter(node => node.kind === 'section').length, notions: notionIds.length });
+
   return {
     gate,
     recover: () => locked(recoverLocked),
@@ -566,13 +617,64 @@ export async function makeNotionMoves(dataDir: string, deps: NotionMoveDeps) {
       return await locked(async () => {
         await recoverLocked();
         const notion = await remove(domainId, courseId, sectionId, notionId, expectedRevision);
-        // The notion is already out of the active library; links and attachments to it are only housekeeping
-        // (views ignore unreachable ends). A failure here must not turn a completed deletion into an error.
-        await deps.cleanup?.links?.dropNotions([notion.id]).catch(() =>
-          console.error('Knowledge : les liens d’une notion supprimée n’ont pas pu être nettoyés ; ils restent invisibles.'));
-        await deps.cleanup?.attachments?.dropTargets([notion.id]).catch(() =>
-          console.error('Knowledge : les rattachements d’une notion supprimée n’ont pas pu être nettoyés ; ils restent masqués.'));
+        await clean([notion.id], [notion.id], {});
         return { deleted: { kind: 'notion' as const, id: notion.id, name: notion.name, domainId, courseId, sectionId } };
+      });
+    },
+    /** E1-US08: removes a module, chapter or section with its descendants and their notions from the active library. */
+    async deleteStructure(domainId: string, courseId: string, input: unknown) {
+      const { revision, nodeId } = readDelete(input, 'expectedStructureRevision', 'nodeId');
+      const library = requireLibrary();
+      return await locked(async () => {
+        await recoverLocked();
+        const nodes = await library.structure.list(domainId, courseId);
+        const root = nodes.find(node => node.id === nodeId);
+        if (!root) throw new ApiError(404, 'STRUCTURE_NODE_NOT_FOUND', 'Cet élément n’existe pas dans la structure de ce cours.');
+        // Read before removal: notions of a section are only reachable while the section is in the structure.
+        const subtree = new Set([root.id]);
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const node of nodes) if (!subtree.has(node.id) && subtree.has(node.parentId)) { subtree.add(node.id); grew = true; }
+        }
+        const notionIds = await notionsOf(domainId, courseId, nodes.filter(node => subtree.has(node.id)));
+        const { node, removed } = await library.structure.removeSubtree(domainId, courseId, nodeId, revision);
+        await clean([...removed.map(item => item.id), ...notionIds], notionIds, {});
+        return { deleted: { kind: node.kind, id: node.id, name: node.name, domainId, courseId }, removed: count(removed, notionIds) };
+      });
+    },
+    /** E1-US08: removes a course and its whole structure from its domain. */
+    async deleteCourse(domainId: string, courseId: string, input: unknown) {
+      const { revision } = readDelete(input, 'expectedRevision');
+      const library = requireLibrary();
+      return await locked(async () => {
+        await recoverLocked();
+        const nodes = await library.structure.list(domainId, courseId);
+        const notionIds = await notionsOf(domainId, courseId, nodes);
+        const course = await library.courses.remove(domainId, courseId, revision);
+        await clean([course.id, ...nodes.map(item => item.id), ...notionIds], notionIds, { courseIds: [course.id] });
+        return { deleted: { kind: 'course' as const, id: course.id, name: course.name, domainId }, removed: { courses: 1, ...count(nodes, notionIds) } };
+      });
+    },
+    /** E1-US08: removes a domain with all its courses from the library. */
+    async deleteDomain(domainId: string, input: unknown) {
+      const { revision } = readDelete(input, 'expectedRevision');
+      const library = requireLibrary();
+      return await locked(async () => {
+        await recoverLocked();
+        const domain = await library.domains.get(domainId);
+        if (domain.revision !== revision) throw new ApiError(409, 'STALE_REVISION', 'Ce domaine a changé depuis son dernier chargement.');
+        const courses = await library.courses.list(domainId);
+        const ids: string[] = [], notionIds: string[] = [], nodes: StructureNode[] = [];
+        for (const course of courses) {
+          const courseNodes = await library.structure.list(domainId, course.id).catch(() => [] as StructureNode[]);
+          nodes.push(...courseNodes);
+          notionIds.push(...await notionsOf(domainId, course.id, courseNodes));
+          ids.push(course.id, ...courseNodes.map(item => item.id));
+        }
+        const removedDomain = await library.domains.remove(domainId, revision);
+        await clean([removedDomain.id, ...ids, ...notionIds], notionIds, { domainIds: [domainId], courseIds: courses.map(course => course.id) });
+        return { deleted: { kind: 'domain' as const, id: removedDomain.id, name: removedDomain.name },
+          removed: { courses: courses.length, ...count(nodes, notionIds) } };
       });
     },
     /**

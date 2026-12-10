@@ -123,6 +123,7 @@ function readPatch(input: unknown) {
   return { fields, expectedRevision: input.expectedRevision };
 }
 
+const deleteConflict=()=>new ApiError(409,'STRUCTURE_DELETE_CHANGED','La structure a changé. Vérifie de nouveau la suppression avant de confirmer.');
 const moveConflict=()=>new ApiError(409,'STRUCTURE_MOVE_CHANGED','La structure a changé. Vérifie de nouveau le nouvel emplacement avant de confirmer.');
 const moveDuplicate=()=>new ApiError(409,'STRUCTURE_MOVE_DUPLICATE','Un élément porte déjà ce nom dans cette destination. Choisis un nom distinct.');
 // A replayed integration whose nodes were since moved to another course (E1-US07) is refused, not reported as corrupt.
@@ -607,6 +608,25 @@ export async function makeCourseStructureStore(
         const value = { ...next, revision: node.revision + 1 };
         nodes[index] = value;
         return { value, changed: true };
+      });
+    },
+    /**
+     * E1-US08: removes a module, chapter or section with all its descendants. Remaining siblings close the gap.
+     * The notions of removed sections stay in their files but are unreachable; callers hold the move gate.
+     */
+    async removeSubtree(domainId: string, courseId: string, nodeId: string, expectedStructureRevision: number) {
+      return await write(domainId, courseId, state => {
+        if (state.structureRevision !== expectedStructureRevision) throw deleteConflict();
+        const { node } = find(state.nodes, nodeId);
+        const ids = new Set([node.id]);
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const other of state.nodes) if (!ids.has(other.id) && ids.has(other.parentId)) { ids.add(other.id); grew = true; }
+        }
+        const removed = state.nodes.filter(other => ids.has(other.id));
+        state.nodes = state.nodes.filter(other => !ids.has(other.id));
+        for (const sibling of state.nodes) if (sibling.parentId === node.parentId && sibling.position > node.position) sibling.position--;
+        return { value: { node, removed, structureRevision: state.structureRevision + 1 }, changed: true };
       });
     },
     async moveWithinCourse(domainId:string,courseId:string,input:unknown){

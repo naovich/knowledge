@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {Link} from '@tanstack/react-router';
 import {listCourses} from './course-model';
+import {useDeletions} from './DeleteElement';
 import {type Domain} from './domain-model';
 import {listNotions} from './notion-model';
 import {listStructure,orderedChildren,type StructureNode} from './structure-model';
@@ -24,7 +25,7 @@ function Branch({label,link,children}:{label:string;link?:ReactNode;children:()=
 
 // Expanded branches own their request. Collapsing or navigating away aborts it.
 function Items<T>({id,load,empty,render}:{id:string;load:(signal:AbortSignal)=>Promise<T[]>;empty:string;render:(items:T[])=>ReactNode}){
-  const [state,setState]=useState<{items?:T[];error?:string}>({}),[attempt,setAttempt]=useState(0);
+  const [state,setState]=useState<{items?:T[];error?:string}>({}),[attempt,setAttempt]=useState(0),deletions=useDeletions();
   useEffect(()=>{
     const c=new AbortController();setState({});
     load(c.signal).then(items=>{if(!c.signal.aborted)setState({items});}).catch(error=>{
@@ -32,7 +33,7 @@ function Items<T>({id,load,empty,render}:{id:string;load:(signal:AbortSignal)=>P
     });
     return ()=>c.abort();
     // id identifies the request; renders do not trigger duplicate fetches.
-  },[id,attempt]);
+  },[id,attempt,deletions]);
   return state.error?<div role="alert"><p>{state.error}</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>Réessayer</button></div>
     :!state.items?<p role="status">Chargement de la branche…</p>
     :!state.items.length?<p>{empty}</p>:<ul>{render(state.items)}</ul>;
@@ -58,13 +59,13 @@ function StructureBranch({node,domainId,courseId,nodes,path,center}:{node:Struct
   </Branch>;
 }
 function CourseTree({domainId,courseId,path,center}:{domainId:string;courseId:string;path:Step[];center:Center}){
-  const [state,setState]=useState<{nodes?:StructureNode[];error?:string}>({}),[retry,setRetry]=useState(0);
+  const [state,setState]=useState<{nodes?:StructureNode[];error?:string}>({}),[retry,setRetry]=useState(0),deletions=useDeletions();
   useEffect(()=>{
     const c=new AbortController();setState({});
     listStructure(domainId,courseId,c.signal).then(nodes=>{if(!c.signal.aborted)setState({nodes});})
       .catch(error=>{if(!c.signal.aborted)setState({error:error instanceof Error?error.message:'Impossible de charger le cours.'});});
     return ()=>c.abort();
-  },[domainId,courseId,retry]);
+  },[domainId,courseId,retry,deletions]);
   if(state.error)return <div role="alert"><p>{state.error}</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Réessayer</button></div>;
   if(!state.nodes)return <p role="status">Chargement du plan…</p>;
   const nodes=state.nodes, root=path.at(-1)!;

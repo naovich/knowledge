@@ -597,3 +597,58 @@ test('E1-US08: a notion deletion requires JSON and waits for the move gate', asy
   assert.equal(atDestination, move.status === 200 ? 200 : 404);
   assert.equal((await s.call('GET', url)).status, 404);
 });
+
+test('E1-US08: deletes a chapter with its sections and notions; siblings close the gap and the chapter neighbour stays', async t => {
+  const dir = await tempDir(t);
+  const s = await seed(dir);
+  closing(t, s.app);
+  const { call } = s;
+  const structure = (await call('GET', s.base + '/structure', undefined, 200)).body;
+  const revision = structure.structureRevision;
+  assert.equal(typeof revision, 'number');
+  const command = { nodeId: s.chapterA.id, expectedStructureRevision: revision, confirm: true };
+  assert.equal((await call('POST', s.base + '/structure/delete', { ...command, confirm: false }, 400)).body.error.code, 'INVALID_DELETE');
+  assert.equal((await call('POST', s.base + '/structure/delete', { ...command, expectedStructureRevision: revision - 1 }, 409)).body.error.code, 'STRUCTURE_DELETE_CHANGED');
+  const result = (await call('POST', s.base + '/structure/delete', command, 200)).body;
+  assert.deepEqual(result.deleted, { kind: 'chapter', id: s.chapterA.id, name: 'Chapitre A', domainId: s.domain.id, courseId: s.course.id });
+  assert.deepEqual(result.removed, { modules: 0, chapters: 1, sections: 2, notions: 2 });
+  const after = (await call('GET', s.base + '/structure', undefined, 200)).body.nodes;
+  assert.deepEqual(after.map((node: any) => [node.name, node.position]).sort(), [['Arrivée', 0], ['Chapitre B', 0], ['Module', 0]]);
+  assert.equal((await call('GET', s.notions(s.from.id))).status, 404);
+  // Tag contents, links, attachments: nothing left pointing at the removed notions; the tag and the source stay.
+  const contents = (await call('GET', '/api/tags/' + s.tag.id + '/contents', undefined, 200)).body;
+  assert.equal(JSON.stringify(contents).includes(s.notion.id), false);
+  assert.equal((await readFile(join(dir, 'notion-links', 'links.json'), 'utf8')).includes(s.notion.id), false);
+  assert.equal((await call('GET', '/api/source-attachments?sourceId=' + s.sourceId, undefined, 200)).body.total, 0);
+  await call('GET', '/api/sources/' + s.sourceId, undefined, 200);
+  assert.equal((await call('POST', s.base + '/structure/delete', { ...command, expectedStructureRevision: revision + 1 }, 404)).body.error.code, 'STRUCTURE_NODE_NOT_FOUND');
+});
+
+test('E1-US08: deletes a course, then a domain, with confirmation; scoped tags go, global tags stay', async t => {
+  const s = await seed(await tempDir(t));
+  closing(t, s.app);
+  const { call } = s;
+  const courseTag = (await call('POST', '/api/tags', { label: 'Propre au cours', scope: { kind: 'course', domainId: s.domain.id, courseId: s.course.id } }, 201)).body.tag;
+  const domainTag = (await call('POST', '/api/tags', { label: 'Propre au domaine', scope: { kind: 'domain', domainId: s.domain.id } }, 201)).body.tag;
+  const url = '/api/domains/' + s.domain.id + '/courses/' + s.course.id;
+  assert.equal((await call('DELETE', url, { expectedRevision: 1 }, 400)).body.error.code, 'INVALID_DELETE');
+  assert.equal((await call('DELETE', url, { expectedRevision: 9, confirm: true }, 409)).body.error.code, 'STALE_REVISION');
+  const course = (await call('DELETE', url, { expectedRevision: s.course.revision, confirm: true }, 200)).body;
+  assert.deepEqual(course.deleted, { kind: 'course', id: s.course.id, name: 'Cours synthétique', domainId: s.domain.id });
+  assert.deepEqual(course.removed, { courses: 1, modules: 1, chapters: 2, sections: 3, notions: 2 });
+  const remaining = (await call('GET', '/api/domains/' + s.domain.id + '/courses', undefined, 200)).body.courses;
+  assert.deepEqual(remaining.map((item: any) => item.id), [s.other.id]);
+  assert.equal((await call('GET', url + '/structure')).status, 404);
+  let tags = (await call('GET', '/api/tags', undefined, 200)).body.tags.map((tag: any) => tag.id);
+  assert.deepEqual([tags.includes(s.tag.id), tags.includes(courseTag.id), tags.includes(domainTag.id)], [true, false, true]);
+
+  const domain = (await call('GET', '/api/domains/' + s.domain.id, undefined, 200)).body.domain;
+  const removed = (await call('DELETE', '/api/domains/' + s.domain.id, { expectedRevision: domain.revision, confirm: true }, 200)).body;
+  assert.deepEqual(removed.deleted, { kind: 'domain', id: s.domain.id, name: 'Domaine synthétique' });
+  assert.deepEqual(removed.removed, { courses: 1, modules: 1, chapters: 1, sections: 1, notions: 0 });
+  assert.deepEqual((await call('GET', '/api/domains', undefined, 200)).body.domains, []);
+  assert.equal((await call('GET', '/api/domains/' + s.domain.id + '/courses')).status, 404);
+  tags = (await call('GET', '/api/tags', undefined, 200)).body.tags.map((tag: any) => tag.id);
+  assert.deepEqual([tags.includes(s.tag.id), tags.includes(domainTag.id)], [true, false]);
+  await call('GET', '/api/sources/' + s.sourceId, undefined, 200);
+});

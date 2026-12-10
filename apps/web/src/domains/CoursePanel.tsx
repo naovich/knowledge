@@ -8,8 +8,11 @@ import { CourseStructurePanel } from './CourseStructurePanel';
 import { CoursePlanPanel } from './CoursePlanPanel';
 import { DomainApiError,maxDomainName,maxDomainText } from './domain-model';
 import {readLearningPreferences,type StartingLevel} from './learning-preferences-model';
-import { courseErrors,courseMovedEvent,createCourse,listCourses,targetLevels,type Course,type CourseFields,type CourseMovedDetail } from './course-model';
+import { courseErrors,courseMovedEvent,createCourse,getCourse,listCourses,targetLevels,type Course,type CourseFields,type CourseMovedDetail } from './course-model';
 import { MoveCourse } from './MoveCourse';
+import {DeleteElement} from './DeleteElement';
+import {affectedText,deleteCourse,descendants} from './delete-model';
+import {readStructureSnapshot} from './structure-model';
 import { CourseMasteryProgress,DomainMasteryProgress } from './MasteryProgress';
 
 const empty:CourseFields={name:'',level:'',description:'',goal:''};
@@ -114,6 +117,18 @@ export function CoursePanel({domainId,domainName,focusCourseId,focusNodeId}:{dom
             setCourses(current=>current.filter(item=>item.id!==moved.id));
             setNotice('Cours « '+moved.name+' » déplacé vers le domaine « '+destination+' ».');
           }}/>
+          <DeleteElement label={'le cours « '+course.name+' »'} disabled={editing===course.id}
+            check={async signal=>{
+              const [fresh,snapshot]=await Promise.all([getCourse(domainId,course.id,signal),readStructureSnapshot(domainId,course.id,signal)]);
+              return {course:fresh,nodes:snapshot.nodes};
+            }}
+            describe={({nodes})=>{const counts=descendants(nodes,course.id);return counts.modules?'toute sa structure ('+affectedText(counts,true)+')':'';}}
+            remove={({course:fresh},signal)=>deleteCourse(domainId,fresh.id,fresh.revision,signal)}
+            onMissing={()=>setReload(n=>n+1)}
+            onDeleted={result=>{
+              setCourses(current=>current.filter(item=>item.id!==result.deleted.id));
+              setNotice('Cours « '+result.deleted.name+' » supprimé de ta bibliothèque active.');
+            }}/>
           <button type="button" aria-expanded={structure===course.id} aria-controls={id+'structure-'+course.id}
             onClick={()=>{setVisited(current=>new Set([...current,course.id]));setStructure(current=>current===course.id?null:course.id);}}>
             {structure===course.id?'Masquer la structure':'Ouvrir la structure du cours'}
