@@ -32,6 +32,7 @@ import { isDocxContainer, isLegacyDocContainer } from './docx.ts';
 import { makeKnowledgePersistence, type PersistenceConfig } from './persistence.ts';
 import { makeSemanticAnalysisStore } from './semantic-analysis.ts';
 import { makeLoopbackTrueFalseTransport } from './s3-revision-true-false-transport.ts';
+import { makeLoopbackS3FlashcardTransport } from './s3-revision-flashcard-transport.ts';
 import { makeRevisionApi } from './revision-api.ts';
 import { makeRevisionVisualOcr } from './revision-visual-ocr.ts';
 import { makeRevisionVisualFeedback } from './revision-visual-feedback.ts';
@@ -186,6 +187,8 @@ export type ApiConfig = {
   s3TrueFalseMockEnabled?: boolean;
   /** Real true/false statements written by the model through S3 (KNOWLEDGE_S3_TRUE_FALSE_MODEL=1); wins over the mock. */
   s3TrueFalseModelEnabled?: boolean;
+  /** Real flashcards written by the model through S3 (KNOWLEDGE_S3_FLASHCARD_MODEL=1). */
+  s3FlashcardModelEnabled?: boolean;
   s3ModelPreviewEnabled?: boolean;
   revisionPhotoOcrEnabled?: boolean;
   /** Integration-test pilot only: the production entrypoint never enables simulated grading. */
@@ -270,7 +273,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     {sources:store,transport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:8_000}),
       ...(config.s3OpenQuestionModelEnabled===true?{modelTransport:makeLoopbackS3OpenQuestionTransport({port:config.s3Port,deadlineMs:14_000,mode:'model'})}:{})};
   const revision = await makeRevisionApi(config.dataDir, { domains, courses, structure: courseStructure, notions,
-    ...(quiz?{quiz}:{}),...(trueFalse?{trueFalse}:{}),...(openQuestion?{openQuestion}:{}) });
+    ...(quiz?{quiz}:{}),...(trueFalse?{trueFalse}:{}),...(openQuestion?{openQuestion}:{}),
+    ...(config.s3FlashcardModelEnabled===true&&config.s3Port!==undefined?{flashcard:{transport:makeLoopbackS3FlashcardTransport({port:config.s3Port,deadlineMs:20_000})}}:{}) });
   const revisionVisualOcr=makeRevisionVisualOcr({
     enabled:config.revisionPhotoOcrEnabled===true,port:config.s1Port,
     assertActiveWrittenExercise:(sessionId,exerciseId,revisionNumber)=>revision.sessions.assertWrittenExerciseForOcr(sessionId,exerciseId,revisionNumber),

@@ -10,6 +10,8 @@ import { ApiError } from './model.ts';
 import { readPracticalCaseMaterial } from './revision-practical-case.ts';
 import { resolveRevisionQuizMaterial, trueFalseContext } from './revision-quiz-material.ts';
 import { type makeLoopbackTrueFalseTransport } from './s3-revision-true-false-transport.ts';
+import { type makeLoopbackS3FlashcardTransport } from './s3-revision-flashcard-transport.ts';
+import { flashcardLimits } from '../../s3/src/revision-flashcards.ts';
 import { prepareRevisionQuiz } from './revision-quiz-generation.ts';
 import { type S3RevisionQuizTransport } from './s3-revision-quiz-transport.ts';
 import { isS3OpenQuestionRequest, type S3OpenQuestionTransport } from './s3-revision-open-question-transport.ts';
@@ -49,6 +51,7 @@ export type RevisionCatalogCourse = {
   quizGeneration?: 'model';
   openQuestionGeneration?: 'model';
   trueFalseGeneration?: 'model';
+  flashcardGeneration?: 'model';
 };
 
 type MaterialStores = {
@@ -61,6 +64,8 @@ type MaterialStores = {
   /** Present only when an explicit local S3 port is configured; there is no provider fallback. */
   /** modelTransport: real model questions, used only when the learner picks the open question format explicitly. */
   openQuestion?: { sources: SourceStore; transport: S3OpenQuestionTransport; modelTransport?: S3OpenQuestionTransport };
+  /** Real flashcards written by the model through S3, used only when the learner picks « Flashcards uniquement ». */
+  flashcard?: { transport: ReturnType<typeof makeLoopbackS3FlashcardTransport> };
 };
 
 export const openQuestionReviewReason = 'Rappel actif choisi explicitement pour cette notion enregistrée.';
@@ -111,6 +116,12 @@ function firstBlockText(blocks: readonly NotionBlock[]) {
     }
   }
   return '';
+}
+
+/** Cut a string to at most `max` UTF-16 code units without splitting a surrogate pair. */
+function clip(text:string,max:number){
+  const cut=text.slice(0,max);
+  return /[\uD800-\uDBFF]$/u.test(cut)?cut.slice(0,-1):cut;
 }
 
 /** Use only text already saved on the notion card; never synthesize a question or answer. */
@@ -223,6 +234,7 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
             ...(stores.quiz?.generation==='model'?{quizGeneration:'model' as const}:{}),
             ...(stores.openQuestion?.modelTransport?{openQuestionGeneration:'model' as const}:{}),
             ...(stores.trueFalse?.generation==='model'?{trueFalseGeneration:'model' as const}:{}),
+            ...(stores.flashcard?{flashcardGeneration:'model' as const}:{}),
             notions: await Promise.all(rows.map(async row => {
               const {notion,section,parent,orderedSteps}=row;
               if(!row.card)return {id:notion.id,name:notion.title||notion.name,sectionId:section.id,sectionName:section.name,formats:['practical_case']};
@@ -409,6 +421,20 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           :candidate.format==='quiz_single_choice'?generateQuiz(candidate.row,availableQuizPicks(candidate.row.notion,candidate.row.section)[0]!)
           :generateOpenQuestion(candidate.row,true)
       ).catch(()=>null)));
+      // Explicit flashcard sessions: the model rewrites each saved card as a question and a short answer. When S3 or
+      // the model fails, the session still starts with the saved cards, which stay the reference on the back.
+      const modelCards=new Map<string,{question:string;answer:string}>();
+      if(formatPreference==='flashcard'&&stores.flashcard){
+        const transport=stores.flashcard.transport;
+        const cards=selected.flatMap(row=>row?.card?[{notionId:row.notion.id,
+          notionName:clip(row.card.prompt.replace(/\s+/gu,' ').trim(),250),support:clip(row.card.answer,16_000)}]:[]);
+        // S3 takes at most 12 cards per request: batches run in parallel, and a failed batch keeps its saved cards.
+        const batches=Array.from({length:Math.ceil(cards.length/flashcardLimits.cards)},(_,index)=>
+          cards.slice(index*flashcardLimits.cards,(index+1)*flashcardLimits.cards));
+        const deadline=AbortSignal.timeout(20_000);
+        for(const result of await Promise.allSettled(batches.map(batch=>transport(batch,deadline))))
+          if(result.status==='fulfilled')for(const card of result.value)modelCards.set(card.notionId,{question:card.question,answer:card.answer});
+      }
       const material: RevisionMaterial = {
         course: { id: course.id, name: course.name },
         notions: selected.map(row => ({ id: row!.notion.id, name: row!.notion.title || row!.notion.name })),
@@ -418,12 +444,14 @@ export function makeRevisionMaterialService(stores: MaterialStores): RevisionMat
           const adaptiveExercise=adaptiveExercises.find(exercise=>exercise?.notionId===row!.notion.id);
           if(adaptiveExercise)return adaptiveExercise;
           const useOrdering = formatPreference !== 'flashcard' && row!.orderedSteps !== null;
+          const modelCard=modelCards.get(row!.notion.id);
           if (!useOrdering) return {
             id: row!.notion.id,
             notionId: row!.notion.id,
             kind: 'flashcard' as const,
-            prompt: row!.card!.prompt,
-            answer: row!.card!.answer,
+            prompt: modelCard?.question ?? row!.card!.prompt,
+            answer: modelCard?.answer ?? row!.card!.answer,
+            ...(modelCard ? { generation: 'model' as const, savedAnswer: row!.card!.answer } : {}),
           };
           const sourceSteps = row!.orderedSteps!.map(text => ({ id: randomUUID(), text }));
           return {
