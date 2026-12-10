@@ -260,8 +260,8 @@ const progressPath = /^\/api\/domains\/([^/?]+)(?:\/courses\/([^/?]+))?\/progres
 /** Fragile notions of the library, optionally scoped by `domainId` and `courseId` (`/api/progress/fragile`). */
 function fragileScope(url: string) {
   const [path, query] = url.split('?', 2);
-  // E14-US01: experience points read the whole library, like library-wide fragile notions.
-  if (path === '/api/progress/xp') return { domainId: null, courseId: null };
+  // E14-US01 and E14-US10: experience points and the progress map read the whole library, like library-wide fragile notions.
+  if (path === '/api/progress/xp' || path === '/api/progress/map') return { domainId: null, courseId: null };
   if (path !== '/api/progress/fragile') return null;
   const params = new URLSearchParams(query ?? '');
   return { domainId: params.get('domainId'), courseId: params.get('courseId') };

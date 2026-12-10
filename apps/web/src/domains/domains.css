@@ -103,3 +103,27 @@
 .learning-quests,.learning-badges{margin-top:1rem;padding-top:.75rem;border-top:1px solid var(--border, #ddd)}
 .learning-theme{margin:.5rem 0}
 .learning-theme-story{font-style:italic}
+/* E14-US10: progress map */
+.progress-map .map-states{display:flex;flex-wrap:wrap;gap:.5rem 1rem;list-style:none;padding:0}
+.map-dot{display:inline-block;width:.8rem;height:.8rem;border-radius:50%;margin-right:.35rem;vertical-align:middle;border:1px solid #0003}
+.map-not-started{--map:#d9d9d9}.map-discovery{--map:#9cc3f0}.map-fragile{--map:#f0a35e}
+.map-in-progress{--map:#f2d45c}.map-mastered{--map:#5cbf7a}.map-advanced{--map:#2e8b57}
+.map-dot{background:var(--map,#ccc)}
+.map-domains,.map-courses{display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:.6rem;list-style:none;padding:0}
+.map-domains button,.map-courses button,.map-trail button{width:100%;text-align:left;display:flex;flex-direction:column;gap:.25rem;padding:.6rem .75rem}
+.map-domains button[aria-expanded=true],.map-courses button[aria-expanded=true],.map-trail button[aria-expanded=true]{outline:2px solid currentColor}
+.map-meter{font-size:.85rem}
+.map-meter-bar{display:block;height:.4rem;background:#0001;border-radius:.2rem;overflow:hidden;margin:.15rem 0}
+.map-meter-bar>span{display:block;height:100%;background:#5cbf7a}
+.map-level{margin-top:1.25rem}
+.map-trail{display:flex;flex-wrap:wrap;gap:.6rem;list-style:none;padding:0;counter-reset:none}
+.map-trail>li{flex:1 1 12rem;position:relative}
+.map-trail>li.is-validated button{border-color:#2e8b57}
+.map-step{display:inline-grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:50%;border:1px solid currentColor;font-size:.8rem}
+.map-flag{font-size:.8rem;font-weight:600}
+.map-notions{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.5rem;list-style:none;padding:0}
+.map-notion{display:flex;flex-direction:column;gap:.15rem;padding:.5rem .6rem;border-radius:.4rem;border-left:.4rem solid var(--map,#ccc);background:#0000000a;text-decoration:none}
+.progress-map h1{font-size:1.6rem;margin:0 0 .4rem}
+.progress-map h2{font-size:1.2rem;margin:0 0 .5rem}
+.progress-map h3{font-size:1.05rem;margin:0 0 .4rem}
+.map-legend{margin:.5rem 0 1rem}

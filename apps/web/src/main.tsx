@@ -1,6 +1,8 @@
 import {BookLinearReader} from './BookLinearReader';
 import {BookStudyPlan} from './BookStudyPlan';
 import {LocalDashboard} from './domains/LocalDashboard';
+import {ProgressMap} from './domains/ProgressMap';
+import {readMapFocus} from './domains/progress-map-model';
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
@@ -75,7 +77,7 @@ function RootShell(){
     <header className="appbar">
       <div className="appbar-inner">
         <Link to="/domains" search={{domainId:undefined,courseId:undefined}} className="brand"><span className="brand-icon"><Icon kind="book"/></span><span>Knowledge</span></Link>
-        <nav className="top-label" aria-label="Navigation principale"><Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Domaines</Link> · <Link to="/revision" search={{courseId:undefined}}>Révision</Link></nav>
+        <nav className="top-label" aria-label="Navigation principale"><Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Domaines</Link> · <Link to="/revision" search={{courseId:undefined}}>Révision</Link> · <Link to="/carte" search={{}}>Carte</Link></nav>
       </div>
     </header>
     <main id="contenu" tabIndex={-1} className="shell"><Outlet/></main>
@@ -102,6 +104,8 @@ const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',val
   return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined};
 },component:Domains});
 const localDashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/espace',component:LocalDashboard});
+const progressMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/carte',validateSearch:readMapFocus,component:ProgressMapPage});
+function ProgressMapPage(){return <ProgressMap focus={progressMapRoute.useSearch()}/>;}
 const revisionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/revision',validateSearch:(raw:Record<string,unknown>):{courseId?:string;notionId?:string}=>{
   const courseId=readPortalId(raw.courseId);
   return {courseId,notionId:courseId?readPortalId(raw.notionId):undefined};
@@ -128,7 +132,7 @@ function CourseReader(){
   const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId,mode}=courseReaderRoute.useSearch();
   return <CourseReaderPage key={domainId+':'+courseId} domainId={domainId} courseId={courseId} sectionId={sectionId} mode={mode}/>;
 }
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,localDashboardRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,localDashboardRoute,progressMapRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});
