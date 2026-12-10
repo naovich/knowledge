@@ -5,6 +5,7 @@ import { type AssessmentEntry, assessNotion, chapterValidated, type FragilityRea
 import { ApiError } from './model.ts';
 import type { NotionStore } from './notions.ts';
 import type { makeReadingMarkStore } from './reading-marks.ts';
+import type { BossVictory } from './boss-victories.ts';
 
 type Stores = {
   domains: Pick<DomainStore, 'list'>;
@@ -13,6 +14,8 @@ type Stores = {
   notions: Pick<NotionStore, 'list'>;
   reading: Pick<Awaited<ReturnType<typeof makeReadingMarkStore>>, 'read'>;
   assessments: () => Promise<AssessmentEntry[]>;
+  /** E14-US04: chapter bosses beaten (optional: no store, no boss reward). */
+  bossVictories?: () => Promise<BossVictory[]>;
 };
 export type FragileNotion = {
   domainId: string; courseId: string; sectionId: string; notionId: string; title: string;
@@ -20,7 +23,7 @@ export type FragileNotion = {
 };
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 /** E14-US01: visible, fixed rules; a level every `perLevel` points. */
-export const xpRules = { exercise: 10, success: 5, read: 5, mastered: 20, perLevel: 100 } as const;
+export const xpRules = { exercise: 10, success: 5, read: 5, mastered: 20, boss: 50, perLevel: 100 } as const;
 
 /** Mastery progression aggregated by chapter, course and domain (E10-US07, E10-US09). Read-only. */
 export function makeProgress(stores: Stores) {
@@ -132,9 +135,11 @@ export function makeProgress(stores: Stores) {
       const titles = new Map<string, string>();
       let read = 0, mastered = 0;
       const readAt: Array<{ at: string; notionId: string }> = [];
+      const chapters = new Map<string, string>();
       for (const domain of await stores.domains.list())
         for (const course of await stores.courses.list(domain.id)) {
-          const { notions } = await courseRows(domain.id, course.id, entries);
+          const { notions, nodes } = await courseRows(domain.id, course.id, entries);
+          for (const node of nodes) if (node.kind === 'chapter') chapters.set(node.id, node.name);
           for (const row of notions) {
             titles.set(row.notionId, row.title);
             if (row.read) read++;
@@ -146,6 +151,13 @@ export function makeProgress(stores: Stores) {
       // nothing, and a deleted notion takes its points with it.
       const answers = entries.filter(entry => titles.has(entry.notionId) && entry.mode !== 'simulated' &&
         Number.isFinite(Date.parse(entry.submittedAt)));
+      // E14-US04: a beaten boss rewards its chapter once, while the chapter is still in the library.
+      const victories = (await stores.bossVictories?.() ?? []).filter(victory => chapters.has(victory.chapterId));
+      const beatenChapters = new Map<string, BossVictory>();
+      for (const victory of victories) if (!beatenChapters.has(victory.chapterId)) beatenChapters.set(victory.chapterId, victory);
+      const bosses = [...beatenChapters.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50)
+        .map(victory => ({ chapterId: victory.chapterId, chapter: chapters.get(victory.chapterId)!, courseId: victory.courseId,
+          domainId: victory.domainId, at: victory.at, score: victory.score, total: victory.total }));
       const succeeded = (entry: AssessmentEntry) => entry.outcome === 'remembered' || entry.outcome === 'correct';
       const successes = answers.filter(succeeded).length;
       const rules = [
@@ -153,6 +165,7 @@ export function makeProgress(stores: Stores) {
         { id: 'success', label: 'Réponse juste ou rappel « Retenu » (bonus)', points: xpRules.success, count: successes },
         { id: 'read', label: 'Notion marquée comme lue', points: xpRules.read, count: read },
         { id: 'mastered', label: 'Notion à l’état « maîtrisée » ou « avancée » (modèle de maîtrise)', points: xpRules.mastered, count: mastered },
+        { id: 'boss', label: 'Boss de chapitre vaincu (une fois par chapitre)', points: xpRules.boss, count: beatenChapters.size },
       ].map(rule => ({ ...rule, xp: rule.points * rule.count }));
       const total = rules.reduce((sum, rule) => sum + rule.xp, 0);
       const recent = [...answers].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt) || b.attemptId.localeCompare(a.attemptId)).slice(0, 10).map(entry => ({
@@ -176,7 +189,7 @@ export function makeProgress(stores: Stores) {
         ...readAt.map(item => ({ at: item.at, kind: 'read' as const, notionId: item.notionId })),
       ].filter(action => Date.parse(action.at) >= since).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 500);
       return { model: 'xp-v1' as const, total, level: Math.floor(total / xpRules.perLevel) + 1,
-        intoLevel: total % xpRules.perLevel, perLevel: xpRules.perLevel, rules, recent, activity, lastActions };
+        intoLevel: total % xpRules.perLevel, perLevel: xpRules.perLevel, rules, recent, activity, lastActions, bosses };
     },
     async domain(domainId: string) {
       if (!uuid.test(domainId)) throw new ApiError(400, 'INVALID_PROGRESS_SCOPE', 'Choisis un domaine de ta bibliothèque.');

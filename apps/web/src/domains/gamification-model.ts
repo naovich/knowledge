@@ -4,7 +4,7 @@ import type {SoftStreak} from './streak-model';
  * E14-US02 badges and E14-US03 daily quests, derived from real activity like the XP: nothing is stored, a badge is
  * earned as soon as its visible condition holds, and today's quests are counted in the learner's local time.
  */
-export type RuleCounts={exercise:number;success:number;read:number;mastered:number};
+export type RuleCounts={exercise:number;success:number;read:number;mastered:number;boss:number};
 export type Badge={id:string;name:string;rule:string;value:number;target:number;earned:boolean};
 export type Quest={id:string;label:string;value:number;target:number;done:boolean};
 export type LastAction={at:string;kind:'answer'|'success'|'read';notionId?:string};
@@ -15,6 +15,8 @@ const badgeRules:Array<{id:string;name:string;rule:string;target:number;count:(c
   {id:'sharp',name:'Tir précis',rule:'Donner 25 réponses justes ou rappels « Retenu ».',target:25,count:c=>c.success},
   {id:'reader',name:'Lecteur',rule:'Marquer 10 notions comme lues.',target:10,count:c=>c.read},
   {id:'master',name:'Maître des notions',rule:'Avoir 5 notions « maîtrisées » ou « avancées ».',target:5,count:c=>c.mastered},
+  {id:'boss-slayer',name:'Tueur de boss',rule:'Vaincre le boss d’un chapitre.',target:1,count:c=>c.boss},
+  {id:'boss-hunter',name:'Chasseur de boss',rule:'Vaincre le boss de 5 chapitres différents.',target:5,count:c=>c.boss},
   {id:'regular',name:'Régulier',rule:'Atteindre une série souple de 7 jours actifs.',target:7,count:(_c,s)=>s.best},
 ];
 

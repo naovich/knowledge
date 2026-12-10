@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bossLimits, checkBossQuestions, readBossInput, type BossInput, type BossQuestion } from '../../s3/src/chapter-boss.ts';
 import { ApiError } from './model.ts';
 import { notionTutorText } from './notion-tutor.ts';
+import type { BossVictory } from './boss-victories.ts';
 import type { Notion } from './notions.ts';
 
 const createRoute = /^\/api\/domains\/([a-f0-9-]{36})\/courses\/([a-f0-9-]{36})\/chapters\/([a-f0-9-]{36})\/boss$/u;
@@ -14,6 +15,8 @@ const responseLimit = 128 * 1024;
 /** A boss must be answered with at least 80 % of right answers to be beaten. */
 export const bossPassRatio = 0.8;
 const keepMs = 3 * 60 * 60 * 1000, keepMax = 20;
+/** E14-US04: what beating a boss grants, shown with the result (XP once per chapter, counted by the progress view). */
+export const bossReward = { xp: 50, rule: '+50 XP la première fois que tu vaincs le boss d’un chapitre, et des badges de chasseur de boss.' } as const;
 // A saved text may hold a lone surrogate: make it well formed so that one bad paste does not block the whole chapter.
 const line = (text: string) => { const cut = text.toWellFormed().replace(/\s+/gu, ' ').trim().slice(0, bossLimits.name); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
 const clip = (text: string, max: number) => { const cut = text.toWellFormed().slice(0, max); return /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut; };
@@ -56,8 +59,10 @@ type Options = {
   readBody: (req: IncomingMessage) => Promise<Buffer>;
   readChapter: (domainId: string, courseId: string, chapterId: string) =>
     Promise<{ course: string; chapter: string; level: BossInput['level']; sections: ChapterSection[] }>;
+  /** E14-US04: a beaten boss is kept for its reward. */
+  recordVictory?: (victory: BossVictory) => Promise<void>;
 };
-type Boss = { id: string; created: number; chapterId: string; chapter: string; questions: BossQuestion[]; names: Map<string, string>; result?: unknown };
+type Boss = { id: string; created: number; domainId: string; courseId: string; chapterId: string; chapter: string; questions: BossQuestion[]; names: Map<string, string>; result?: unknown };
 
 /**
  * Chapter boss (E6-US10). `POST /api/domains/:d/courses/:c/chapters/:ch/boss` asks S3's model for 5 to 10 demanding
@@ -65,7 +70,7 @@ type Boss = { id: string; created: number; chapterId: string; chapter: string; q
  * `{answers: (0..3 | null)[]}` grades them once: a blank counts as wrong, and 80 % beats the boss. Nothing is saved to
  * the mastery model: the boss stays in memory for 3 hours (20 at most) so that its result can be shown again.
  */
-export function makeChapterBoss({ port, readBody, readChapter }: Options) {
+export function makeChapterBoss({ port, readBody, readChapter, recordVictory }: Options) {
   const bosses = new Map<string, Boss>();
   let inFlight = false;
   const prune = () => {
@@ -97,7 +102,12 @@ export function makeChapterBoss({ port, readBody, readChapter }: Options) {
       }));
       const score = corrections.filter(item => item.correct).length, total = corrections.length;
       const toReview = [...new Map(corrections.filter(item => !item.correct).map(item => [item.notionId, { notionId: item.notionId, name: item.notionName }])).values()];
-      boss.result = { bossId: boss.id, chapter: boss.chapter, score, total, passed: score >= Math.ceil(total * bossPassRatio), corrections, toReview };
+      const passed = score >= Math.ceil(total * bossPassRatio);
+      // A victory is saved before the result is given, so a reward shown is a reward kept.
+      if (passed) await recordVictory?.({ bossId: boss.id, domainId: boss.domainId, courseId: boss.courseId, chapterId: boss.chapterId,
+        chapter: boss.chapter, score, total, at: new Date().toISOString() });
+      boss.result = { bossId: boss.id, chapter: boss.chapter, score, total, passed, corrections, toReview,
+        ...(passed && recordVictory ? { reward: bossReward } : {}) };
       return boss.result;
     }
     const scope = createRoute.exec(req.url ?? '');
@@ -138,7 +148,7 @@ export function makeChapterBoss({ port, readBody, readChapter }: Options) {
     try {
       const questions = await post(port, input, controller.signal, 80_000);
       prune();
-      const boss: Boss = { id: randomUUID(), created: Date.now(), chapterId: scope[3]!, chapter: input.chapter, questions,
+      const boss: Boss = { id: randomUUID(), created: Date.now(), domainId: scope[1]!, courseId: scope[2]!, chapterId: scope[3]!, chapter: input.chapter, questions,
         names: new Map(input.notions.map(item => [item.id, item.name])) };
       bosses.set(boss.id, boss);
       return { mode: 'model' as const, bossId: boss.id, chapter: boss.chapter, passRatio: bossPassRatio,

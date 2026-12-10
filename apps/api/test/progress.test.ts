@@ -79,7 +79,7 @@ test('progress aggregates notions by chapter, course and domain and validates a 
   // E14-US01: XP from real activity on notions of the library; an answer to a deleted notion earns nothing.
   const xp = await progress.xp();
   assert.deepEqual(xp.rules.map(rule => [rule.id, rule.points, rule.count, rule.xp]),
-    [['exercise', 10, 8, 80], ['success', 5, 6, 30], ['read', 5, 1, 5], ['mastered', 20, 2, 40]]);
+    [['exercise', 10, 8, 80], ['success', 5, 6, 30], ['read', 5, 1, 5], ['mastered', 20, 2, 40], ['boss', 50, 0, 0]]);
   assert.deepEqual([xp.total, xp.level, xp.intoLevel, xp.perLevel], [155, 2, 55, 100]);
   assert.equal(xp.recent.length, 8, 'the simulated exercise earns nothing');
   const day3 = new Date(Date.UTC(2026, 11, 3)).toISOString();

@@ -6,12 +6,14 @@ import {badges,dailyQuests,type LastAction,type RuleCounts} from './gamification
 /** E14-US01: what /api/progress/xp returns (derived from real activity, never stored). */
 export type ExperiencePointsData={
   model:'xp-v1';total:number;level:number;intoLevel:number;perLevel:number;
-  rules:{id:'exercise'|'success'|'read'|'mastered';label:string;points:number;count:number;xp:number}[];
+  rules:{id:'exercise'|'success'|'read'|'mastered'|'boss';label:string;points:number;count:number;xp:number}[];
   recent:{at:string;notionId:string;title:string;xp:number}[];
   /** E14-US05: dates of the actions that count, for the soft streak. */
   activity:string[];
   /** E14-US03: the actions of the last 48 hours, for today's quests. */
   lastActions:LastAction[];
+  /** E14-US04: chapter bosses beaten, newest first. */
+  bosses?:{chapterId:string;chapter:string;courseId:string;domainId:string;at:string;score:number;total:number}[];
 };
 const date=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
 const stamp=(value:string)=>{const parsed=new Date(value);return Number.isFinite(parsed.getTime())?date.format(parsed):'Date indisponible';};
@@ -44,7 +46,7 @@ export function ExperiencePoints(){
   });
   const remaining=data?data.perLevel-data.intoLevel:0;
   const streak=data?softStreak(data.activity??[]):null;
-  const counts:RuleCounts|null=data?{exercise:0,success:0,read:0,mastered:0,...Object.fromEntries(data.rules.map(rule=>[rule.id,rule.count]))}:null;
+  const counts:RuleCounts|null=data?{exercise:0,success:0,read:0,mastered:0,boss:0,...Object.fromEntries(data.rules.map(rule=>[rule.id,rule.count]))}:null;
   const earned=counts&&streak?badges(counts,streak):[];
   const quests=data?dailyQuests(data.lastActions??[]):[];
   const earnedCount=earned.filter(badge=>badge.earned).length;
@@ -87,6 +89,9 @@ export function ExperiencePoints(){
         <p>{earnedCount} badge{earnedCount>1?'s':''} obtenu{earnedCount>1?'s':''} sur {earned.length}.</p>
         <ul>{earned.map(badge=><li key={badge.id}><strong>{badge.name}</strong> · {badge.earned?'obtenu':'à obtenir ('+badge.value+' / '+badge.target+')'} · {badge.rule}</li>)}</ul>
       </div>
+      {!!data.bosses?.length&&<details className="learning-bosses"><summary>Boss vaincus ({data.bosses.length})</summary>
+        <ul>{data.bosses.map(boss=><li key={boss.chapterId}>{boss.chapter} · {boss.score} sur {boss.total} · {stamp(boss.at)}</li>)}</ul>
+      </details>}
       {data.recent.length>0?<details><summary>Derniers gains ({data.recent.length})</summary>
         <ul>{data.recent.map((gain,index)=><li key={gain.notionId+gain.at+index}>+{gain.xp} XP · {gain.title} · {stamp(gain.at)}</li>)}</ul>
       </details>:<p>Termine un premier exercice de révision pour gagner tes premiers XP.</p>}
