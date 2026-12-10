@@ -286,6 +286,15 @@ test('persists domains and courses in a fresh isolated PostgreSQL database',
         const reopened=await makeKnowledgePersistence(fileRoot,{driver:'postgres',connectionString:targetUrl.toString()});
         try{assert.deepEqual(await reopened.readingMarks!.read(identity),undone);}
         finally{await reopened.close();}
+        // E1-US07: a cross-course move carries the mark, once.
+        const destination=await persistence.courses.create(other.id,{name:'Cours de destination',level:'beginner'});
+        const moved={...identity,courseId:destination.id};
+        assert.equal(await marks.rebindCourse(identity,moved.courseId),1);
+        assert.equal(await marks.rebindCourse(identity,moved.courseId),0,'idempotent');
+        assert.deepEqual(await marks.read(moved),undone);
+        assert.equal((await marks.read(identity)).revision,0);
+        assert.equal(await marks.rebindCourse(moved,identity.courseId),1);
+        assert.deepEqual(await marks.read(identity),undone);
       }finally{await rm(legacyReadingRoot,{recursive:true,force:true});}
 
       const app = await buildApi({ dataDir: fileRoot, s1Port: 1, webPort: 5173,

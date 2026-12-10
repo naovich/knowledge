@@ -261,12 +261,16 @@ paths:
       - { name: notionId, in: path, required: true, schema: { type: string, format: uuid } }
     post:
       operationId: moveNotionWithinCourse
-      summary: E1-US07 — move a notion to another section of the same course.
+      summary: E1-US07 — move a notion to another section of its course, or of another course or domain.
       description: >-
         Journaled move served by the raw local adapter. The notion keeps its ID,
         content and createdAt; its links, source attachments and personal note
-        are rebound to the destination section. Single-process local scope: the
-        journal and the gate live in the API process and its data directory.
+        are rebound to the destination section, and its reading mark follows it
+        to another course. Tags, revision history and recall evidence are keyed
+        by notion ID and follow it; a manual revision postponement is specific to
+        the course plan and is not carried over. The operationId is kept for
+        compatibility. Single-process local scope: the journal and the gate live
+        in the API process and its data directory.
       x-no-fastify-config: true
       x-contract-enforcement: hardened-raw-body-adapter
       tags: [Notions]
@@ -286,8 +290,9 @@ paths:
                 $ref: '#/components/schemas/NotionMoveResult'
         '400':
           description: >-
-            INVALID_NOTION_MOVE (body, confirm missing), NOTION_NAME_REQUIRED, or
-            INVALID_NOTION_DESTINATION (same section, not a section, other course). Nothing changed.
+            INVALID_NOTION_MOVE (body, confirm missing, destinationDomainId without destinationCourseId),
+            NOTION_NAME_REQUIRED, or INVALID_NOTION_DESTINATION (same section, not a section of the
+            destination course, unknown destination course or domain). Nothing changed.
           content:
             application/json:
               schema:
@@ -302,8 +307,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: >-
-            NOTION_MOVE_CHANGED (expectedRevision is stale: reload the notion) or
-            NOTION_MOVE_DUPLICATE (destination already has this name: send a distinct name). Nothing changed.
+            NOTION_MOVE_CHANGED (expectedRevision is stale: reload the notion),
+            NOTION_MOVE_DUPLICATE (destination already has this name: send a distinct name) or
+            NOTION_MOVE_TAG_SCOPE (a tag of the notion is scoped to a course or domain the destination
+            is outside of: remove it first). Nothing changed.
           content:
             application/json:
               schema:
@@ -369,8 +376,9 @@ paths:
       description: >-
         Requires current notion membership and the latest reading-mark revision
         from learning-evidence. Revision zero means no stored mark. Repeating
-        the current value at its current revision adds no event. A move inside
-        the same course keeps the mark; use the current section after a move.
+        the current value at its current revision adds no event. A notion move
+        keeps the mark (it follows the notion to another course); use the
+        current place after a move.
       x-no-fastify-config: true
       x-contract-enforcement: hardened-raw-body-adapter
       tags: [Notions]
@@ -614,7 +622,15 @@ components:
         destinationId:
           type: string
           format: uuid
-          description: Another section of the same course.
+          description: Destination section, in the destination course.
+        destinationCourseId:
+          type: string
+          format: uuid
+          description: Destination course. Defaults to the origin course.
+        destinationDomainId:
+          type: string
+          format: uuid
+          description: Destination domain; requires destinationCourseId. Defaults to the origin domain.
         expectedRevision:
           type: integer
           minimum: 1
@@ -629,7 +645,7 @@ components:
     NotionMoveResult:
       type: object
       additionalProperties: false
-      required: [notion, fromSectionId, rebound]
+      required: [notion, fromSectionId, from, to, rebound]
       properties:
         notion:
           type: object
@@ -644,6 +660,10 @@ components:
             createdAt: { type: string, format: date-time }
             updatedAt: { type: string, format: date-time }
         fromSectionId: { type: string, format: uuid }
+        from:
+          $ref: '#/components/schemas/NotionPlace'
+        to:
+          $ref: '#/components/schemas/NotionPlace'
         rebound:
           type: object
           additionalProperties: false
@@ -652,6 +672,15 @@ components:
             links: { type: integer, minimum: 0 }
             attachments: { type: integer, minimum: 0 }
             notes: { type: integer, minimum: 0 }
+            reading: { type: integer, minimum: 0, description: Present only after a move to another course. }
+    NotionPlace:
+      type: object
+      additionalProperties: false
+      required: [domainId, courseId, sectionId]
+      properties:
+        domainId: { type: string, format: uuid }
+        courseId: { type: string, format: uuid }
+        sectionId: { type: string, format: uuid }
     NotionReadingMarkCommand:
       type: object
       additionalProperties: false

@@ -4,15 +4,17 @@ import { buildLearningEvidence } from '../src/learning-evidence.ts';
 
 const scope={courseId:'course',notionId:'one',targetLevel:'intermediate'} as const;
 
-test('only displays self-assessed recall for the exact course and notion; never assigns a score',()=>{
+test('only displays self-assessed recall for the exact notion, wherever it was studied; never assigns a score',()=>{
   const past={courseId:'course',notionId:'one',occurredAt:'2026-12-01T10:00:00Z',outcome:'remembered'} as const;
   const recent={...past,occurredAt:'2026-12-02T10:00:00Z',outcome:'hesitated'} as const;
   const rows=[past,{...recent,courseId:'other'},{...recent,notionId:'other'},{...recent,occurredAt:'broken'},recent];
   const result=buildLearningEvidence(scope,rows);
   assert.deepEqual(result.mastery,{state:'limited-evidence',score:null});
   assert.equal(result.targetLevel,'intermediate');
-  assert.equal(result.recall.total,2);
-  assert.deepEqual(result.recall.recent,[{occurredAt:recent.occurredAt,outcome:'hesitated'},{occurredAt:past.occurredAt,outcome:'remembered'}]);
+  // A notion ID is unique: recall recorded before a move to another course still belongs to it (E1-US07).
+  assert.equal(result.recall.total,3);
+  assert.deepEqual(result.recall.recent,[{occurredAt:recent.occurredAt,outcome:'hesitated'},{occurredAt:recent.occurredAt,outcome:'hesitated'},
+    {occurredAt:past.occurredAt,outcome:'remembered'}]);
   assert.equal(rows[0],past);
 });
 

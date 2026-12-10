@@ -286,7 +286,9 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
   });
   const notionMoves = await makeNotionMoves(config.dataDir, {
     sections: (domainId, courseId) => courseStructure.list(domainId, courseId),
-    notions, links: notionLinks, attachments, notes: learningNotes,
+    notions, links: notionLinks, attachments, notes: learningNotes, reading: readingMarks,
+    // `tags` is created just below; a move only runs once the API serves requests.
+    tags: { notionTagsOutside: (notionId, to) => tags.notionTagsOutside(notionId, to) },
   });
   // Finish a move interrupted by a crash before serving requests. On failure the journal is kept, affected requests
   // get a retryable 503 and each of them retries the replay; unrelated routes keep working.
@@ -459,7 +461,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         const course=(await courses.list(domainId)).find(item=>item.id===courseId);
         if(!course)throw new ApiError(404,'COURSE_NOT_FOUND','Ce cours n’existe plus dans ce domaine.');
         if(evidenceMatch[5]==='revision-attempts'){
-          sendJson(res,200,{courseId,notionId:notion.id,...await revision.sessions.notionAssessmentHistory(courseId,notion.id)});
+          sendJson(res,200,{courseId,notionId:notion.id,...await revision.sessions.notionAssessmentHistory(notion.id)});
           return;
         }
         const evidence=await revision.sessions.listPlanningEvidence();

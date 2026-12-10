@@ -235,17 +235,19 @@ export async function makeSourceAttachmentStore(dataDir: string, deps: Attachmen
       return { attachment, revision: data.revision };
     },
     /**
-     * E1-US07: after a same-course notion move, retargets its attachments to the new section.
-     * Attachment IDs, roles, references and creation dates are kept; idempotent for crash recovery.
+     * E1-US07: after a notion move (within its course or to another course or domain), retargets its attachments to
+     * the new place. Attachment IDs, roles, references and creation dates are kept; idempotent for crash recovery.
      */
-    async rebindNotionSection(from: AttachmentTarget, toSectionId: string) {
+    async rebindNotion(from: AttachmentTarget, place: { domainId: string; courseId: string; sectionId: string }) {
       const source = parseAttachmentTarget(from);
-      if (source.kind !== 'notion' || !uuid(toSectionId)) throw invalidTarget();
+      if (source.kind !== 'notion') throw invalidTarget();
+      const destination = parseAttachmentTarget({ kind: 'notion', id: source.id, domainId: place.domainId,
+        courseId: place.courseId, sectionId: place.sectionId });
       const key = targetKey(source);
       return write(async data => {
         let count = 0;
         for (const attachment of data.attachments) if (targetKey(attachment.target) === key) {
-          attachment.target = { ...source, sectionId: toSectionId };
+          attachment.target = destination;
           count++;
         }
         if (new Set(data.attachments.map(a => tupleKey(a.sourceId, a.target, a.role))).size !== data.attachments.length)

@@ -297,6 +297,25 @@ function makePostgresReadingMarks(pool:Pool):ReadingMarkStore&{hasAny():Promise<
       tail=pending.then(()=>{},()=>{});
       return await pending;
     },
+    async rebindCourse(identity,toCourseId){
+      const from=checkReadingMarkIdentity(identity),to=checkReadingMarkIdentity({courseId:toCourseId,notionId:from.notionId});
+      if(from.courseId===to.courseId)return 0;
+      const pending=tail.then(()=>transaction(pool,async client=>{
+        for(const key of [from,to].map(id=>id.courseId+':'+id.notionId).sort())
+          await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))',[81016,key]);
+        const before=await load(client,from);
+        if(!before.revision)return 0;
+        const current=await load(client,to);
+        if(current.revision&&JSON.stringify(current)!==JSON.stringify(before))
+          throw new ApiError(422,'READING_MARK_UNREADABLE','Le marquage de lecture enregistré est illisible. Rien n’a été modifié.');
+        if(!current.revision)await client.query('UPDATE knowledge.reading_marks SET course_id=$3 WHERE course_id=$1 AND notion_id=$2',
+          [from.courseId,from.notionId,to.courseId]);
+        else await client.query('DELETE FROM knowledge.reading_marks WHERE course_id=$1 AND notion_id=$2',[from.courseId,from.notionId]);
+        return 1;
+      }));
+      tail=pending.then(()=>{},()=>{});
+      return await pending;
+    },
   };
 }
 

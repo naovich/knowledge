@@ -166,6 +166,24 @@ test('an unreadable or tampered mark file is reported and never overwritten', as
   assert.equal((await store.read(id)).status, 'read', 'a failed membership check leaves the mark unchanged');
 });
 
+test('a cross-course move carries the mark once and never overwrites a different one (E1-US07)', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-reading-rebind-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const store = await makeReadingMarkStore(dataDir);
+  const from = { courseId: randomUUID(), notionId: randomUUID() }, to = { ...from, courseId: randomUUID() };
+  assert.equal(await store.rebindCourse(from, to.courseId), 0, 'nothing to carry');
+  const mark = await store.set(from, { read: true, expectedRevision: 0 }, async () => {});
+  assert.equal(await store.rebindCourse(from, to.courseId), 1);
+  assert.equal(await store.rebindCourse(from, to.courseId), 0, 'idempotent');
+  assert.deepEqual(await store.read(to), mark);
+  assert.equal((await store.read(from)).revision, 0);
+  // A different mark already at the destination is never overwritten.
+  await store.set(from, { read: true, expectedRevision: 0 }, async () => {});
+  await store.set(from, { read: false, expectedRevision: 1 }, async () => {});
+  await assert.rejects(store.rebindCourse(from, to.courseId), { code: 'READING_MARK_UNREADABLE' });
+  assert.equal((await store.read(from)).revision, 2);
+});
+
 test('the evidence builder keeps reading separate from recall and mastery', () => {
   const scope = { courseId: 'c', notionId: 'n', targetLevel: 'advanced' } as const;
   const reading = { nature: 'learner-declared', status: 'read', revision: 1, since: '2026-12-01T00:00:00Z',

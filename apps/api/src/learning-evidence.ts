@@ -14,7 +14,8 @@ const unread:ReadingMark={nature:'learner-declared',status:'not-marked',revision
  * mastery, and no score is produced.
  */
 export function buildLearningEvidence(scope:Scope,records:readonly Recall[],reading:ReadingMark=unread) {
-  const relevant=records.filter(row=>row.courseId===scope.courseId&&row.notionId===scope.notionId&&Number.isFinite(Date.parse(row.occurredAt)));
+  // Notion IDs are unique: recall evidence follows a notion moved to another course (E1-US07).
+  const relevant=records.filter(row=>row.notionId===scope.notionId&&Number.isFinite(Date.parse(row.occurredAt)));
   const recent=[...relevant].sort((a,b)=>Date.parse(b.occurredAt)-Date.parse(a.occurredAt)).slice(0,maxHistory);
   return {
     ...scope,

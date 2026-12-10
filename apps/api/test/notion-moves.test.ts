@@ -165,7 +165,8 @@ test('finishes an interrupted move from its journal on startup', async t => {
   const journal = { schemaVersion: 1, domainId: s.domain.id, courseId: s.course.id, notionId: s.notion.id,
     fromSectionId: s.from.id, toSectionId: s.to.id, expectedRevision: s.notion.revision };
   await writeFile(join(dir, 'notion-moves', 'pending.json'), JSON.stringify(journal), { mode: 0o600 });
-  await notions.relocate(s.domain.id, s.course.id, s.from.id, s.notion.id, s.to.id, { expectedRevision: s.notion.revision });
+  const place = (sectionId: string) => ({ domainId: s.domain.id, courseId: s.course.id, sectionId });
+  await notions.relocate(place(s.from.id), s.notion.id, place(s.to.id), { expectedRevision: s.notion.revision });
   const links = await readFile(join(dir, 'notion-links', 'links.json'), 'utf8');
   assert.match(links, new RegExp(s.from.id));
 
@@ -238,8 +239,9 @@ test('rebinding a link whose stored pair order flips keeps the relation meaning 
   await mkdir(join(dir, 'notion-links'), { mode: 0o700 });
   await writeFile(join(dir, 'notion-links', 'links.json'), JSON.stringify({ schemaVersion: 1, links: [stored] }), { mode: 0o600 });
   const store = await makeNotionLinkStore(dir, {} as never);
-  assert.equal(await store.rebindSection(moved, id(30)), 1);
-  assert.equal(await store.rebindSection(moved, id(30)), 0, 'idempotent');
+  const place = { domainId: moved.domainId, courseId: moved.courseId, sectionId: id(30) };
+  assert.equal(await store.rebindNotion(moved, place), 1);
+  assert.equal(await store.rebindNotion(moved, place), 0, 'idempotent');
   const [link] = JSON.parse(await readFile(join(dir, 'notion-links', 'links.json'), 'utf8')).links;
   assert.deepEqual([link.a, link.b, link.relation, link.revision, link.id], [other, { ...moved, sectionId: id(30) }, 'prerequisite_for', 3, id(7)]);
 });
@@ -360,7 +362,8 @@ test('a refused replay keeps the journal unless the stores prove nothing moved',
 
 test('only requests keyed by the moved notion section are affected by a pending move', () => {
   const id = (n: number) => n.toString(16).padStart(8, '0') + '-0000-4000-8000-000000000000';
-  const pending = { schemaVersion: 1 as const, domainId: id(1), courseId: id(2), notionId: id(3), fromSectionId: id(4), toSectionId: id(5), expectedRevision: 1 };
+  const pending = { schemaVersion: 2 as const, notionId: id(3), expectedRevision: 1,
+    from: { domainId: id(1), courseId: id(2), sectionId: id(4) }, to: { domainId: id(1), courseId: id(2), sectionId: id(5) } };
   const inCourse = '/api/domains/' + id(1) + '/courses/' + id(2) + '/sections/' + id(9) + '/notions';
   const otherCourse = '/api/domains/' + id(1) + '/courses/' + id(6) + '/sections/' + id(9) + '/notions';
   const cases: [string, boolean][] = [
@@ -438,4 +441,98 @@ test('no HTTP route deletes a domain, course or structure node, and existing str
   await assert.rejects(access(journalFile(dir)));
   assert.equal((await call('GET', s.scoped(s.ref(s.to.id)) + '/learning-note', undefined, 200)).body.note.text, s.note.text);
   assert.equal((await call('GET', s.scoped(s.ref(s.to.id)) + '/links', undefined, 200)).body.links[0].id, s.outgoing.id);
+});
+
+test('moves a notion to a section of another course, then of another domain, keeping its tags, links, sources, note and reading mark', async t => {
+  const dir = await tempDir(t);
+  const s = await seed(dir);
+  closing(t, s.app);
+  const { call } = s;
+  await call('PATCH', s.scoped(s.ref(s.from.id)) + '/reading-mark', { read: true, expectedRevision: 0 }, 200);
+  const command = { destinationId: s.foreignSection.id, destinationCourseId: s.other.id, expectedRevision: s.notion.revision, confirm: true };
+  const moved = (await call('POST', s.scoped(s.ref(s.from.id)) + '/move', command, 200)).body;
+  assert.equal(moved.notion.id, s.notion.id);
+  assert.equal(moved.notion.sectionId, s.foreignSection.id);
+  assert.deepEqual(moved.to, { domainId: s.domain.id, courseId: s.other.id, sectionId: s.foreignSection.id });
+  assert.deepEqual(moved.rebound, { links: 1, attachments: 1, notes: 1, reading: 1 });
+
+  const otherBase = '/api/domains/' + s.domain.id + '/courses/' + s.other.id;
+  const at = otherBase + '/sections/' + s.foreignSection.id + '/notions/' + s.notion.id;
+  const place = { domainId: s.domain.id, courseId: s.other.id, sectionId: s.foreignSection.id };
+  assert.equal((await call('GET', s.scoped(s.ref(s.from.id)))).body.error.code, 'NOTION_NOT_FOUND');
+  assert.equal((await call('GET', at, undefined, 200)).body.notion.definition, s.notion.definition);
+  // The link now joins two courses; seen from the neighbour it points to the new course.
+  const reverse = (await call('GET', s.scoped(s.ref(s.sibling.id, s.neighbour.id)) + '/links', undefined, 200)).body.links;
+  assert.deepEqual(reverse.map((l: any) => [l.id, l.relation, l.target.courseId, l.target.sectionId]),
+    [[s.outgoing.id, 'prerequisite_for', s.other.id, s.foreignSection.id]]);
+  const target = { kind: 'notion', id: s.notion.id, ...place };
+  assert.deepEqual((await call('GET', '/api/source-attachments?' + new URLSearchParams(target), undefined, 200)).body.items,
+    [{ ...s.attachment, target }]);
+  assert.equal((await call('GET', at + '/learning-note', undefined, 200)).body.note.text, s.note.text);
+  const evidence = (await call('GET', at + '/learning-evidence', undefined, 200)).body;
+  assert.deepEqual([evidence.courseId, evidence.reading.status], [s.other.id, 'read']);
+  const tagQuery = '?domainId=' + s.domain.id + '&courseId=' + s.other.id + '&sectionId=' + s.foreignSection.id;
+  assert.deepEqual((await call('GET', '/api/tag-associations/notion/' + s.notion.id + tagQuery, undefined, 200)).body.tags.map((t: any) => t.id), [s.tag.id]);
+
+  // Another domain: same flow, the destination domain is explicit.
+  const domain = (await call('POST', '/api/domains', { name: 'Autre domaine' }, 201)).body.domain;
+  const course = (await call('POST', '/api/domains/' + domain.id + '/courses', { name: 'Cours lointain', level: 'beginner' }, 201)).body.course;
+  const root = '/api/domains/' + domain.id + '/courses/' + course.id;
+  const node = async (kind: string, parentId: string) => (await call('POST', root + '/structure', { kind, parentId, name: kind }, 201)).body.node;
+  const section = await node('section', (await node('chapter', (await node('module', course.id)).id)).id);
+  const far = (await call('POST', at + '/move', { destinationId: section.id, destinationCourseId: course.id, destinationDomainId: domain.id,
+    expectedRevision: moved.notion.revision, confirm: true }, 200)).body;
+  assert.equal(far.notion.id, s.notion.id);
+  assert.equal((await call('GET', root + '/sections/' + section.id + '/notions/' + s.notion.id + '/learning-evidence', undefined, 200)).body.reading.status, 'read');
+  assert.equal((await call('GET', root + '/sections/' + section.id + '/notions/' + s.notion.id + '/learning-note', undefined, 200)).body.note.text, s.note.text);
+  await assert.rejects(access(join(dir, 'notion-moves', 'pending.json')));
+});
+
+test('refuses a cross-course move to an unknown course or while a tag cannot follow the notion', async t => {
+  const dir = await tempDir(t);
+  const s = await seed(dir);
+  closing(t, s.app);
+  const { call } = s;
+  const url = s.scoped(s.ref(s.from.id)) + '/move';
+  const command = { destinationId: s.foreignSection.id, destinationCourseId: s.other.id, expectedRevision: s.notion.revision, confirm: true };
+  const rejected: [unknown, number, string][] = [
+    [{ ...command, destinationCourseId: s.from.id }, 400, 'INVALID_NOTION_DESTINATION'],
+    [{ ...command, destinationDomainId: s.other.id }, 400, 'INVALID_NOTION_DESTINATION'],
+    [{ ...command, destinationCourseId: undefined, destinationDomainId: s.domain.id }, 400, 'INVALID_NOTION_MOVE'],
+    [{ ...command, destinationCourseId: 'cours' }, 400, 'INVALID_NOTION_MOVE'],
+    [{ ...command, destinationId: s.to.id }, 400, 'INVALID_NOTION_DESTINATION'],
+  ];
+  for (const [body, status, code] of rejected) {
+    const result = await call('POST', url, body);
+    assert.deepEqual([result.status, result.body.error?.code], [status, code], JSON.stringify(body));
+  }
+  const local = (await call('POST', '/api/tags', { label: 'Propre au cours', scope: { kind: 'course', domainId: s.domain.id, courseId: s.course.id } }, 201)).body.tag;
+  await call('PUT', '/api/tag-associations/notion/' + s.notion.id + '/' + local.id + s.tagQuery(s.from.id), undefined, 200);
+  const refused = await call('POST', url, command);
+  assert.deepEqual([refused.status, refused.body.error.code], [409, 'NOTION_MOVE_TAG_SCOPE']);
+  assert.match(refused.body.error.message, /Propre au cours/);
+  assert.deepEqual((await call('GET', s.notions(s.from.id), undefined, 200)).body.notions.map((n: any) => n.id), [s.notion.id]);
+  await assert.rejects(access(join(dir, 'notion-moves', 'pending.json')));
+  // The same tag does not block a move inside its course.
+  await call('POST', url, { destinationId: s.to.id, expectedRevision: s.notion.revision, confirm: true }, 200);
+});
+
+test('finishes an interrupted cross-course move from its journal on startup', async t => {
+  const dir = await tempDir(t);
+  const s = await seed(dir);
+  await s.call('PATCH', s.scoped(s.ref(s.from.id)) + '/reading-mark', { read: true, expectedRevision: 0 }, 200);
+  await s.app.close();
+  const to = { domainId: s.domain.id, courseId: s.other.id, sectionId: s.foreignSection.id };
+  const journal = { schemaVersion: 2, notionId: s.notion.id, expectedRevision: s.notion.revision,
+    from: { domainId: s.domain.id, courseId: s.course.id, sectionId: s.from.id }, to };
+  await writeFile(join(dir, 'notion-moves', 'pending.json'), JSON.stringify(journal), { mode: 0o600 });
+  const reopened = await open(dir);
+  closing(t, reopened.app);
+  await assert.rejects(access(join(dir, 'notion-moves', 'pending.json')));
+  const at = '/api/domains/' + s.domain.id + '/courses/' + s.other.id + '/sections/' + s.foreignSection.id + '/notions/' + s.notion.id;
+  assert.equal((await reopened.call('GET', at, undefined, 200)).body.notion.id, s.notion.id);
+  assert.equal((await reopened.call('GET', at + '/links', undefined, 200)).body.links[0].id, s.outgoing.id);
+  assert.equal((await reopened.call('GET', at + '/learning-evidence', undefined, 200)).body.reading.status, 'read');
+  assert.equal((await reopened.call('GET', at + '/learning-note', undefined, 200)).body.note.text, s.note.text);
+  assert.deepEqual((await reopened.call('GET', s.notions(s.from.id), undefined, 200)).body.notions, []);
 });

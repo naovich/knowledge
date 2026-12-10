@@ -621,6 +621,43 @@ async function browserChecks(){
     assert.deepEqual([saved.revision,saved.name,saved.definition],[3,'Fenêtre glissante','Saisie locale non enregistrée']);
     assert.deepEqual(await draftKeys(),[],'A saved draft is cleared.');
     console.log('Chrome E1-US07 notions : révision relue (liste et formulaire périmés), 503 incertain sans rejeu, brouillon de session réel repris à destination.');
+
+    // Cross-course, in another domain: tag, link and reading mark follow the notion; a course-scoped tag blocks the move.
+    const farDomain=await createDomain('Arrivée de notions '+nameSuffix);
+    const farCourse=await createCourse(farDomain,'Cours synthétique d’arrivée');
+    const farPath=endpoint(farDomain.id,farCourse.id);
+    const farSection=await makeNode(farPath,'section',(await makeNode(farPath,'chapter',(await makeNode(farPath,'module',farCourse.id,'Transport')).id,'Garanties')).id,'Livraison exacte');
+    const farNotions=courseRoot(farDomain.id)+'/'+farCourse.id+'/sections/'+farSection.id+'/notions';
+    const traveller=(await json(notionsOf(departure),201,'POST',{name:'Déduplication'})).notion;
+    await json('/api/tag-associations/notion/'+traveller.id+'/'+notionTag.id+tagQuery(departure),200,'PUT');
+    await json(notionsOf(departure)+'/'+traveller.id+'/links',201,'POST',{target:{...refAt(departure),notionId:neighbour.id},relation:'related'});
+    await json(notionsOf(departure)+'/'+traveller.id+'/reading-mark',200,'PATCH',{read:true,expectedRevision:0});
+    const courseTag=(await json('/api/tags',201,'POST',{label:'Propre au cours '+nameSuffix,scope:{kind:'course',domainId:notionDomain.id,courseId:notionCourse.id}})).tag;
+    await json('/api/tag-associations/notion/'+traveller.id+'/'+courseTag.id+tagQuery(departure),200,'PUT');
+    await page.goto(web+'/domains?domainId='+notionDomain.id+'&courseId='+notionCourse.id);
+    await notionCard.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+    await sectionRow(departure).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    await item(departure,'Déduplication').getByRole('button',{name:'Déplacer la notion : Déduplication',exact:true}).click();
+    const farForm=sectionRow(departure).getByRole('form',{name:'Déplacer la notion Déduplication',exact:true});
+    await farForm.getByLabel('Cours de destination',{exact:true}).selectOption(farDomain.id+'/'+farCourse.id);
+    await farForm.getByLabel('Nouvel emplacement',{exact:true}).selectOption(farSection.id);
+    const farLabel=farDomain.name+' › '+farCourse.name+' › Transport › Garanties › Livraison exacte';
+    await expect(farForm.getByText('Nouvel emplacement : '+farLabel+'.',{exact:true})).toBeVisible();
+    // A course-scoped tag cannot follow: the move is refused, nothing changes, and the tag is named.
+    await farForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
+    await expect(farForm.getByRole('alert').filter({hasText:'Propre au cours '+nameSuffix})).toBeVisible();
+    assert.equal((await json(notionsOf(departure)+'/'+traveller.id,200)).notion.sectionId,departure.id,'A refused cross-course move writes nothing.');
+    await json('/api/tag-associations/notion/'+traveller.id+'/'+courseTag.id+tagQuery(departure),200,'DELETE');
+    await farForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
+    await expect(sectionRow(departure).getByText('Notion « Déduplication » déplacée vers '+farLabel+'.',{exact:true})).toBeVisible();
+    await expect(item(departure,'Déduplication')).toHaveCount(0);
+    const farAt=farNotions+'/'+traveller.id;
+    assert.equal((await json(farAt,200)).notion.id,traveller.id);
+    assert.deepEqual((await json('/api/tag-associations/notion/'+traveller.id+'?domainId='+farDomain.id+'&courseId='+farCourse.id+'&sectionId='+farSection.id,200)).tags.map(tag=>tag.id),[notionTag.id]);
+    assert.deepEqual((await json(farAt+'/links',200)).links.map(item=>[item.relation,item.target.notionId]),[['related',neighbour.id]]);
+    assert.equal((await json(farAt+'/learning-evidence',200)).reading.status,'read');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+    console.log('Chrome E1-US07 notions : déplacement vers un cours d’un autre domaine, tag de cours bloquant nommé, tag global, lien et lecture conservés.');
     }
 
 
