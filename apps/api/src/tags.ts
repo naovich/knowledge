@@ -457,7 +457,7 @@ export async function makeTagStore(dataDir:string,requireTarget:(target:TagTarge
   };
 }
 
-type TagStore=Awaited<ReturnType<typeof makeTagStore>>;
+export type TagStore=Awaited<ReturnType<typeof makeTagStore>>;
 function readTarget(kind:string,id:string,query:URLSearchParams):TagTarget{
   if(!uuid(id))throw invalidTarget();
   const keys=[...query.keys()];

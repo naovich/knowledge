@@ -145,3 +145,8 @@
 .critical-badge.critical-contradiction { color: var(--danger); background: var(--danger-bg); }
 .critical-badge.critical-obsolete, .critical-badge.critical-outdated_practice { color: var(--warn); background: var(--warn-bg); }
 .reader-annotations { display: grid; gap: .4rem; margin-block: .6rem; }
+.enrichment-framing { display: grid; gap: .5rem; max-width: 40rem; margin: .5rem 0; }
+.enrichment-framing label { display: grid; gap: .25rem; font-weight: 600; }
+.enrichments :is(.enrichment-framing,.critical-annotation form) :is(input,select,textarea) { box-sizing: border-box; width: 100%; padding: .45rem; border: 1px solid currentColor; border-radius: .35rem; font: inherit; font-weight: 400; color: CanvasText; background: Canvas; }
+.enrichments .critical-annotation form label { display: grid; gap: .25rem; font-weight: 600; margin-bottom: .5rem; }
+.enrichments .tag-suggestion { margin: .5rem 0; }

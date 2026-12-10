@@ -33,3 +33,11 @@ Avec `KNOWLEDGE_S4_MODE` activé, la notion, chaque cours (« Enrichir ce cours 
 - `GET /api/enrichments?…` par notion, cours ou domaine ; `PATCH /api/enrichments/:id` (statut, texte, `newToReview`) ; `POST /api/enrichments/:id/integrate` (`notion` existante ou `section` pour une nouvelle notion) ; `POST /api/enrichments/:id/question` (S3).
 - Chaque ajout porte sa décision (à ajouter, déjà étudié, à remplacer…), sa pertinence (lien, fraîcheur, fiabilité indicative, valeur pédagogique), les notions concernées et ses sources.
 - Intégrer ajoute un sous-titre et un paragraphe à la notion, plus une ligne de source « Ajout IA » et les sources web. Masquer ou supprimer un ajout intégré retire ces blocs s’ils n’ont pas été modifiés entre-temps.
+
+## E8-US03 : enrichissement programmé
+
+`POST /api/enrichments/schedules` `{ target, framing, frequency: daily | weekly | monthly }`, `GET ?…` (même portée que les ajouts), `PATCH /:id` (`active`, `frequency`), `DELETE /:id?expectedRevision=`, `POST /:id/run`. L’API lance elle-même les programmes échus toutes les 15 minutes tant qu’elle tourne et que S4 est activé ; une recherche occupée, indisponible ou interrompue est retentée dans l’heure. Les trouvailles arrivent comme ajouts proposés (origine « Enrichissement programmé »).
+
+## E8-US14 : tags des contenus enrichis
+
+Pour un ajout intégré, `GET /api/enrichments/:id/tags` propose « Enrichissement IA » et un tag pour le sujet de la demande, comparés aux tags visibles de même libellé : un tag de même contexte est réutilisé, un homonyme d’un autre sens reste distinct, plusieurs correspondances demandent une fusion préalable. `POST /:id/tags` l’applique, `POST /:id/tags/remove` retire le lien (jamais un lien posé par l’apprenant lui-même). Masquer ou supprimer l’ajout retire aussi les tags qu’il a posés.
