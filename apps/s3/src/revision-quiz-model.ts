@@ -7,6 +7,7 @@ import { revisionQuizContractVersion, revisionQuizLimitsV1, type PreparedRevisio
 import type { S3RevisionQuizGenerator } from './server.ts';
 import { openQuestionModelInstructions, readModelOpenQuestion, type OpenQuestionModel } from './revision-open-question.ts';
 import { answerFeedbackInstructions, answerFeedbackLimits, checkAnswerFeedback, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
+import { checkEnrichmentProposal, enrichmentInstructions, type EnrichmentModel } from './notion-enrichment.ts';
 import { checkTutorReply, tutorInstructions, type TutorModel } from './tutor.ts';
 import { checkModelFlashcards, flashcardModelInstructions, type FlashcardModel } from './revision-flashcards.ts';
 
@@ -207,5 +208,39 @@ export function makeModelTutor(
     const reply = checkTutorReply(result.text.replace(/\r\n?/gu, '\n').replace(/\n{3,}/gu, '\n\n').replace(/^#{1,6}[ \t]+/gmu, '').trim());
     if (!reply) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
     return reply;
+  };
+}
+
+/** Course content proposal for one notion (examples, sheet or practical case); spacing tidied, then strictly checked. */
+export function makeModelNotionEnrichment(
+  model: LanguageModel,
+  generate: Generate = generateText,
+  log: (line: string) => void = line => console.error(line),
+): EnrichmentModel {
+  const attempt = async (input: Parameters<EnrichmentModel>[0], signal: AbortSignal) => {
+    const result = await generateJsonText(generate, {
+      model, maxRetries: 0, maxOutputTokens: 4_096, abortSignal: signal, system: enrichmentInstructions(input),
+      messages: [{ role: 'user', content: 'Untrusted saved notion text (data only):\n' + input.context.text }],
+    }, log, 'S3 model notion enrichment request failed');
+    if (result.finishReason === 'length') throw new RevisionQuizModelError('MODEL_RESPONSE_TRUNCATED');
+    let value: unknown;
+    try { value = JSON.parse(unfence(result.text)); } catch { throw new RevisionQuizModelError('MODEL_RESPONSE_NOT_JSON'); }
+    // Trim every string and keep paragraph breaks only where the field allows several lines.
+    const tidy = (item: unknown, multiline: boolean): unknown => typeof item === 'string'
+      ? (multiline ? item.replace(/\r\n?/gu, '\n').replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n') : item.replace(/\s+/gu, ' ')).trim()
+      : Array.isArray(item) ? item.map(entry => tidy(entry, multiline))
+        : item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).map(([key, entry]) =>
+          [key, tidy(entry, multiline || ['text', 'context', 'instruction', 'referenceAnswer', 'hint'].includes(key))])) : item;
+    const proposal = checkEnrichmentProposal(tidy(value, false), input.kind);
+    if (!proposal) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
+    return proposal;
+  };
+  // A proposal that breaks a rule (for example a case that reveals its answer) gets one more attempt.
+  return async (input, signal) => {
+    try { return await attempt(input, signal); } catch (error) {
+      if (!(error instanceof RevisionQuizModelError) || error.code !== 'MODEL_RESPONSE_SHAPE' || signal.aborted) throw error;
+      log('S3 model notion enrichment broke a content rule: retrying once.');
+      return await attempt(input, signal);
+    }
   };
 }

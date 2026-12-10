@@ -1,7 +1,7 @@
 import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeConfig } from './llm-provider.ts';
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
-import { makeModelTutor, makeModelAnswerFeedback, makeModelFlashcards, makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
+import { makeModelNotionEnrichment, makeModelTutor, makeModelAnswerFeedback, makeModelFlashcards, makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
 import { makeModelTrueFalse } from './revision-true-false-model.ts';
 import { buildS3Service, listenOnLoopback, maximumS3ModelTimeoutMs } from './server.ts';
 
@@ -33,7 +33,10 @@ const flashcardModel = llm && process.env.KNOWLEDGE_S3_FLASHCARD_MODEL === '1' ?
 const answerFeedbackModel = llm && process.env.KNOWLEDGE_S3_ANSWER_FEEDBACK_MODEL === '1' ? makeModelAnswerFeedback(createLlmModel(llm)) : undefined;
 // And for the contextual tutor: the active notion's saved text and the conversation go to the provider.
 const tutorModel = llm && process.env.KNOWLEDGE_S3_TUTOR_MODEL === '1' ? makeModelTutor(createLlmModel(llm)) : undefined;
+// Course content for a notion (examples, revision sheet, practical case): the notion's saved text goes to the provider.
+const enrichmentModel = llm && process.env.KNOWLEDGE_S3_ENRICHMENT_MODEL === '1' ? makeModelNotionEnrichment(createLlmModel(llm)) : undefined;
 const app = buildS3Service({
+  ...(enrichmentModel ? { enrichmentModel } : {}),
   ...(tutorModel ? { tutorModel } : {}),
   ...(answerFeedbackModel ? { answerFeedbackModel } : {}),
   ...(flashcardModel ? { flashcardModel } : {}),

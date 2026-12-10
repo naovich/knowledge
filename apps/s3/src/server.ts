@@ -20,6 +20,7 @@ import { LearningPlanModelAdapterError } from './model-adapter.ts';
 import {openQuestionMock,readOpenQuestionInput,type OpenQuestionModel} from './revision-open-question.ts';
 import { readFlashcardInput, type FlashcardModel } from './revision-flashcards.ts';
 import { readTutorInput, type TutorModel } from './tutor.ts';
+import { readEnrichmentInput, type EnrichmentModel } from './notion-enrichment.ts';
 import { readAnswerFeedbackInput, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
 import { registerVisualFeedback, type VisualFeedbackEvaluator } from './revision-visual-feedback.ts';
 import { ConceptQualificationValidationError, parseConceptQualificationRequestV1, qualifyConceptsMock } from './concept-qualification.ts';
@@ -72,6 +73,8 @@ export type S3ServiceOptions = Readonly<{
   answerFeedbackModel?: AnswerFeedbackModel;
   /** Contextual AI tutor (POST /tutor/reply, model mode only); the route exists only when this is set. */
   tutorModel?: TutorModel;
+  /** Course content for a notion (POST /notion/enrich, model mode only); the route exists only when this is set. */
+  enrichmentModel?: EnrichmentModel;
   /** Real flashcards (POST /revision/flashcards, model mode only); the route exists only when this is set. */
   flashcardModel?: FlashcardModel;
   /** Real open revision questions, used only for requests tagged X-Knowledge-S3-Mode: model. */
@@ -423,6 +426,27 @@ export function buildS3Service(
       return { mode: 'model', feedback: await options.answerFeedbackModel!(input, controller.signal) };
     } catch {
       return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('ANSWER_FEEDBACK_FAILED', 'The model could not correct the answer.'));
+    } finally { clearTimeout(timer); reply.raw.off('close', closed); }
+  });
+
+  if (options.enrichmentModel) app.post('/notion/enrich', { bodyLimit: 100 * 1024 }, async (request, reply) => {
+    if (hasBrowserFetchMetadata(request))
+      return reply.status(403).send(errorBody('LOCAL_SERVER_REQUIRED', 'Use a local server-to-server request.'));
+    if (request.headers[s3ModeHeader] !== 'model')
+      return reply.status(400).send(errorBody('INVALID_GENERATION_MODE', 'Notion content is only written in explicit model mode.'));
+    reply.header(s3ModeHeader, 'model');
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+      return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    const input = readEnrichmentInput(request.body);
+    if (!input) return reply.status(400).send(errorBody('INVALID_ENRICHMENT_REQUEST', 'Invalid notion enrichment input.'));
+    const controller = new AbortController();
+    const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
+    reply.raw.once('close', closed);
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      return { mode: 'model', proposal: await options.enrichmentModel!(input, controller.signal) };
+    } catch {
+      return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('ENRICHMENT_FAILED', 'The model could not write this content.'));
     } finally { clearTimeout(timer); reply.raw.off('close', closed); }
   });
 

@@ -78,7 +78,11 @@ missing and one next step, with no score. The notion page's AI tutor uses
 explanation, rephrasing for a level, analogies and examples, comprehension
 questions, a Socratic mode, and a review of the learner's misunderstandings
 ending with one recommended next step, from the notion's saved text; the conversation
-stays in the browser and a reply can be added to the personal note. Every
+stays in the browser and a reply can be added to the personal note. Course
+content for a notion uses `KNOWLEDGE_S3_ENRICHMENT_MODEL=1`
+(`POST /notion/enrich`): examples, a revision sheet or a practical case at a
+chosen level, proposed for review; saved examples and cases carry an « IA »
+source on the notion, and a sheet goes to the personal note. Every
 model opt-in must be set on S3 and on the API together: the API flag alone
 announces the model to the learner while S3 would refuse the requests.
 

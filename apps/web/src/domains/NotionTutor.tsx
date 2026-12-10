@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
-import {DomainApiError,domainRequest} from './domain-model';
+import {domainRequest} from './domain-model';
+import {appendToNote} from './note-append';
 import type {NotionIdentity} from './notion-links-model';
 
 type Mode='free'|'simple'|'level'|'analogy'|'questions'|'socratic'|'diagnose';
@@ -14,7 +15,6 @@ const modes:Array<{mode:Mode;label:string;prompt:string}>=[
   {mode:'level',label:'Reformuler pour mon niveau',prompt:'Reformule cette notion pour mon niveau.'},
 ];
 const levels:Array<[Level,string]>=[['beginner','Débutant'],['intermediate','Intermédiaire'],['advanced','Avancé'],['expert','Expert']];
-const noteLimit=20_000;
 
 /** Contextual AI tutor on the active notion. The conversation stays on this page; a reply can be added to the personal note. */
 export function NotionTutor({identity,notionName,onNoteChanged}:{identity:NotionIdentity;notionName:string;onNoteChanged?:()=>void}){
@@ -52,14 +52,8 @@ export function NotionTutor({identity,notionName,onNoteChanged}:{identity:Notion
     const path=base+'/learning-note',c=new AbortController();
     setError('');setAdding(index);
     try{
-      for(let attempt=0;attempt<2;attempt++){
-        const {note}=await domainRequest<{note:{text:string;revision:number}}>(path,c.signal);
-        if(note.text.trimEnd().endsWith(reply.content)){setSaved(value=>new Set(value).add(index));onNoteChanged?.();return;}
-        const text=(note.text.trim()?note.text.trimEnd()+'\n\n':'')+'Assistant IA ('+new Date().toLocaleDateString('fr-FR')+') :\n'+reply.content;
-        if(text.length>noteLimit){setError('La note personnelle dépasserait 20 000 caractères : copie plutôt le passage utile.');return;}
-        try{await domainRequest(path,c.signal,'PATCH',{text,expectedRevision:note.revision});setSaved(value=>new Set(value).add(index));onNoteChanged?.();return;}
-        catch(cause){if(!(cause instanceof DomainApiError&&cause.code==='LEARNING_NOTE_CHANGED')||attempt===1)throw cause;}
-      }
+      await appendToNote(path,'Assistant IA ('+new Date().toLocaleDateString('fr-FR')+') :',reply.content,c.signal);
+      setSaved(value=>new Set(value).add(index));onNoteChanged?.();
     }catch(cause){setError(cause instanceof Error?cause.message:'Impossible d’ajouter la réponse à ta note.');}
     finally{setAdding(null);}
   }
