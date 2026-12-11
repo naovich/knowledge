@@ -61,7 +61,7 @@ export function DeleteElement<T>({label,disabled,check,describe,remove,onDeleted
   }
 
   const name='Supprimer '+label;
-  if(!open)return <button type="button" ref={opener} disabled={disabled} onClick={()=>{setOpen(true);void verify();}}>{name}</button>;
+  if(!open)return <button type="button" className="danger-ghost" ref={opener} disabled={disabled} onClick={()=>{setOpen(true);void verify();}}>{name}</button>;
   const affected=fresh?describe(fresh.value):'';
   return <div className="domains-form" role="group" aria-labelledby={id+'title'}>
     <p id={id+'title'}><strong>{name} ?</strong></p>
@@ -70,7 +70,7 @@ export function DeleteElement<T>({label,disabled,check,describe,remove,onDeleted
     {!fresh&&busy&&!deleting&&<p role="status">Vérification de ce qui sera supprimé…</p>}
     {error&&<p className="domains-error" role="alert">{error}</p>}
     <div className="domains-actions">
-      {fresh&&<button type="button" ref={confirmButton} disabled={busy||disabled} onClick={()=>void confirm(fresh.value)}>
+      {fresh&&<button type="button" className="danger" ref={confirmButton} disabled={busy||disabled} onClick={()=>void confirm(fresh.value)}>
         {deleting?'Suppression…':'Confirmer la suppression'}</button>}
       {!fresh&&!busy&&<button type="button" onClick={()=>void verify()}>Vérifier de nouveau</button>}
       <button type="button" disabled={deleting} onClick={()=>cancel()}>Annuler la suppression</button>

@@ -51,7 +51,7 @@ export function DeleteNotion({scope,notion,disabled,onDeleted,onMissing}:{
     if(refocus)requestAnimationFrame(()=>opener.current?.focus());
   }
 
-  if(!open)return <button type="button" ref={opener} disabled={disabled} onClick={()=>{setOpen(true);void check();}}>Supprimer la notion</button>;
+  if(!open)return <button type="button" className="danger-ghost" ref={opener} disabled={disabled} onClick={()=>{setOpen(true);void check();}}>Supprimer la notion</button>;
   return <div className="domains-form" role="group" aria-labelledby={id+'title'}>
     <p id={id+'title'}><strong>Supprimer la notion « {current?.name??notion.name} » ?</strong></p>
     <p>Elle sera retirée de ta bibliothèque active : elle n’apparaîtra plus dans cette section, ni dans les tags, les liens,
@@ -59,7 +59,7 @@ export function DeleteNotion({scope,notion,disabled,onDeleted,onMissing}:{
     {!current&&busy&&!deleting&&<p role="status">Vérification de la notion…</p>}
     {error&&<p className="domains-error" role="alert">{error}</p>}
     <div className="domains-actions">
-      {current&&<button type="button" ref={confirmButton} disabled={busy||disabled} onClick={()=>void confirm(current)}>
+      {current&&<button type="button" className="danger" ref={confirmButton} disabled={busy||disabled} onClick={()=>void confirm(current)}>
         {deleting?'Suppression…':'Confirmer la suppression'}</button>}
       {!current&&!busy&&<button type="button" onClick={()=>void check()}>Vérifier de nouveau</button>}
       <button type="button" disabled={deleting} onClick={()=>cancel()}>Annuler la suppression</button>

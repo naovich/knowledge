@@ -322,7 +322,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal(dashboard.openSessions.find(session=>session.status==='paused')?.formatPreference,'flashcard');
   assert.equal(dashboard.openSessions.find(session=>session.status==='active')?.formatPreference,'adaptive');
 
-  await page.getByRole('link',{name:'Révision',exact:true}).click();
+  await page.getByRole('link',{name:'Réviser',exact:true}).click();
   await page.getByRole('heading',{name:'Révision',exact:true}).waitFor();
   assert.equal(await page.locator('.flashcard').getByRole('heading',{name:'Loi de la réflexion',exact:true}).count(),0,'top navigation must clear the active turn');
   assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'top navigation must clear the recap');
@@ -425,7 +425,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal(await page.getByRole('radio',{name:/Adaptatif/}).isChecked(),true,'a new course must start with the default format');
   assert.equal(await available.getByRole('checkbox',{checked:true}).count(),0,'a new course must not inherit the prior selection');
 
-  await page.getByRole('link',{name:'Domaines',exact:true}).click();
+  await page.getByRole('link',{name:'Bibliothèque',exact:true}).click();
   await page.getByRole('button',{name:'Modifier le domaine'}).click();
   await page.locator('a[href="/revision?courseId='+records.empty.course.id+'"]').click();
   await page.getByText(/Le cours demandé n’est pas disponible pour la révision/).waitFor();
@@ -1232,7 +1232,7 @@ test('Chrome opens the personal dashboard without writes, then shows real comple
   await page.setViewportSize({width:390,height:844});
   const writes=[];
   page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(new URL(req.url()).pathname);});
-  await page.goto(origin+'/');
+  await page.goto(origin+'/domains');
   await page.getByRole('heading',{name:'Domaines de la bibliothèque',exact:true}).waitFor();
   await page.getByRole('link',{name:'Mon espace',exact:true}).click();
   await page.getByRole('heading',{name:'Mon espace',exact:true}).waitFor();

@@ -13,7 +13,15 @@ import {CourseReaderPage} from './domains/CourseReaderPage';
 import {SemanticPanels} from './semantic/SemanticPanels';
 import {SourceAttachmentsPanel} from './SourceAttachments';
 import {RevisionPage} from './RevisionPage';
+import {AppShell} from './ui/AppShell';
+import {EmptyState} from './ui/States';
+import {HomePage} from './pages/HomePage';
+import {SettingsPage} from './pages/SettingsPage';
+import {CreateCoursePage} from './pages/CreateCoursePage';
 import './style.css';
+import {applyAppearance} from './ui/preferences';
+
+applyAppearance();
 
 type Load<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
 const statusLabel:Record<SourceStatus,string>={ready:'Prêt',partial:'Partiel',empty:'Vide',error:'Erreur'};
@@ -75,23 +83,17 @@ function formatDate(raw:string){
 const documentName=sourceDisplayName;
 function ContextLabel({value}:{value:string|null}){return <>{value||'Bibliothèque générale'}</>;}
 
-function RootShell(){
-  return <>
-    <a className="skip" href="#contenu">Aller au contenu</a>
-    <header className="appbar">
-      <div className="appbar-inner">
-        <Link to="/domains" search={{domainId:undefined,courseId:undefined}} className="brand"><span className="brand-icon"><Icon kind="book"/></span><span>Knowledge</span></Link>
-        <nav className="top-label" aria-label="Navigation principale"><Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Domaines</Link> · <Link to="/revision" search={{courseId:undefined}}>Révision</Link> · <Link to="/carte" search={{}}>Carte</Link></nav>
-      </div>
-    </header>
-    <main id="contenu" tabIndex={-1} className="shell"><Outlet/></main>
-  </>;
-}
-
-const rootRoute=createRootRoute({component:RootShell,notFoundComponent:()=>(
-  <section className="panel error-page"><h1>Page introuvable</h1><p>Cette adresse ne correspond à aucune vue de Knowledge.</p><Link to="/domains" search={{domainId:undefined,courseId:undefined}} className="secondary">Retour aux domaines</Link></section>
+const rootRoute=createRootRoute({component:AppShell,notFoundComponent:()=>(
+  <EmptyState illustration="telescope" title="Page introuvable" action={<Link to="/" className="primary">Revenir à l’accueil</Link>}>Cette adresse ne mène à aucun écran. Le menu te ramène où tu veux.</EmptyState>
 )});
-const indexRoute=createRoute({getParentRoute:()=>rootRoute,path:'/',beforeLoad:()=>{throw redirect({to:'/domains',search:{domainId:undefined,courseId:undefined},replace:true});}});
+const indexRoute=createRoute({getParentRoute:()=>rootRoute,path:'/',component:HomePage});
+// E16-US02: new names for existing screens; the older addresses keep working.
+const homeAlias=createRoute({getParentRoute:()=>rootRoute,path:'/accueil',beforeLoad:()=>{throw redirect({to:'/',replace:true});}});
+const libraryAlias=createRoute({getParentRoute:()=>rootRoute,path:'/bibliotheque',beforeLoad:()=>{throw redirect({to:'/domains',search:{domainId:undefined,courseId:undefined},replace:true});}});
+const reviseAlias=createRoute({getParentRoute:()=>rootRoute,path:'/reviser',beforeLoad:()=>{throw redirect({to:'/revision',search:{courseId:undefined},replace:true});}});
+const progressRoute=createRoute({getParentRoute:()=>rootRoute,path:'/progres',beforeLoad:()=>{throw redirect({to:'/carte',search:{},replace:true});}});
+const settingsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/reglages',component:SettingsPage});
+const createRouteDef=createRoute({getParentRoute:()=>rootRoute,path:'/creer',component:CreateCoursePage});
 const sourcesRoute=createRoute({
   getParentRoute:()=>rootRoute,path:'/sources',
   validateSearch:(raw:Record<string,unknown>)=>query(readContext(raw.context),domainQuery(raw)),
@@ -138,7 +140,7 @@ function CourseReader(){
   const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId,mode}=courseReaderRoute.useSearch();
   return <CourseReaderPage key={domainId+':'+courseId} domainId={domainId} courseId={courseId} sectionId={sectionId} mode={mode}/>;
 }
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,domainsRoute,revisionRoute,localDashboardRoute,progressMapRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,homeAlias,libraryAlias,reviseAlias,progressRoute,settingsRoute,createRouteDef,domainsRoute,revisionRoute,localDashboardRoute,progressMapRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

@@ -3,7 +3,7 @@
 .reader-plan ul { padding-inline-start: 1.15rem; }
 .reader-plan a[aria-current="location"] { font-weight: 700; text-decoration-thickness: .16em; }
 .reader-prose { white-space: pre-wrap; }
-.reader-notion { border-top: 1px solid currentColor; margin-block-start: 1rem; padding-block-start: .35rem; }
+.reader-notion { border-top: 1px solid var(--line); margin-block-start: 1rem; padding-block-start: .35rem; }
 @media (max-width: 650px) { .reader-columns { grid-template-columns: minmax(0, 1fr); } }
 
 .course-reader-focus { max-width: 46rem; margin-inline: auto; }
@@ -12,10 +12,10 @@
 .reader-study-card h4 { margin-block: .35rem; }
 
 .reader-mind-map { min-width: 0; }
-.reader-mind-center { max-width: 36rem; margin-inline: auto; padding: 1rem; text-align: center; border: 2px solid currentColor; border-radius: 1rem; }
+.reader-mind-center { max-width: 36rem; margin-inline: auto; padding: 1rem; text-align: center; border: 2px solid var(--line); border-radius: 1rem; }
 .reader-mind-center h2 { margin-block: .3rem; }
 .reader-mind-center p { margin-block: .25rem; }
 .reader-mind-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .85rem; padding: 0; list-style: none; }
-.reader-mind-branches > li { border: 1px solid currentColor; border-block-start-width: 3px; border-radius: .65rem; min-width: 0; padding: .8rem; }
+.reader-mind-branches > li { border: 1px solid var(--line); border-block-start-width: 3px; border-radius: .65rem; min-width: 0; padding: .8rem; }
 .reader-mind-branches h3, .reader-mind-branches p { margin-block: .25rem; }
 .reader-mind-branches ul { padding-inline-start: 1.15rem; }

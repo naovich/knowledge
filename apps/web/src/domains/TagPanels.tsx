@@ -149,7 +149,7 @@ export function TagLibrary({domains}:{domains:Domain[]}){
         <TagName tag={tag} names={names}/>
         <div className="domains-actions">
           <button type="button" aria-label={'Modifier '+tagDescription(tag,names)} disabled={busy} onClick={()=>{reset();select(tag);}}>Modifier</button>
-          <button type="button" aria-label={'Supprimer '+tagDescription(tag,names)} disabled={busy} onClick={()=>{reset();ask(tag);}}>Supprimer</button>
+          <button type="button" className="danger-ghost" aria-label={'Supprimer '+tagDescription(tag,names)} disabled={busy} onClick={()=>{reset();ask(tag);}}>Supprimer</button>
         </div>
       </li>)}</ul>}
       {!creating&&!selected&&!confirm&&<button type="button" onClick={()=>{reset();begin(true);setScope('global');setDomainId('');setCourseId('');}}>Nouveau tag</button>}
