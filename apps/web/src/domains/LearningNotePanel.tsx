@@ -1,3 +1,4 @@
+import {Reveal} from '../ui/Workshop';
 import {useEffect,useId,useRef,useState} from 'react';
 import {DomainApiError,domainRequest} from './domain-model';
 
@@ -104,17 +105,16 @@ function NoteEditor({path,title}:{path:string;title:string}){
   </div>;
 }
 
-export function LearningNotePanel({scope,title,label}:{scope:Scope;title:string;label:string}){
+export function LearningNotePanel({scope,title,label,inline=false}:{scope:Scope;title:string;label:string;inline?:boolean}){
   const {domainId,courseId,sectionId,notionId}=scope;
   const path='/api/domains/'+encodeURIComponent(domainId)+'/courses/'+encodeURIComponent(courseId)+
     (sectionId?'/sections/'+encodeURIComponent(sectionId):'')+(notionId?'/notions/'+encodeURIComponent(notionId):'')+'/learning-note';
-  return <NoteDisclosure key={path} path={path} title={title} label={label}/>;
+  return <NoteDisclosure key={path} path={path} title={title} label={label} inline={inline}/>;
 }
 
-function NoteDisclosure({path,title,label}:{path:string;title:string;label:string}){
-  const [opened,setOpened]=useState(false);
-  return <details className="learning-note" onToggle={event=>{if(event.currentTarget.open)setOpened(true);}}>
-    <summary>{label}</summary>
+function NoteDisclosure({path,title,label,inline}:{path:string;title:string;label:string;inline:boolean}){
+  const [opened,setOpened]=useState(inline);
+  return <Reveal inline={inline} className="learning-note" summary={label} onOpen={open=>{if(open)setOpened(true);}}>
     {opened&&<NoteEditor path={path} title={title}/>}
-  </details>;
+  </Reveal>;
 }

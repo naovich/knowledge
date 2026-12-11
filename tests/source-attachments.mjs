@@ -81,8 +81,8 @@ try {
   const targetLink = page.getByRole('link', {name:notion.name,exact:true});
   await expect(targetLink).toBeVisible();
   await targetLink.click();
-  // E16-US07: sources open on demand on the notion page.
-  await page.getByText(/^Sources rattachées/).click();
+  // E16-US16: sources sit in the « Notes et sources » tab of the notion page.
+  await page.getByRole('tab', {name:'Notes et sources'}).click();
   const passage = page.getByRole('link', {name:/^Page 2/});
   await expect(passage).toHaveAttribute('href','/api/sources/'+source.id+'/original#page=2');
   await expect(page.getByText('Justification',{exact:false}).first()).toBeVisible();

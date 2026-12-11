@@ -63,3 +63,11 @@ export function ChoiceChips<T extends string>({legend,options,value,onChange,dis
     {children}
   </fieldset>;
 }
+
+/** E16-US16: a panel that is a folded bar elsewhere but shows plainly inside a tab (no bar to open). */
+export function Reveal({inline=false,className='',summary,open,onOpen,children}:{
+  inline?:boolean;className?:string;summary:string;open?:boolean;onOpen:(open:boolean)=>void;children:ReactNode;
+}){
+  if(inline)return <section className={(className+' ws-inline').trim()} aria-label={summary}><h3 className="ws-inline-title">{summary}</h3>{children}</section>;
+  return <details className={className} open={open} onToggle={event=>onOpen(event.currentTarget.open)}><summary>{summary}</summary>{children}</details>;
+}

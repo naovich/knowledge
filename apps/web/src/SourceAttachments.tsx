@@ -1,3 +1,4 @@
+import {Reveal} from './ui/Workshop';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {listSources,sourceDisplayName,sourceOriginal,type Source} from './api';
@@ -278,8 +279,8 @@ export function SourceAttachmentsPanel({source}:{source:Source}){
 }
 
 /** Target panel: sources attached to one course, module, chapter, section or notion. */
-export function TargetSourceAttachments({target,label,defaultOpen=false}:{target:AttachmentTargetRef;label:string;defaultOpen?:boolean}){
-  const [open,setOpen]=useState(defaultOpen);
+export function TargetSourceAttachments({target,label,defaultOpen=false,inline=false}:{target:AttachmentTargetRef;label:string;defaultOpen?:boolean;inline?:boolean}){
+  const [open,setOpen]=useState(defaultOpen||inline);
   const [tick,refresh]=useAttachmentRefresh();
   const [rows,setRows]=useState<Load<{items:SourceAttachment[];sources:Map<string,Source>}>>({state:'idle'});
   const key=targetQuery(target);
@@ -302,8 +303,8 @@ export function TargetSourceAttachments({target,label,defaultOpen=false}:{target
   },[open,key,tick]);
   const count=rows.state==='ready'?rows.value.items.length:null;
   const portal=target.kind==='course'?{domainId:target.domainId,courseId:target.id}:{domainId:target.domainId,courseId:target.courseId};
-  return <details className="target-source-attachments" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary>{'Sources rattachées : '+label+(count===null?'':' ('+count+')')}</summary>
+  return <Reveal inline={inline} className="target-source-attachments" open={open} onOpen={setOpen}
+    summary={'Sources rattachées : '+label+(count===null?'':' ('+count+')')}>
     {open&&<>
       {rows.state==='loading'&&<p role="status">Chargement des sources rattachées…</p>}
       {rows.state==='error'&&<><p role="alert" className="domains-error">{rows.message}</p>
@@ -320,5 +321,5 @@ export function TargetSourceAttachments({target,label,defaultOpen=false}:{target
           </li>;
         })}</ul>)}
     </>}
-  </details>;
+  </Reveal>;
 }

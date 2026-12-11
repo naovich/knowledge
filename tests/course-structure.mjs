@@ -440,7 +440,7 @@ async function browserChecks(){
     await sectionNote.getByText('Note personnelle de la section',{exact:true}).click();
     await expect(area).toHaveValue('');
     await reader.getByRole('link',{name:'Ouvrir la fiche « Notion de bibliothèque »'}).click();
-    await page.getByText('Note personnelle de la notion',{exact:true}).click();
+    await page.getByRole('tab',{name:'Notes et sources'}).click();
     await page.getByRole('textbox',{name:'Texte de la note'}).fill('Ma note sur la notion');
     await expect(page.getByText('Note enregistrée.',{exact:true})).toBeVisible();
     assert.equal((await json(notionPath+'/learning-note',200)).note.text,'Ma note sur la notion');

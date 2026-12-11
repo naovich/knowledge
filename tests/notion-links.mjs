@@ -52,6 +52,8 @@ async function browserChecks(){
   const evidence=page.getByRole('region',{name:'Rappels déclarés'});
   await expect(evidence.getByText('Aucun rappel déclaré pour cette notion.',{exact:true})).toBeVisible();
 
+  // E16-US16: relations live in the « Liens » tab of the notion page.
+  await page.getByRole('tab',{name:'Liens'}).click();
   const relation=page.getByRole('region',{name:'Relations directes'});
   await expect(relation.getByText('Aucune relation directe pour cette notion.')).toBeVisible();
   await relation.getByText('Prérequis de la notion',{exact:true}).click();
@@ -100,6 +102,7 @@ async function browserChecks(){
   await expect(prerequisites.getByText('Aucun prérequis déclaré pour cette notion.')).toBeVisible();
   await row.getByRole('link',{name:'Ouvrir '+homonym}).click();
   await expect(page.getByRole('heading',{name:homonym,exact:true})).toBeVisible();
+  await page.getByRole('tab',{name:'Liens'}).click();
   await expect(relation.getByRole('link',{name:'Ouvrir Température'})).toBeVisible();
   await expect(relation.getByText('Dépendance · La notion liée dépend de cette notion.')).toBeVisible();
   await relation.getByText('Prérequis de la notion',{exact:true}).click();
@@ -123,7 +126,7 @@ async function browserChecks(){
   await expect(map.getByText('Aucun lien à représenter pour cette notion.',{exact:true})).toBeVisible();
   await req(A.url+'/links',{target:ids(B),relation:'prerequisite'});
   await req(A.url+'/links',{target:ids(C),relation:'based_on',note:'Justification du lien dans le graphe.'});
-  await page.goto(web+A.url);
+  await page.goto(web+A.url+'?tab=liens');
   map=page.getByRole('region',{name:'Cartographie relationnelle'});
   await map.getByRole('button',{name:'Ouvrir la cartographie',exact:true}).click();
   await expect(map.locator('line')).toHaveCount(2);
