@@ -17,7 +17,7 @@ import {AppShell} from './ui/AppShell';
 import {EmptyState} from './ui/States';
 import {HomePage} from './pages/HomePage';
 import {SettingsPage} from './pages/SettingsPage';
-import {CreateCoursePage} from './pages/CreateCoursePage';
+import {CreateCoursePage} from './create/CreateCoursePage';
 import './style.css';
 import {passageLabel} from './ui/wording';
 import {applyAppearance} from './ui/preferences';
@@ -542,7 +542,7 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
     <section aria-labelledby="texte-titre">
       <h3 id="texte-titre">Texte extrait</h3>
       {typeof prepared.metadata?.wordCount==='number'&&Number.isSafeInteger(prepared.metadata.wordCount)&&prepared.metadata.wordCount>=0
-        &&<p className="assist-note">{prepared.metadata.wordCount.toLocaleString('fr-FR')} mots (préparation S1)</p>}
+        &&<p className="assist-note">{prepared.metadata.wordCount.toLocaleString('fr-FR')} mots</p>}
       {text?.trim()?<div className="extracted" aria-label="Contenu du texte extrait" ref={textBox} tabIndex={-1}>{text}</div>
         :<p className="assist-note">Aucun texte n’a été renvoyé.</p>}
     </section>

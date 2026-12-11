@@ -3684,3 +3684,49 @@ test('Chrome builds one model-pilot plan from two PDFs actually extracted by nat
   for(const sample of imported)assert(refs.some(ref=>ref.sourceId===sample.id&&ref.page===1));
   assert(baseline.nodes.every(node=>persisted.nodes.some(candidate=>candidate.id===node.id)));
 });
+
+test('Chrome creates a course from a pasted text, reviews the AI plan on one screen and opens the first section (E16-US03, E16-US04)',async t=>{
+  const {makeS1Stub}=await import('../../../tests/fixtures/s1-stub.mjs');
+  const stub=makeS1Stub();await new Promise(resolve=>stub.listen(0,'127.0.0.1',resolve));t.after(()=>stub.close());
+  const setup=await fixture(t,true,stub.address().port,true);if(!setup)return;
+  const {app,page,origin,modelOptions,modelInputs}=setup;
+  modelOptions.notions=true;modelOptions.generatedChapter=true;
+  const call=(method,url)=>app.inject({method,url,headers:localHeaders});
+  await page.goto(origin+'/creer');
+  await page.getByText('Un texte',{exact:true}).click();
+  await page.getByLabel('Texte à étudier').fill('Pression des fluides\n\nLa pression augmente avec la profondeur dans un fluide au repos.\n\nUn gradient de pression met le fluide en mouvement.');
+  assert.equal(await page.getByLabel('Nom du cours').inputValue(),'Pression des fluides','the name is prefilled from the first line');
+  await page.getByLabel('Domaine').selectOption('new');
+  await page.getByLabel('Nom du nouveau domaine').fill('Physique créée');
+  await page.getByText(/transmis à l’IA.*vaut accord/).waitFor();
+  await page.getByRole('button',{name:'Créer le cours'}).click();
+  await page.getByRole('heading',{name:'Relire le cours proposé'}).waitFor({timeout:20000});
+  assert.equal(modelInputs.length,1,'one plan request');
+  // Everything selected by default, with its origin.
+  const boxes=page.getByRole('checkbox');
+  assert.ok(await boxes.count()>=4);
+  for(const box of await boxes.all())assert.equal(await box.isChecked(),true);
+  await page.getByText('Proposé par l’IA, sans source').waitFor();
+  await page.getByText(/^Du document « Pression des fluides »/).first().waitFor();
+  await page.getByRole('checkbox',{name:'Gradient de pression fictif'}).waitFor();
+  // Rename the first chapter, drop the generated one, and keep the choice after a reload.
+  const firstChapter=page.getByRole('textbox',{name:/^Nom du chapitre/}).first();
+  await firstChapter.fill('Chapitre relu');
+  await page.getByRole('checkbox',{name:'Garder le chapitre « Transition fictive générée »'}).uncheck();
+  await page.reload();
+  await page.getByRole('heading',{name:'Relire le cours proposé'}).waitFor();
+  assert.equal(await page.getByRole('textbox',{name:/^Nom du chapitre/}).first().inputValue(),'Chapitre relu');
+  assert.equal(await page.getByRole('checkbox',{name:'Garder le chapitre « Transition fictive générée »'}).isChecked(),false);
+  await page.getByRole('button',{name:'Créer le cours'}).click();
+  await page.waitForURL(/\/courses\/[^/?]+\?sectionId=/,{timeout:20000});
+  const [,domainId,courseId]=/\/domains\/([^/]+)\/courses\/([^/?]+)/.exec(page.url());
+  const nodes=(await call('GET',`/api/domains/${domainId}/courses/${courseId}/structure`)).json().nodes;
+  assert.ok(nodes.some(node=>node.kind==='chapter'&&node.name==='Chapitre relu'));
+  assert.ok(!nodes.some(node=>node.name==='Transition fictive générée'),'an unchecked chapter is not added');
+  const sectionId=new URL(page.url()).searchParams.get('sectionId');
+  const notions=(await call('GET',`/api/domains/${domainId}/courses/${courseId}/sections/${sectionId}/notions`)).json().notions;
+  assert.deepEqual(notions.map(notion=>notion.name),['Gradient de pression fictif']);
+  const sources=(await call('GET','/api/sources')).json().sources.filter(source=>/Pression des fluides/.test(source.context??''));
+  assert.equal(sources.length,1,'the document is imported once and kept');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('knowledge.course-creation')),null,'the finished creation is forgotten');
+});
