@@ -1,6 +1,7 @@
 import {maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
 import {readRevisionHistory,type RevisionSessionHistory} from './revision-api';
 import {RevisionToday,SessionEnd} from './RevisionToday';
+import {useFocusMode} from './ui/AppShell';
 import type {QuickSession} from './revision-quick';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate} from '@tanstack/react-router';
@@ -121,7 +122,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   useEffect(()=>()=>request.current?.abort(),[]);
   // E16-US08: during a session the menus step aside; only the question and its progress remain.
   const inSession=Boolean(turn);
-  useEffect(()=>{document.documentElement.classList.toggle('revision-focus',inSession);return ()=>document.documentElement.classList.remove('revision-focus');},[inSession]);
+  useFocusMode(inSession);
   useEffect(()=>{
     const abort=new AbortController();
     void readLearningPreferences(abort.signal).then(prefs=>{if(!abort.signal.aborted)setStudy(prefs.study??null);})

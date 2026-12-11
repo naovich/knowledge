@@ -74,9 +74,7 @@
 .revision-today a.secondary{background:#ffffff1a;color:#fff;border-color:#ffffff55}
 .session-progress{position:sticky;top:0;z-index:5;height:.45rem;border-radius:999px;background:var(--line);overflow:hidden;margin-block:0 1rem}
 .session-progress>i{display:block;height:100%;background:var(--sun);border-radius:inherit;transition:width var(--medium) var(--ease)}
-.revision-focus .app{grid-template-columns:minmax(0,1fr)}
-.revision-focus .app>.sidebar,.revision-focus .app>.tabbar,.revision-focus .app>.mobile-top{display:none}
-.revision-focus .revision-live{max-width:46rem;margin-inline:auto}
+:root[data-focus] .revision-live{max-width:46rem;margin-inline:auto}
 .session-end{display:grid;gap:.7rem;margin-block:0 1.2rem}
 .session-end h2{margin:0}
 .session-end-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.8rem}
