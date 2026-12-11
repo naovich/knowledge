@@ -62,3 +62,26 @@
 .revision-answer-feedback { display: grid; gap: .55rem; margin-block: 1rem; }
 .revision-answer-feedback p,.revision-answer-feedback h4,.revision-answer-feedback ul { margin: 0; }
 .revision-answer-feedback > button { justify-self: start; }
+
+/* E16-US08: one-click revision, focused session, end of session. */
+.revision-today{position:relative;overflow:hidden;isolation:isolate;border-radius:var(--r-lg);padding:1.4rem 1.5rem;margin-block:0 1.2rem;color:#fff}
+.revision-today-body{position:relative;display:grid;gap:.5rem;justify-items:start;max-width:40rem}
+.revision-today h2{margin:0;font-size:clamp(1.3rem,2.6vw,1.8rem);color:#fff}
+.revision-today p{margin:0;color:#e7e9ff}
+.revision-today .eyebrow{color:#ffd95e}
+.revision-today .row{display:flex;gap:.6rem}
+.revision-today button.big{margin-top:.4rem}
+.revision-today a.secondary{background:#ffffff1a;color:#fff;border-color:#ffffff55}
+.session-progress{position:sticky;top:0;z-index:5;height:.45rem;border-radius:999px;background:var(--line);overflow:hidden;margin-block:0 1rem}
+.session-progress>i{display:block;height:100%;background:var(--sun);border-radius:inherit;transition:width var(--medium) var(--ease)}
+.revision-focus .app{grid-template-columns:minmax(0,1fr)}
+.revision-focus .app>.sidebar,.revision-focus .app>.tabbar,.revision-focus .app>.mobile-top{display:none}
+.revision-focus .revision-live{max-width:46rem;margin-inline:auto}
+.session-end{display:grid;gap:.7rem;margin-block:0 1.2rem}
+.session-end h2{margin:0}
+.session-end-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.8rem}
+.session-end-grid>div{padding:.9rem 1rem;border-radius:var(--r-md);background:var(--surface-alt);border:1px solid var(--line)}
+.session-end-count{display:block;font:800 2rem/1 var(--font-display);color:var(--accent)}
+.session-end-grid ul{margin:.4rem 0 0;padding-inline-start:1.1rem}
+.session-end .row{display:flex;gap:.6rem}
+@media (prefers-reduced-motion:reduce){.session-progress>i{transition:none}}

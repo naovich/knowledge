@@ -1,7 +1,9 @@
 import {maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
 import {readRevisionHistory,type RevisionSessionHistory} from './revision-api';
+import {RevisionToday,SessionEnd} from './RevisionToday';
+import type {QuickSession} from './revision-quick';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {Link} from '@tanstack/react-router';
+import {Link,useNavigate} from '@tanstack/react-router';
 
 import {
   loadRevisionHome,pauseRevision,prepareRevision,readRevisionSession,resumeRevision,startRevision,submitRevision,
@@ -79,6 +81,9 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   const [completedRecall,setCompletedRecall]=useState<RevisionSession|null>(null);
   const [completedOpen,setCompletedOpen]=useState<CompletedOpenQuestion|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [ended,setEnded]=useState<RevisionSession|null>(null);
+  const navigate=useNavigate();
+  const quickCreation=useRef<{key:string;id:string}|null>(null);
   const creationId=useRef(''),submissionId=useRef(''),request=useRef<AbortController|null>(null);
   const pausedAnswers=useRef(new Map<string,PausedAnswer>());
   const verifiedPhoto=useRef<{sessionId:string;exerciseId:string;text:string}|null>(null);
@@ -91,7 +96,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   function resetForRoute(){
     pausedAnswers.current.clear();
     verifiedPhoto.current=null;
-    request.current?.abort();request.current=null;drafts.current.clear();setCompletedRecall(null);setCompletedOpen(null);setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
+    request.current?.abort();request.current=null;drafts.current.clear();setCompletedRecall(null);setCompletedOpen(null);setEnded(null);setBusy(false);setTurn(null);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft('');setTrueFalseChoice(null);setOrderedStepIds([]);setOrderAnnouncement('');resetDraft();setError('');setNotice('');
   }
   useEffect(()=>{
     const changed=previousRoute.current!==routeKey;
@@ -114,6 +119,9 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     return()=>abort.abort();
   },[initialCourseId,initialNotionId,routeKey,reload]);
   useEffect(()=>()=>request.current?.abort(),[]);
+  // E16-US08: during a session the menus step aside; only the question and its progress remain.
+  const inSession=Boolean(turn);
+  useEffect(()=>{document.documentElement.classList.toggle('revision-focus',inSession);return ()=>document.documentElement.classList.remove('revision-focus');},[inSession]);
   useEffect(()=>{
     const abort=new AbortController();
     void readLearningPreferences(abort.signal).then(prefs=>{if(!abort.signal.aborted)setStudy(prefs.study??null);})
@@ -201,7 +209,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     pausedAnswers.current.delete(next.session.id);
     const draft=paused?.exerciseId===next.exercise.id?paused:null;
     verifiedPhoto.current=null;
-    setCompletedRecall(null);setCompletedOpen(null);
+    setCompletedRecall(null);setCompletedOpen(null);setEnded(null);
     focusTarget.current=next.exercise.kind==='quiz_single_choice'?null:'prompt';setTurn(next);setRevealed(false);setOrderedReview(null);setQuizReview(null);setOpenReview(null);setOpenDraft(draft?.text??'');setTrueFalseChoice(draft?.choice??null);
     setOrderAnnouncement('');
     setOrderedStepIds(next.exercise.kind==='ordered_steps'?next.exercise.steps.map(step=>step.id):[]);
@@ -221,6 +229,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         :'Survie réussie : aucune erreur sur les '+streak+' exercices. La séance figure dans l’historique.';
     }
     setCompletedRecall(session.attempts.some(attempt=>'selfAssessment' in attempt)?session:null);
+    setEnded(session);
     leaveTurn(messageText);
   }
   async function recoverAfterFailure(sessionId:string,cause:unknown,signal:AbortSignal){
@@ -239,6 +248,19 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     catch(cause){await recoverAfterFailure(session.id,cause,signal);}
   }
   function continueSession(session:RevisionSession){void run(signal=>openSession(session,signal));}
+  /** E16-US08: today's due notions, adaptive format, no choice to make. */
+  function startQuick(quick:QuickSession){
+    setEnded(null);
+    void run(async signal=>{
+      // Same id on a retry after a lost answer, so the server does not create a second session.
+      const key=JSON.stringify([quick.courseId,quick.notionIds]);
+      if(quickCreation.current?.key!==key)quickCreation.current={key,id:crypto.randomUUID()};
+      const session=await prepareRevision(quickCreation.current.id,quick.courseId,quick.notionIds,'adaptive',signal);
+      quickCreation.current=null;
+      if(session.status==='completed'){setNotice('Cette séance est déjà terminée et figure dans l’historique.');refresh();return;}
+      await openSession(session,signal);
+    });
+  }
   function begin(){
     if(!course||!selectedNotions.length||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase)return;
     if(!creationId.current)creationId.current=crypto.randomUUID();
@@ -369,6 +391,13 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   }
   function retryCurrentState(){if(turn)void run(signal=>recoverAfterFailure(turn.session.id,new Error('Lecture demandée.'),signal));}
   function returnToDashboard(){leaveTurn('Aucune nouvelle action n’a été envoyée. Relis la session ouverte avant de continuer.');}
+  /** E16-US08: the menus are hidden during a session; quitting leaves it open in « Sessions ouvertes ». */
+  function quitSession(){
+    request.current?.abort();request.current=null;setBusy(false);
+    leaveTurn('Séance quittée. Elle reste dans les sessions ouvertes pour la reprendre plus tard.');
+    // Like the menu used to: back to the revision home, without the course or notion of the link that opened it.
+    if(initialCourseId!==undefined||initialNotionId!==undefined)void navigate({to:'/revision',search:{courseId:undefined}});
+  }
   function reveal(){focusTarget.current='answer';setRevealed(true);}
 
   const currentCourse=turn?home?.courses.find(item=>item.id===turn.session.course.id):undefined;
@@ -377,9 +406,16 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   const currentNotionUrl=currentCourse&&currentNotion?
     '/domains/'+encodeURIComponent(currentCourse.domainId)+'/courses/'+encodeURIComponent(currentCourse.id)+'/sections/'+
     encodeURIComponent(currentNotion.sectionId)+'/notions/'+encodeURIComponent(currentNotion.id):null;
-  if(turn)return <section className="revision-page" aria-busy={busy}>
+  const liveSession=orderedReview?.session??quizReview?.session??openReview?.session??turn?.session;
+  const total=liveSession?.exerciseCount??0,done=liveSession?Math.min(liveSession.attempts.length,total):0;
+  if(turn)return <section className="revision-page revision-live" aria-busy={busy}>
+    <div className="session-progress" role="progressbar" aria-label="Progression de la séance" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
+      aria-valuetext={done+' sur '+total+' exercices faits'}><i style={{width:(total?done/total*100:0)+'%'}}/></div>
     <div className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Révision en cours</p><h1>{turn.session.course.name}</h1></div>
-      {(orderedReview?.session.status??quizReview?.session.status??openReview?.session.status??turn.session.status)==='active'&&<button type="button" className="secondary" disabled={busy} onClick={pause}>Mettre en pause</button>}</div>
+      <div className="row wrap">
+        {(orderedReview?.session.status??quizReview?.session.status??openReview?.session.status??turn.session.status)==='active'&&<button type="button" className="secondary" disabled={busy} onClick={pause}>Mettre en pause</button>}
+        <button type="button" className="ghost" onClick={quitSession}>Quitter la séance</button>
+      </div></div>
     {error&&<div className="notice notice-error" role="alert"><p>{error}</p><div className="revision-actions">
       <button type="button" className="secondary" disabled={busy} onClick={retryCurrentState}>Relire l’état de la session</button>
       <button type="button" className="secondary" disabled={busy} onClick={returnToDashboard}>Retour au tableau de bord</button>
@@ -495,8 +531,11 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
   </section>;
 
   return <section className="revision-page" aria-busy={loading||busy}>
-    <header className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Mémoire durable</p><h1 ref={landingHeading} tabIndex={-1}>Révision</h1><p>Choisis des notions existantes, puis démarre quand tu es prêt.</p></div></header>
+    <header className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Mémoire durable</p><h1 ref={landingHeading} tabIndex={-1}>Révision</h1><p>Lance la révision du jour en un clic, ou compose une séance sur mesure.</p></div></header>
     {notice&&<p className="notice" role="status">{notice}</p>}
+    {ended&&<SessionEnd key={ended.id} session={ended} onClose={()=>setEnded(null)}
+      onReview={selection=>{if(usePlanningSelection(selection))setEnded(null);}}/>}
+    {home&&<RevisionToday courses={home.courses} refreshToken={reload} busy={busy} onStart={startQuick}/>}
     {completedOpen&&<section className="panel" aria-labelledby="apres-question-ouverte">
       <h2 id="apres-question-ouverte">Après la question ouverte</h2>
       <p>« {completedOpen.name} » : ta réponse est dans l’historique, sans score. Cette réponse seule ne fixe pas de prochaine date.</p>
@@ -517,7 +556,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     {home&&<div className="revision-grid">
       <div className="revision-stack">
         <section className="panel revision-form" aria-labelledby="nouvelle-revision">
-          <div><p className="section-kicker">Nouvelle session</p><h2 id="nouvelle-revision">Choisir les notions</h2></div>
+          <div><p className="section-kicker">Séance sur mesure</p><h2 id="nouvelle-revision">Choisir les notions</h2></div>
           {!loading&&initialCourseId&&initialNotionId&&courseId===initialCourseId&&
             (requestedNotion?<p>Depuis la fiche « {requestedNotion.name} ». Vérifie la sélection et choisis le format avant de démarrer.</p>:
               <p role="status">Cette notion n’est pas disponible pour la révision de ce cours. Tu peux choisir une autre notion.</p>)}

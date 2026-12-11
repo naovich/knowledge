@@ -325,7 +325,9 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal(dashboard.openSessions.find(session=>session.status==='paused')?.formatPreference,'flashcard');
   assert.equal(dashboard.openSessions.find(session=>session.status==='active')?.formatPreference,'adaptive');
 
-  await page.getByRole('link',{name:'Réviser',exact:true}).click();
+  // E16-US08: the menus are hidden during a session; « Quitter la séance » leaves it open for later.
+  assert.equal(await page.getByRole('navigation',{name:'Navigation principale'}).count(),0,'the menu steps aside during a session');
+  await page.getByRole('button',{name:'Quitter la séance',exact:true}).click();
   await page.getByRole('heading',{name:'Révision',exact:true}).waitFor();
   assert.equal(await page.locator('.flashcard').getByRole('heading',{name:'Loi de la réflexion',exact:true}).count(),0,'top navigation must clear the active turn');
   assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'top navigation must clear the recap');
@@ -3737,4 +3739,39 @@ test('Chrome creates a course from a pasted text, reviews the AI plan on one scr
   const sources=(await call('GET','/api/sources')).json().sources.filter(source=>/Pression des fluides/.test(source.context??''));
   assert.equal(sources.length,1,'the document is imported once and kept');
   assert.equal(await page.evaluate(()=>localStorage.getItem('knowledge.course-creation')),null,'the finished creation is forgotten');
+});
+
+test('Chrome revises today in one click, hides the menu during the session and ends with a summary (E16-US08)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin}=setup;
+  await page.goto(origin+'/revision');
+  const today=page.locator('.revision-today');
+  await today.getByText('Révision du jour',{exact:true}).waitFor();
+  const announced=Number((await today.locator('p').filter({hasText:/exercices? · format adaptatif/}).textContent()).match(/^(\d+)/)[1]);
+  assert.ok(announced>0,'the number of exercises is shown before starting');
+  await today.getByRole('button',{name:'Réviser maintenant'}).click();
+  const progress=page.getByRole('progressbar',{name:'Progression de la séance'});
+  await progress.waitFor();
+  assert.equal(await progress.getAttribute('aria-valuemax'),String(announced));
+  assert.equal(await page.getByRole('navigation',{name:'Navigation principale'}).count(),0,'the menu is hidden during the session');
+  for(let step=0;step<announced;step++){
+    const flash=page.locator('.flashcard'),ordered=page.locator('.ordered-exercise');
+    await flash.or(ordered).first().waitFor();
+    if(await flash.count()){
+      await flash.getByRole('button',{name:'Retourner la carte'}).click();
+      await flash.getByRole('button',{name:step===0?'À revoir':'Je m’en souvenais'}).click();
+    }else{
+      await ordered.getByRole('button',{name:'Valider l’ordre'}).click();
+      await ordered.getByRole('button',{name:/^(Continuer|Voir le bilan)$/}).click();
+    }
+    if(step+1<announced)await page.waitForFunction(value=>document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')===String(value),step+1);
+  }
+  const end=page.getByRole('region',{name:/Bien joué|Toutes les étoiles/});
+  await end.waitFor();
+  assert.ok(await page.getByRole('navigation',{name:'Navigation principale'}).count()>0,'the menu is back after the session');
+  const review=end.getByRole('list',{name:'Notions à revoir'});
+  if(await review.count()){
+    await end.getByRole('button',{name:/^Revoir (ces notions|cette notion)$/}).click();
+    await page.getByRole('heading',{name:/Récapitulatif/}).first().waitFor();
+  }
 });
