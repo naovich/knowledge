@@ -14,7 +14,8 @@ function readState():State{
   return 'new';
 }
 
-export function LocalOnboarding(){
+/** E16-US18: in Réglages the preferences have their own block, so the guide can leave them out (preferences=false). */
+export function LocalOnboarding({preferences=true}:{preferences?:boolean}={}){
   const [step,setStep]=useState<State>(readState),[name,setName]=useState('');
   const [domains,setDomains]=useState<Domain[]|null>(null),[reload,retry]=useState(0),[busy,setBusy]=useState(false);
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -80,8 +81,8 @@ export function LocalOnboarding(){
         {deferred?'Reprendre le guide':step==='done'?'Revoir le guide':'Démarrer le guide'}
       </button>
     </>}
-    {step==='preferences'&&<p>Tu peux choisir ton niveau, un ou plusieurs objectifs et tes préférences ci-dessous. Les choix valides sont enregistrés au fur et à mesure.</p>}
-    <div hidden={step==='domains'}><LearningPreferences defaultOpen/></div>
+    {step==='preferences'&&<p>Tu peux choisir ton niveau, un ou plusieurs objectifs et tes préférences {preferences?'ci-dessous':'dans « Préférences d’apprentissage », plus haut'}. Les choix valides sont enregistrés au fur et à mesure.</p>}
+    {preferences&&<div hidden={step==='domains'}><LearningPreferences defaultOpen/></div>}
     {step==='preferences'&&<div className="domains-actions">
       <button type="button" onClick={()=>go('domains')}>Continuer vers les domaines</button>
       <button type="button" onClick={()=>go('later-preferences')}>Reprendre plus tard</button>

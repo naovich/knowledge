@@ -1,6 +1,5 @@
 import {BookLinearReader} from './BookLinearReader';
 import {BookStudyPlan} from './BookStudyPlan';
-import {LocalDashboard} from './domains/LocalDashboard';
 import {ProgressMap} from './domains/ProgressMap';
 import {readMapFocus} from './domains/progress-map-model';
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
@@ -123,7 +122,8 @@ const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',val
   const tab=courseId?readWorkshopTab(raw.tab):'plan';
   return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined,...(planSourceId?{planSourceId}:{}),...(tab!=='plan'?{tab}:{})};
 },component:Domains});
-const localDashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/espace',component:LocalDashboard});
+// E16-US18: « Mon espace » is retired; its content lives on the home page, in Progrès and in Réglages.
+const localDashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/espace',beforeLoad:()=>{throw redirect({to:'/',replace:true});}});
 const progressMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/carte',validateSearch:readMapFocus,component:ProgressMapPage});
 function ProgressMapPage(){return <ProgressMap focus={progressMapRoute.useSearch()}/>;}
 const revisionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/revision',validateSearch:(raw:Record<string,unknown>):{courseId?:string;notionId?:string}=>{

@@ -25,7 +25,8 @@ const stamp=(value:string)=>{const parsed=new Date(value);return Number.isFinite
  * E14-US01: experience points earned by useful learning actions, with the rules that grant them shown beside the
  * total. Loads on its own: unavailable, it never blocks the rest of the space.
  */
-export function ExperiencePoints(){
+/** E16-US18: in Progrès › Historique, the streak, quests and badges are already shown above: « history » leaves them out. */
+export function ExperiencePoints({variant='full'}:{variant?:'full'|'history'}={}){
   const id=useId();
   const [data,setData]=useState<ExperiencePointsData|null>(null),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
   useEffect(()=>{
@@ -88,7 +89,7 @@ export function ExperiencePoints(){
   const quests=data?dailyQuests(data.lastActions??[]):[];
   const grade=data?gradeFor(theme,data.level):null;
   const earnedCount=earned.filter(badge=>badge.earned).length;
-  return <section className="domains-card" aria-labelledby={id+'title'}><h2 id={id+'title'}>Points d’expérience</h2>
+  return <section className="domains-card card experience-points" aria-labelledby={id+'title'}><h2 id={id+'title'}>Points d’expérience</h2>
     {!data&&!error&&<p role="status">Calcul des points d’expérience…</p>}
     {error&&<><p role="alert">{error}</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>Réessayer</button></>}
     {data&&<>
@@ -99,7 +100,7 @@ export function ExperiencePoints(){
       <p>Encore {remaining} XP pour atteindre le niveau {data.level+1} (un niveau tous les {data.perLevel} XP).
         {' '}{grade!.next?'Prochain grade : '+grade!.next.name+' au niveau '+grade!.next.level+'.':'Tu as atteint le plus haut grade du thème.'}</p>
       <p><Link to="/carte" search={{}}>{words.openMap}</Link></p>
-      <div className="learning-theme">
+      {variant==='full'&&<div className="learning-theme">
         <label>Thème de gamification{' '}
           <select value={theme} disabled={!prefs||themeBusy} onChange={event=>void chooseTheme(themeOf(event.target.value))}>
             {themeIds.map(themeId=><option key={themeId} value={themeId}>{themes[themeId].name}</option>)}
@@ -113,7 +114,7 @@ export function ExperiencePoints(){
           <p>Un nouveau grade tous les {words.gradeEvery} niveaux. Le thème change les noms des grades, des badges, des quêtes et des boss,
             jamais les règles : les mêmes actions rapportent les mêmes points dans tous les thèmes.</p>
         </details>
-      </div>
+      </div>}
       <details><summary>Comment gagner des XP</summary>
         <table><caption>Règles d’obtention et points gagnés</caption>
           <thead><tr><th scope="col">Action</th><th scope="col">Points</th><th scope="col">Nombre</th><th scope="col">Gagné</th></tr></thead>
@@ -122,7 +123,7 @@ export function ExperiencePoints(){
         <p>Les points viennent seulement de ton activité réelle sur les notions de ta bibliothèque : ouvrir une page n’en rapporte pas,
           et une notion supprimée retire ses points. Un exercice simulé ne rapporte pas de points.</p>
       </details>
-      {streak&&<div className="learning-streak">
+      {variant==='full'&&streak&&<div className="learning-streak">
         <h3>Série souple</h3>
         <p><strong>{streak.current} jour{streak.current>1?'s':''} actif{streak.current>1?'s':''}</strong> dans ta série · record : {streak.best} jour{streak.best>1?'s':''}</p>
         <p>{streak.activeToday?'Tu as déjà appris aujourd’hui : ta série est à jour.'
@@ -135,17 +136,17 @@ export function ExperiencePoints(){
             Les jours de pause ne s’ajoutent pas au compteur. Supprimer une notion n’efface pas tes jours de révision.</p>
         </details>
       </div>}
-      <div className="learning-quests">
+      {variant==='full'&&<div className="learning-quests">
         <h3>{words.quests}</h3>
         <ul>{quests.map(quest=><li key={quest.id}>{quest.done?'Accomplie · ':''}{quest.label} : {quest.value} / {quest.target}</li>)}</ul>
         <p>{quests.every(quest=>quest.done)?'Toutes les quêtes du jour sont accomplies. Reviens demain pour de nouvelles quêtes.'
           :'Les quêtes comptent tes actions d’aujourd’hui (heure locale) et repartent de zéro à minuit.'}</p>
-      </div>
-      <div className="learning-badges">
+      </div>}
+      {variant==='full'&&<div className="learning-badges">
         <h3>{words.badges}</h3>
         <p>{earnedCount} badge{earnedCount>1?'s':''} obtenu{earnedCount>1?'s':''} sur {earned.length}.</p>
         <ul>{earned.map(badge=><li key={badge.id}><strong>{badgeName(theme,badge.id,badge.name)}</strong> · {badge.earned?'obtenu':'à obtenir ('+badge.value+' / '+badge.target+')'} · {badge.rule}</li>)}</ul>
-      </div>
+      </div>}
       {!!data.bosses?.length&&<details className="learning-bosses"><summary>{words.bossesBeaten} ({data.rules.find(rule=>rule.id==='boss')?.count??data.bosses.length})</summary>
         <ul>{data.bosses.map(boss=><li key={boss.chapterId}>{boss.chapter} · {boss.score} sur {boss.total} · {stamp(boss.at)}</li>)}</ul>
       </details>}

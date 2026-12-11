@@ -13,7 +13,7 @@ export function sectionOf(path:string,tab?:unknown):Section{
   if(path.startsWith('/creer'))return 'create';
   if(path.startsWith('/domains')||path.startsWith('/bibliotheque'))return 'library';
   if(path.startsWith('/revision'))return 'revision';
-  if(path.startsWith('/progres')||path.startsWith('/carte')||path.startsWith('/espace'))return 'progress';
+  if(path.startsWith('/progres')||path.startsWith('/carte'))return 'progress';
   if(path.startsWith('/sources'))return 'sources';
   if(path.startsWith('/reglages'))return 'settings';
   if(path.startsWith('/propositions'))return 'proposals';

@@ -7,7 +7,7 @@
 .domains-page .domains-form > label { font-weight: 600; }
 .domains-page .domains-form > label:not(:first-child) { margin-top: .35rem; }
 .domains-page .domains-form > label > span { font-weight: 400; }
-.domains-page .domains-form input,.domains-page .domains-form textarea { width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid var(--line); border-radius: .4rem; font: inherit; color:var(--ink);background:var(--field); }
+.domains-page .domains-form input:not([type=checkbox]):not([type=radio]),.domains-page .domains-form textarea { width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid var(--line); border-radius: .4rem; font: inherit; color:var(--ink);background:var(--field); }
 .domains-page .domains-form textarea { resize: vertical; }
 .domains-page .domains-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
 .domains-page button { min-height: 2.75rem; padding: .45rem .8rem; }
@@ -85,9 +85,6 @@
 .domains-page .notion-prerequisite { min-width: 0; overflow-wrap: anywhere; }
 .domains-page .learning-preferences > summary { cursor: pointer; font-weight: 700; }
 .domains-page .learning-preferences fieldset { display: grid; gap: .35rem; min-width: 0; }
-.local-dashboard-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap: .75rem; }
-.local-dashboard-grid > section { overflow-wrap: anywhere; min-width: 0; }
-@media (max-width: 700px) { .local-dashboard-grid { grid-template-columns: minmax(0,1fr); } }
 
 .notion-tutor { display: grid; gap: .6rem; margin-block: 1rem; }
 .notion-tutor h2, .notion-tutor p { margin: 0; }

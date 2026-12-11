@@ -13,8 +13,8 @@ const date=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'
 const scopeKey=(scope?:Scope|null)=>scope?scope.domainId+':'+scope.courseId:'';
 const failed=(value:unknown)=>value instanceof Error?value.message:'Historique momentanément indisponible.';
 
-export function LocalActivityHistory(){
-  const [open,setOpen]=useState(false),[courses,setCourses]=useState<Course[]|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0);
+export function LocalActivityHistory({defaultOpen=false}:{defaultOpen?:boolean}={}){
+  const [open,setOpen]=useState(defaultOpen),[courses,setCourses]=useState<Course[]|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0);
   const [selected,setSelected]=useState('');
   const title=useId();
   useEffect(()=>{
@@ -26,7 +26,7 @@ export function LocalActivityHistory(){
     return ()=>c.abort();
   },[open,retry]);
   const course=courses?.find(item=>scopeKey(item)===selected);
-  return <details className="domains-card" onToggle={event=>setOpen(event.currentTarget.open)}>
+  return <details className="domains-card card activity-history" open={defaultOpen||undefined} onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Historique d’activité</summary>
     {open&&<section aria-labelledby={title}>
       <h2 id={title}>Mes activités récentes</h2>

@@ -72,7 +72,7 @@ export function Shop(){
       })}</ul>
       <h3>Mes décorations</h3>
       {!view.catalog.some(item=>item.owned)?<p>Achète un objet pour décorer ton espace et ta carte de progression.</p>:<>
-        <p>Coche jusqu’à {view.maxEquipped} objets : ils s’affichent en haut de Progrès, de Mon espace et sur la carte de progression.</p>
+        <p>Coche jusqu’à {view.maxEquipped} objets : ils s’affichent en haut de Progrès et sur la carte de progression.</p>
         <ul className="shop-owned">{view.catalog.filter(item=>item.owned).map(item=><li key={item.id}><label>
           <input type="checkbox" disabled={busy} checked={view.equipped.includes(item.id)} onChange={()=>toggle(item.id)}/>
           {' '}<span aria-hidden="true">{itemGlyph(item.id)}</span> {itemName(item.id)}

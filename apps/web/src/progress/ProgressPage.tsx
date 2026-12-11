@@ -1,5 +1,5 @@
 import {Link} from '@tanstack/react-router';
-import {Crown,Flame,Map as MapIcon,Medal,ShoppingBag,Sparkles,Swords} from 'lucide-react';
+import {Crown,Flame,History,Map as MapIcon,Medal,ShoppingBag,Sparkles,Swords} from 'lucide-react';
 import {useEffect,useState} from 'react';
 import {domainRequest} from '../domains/domain-model';
 import type {ExperiencePointsData} from '../domains/ExperiencePoints';
@@ -13,11 +13,12 @@ import {EmptyState,ErrorState,LoadingState} from '../ui/States';
 import {SkyArt,StarDot} from '../ui/Sky';
 import {courseToResume,coursesOf,loadProgressMap,plural,useLoad,type CourseSummary} from '../ui/data';
 import {pathStations,stationLabel} from './path-model';
+import {ProgressHistory} from './ProgressHistory';
 import './progress.css';
 
-export type ProgressTab='chemin'|'badges'|'boutique';
+export type ProgressTab='chemin'|'badges'|'boutique'|'historique';
 export const readProgressSearch=(raw:Record<string,unknown>):{tab?:ProgressTab;courseId?:string}=>({
-  ...(raw.tab==='badges'||raw.tab==='boutique'?{tab:raw.tab}:{}),
+  ...(raw.tab==='badges'||raw.tab==='boutique'||raw.tab==='historique'?{tab:raw.tab}:{}),
   ...(typeof raw.courseId==='string'&&/^[a-f0-9-]{36}$/.test(raw.courseId)?{courseId:raw.courseId}:{}),
 });
 
@@ -37,7 +38,8 @@ export function ProgressPage({tab='chemin',courseId}:{tab?:ProgressTab;courseId?
   const theme=useTheme(),words=themes[theme];
   const [xp,reloadXp]=useLoad(signal=>domainRequest<ExperiencePointsData>('/api/progress/xp',signal));
   const tabs:Array<{id:ProgressTab;label:string;icon:typeof MapIcon}>=[
-    {id:'chemin',label:'Chemin',icon:MapIcon},{id:'badges',label:words.badges,icon:Medal},{id:'boutique',label:'Boutique',icon:ShoppingBag}];
+    {id:'chemin',label:'Chemin',icon:MapIcon},{id:'badges',label:words.badges,icon:Medal},{id:'boutique',label:'Boutique',icon:ShoppingBag},
+    {id:'historique',label:'Historique',icon:History}];
   return <div className="page progress-page" data-theme={theme}>
     <header className="progress-head"><h1>Progrès</h1><Decorations where="Progrès"/></header>
     {xp.state==='ready'?<ProgressSummary data={xp.value} theme={theme}/>:xp.state==='loading'?<LoadingState>Calcul de tes progrès…</LoadingState>:<ErrorState retry={reloadXp}>{xp.message}</ErrorState>}
@@ -48,6 +50,7 @@ export function ProgressPage({tab='chemin',courseId}:{tab?:ProgressTab;courseId?
     {tab==='chemin'&&<ProgressPath theme={theme} courseId={courseId}/>}
     {tab==='badges'&&<BadgeGrid data={xp.state==='ready'?xp.value:null} theme={theme}/>}
     {tab==='boutique'&&<Shop/>}
+    {tab==='historique'&&<ProgressHistory/>}
   </div>;
 }
 
