@@ -29,6 +29,7 @@ const {source:otherSource}=await secondImported.json();
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 const context=await browser.newContext({viewport:{width:390,height:844}});
+await context.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
 try{
   await context.route('**/*',route=>{
     try{if([api,web].includes(localOrigin(route.request().url())))return route.continue();}catch{/* block */}
@@ -40,8 +41,8 @@ try{
   page.setDefaultTimeout(Number(process.env.KNOWLEDGE_TEST_TIMEOUT_MS??20_000));
   await page.goto(web+'/sources/'+source.id);
 
-  const summary=page.getByRole('region',{name:'Résumé de la source (S2)'});
-  const warning=summary.getByText(/texte préparé pourrait être envoyé au fournisseur de modèle configuré dans S2/);
+  const summary=page.getByRole('region',{name:'Résumé du document'});
+  const warning=summary.getByText(/sera envoyé à l’IA configurée/);
   if(llm)await expect(warning).toBeVisible();
   else await expect(warning).toHaveCount(0);
   await page.waitForTimeout(150);
@@ -55,12 +56,12 @@ try{
     'automatic length must omit summaryLength from the Knowledge request');
   await expect(summary.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toBeVisible();
   await expect(summary.getByText('Résumé généré avec la longueur automatique.',{exact:true})).toBeVisible();
-  await expect(summary.getByText(llm?'Provenance : S2, mode LLM.':'Provenance : S2, mode mock local.',{exact:true})).toBeVisible();
-  await expect(summary.getByRole('button',{name:'Bloc b0001'})).toBeVisible();
+  await expect(summary.getByText(llm?'Provenance : analyse par l’IA.':'Provenance : mode démonstration, sans IA.',{exact:true})).toBeVisible();
+  await expect(summary.getByRole('button',{name:'Passage 1'})).toBeVisible();
 
   await summary.getByLabel('Cible').selectOption('words');
   const lengthValue=summary.getByLabel('Valeur');
-  const tolerancePercent=summary.getByLabel('Tolérance S2 (%)');
+  const tolerancePercent=summary.getByLabel('Tolérance (%)');
   await lengthValue.fill('18');
   await tolerancePercent.fill('15');
   const failedSummary=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/summary')&&response.request().method()==='POST');
@@ -87,17 +88,17 @@ try{
     summaryLength:{unit:'words',value:18,tolerancePercent:15},
   });
   await expect(actionError).toHaveCount(0);
-  await expect(summary.getByText(/cible de 18 mots.*tolérance S2 de ±15%/)).toBeVisible();
-  await expect(summary.getByText('S2 signale : La fixture S2 signale un résumé hors de la tolérance demandée.',{exact:true})).toBeVisible();
+  await expect(summary.getByText(/cible de 18 mots.*tolérance de ±15%/)).toBeVisible();
+  await expect(summary.getByText('L’analyse signale : La fixture signale un résumé hors de la tolérance demandée.',{exact:true})).toBeVisible();
 
-  const concepts=page.getByRole('region',{name:'Notions candidates détectées (S2)'});
-  await expect(concepts.getByText(/S3 n’a pas encore évalué/)).toBeVisible();
+  const concepts=page.getByRole('region',{name:'Notions détectées'});
+  await expect(concepts.getByText(/ne sont pas encore évalués/)).toBeVisible();
   const conceptResponse=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/concept-candidates')&&response.request().method()==='POST');
   await concepts.getByRole('button',{name:consent('détecter les notions candidates')}).click();
   assert.equal((await conceptResponse).status(),200);
   await expect(concepts.getByRole('heading',{name:'Étoile',exact:true})).toBeVisible();
   await expect(concepts.getByRole('heading',{name:'Orbite planétaire',exact:true})).toBeVisible();
-  await concepts.getByRole('button',{name:'Bloc b0001'}).first().click();
+  await concepts.getByRole('button',{name:'Passage 1'}).first().click();
   await expect(page.locator('#source-block-b0001')).toBeFocused();
   async function create(path,payload,key){
     const r=await fetch(api+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
@@ -120,7 +121,7 @@ try{
   await qualification.getByLabel('Domaine de comparaison').selectOption(domain.id);
   await qualification.getByLabel('Cours de comparaison').selectOption(course.id);
   const compared=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/qualified-notions')&&r.request().method()==='POST');
-  await qualification.getByRole('button',{name:'Rapprocher avec ce cours (S3)',exact:true}).click();
+  await qualification.getByRole('button',{name:'Rapprocher avec ce cours',exact:true}).click();
   const comparedResponse=await compared;
   const comparison=await comparedResponse.json();
   assert.equal(comparedResponse.status(),200,JSON.stringify(comparison));
@@ -134,7 +135,7 @@ try{
   const otherMeaning=await create(notionPath,{name:'Orbite planétaire',definition:'Éclairage scène spectacle théâtre.'},'notion');
   const beforeHomonym=await (await fetch(api+notionPath)).json();
   const homonymResponse=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/qualified-notions')&&r.request().method()==='POST');
-  await qualification.getByRole('button',{name:'Rapprocher avec ce cours (S3)',exact:true}).click();
+  await qualification.getByRole('button',{name:'Rapprocher avec ce cours',exact:true}).click();
   const homonym=await homonymResponse;
   assert.equal(homonym.status(),200);
   const homonymResult=(await homonym.json()).notions.find(row=>row.title==='Orbite planétaire');

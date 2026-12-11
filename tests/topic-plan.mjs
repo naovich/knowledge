@@ -35,6 +35,7 @@ const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:channel?{channel}:{})});
 console.log('Navigateur : '+browser.browserType().name()+' '+browser.version()+(channel?' (canal '+channel+')':''));
 const session=await browser.newContext();
+await session.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
 try{
   await session.route('**/*',route=>{
     try{if([api,web].includes(loopback(route.request().url())))return route.continue();}catch{/* block */}
@@ -63,11 +64,11 @@ try{
   await page.goto(web+'/domains');
   let {panel,topic}=await openPlan();
   // The existing multi-source workflow stays present and unchanged next to the topic slice.
-  await expect(panel.getByText('Prévisualisation déterministe, sans S3.',{exact:false})).toBeVisible();
+  await expect(panel.getByText('Plan automatique, sans IA.',{exact:false})).toBeVisible();
   await expect(panel.getByRole('button',{name:'Créer la prévisualisation du plan'})).toBeVisible();
-  await expect(panel.getByRole('button',{name:/^(Créer avec S3 mock|S3 mock désactivé|Vérification S3 mock…)$/})).toBeVisible();
-  await expect(topic.getByText('S3 mock — pas une IA.',{exact:false})).toBeVisible();
-  await expect(topic.getByText(/Aucune source n’est lue, envoyée ni citée/)).toBeVisible();
+  await expect(panel.getByRole('button',{name:/^(Créer un plan de démonstration|Mode démonstration désactivé|Vérification du mode démonstration…)$/})).toBeVisible();
+  await expect(topic.getByText('Mode démonstration, sans IA.',{exact:false})).toBeVisible();
+  await expect(topic.getByText(/Aucun document n’est lu/)).toBeVisible();
   const previewButton=topic.getByRole('button',{name:'Prévisualiser depuis ce sujet'});
   await expect(previewButton).toBeEnabled();
   assert.equal(topicBodies.length,0,'opening the course never calls S3');
@@ -98,14 +99,14 @@ try{
   await objectiveField.fill('Expliquer un cycle de marée synthétique sans source.');
   await previewButton.click();
 
-  const preview=topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'});
-  await expect(preview.getByText('S3 mock — pas une IA · Simulation en lecture seule · Niveau Intermédiaire')).toBeVisible();
+  const preview=topic.getByRole('region',{name:'Plan de démonstration depuis le sujet'});
+  await expect(preview.getByText('Mode démonstration, sans IA · Simulation en lecture seule · Niveau Intermédiaire')).toBeVisible();
   await expect(preview.getByText('Sujet : Marées synthétiques '+suffix)).toBeVisible();
-  await expect(preview.getByText(/contenu simulé par S3 mock sans aucune source/)).toBeVisible();
+  await expect(preview.getByText(/contenu simulé, sans aucun document/)).toBeVisible();
   const steps=preview.locator('ol > li');
   const stepCount=await steps.count();
   assert.ok(stepCount>0,'the preview contains steps');
-  await expect(preview.getByText('Origine : générée sans source par S3 mock.')).toHaveCount(stepCount);
+  await expect(preview.getByText('Origine : simulée sans document (mode démonstration).')).toHaveCount(stepCount);
   await expect(preview.getByText(/Provenance|bloc |page /)).toHaveCount(0);
   await expect(preview.locator('a')).toHaveCount(0);
   await expect(preview.getByRole('button',{name:/Intégrer|Conserver/})).toHaveCount(0);
@@ -157,7 +158,7 @@ try{
   const forged=async(body,status=200)=>{
     await page.route('**/plan-proposals/s3-mock/topic',route=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)}));
     await previewButton.click();
-    await expect(topic.getByRole('alert')).toContainText(/réponse invalide ou inconnue|indisponible/);
+    await expect(topic.getByRole('alert')).toContainText(/réponse inattendue|indisponible/);
     await expect(preview).toHaveCount(0);
     await page.unroute('**/plan-proposals/s3-mock/topic');
   };
@@ -177,13 +178,13 @@ try{
     :route.continue());
   await page.reload();
   ({topic}=await openPlan());
-  await expect(topic.getByRole('button',{name:'S3 mock désactivé'})).toBeDisabled();
+  await expect(topic.getByRole('button',{name:'Mode démonstration désactivé'})).toBeDisabled();
   await page.unroute('**/plan-proposals/s3-mock');
 
   // Without an explicit save, reload shows no preview and stores nothing.
   await page.reload();
   ({topic}=await openPlan());
-  await expect(topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'})).toHaveCount(0);
+  await expect(topic.getByRole('region',{name:'Plan de démonstration depuis le sujet'})).toHaveCount(0);
   const storedKeys=await page.evaluate(()=>Object.keys(localStorage));
   assert.equal(storedKeys.some(key=>/topic|sujet/i.test(key)),false,'unsaved previews are never persisted');
 
@@ -203,14 +204,14 @@ try{
   await first.planToggle.click();
   const second=await openPlan(otherCourse);
   await expect(second.topic.getByLabel('Sujet',{exact:true})).toHaveValue('');
-  await expect(second.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'})).toHaveCount(0);
+  await expect(second.topic.getByRole('region',{name:'Plan de démonstration depuis le sujet'})).toHaveCount(0);
   release();
   await page.unroute(firstRoute);
   await second.topic.getByLabel('Sujet',{exact:true}).fill('Sujet du deuxième cours '+suffix);
   await second.topic.getByLabel('Objectif d’apprentissage').fill('Décrire uniquement ce sujet du deuxième cours.');
   await second.topic.getByLabel('Niveau cible de l’aperçu').selectOption('advanced');
   await second.topic.getByRole('button',{name:'Prévisualiser depuis ce sujet'}).click();
-  await expect(second.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'})
+  await expect(second.topic.getByRole('region',{name:'Plan de démonstration depuis le sujet'})
     .getByText('Sujet : Sujet du deuxième cours '+suffix,{exact:true})).toBeVisible();
 
   const sentBeforeOverride=topicBodies.length;
@@ -220,12 +221,12 @@ try{
   await expect(second.topic.getByRole('heading',{name:'Par quelle partie du sujet veux-tu commencer ?'})).toBeFocused();
   assert.equal(topicBodies.length,sentBeforeOverride,'the local question never submits the updated objective');
   await second.topic.getByRole('button',{name:'Garder cet objectif et prévisualiser'}).click();
-  await expect(second.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'}).getByText('Sujet : Mathématiques',{exact:true})).toBeVisible();
+  await expect(second.topic.getByRole('region',{name:'Plan de démonstration depuis le sujet'}).getByText('Sujet : Mathématiques',{exact:true})).toBeVisible();
   assert.equal(topicBodies.length,sentBeforeOverride+1);
   assert.deepEqual(topicBodies.at(-1),{topic:'Mathématiques',objective:'Comprendre les bases.',targetLevel:'advanced'});
 
   const beforeLocalDraft=topicBodies.length;
-  const localPreview=second.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'});
+  const localPreview=second.topic.getByRole('region',{name:'Plan de démonstration depuis le sujet'});
   await localPreview.getByLabel('Titre de l’aperçu').fill('Brouillon relu '+suffix);
   await localPreview.getByRole('button',{name:'Enregistrer le brouillon sur cet appareil'}).click();
   await expect(second.topic.getByRole('status')).toContainText('Brouillon enregistré dans ce navigateur uniquement');
@@ -234,9 +235,9 @@ try{
   await expect(isolated.topic.getByRole('button',{name:'Reprendre le brouillon enregistré'})).toHaveCount(0);
   await isolated.planToggle.click();
   const reopened=await openPlan(otherCourse);
-  await expect(reopened.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'})).toHaveCount(0);
+  await expect(reopened.topic.getByRole('region',{name:'Plan de démonstration depuis le sujet'})).toHaveCount(0);
   await reopened.topic.getByRole('button',{name:'Reprendre le brouillon enregistré'}).click();
-  const restored=reopened.topic.getByRole('region',{name:'Aperçu S3 mock depuis le sujet'});
+  const restored=reopened.topic.getByRole('region',{name:'Plan de démonstration depuis le sujet'});
   await expect(restored.getByLabel('Titre de l’aperçu')).toHaveValue('Brouillon relu '+suffix);
   await restored.getByLabel('Titre de l’aperçu').fill('Aperçu modifié dans cet onglet');
   await page.evaluate(()=>{

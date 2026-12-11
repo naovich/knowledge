@@ -10,6 +10,7 @@ import {listDomains,type Domain} from './domains/domain-model';
 import {listCourses,type Course} from './domains/course-model';
 import {orderedChildren,readStructureSnapshot,type StructureNode} from './domains/structure-model';
 import {getNotion,listNotions,type Notion} from './domains/notion-model';
+import {passageLabel} from './ui/wording';
 import './source-attachments.css';
 
 type Load<T>={state:'idle'}|{state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
@@ -121,8 +122,8 @@ function References({attachment}:{attachment:SourceAttachment}){
     {references.length===0?<span className="assist-note">Toute la source</span>
       :<ul className="attachment-references" aria-label="Passages référencés">{references.map(ref=><li key={ref.blockId}>
         {validReferencePage(ref.page)
-          ?<a className="reference" href={sourceOriginal(sourceId,ref.page)} target="_blank" rel="noopener noreferrer">Page {ref.page} · bloc {ref.blockId}<span className="sr-only"> (nouvel onglet)</span></a>
-          :<span>Bloc {ref.blockId}</span>}
+          ?<a className="reference" href={sourceOriginal(sourceId,ref.page)} target="_blank" rel="noopener noreferrer">Page {ref.page} · {passageLabel(ref.blockId,undefined,false)}<span className="sr-only"> (nouvel onglet)</span></a>
+          :<span>{passageLabel(ref.blockId)}</span>}
       </li>)}</ul>}
   </>;
 }

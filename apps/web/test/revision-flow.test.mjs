@@ -170,6 +170,7 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   }
   t.after(async()=>{await browser.close();await app.close();await rm(dataDir,{recursive:true,force:true});});
   const page=await browser.newPage();
+  await page.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
   await page.context().route('http://127.0.0.1:41731/**',async route=>{
     const request=route.request(),url=new URL(request.url());
     if(url.pathname.startsWith('/api/')){
@@ -2035,7 +2036,7 @@ for(const mode of ['simulated','native'])test('Chrome imports and cites a DOCX w
   const textBox=page.getByLabel('Contenu du texte extrait',{exact:true});
   await textBox.waitFor();
   assert.match(await textBox.textContent(),/triangle ALTITUDE EXERCISE/);
-  const blocks=page.getByRole('region',{name:'Blocs et références',exact:true});
+  const blocks=page.getByRole('region',{name:'Passages et références',exact:true});
   const cited=blocks.getByRole('listitem').filter({hasText:'triangle ALTITUDE EXERCISE'}).first();
   await cited.getByRole('button',{name:'Repérer le passage dans le texte extrait'}).click();
   assert.match(await page.evaluate(()=>getSelection()?.toString()),/triangle ALTITUDE EXERCISE/);
@@ -2095,7 +2096,7 @@ test('Chrome opens an exact versioned source passage from an adopted course plan
   const courseCard=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
     .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
   await courseCard.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
-  const link=page.getByRole('link',{name:'Ouvrir le passage b0001 dans affine.docx',exact:true});
+  const link=page.getByRole('link',{name:'Ouvrir le passage 1 dans affine.docx',exact:true});
   await link.click();
   const focus=page.locator('#source-block-b0001');
   await assertFocused(page,focus,'the requested source block is focused on arrival');
@@ -2138,7 +2139,7 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
       fullTextRange:{start:0,end:text.length,unit:'character',format:'plain'}}]}});
   const course=quiz.course;
   const plan=await openModelPlanPanel(page,origin,course);
-  const model=plan.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  const model=plan.getByRole('region',{name:'Plan proposé par l’IA'});
   await plan.getByRole('checkbox',{name:new RegExp(title)}).check();
   await plan.getByLabel('Niveau cible de la proposition').selectOption('intermediate');
   await model.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
@@ -2147,7 +2148,7 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
   const original=model.getByRole('link',{name:title+' · page 1',exact:true}).first();
   assert.match(await original.getAttribute('href'),/#page=1$/);
   const openCitation=async region=>{
-    const passage=region.getByRole('link',{name:title+' · bloc b0001 (nouvel onglet)',exact:true}).first();
+    const passage=region.getByRole('link',{name:new RegExp('^'+title.replace(/[.]/g,'\\.')+' · passage \\d+ \\(nouvel onglet\\)$')}).first();
     assert.equal(await passage.getAttribute('target'),'_blank');
     assert.match(await passage.getAttribute('rel'),/noopener/);
     const opened=page.context().waitForEvent('page');
@@ -2171,10 +2172,10 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
   const localPlan=await openModelPlanPanel(page,origin,course);
   await localPlan.getByRole('checkbox',{name:new RegExp(title)}).check();
   await localPlan.getByLabel('Niveau cible de la proposition').selectOption('intermediate');
-  await localPlan.getByRole('button',{name:'Créer avec S3 mock',exact:true}).click();
-  const localResult=localPlan.getByRole('region',{name:'Résultat S3 mock modifiable'});
+  await localPlan.getByRole('button',{name:'Créer un plan de démonstration',exact:true}).click();
+  const localResult=localPlan.getByRole('region',{name:'Plan de démonstration modifiable'});
   assert.match(await localResult.getByRole('link',{name:'· page 1',exact:true}).first().getAttribute('href'),/#page=1$/);
-  const draftTitle=localResult.getByLabel('Titre du plan S3 mock');
+  const draftTitle=localResult.getByLabel('Titre du plan de démonstration');
   await draftTitle.fill('Titre ajusté avant consultation');
   const localCitation=await openCitation(localResult);
   await assertFocused(localCitation,localCitation.locator('#source-block-b0001'),'the local preview also opens the exact block separately');
@@ -2193,7 +2194,7 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
   const card=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
     .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
   await card.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
-  await page.getByRole('link',{name:'Ouvrir le passage b0001 dans trajectoire.pdf',exact:true}).first().click();
+  await page.getByRole('link',{name:'Ouvrir le passage 1 dans trajectoire.pdf',exact:true}).first().click();
   await assertFocused(page,focus,'the adopted chapter also opens the exact block');
   const changed='Ce nouveau texte ne doit pas être présenté comme la citation.';
   const current=await store.get(stored.id);
@@ -2210,8 +2211,8 @@ test('Chrome keeps S3 model preview hidden by default even if the simulator is a
   const loaded=page.waitForResponse(response=>response.request().method()==='GET'&&response.url().endsWith('/plan-proposals/s3-model'));
   const panel=await openModelPlanPanel(page,origin,quiz.course);
   assert.equal((await (await loaded).json()).enabled,false);
-  await panel.getByRole('button',{name:'Créer avec S3 mock'}).waitFor();
-  assert.equal(await panel.getByRole('region',{name:'Aperçu S3 en mode modèle'}).count(),0);
+  await panel.getByRole('button',{name:'Créer un plan de démonstration'}).waitFor();
+  assert.equal(await panel.getByRole('region',{name:'Plan proposé par l’IA'}).count(),0);
   assert.equal(modelInputs.length,0);
 });
 
@@ -2233,7 +2234,7 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
     if(req.method()==='POST')writes.push({path:new URL(req.url()).pathname,payload:req.postDataJSON()});
   });
   const panel=await openModelPlanPanel(page,origin,course);
-  const pilot=panel.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  const pilot=panel.getByRole('region',{name:'Plan proposé par l’IA'});
   const inspect=pilot.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true});
   await inspect.waitFor();
   assert.equal(await inspect.isDisabled(),true);
@@ -2274,7 +2275,7 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
     payload:{sourceIds:[stored.id],targetLevel:'beginner',authorizeSourceText:true}}]);
   assert.equal(await confirm.count(),0,'a second request needs a new confirmation');
   assert.equal(await pilot.getByRole('button',{name:/Intégrer/}).count(),0);
-  assert.match(await pilot.getByRole('link',{name:new RegExp(title+' · bloc b0001')}).getAttribute('href'),/block=b0001/);
+  assert.match(await pilot.getByRole('link',{name:new RegExp(title)}).getAttribute('href'),/block=b0001/);
   assert.deepEqual(await snapshot(),before);
 
   await page.route('**/plan-proposals/s3-model',async route=>{
@@ -2313,7 +2314,7 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   await cited.getByText('Citée dans une partie.',{exact:false}).waitFor();
   await coverage.getByRole('listitem').filter({hasText:'Manuel fictif : Optique'}).getByText(/Citée dans/).waitFor();
   await coverage.getByRole('button',{name:'Voir la première citation de '+title}).click();
-  const part=pilot.locator('li[id*="part-"]').filter({has:page.getByRole('link',{name:new RegExp(title+' · bloc b0001')})}).first();
+  const part=pilot.locator('li[id*="part-"]').filter({has:page.getByRole('link',{name:new RegExp(title)})}).first();
   await assertFocused(page,part,'coverage jumps to the first actual citation without another model call');
   const download=page.waitForEvent('download');
   await exportButton.click();
@@ -2321,8 +2322,8 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.equal(file.suggestedFilename(),'knowledge-apercu-plan.txt');
   const exported=await readFile(await file.path(),'utf8');
   assert.match(exported,/Plan fictif de validation navigateur/);
-  assert.match(exported,/Source : Manuel fictif : Optique · bloc b0001/);
-  assert.match(exported,/Source : Source de remplacement fictive · bloc b0001/);
+  assert.match(exported,/Source : Manuel fictif : Optique/);
+  assert.match(exported,/Source : Source de remplacement fictive/);
   assert.match(exported,/Couverture des sources :/);
   assert.match(exported,/Source de remplacement fictive : Citée dans une partie\./);
   assert.match(exported,/aucun ajout au cours/);
@@ -2354,7 +2355,7 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.equal(modelInputs.length,3,'reporting does not contact the model');
   assert.deepEqual(await snapshot(),before);
   await page.reload();
-  await pilot.getByRole('heading',{name:'Aperçu S3 en mode modèle'}).waitFor();
+  await pilot.getByRole('heading',{name:'Plan proposé par l’IA'}).waitFor();
   assert.equal(await output.count(),0,'a reload does not retain the preview');
   assert.equal(await confirm.count(),0);
 });
@@ -2370,7 +2371,7 @@ test('Chrome can exclude unsourced generated chapters without losing the sourced
     if(req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/s3-model/apply'))writes.push(req.postDataJSON());
   });
   const panel=await openModelPlanPanel(page,origin,course);
-  const model=panel.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  const model=panel.getByRole('region',{name:'Plan proposé par l’IA'});
   await panel.getByRole('checkbox',{name:/Manuel fictif : Optique/}).check();
   await panel.getByLabel('Niveau cible de la proposition').selectOption('beginner');
   const generate=async()=>{
@@ -2436,7 +2437,7 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
     if(req.method()==='POST'&&new URL(req.url()).pathname.endsWith('/s3-model/apply'))applyRequests.push(req.postDataJSON());
   });
   const panel=await openModelPlanPanel(page,origin,course);
-  const pilot=panel.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  const pilot=panel.getByRole('region',{name:'Plan proposé par l’IA'});
   await panel.getByRole('checkbox',{name:/Manuel fictif : Optique/}).check();
   const level=panel.getByLabel('Niveau cible de la proposition');
   const generate=async()=>{
@@ -2653,9 +2654,9 @@ test('Chrome requires an explicit cited passage for a question with several refe
   assert.equal(await pick.getByRole('radio',{checked:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).isDisabled(),true);
   assert.equal(await pick.getByText(stored.prepared.blocks[1].text,{exact:true}).count(),0);
-  await pick.getByRole('radio',{name:/b0002/}).check();
+  await pick.getByRole('radio',{name:/Passage 2/}).check();
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
-  await page.getByText(/Passage choisi.*b0002/).waitFor();
+  await page.getByText(/Passage choisi/).waitFor();
   const preparing=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/api/revision/sessions'));
   const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
@@ -2699,7 +2700,7 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   const snapshot=async()=> (await app.inject({method:'GET',url:structure,headers:localHeaders})).json();
   const before=await snapshot();
   const panel=await openModelPlanPanel(page,origin,course);
-  const pilot=panel.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  const pilot=panel.getByRole('region',{name:'Plan proposé par l’IA'});
   await panel.getByRole('checkbox',{name:/Manuel fictif : Optique/}).check();
   await panel.getByLabel('Niveau cible de la proposition').selectOption('beginner');
   await pilot.getByRole('button',{name:'Vérifier l’envoi des sources',exact:true}).click();
@@ -2713,7 +2714,7 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   await notions.getByText('Gradient de pression fictif',{exact:true}).waitFor();
   await notions.getByText('Définition fictive tirée du passage cité.',{exact:false}).waitFor();
   const cited=notions.getByRole('list',{name:'Passages cités pour la notion Gradient de pression fictif'});
-  assert.match(await cited.getByRole('link',{name:/Manuel fictif : Optique · bloc b0001/}).getAttribute('href'),/block=b0001/);
+  assert.match(await cited.getByRole('link',{name:/Manuel fictif : Optique/}).getAttribute('href'),/block=b0001/);
   assert.equal(await pilot.getByRole('button',{name:/Intégrer|Adopter/}).count(),0,'no adoption action is offered');
   const tags=pilot.getByRole('region',{name:'Tags suggérés pour ce cours'});
   await tags.getByText('Un tag a le même libellé et le même contexte écrits.').waitFor();
@@ -2745,7 +2746,7 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   const exported=await readFile(await (await download).path(),'utf8');
   assert.match(exported,/Notions suggérées dans l’aperçu initial/);
   assert.match(exported,/- Gradient de pression fictif : Définition fictive tirée du passage cité\./);
-  assert.match(exported,/Passage cité : Manuel fictif : Optique · bloc b0001/);
+  assert.match(exported,/Passage cité : Manuel fictif : Optique/);
 
   assert.match(exported,/Gradient de pression fictif ↔ Différence de pression fictive/);
   assert.match(exported,/Pression · Gradient de pression fictif : Mesure dans un fluide fictif/);
@@ -2889,21 +2890,21 @@ test('Chrome invalidates plan adoption consent after changing the selected scope
   const panel=await openModelPlanPanel(page,origin,quiz.course);
   const source=panel.getByRole('checkbox',{name:/Manuel fictif : Optique/});
   const level=panel.getByLabel('Niveau cible de la proposition');
-  const integration=panel.getByRole('button',{name:'Intégrer le plan S3',exact:true});
-  const confirm=panel.getByRole('button',{name:'Confirmer l’intégration S3',exact:true});
+  const integration=panel.getByRole('button',{name:'Intégrer le plan',exact:true});
+  const confirm=panel.getByRole('button',{name:'Confirmer l’intégration du plan',exact:true});
   const structure='/api/domains/'+quiz.course.domainId+'/courses/'+quiz.course.id+'/structure';
   const snapshot=async()=> (await app.inject({method:'GET',url:structure,headers:localHeaders})).json();
   const before=await snapshot(),apply=[];
   page.on('request',req=>{if(req.method()==='POST'&&req.url().endsWith('/s3-mock/apply'))apply.push(req.url());});
   await source.check();
   await level.selectOption('beginner');
-  await panel.getByRole('button',{name:'Créer avec S3 mock'}).click();
+  await panel.getByRole('button',{name:'Créer un plan de démonstration'}).click();
   await integration.click();
   await confirm.waitFor();
   await level.selectOption('intermediate');
   assert.equal(await confirm.count(),0);
   assert.equal(await integration.isDisabled(),true);
-  await panel.getByText('Cette proposition S3 correspond à une sélection précédente.',{exact:false}).waitFor();
+  await panel.getByText('Cette proposition correspond à une sélection précédente.',{exact:false}).waitFor();
   assert.deepEqual(apply,[]);
   assert.deepEqual(await snapshot(),before);
   await level.selectOption('beginner');
@@ -2916,7 +2917,7 @@ test('Chrome invalidates plan adoption consent after changing the selected scope
   assert.deepEqual(apply,[]);
   assert.deepEqual(await snapshot(),before);
   await source.check();
-  await panel.getByRole('button',{name:'Créer avec S3 mock'}).click();
+  await panel.getByRole('button',{name:'Créer un plan de démonstration'}).click();
   await integration.click();
   const applying=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/s3-mock/apply'));
   await confirm.click();
@@ -2985,7 +2986,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   await page.getByLabel('Domaine de comparaison').selectOption(domainId);
   await page.getByLabel('Cours de comparaison').selectOption(courseId);
   const compared=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/qualified-notions'));
-  await page.getByRole('button',{name:'Rapprocher avec ce cours (S3)'}).click();
+  await page.getByRole('button',{name:'Rapprocher avec ce cours'}).click();
   const response=await compared;
   const payload=await response.json();
   assert.equal(response.status(),200,JSON.stringify(payload));
@@ -3012,7 +3013,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   await page.getByRole('button',{name:'Choisir un cours à comparer'}).click();
   await page.getByLabel('Domaine de comparaison').selectOption(domainId);
   await page.getByLabel('Cours de comparaison').selectOption(courseId);
-  await page.getByRole('button',{name:'Rapprocher avec ce cours (S3)'}).click();
+  await page.getByRole('button',{name:'Rapprocher avec ce cours'}).click();
   const prepare=page.getByRole('button',{name:'Préparer l’ajout dans cette section'});
   await page.getByRole('button',{name:'Garder en attente'}).click();
   await page.getByText('En attente',{exact:true}).waitFor();
@@ -3022,13 +3023,13 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   const wrongRevision=await app.inject({method:'POST',url:decisionPath,headers:{...localHeaders,'content-type':'application/json'},
     payload:{domainId,courseId,candidateKey:command.candidateKey,status:'ignored',expectedRevision:0}});
   assert.equal(wrongRevision.statusCode,409);
-  await page.getByRole('button',{name:'Rapprocher avec ce cours (S3)'}).click();
+  await page.getByRole('button',{name:'Rapprocher avec ce cours'}).click();
   await page.getByText('En attente',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Remettre à traiter'}).click();
   await page.getByRole('button',{name:'Ignorer',exact:true}).click();
   await page.getByText('Ignorée',{exact:true}).waitFor();
   assert.equal(await prepare.count(),0);
-  await page.getByRole('button',{name:'Rapprocher avec ce cours (S3)'}).click();
+  await page.getByRole('button',{name:'Rapprocher avec ce cours'}).click();
   await page.getByText('Ignorée',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Remettre à traiter'}).click();
   await prepare.click();
@@ -3066,7 +3067,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   assert.equal(after[2].notions.length,before[2].notions.length+1);
   await page.getByRole('link',{name:'Ouvrir la notion ajoutée'}).click();
   await page.getByRole('heading',{name:'Changement de milieu',exact:true}).waitFor();
-  const cite=page.getByRole('list',{name:'Passages d’origine'}).getByRole('link',{name:'Bloc b0001'});
+  const cite=page.getByRole('list',{name:'Passages d’origine'}).getByRole('link',{name:'Passage 1'});
   assert.equal(new URL(await cite.getAttribute('href'),origin).searchParams.get('version'),payload.preparedVersion);
   await cite.click();
   await assertFocused(page,page.locator('#source-block-b0001'),'origin leads to the exact block');
@@ -3411,7 +3412,7 @@ test('Chrome previews a copy photo locally and sends only the separately typed a
   assert.match(firstUrl,/^blob:/);
   const el=await image.elementHandle();assert(el);
   await page.waitForFunction(node=>node.complete&&node.naturalWidth===80,el);
-  assert.equal(await panel.getByRole('button',{name:'Envoyer à S1 et transcrire localement'}).count(),0);
+  assert.equal(await panel.getByRole('button',{name:'Transcrire la photo en texte'}).count(),0);
   assert.deepEqual(HTTP,[]);
   assert.equal(await page.getByRole('button',{name:'Enregistrer ma réponse'}).isDisabled(),true);
   await panel.getByRole('button',{name:'Retirer la photo'}).click();
@@ -3501,7 +3502,7 @@ for(const mode of ['simulated','native','simulated after manual edit'])test(
   await panel.getByLabel('Choisir une photo (JPEG ou PNG)',{exact:true}).setInputFiles({name:'copie-fictive.png',mimeType:'image/png',buffer:bytes});
   assert.deepEqual(writes,[]);assert.deepEqual(received,[]);
   const transcribed=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/visual-transcription'));
-  await panel.getByRole('button',{name:'Envoyer à S1 et transcrire localement'}).click();
+  await panel.getByRole('button',{name:'Transcrire la photo en texte'}).click();
   const response=await transcribed;
   assert.equal(response.status(),200,await response.text());
   const draft=panel.getByLabel('Brouillon de transcription, à vérifier',{exact:true});
@@ -3585,7 +3586,7 @@ test('Chrome OCR pilot requires separate upload and verification before replacin
   const answer=page.getByLabel('Ta réponse',{exact:true});
   await answer.fill('Mon calcul initial');
   await choose.setInputFiles({name:'copie-fictive.png',mimeType:'image/png',buffer:bytes});
-  const upload=panel.getByRole('button',{name:'Envoyer à S1 et transcrire localement'});
+  const upload=panel.getByRole('button',{name:'Transcrire la photo en texte'});
   await upload.waitFor();
   assert.deepEqual(received,[]);assert.deepEqual(writes,[]);
   await upload.click();
@@ -3654,7 +3655,7 @@ test('Chrome builds one model-pilot plan from two PDFs actually extracted by nat
     imported.push({...sample,id:sourceId});
   }
   const plan=await openModelPlanPanel(page,origin,course);
-  const model=plan.getByRole('region',{name:'Aperçu S3 en mode modèle'});
+  const model=plan.getByRole('region',{name:'Plan proposé par l’IA'});
   for(const {name} of imported)await plan.getByRole('checkbox',{name:new RegExp(name.replaceAll('.','\\.'))}).check();
   await plan.getByLabel('Niveau cible de la proposition').selectOption('intermediate');
   const snapshot=async()=> (await app.inject({method:'GET',url:api+'/structure',headers:localHeaders})).json();

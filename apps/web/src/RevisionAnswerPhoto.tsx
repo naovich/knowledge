@@ -56,7 +56,7 @@ export function RevisionAnswerPhoto({disabled=false,scope,answer,onUseVerifiedTe
   }
   return <section className="revision-answer-photo" aria-labelledby={id+'title'} aria-busy={loading||reading}>
     <h3 id={id+'title'}>Photo de ta copie</h3>
-    <p id={id+'help'}>{capable?'L’aperçu reste ici. Si tu le demandes, la photo est transmise au service S1 local pour une transcription, sans correction ni note.':
+    <p id={id+'help'}>{capable?'L’aperçu reste sur ton appareil. Si tu le demandes, la photo est transcrite en texte, sans correction ni note.':
       'Aperçu local, sans envoi ni sauvegarde. Recopie ta réponse dans le champ texte. La photo n’est ni lue par une IA ni corrigée dans cette version.'}</p>
     <label htmlFor={id+'photo'}>Choisir une photo (JPEG ou PNG)</label>
     <input ref={filePicker} id={id+'photo'} aria-describedby={id+'help'} type="file" accept="image/jpeg,image/png" disabled={disabled} onChange={event=>void choose(event)}/>
@@ -73,7 +73,7 @@ export function RevisionAnswerPhoto({disabled=false,scope,answer,onUseVerifiedTe
       <button type="button" className="secondary" disabled={disabled} onClick={()=>{clear();filePicker.current?.focus();}}>Retirer la photo</button>
     </>}
     {capable&&preview&&<button type="button" className="secondary" disabled={disabled||loading||reading}
-      onClick={()=>void transcribe()}>Envoyer à S1 et transcrire localement</button>}
+      onClick={()=>void transcribe()}>Transcrire la photo en texte</button>}
     {reading&&<div><p role="status">Reconnaissance locale en cours…</p>
       <button type="button" onClick={()=>{resetOcr();setNotice('Attente interrompue ; la photo peut déjà avoir été reçue localement.');}}>Arrêter d’attendre</button>
     </div>}

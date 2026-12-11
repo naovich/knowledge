@@ -37,6 +37,7 @@ const {tag:mergeSource}=await json('/api/tags',201,'POST',{label,scope:{kind:'gl
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 const session=await browser.newContext();
+await session.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
 try{
   await session.route('**/*',route=>{
     try{if([api,web].includes(local(route.request().url())))return route.continue();}catch{/* block */}

@@ -37,6 +37,7 @@ async function listSources(){
 }
 async function newBrowserContext(browser){
   const instance=await browser.newContext();
+  await instance.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
   // Never send browser requests to external hosts from a test using private local services.
   await instance.route('**/*',route=>{
     try{if([api,web].includes(loopback(route.request().url())))return route.continue();}catch{/* block */}
@@ -80,7 +81,7 @@ async function assertReady(page,source){
   assert(source.prepared.tableOfContents?.some(x=>x.title?.includes('Synthetic astronomy')&&x.sourceRef?.page===1),
     'The chapter returned by S1 with its page reference is missing.');
   await expect(page.getByRole('heading',{name:'Texte extrait'})).toBeVisible({timeout});
-  await expect(page.getByRole('heading',{name:'Blocs et références'})).toBeVisible({timeout});
+  await expect(page.getByRole('heading',{name:'Passages et références'})).toBeVisible({timeout});
   await expect(page.getByRole('heading',{name:'Structure détectée'})).toBeVisible({timeout});
   await expect(page.getByText(pdfPages[1][1],{exact:false}).first()).toBeVisible({timeout});
   await expect(page.getByText(/\bpage\s+2\b/i).first()).toBeVisible({timeout});
@@ -169,15 +170,15 @@ async function wordChecks(browser){
     assert.equal(fromApi.headers.get('content-type'),mimeType);
     assert.deepEqual(Buffer.from(await fromApi.arrayBuffer()),buffer);
     await page.reload();
-    await expect(page.getByRole('heading',{name:'Blocs et références'})).toBeVisible({timeout});
+    await expect(page.getByRole('heading',{name:'Passages et références'})).toBeVisible({timeout});
     assert.deepEqual((await sourceById(source.id)).prepared,source.prepared);
     await page.setViewportSize({width:390,height:844});
     await page.getByText('Étudier comme un livre',{exact:true}).click();
     const study=page.getByRole('region',{name:'Parcours du livre'});
-    const blockRow=study.getByRole('listitem').filter({has:page.getByRole('button',{name:'Consulter le bloc',exact:true})}).first();
+    const blockRow=study.getByRole('listitem').filter({has:page.getByRole('button',{name:'Consulter le passage',exact:true})}).first();
     await blockRow.getByRole('button',{name:/Garder comme point de reprise/}).click();
     const resume=study.getByRole('region',{name:'Point de reprise'});
-    await resume.getByRole('button',{name:'Reprendre à ce bloc',exact:true}).click();
+    await resume.getByRole('button',{name:'Reprendre à ce passage',exact:true}).click();
     assert.match(await page.evaluate(()=>document.activeElement?.id??''),/^source-block-/);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
     console.log('Native: Word uploaded via Chrome, original unchanged including after reload, stable S1 blocks and exact bookmark.');

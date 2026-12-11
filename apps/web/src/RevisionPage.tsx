@@ -15,6 +15,7 @@ import {RevisionAnswerPhoto} from './RevisionAnswerPhoto';
 import {RevisionVisualFeedback} from './RevisionVisualFeedback';
 import {RevisionAnswerFeedback} from './RevisionAnswerFeedback';
 import {readLearningPreferences,studyLabels,type StudyPreferences} from './domains/learning-preferences-model';
+import {passageLabel} from './ui/wording';
 import './revision.css';
 
 type Home=RevisionDashboard&{courses:RevisionCatalogCourse[]};
@@ -417,7 +418,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
       </div>}
     </article>:turn.exercise.kind==='true_false'?<article className="panel" aria-labelledby="true-false-prompt">
       <p className="revision-progress">{turn.exercise.generation==='model'?'Vrai/faux · Juger une affirmation':'Vrai/faux simulé · Vérifier une citation'}</p>
-      <p>Notion : {turn.session.notions.find(notion=>notion.id===turn.exercise.notionId)?.name} · Passage {turn.exercise.passage.blockId}</p>
+      <p>Notion : {turn.session.notions.find(notion=>notion.id===turn.exercise.notionId)?.name} · {passageLabel(turn.exercise.passage.blockId)}</p>
       <h2 id="true-false-prompt" ref={promptHeading} tabIndex={-1}>{turn.exercise.prompt}</h2>
       {!openReview?.trueFalseFeedback?<form className="revision-open-response" onSubmit={event=>{event.preventDefault();submitTrueFalse();}}>
         <fieldset><legend>Ta réponse</legend>
@@ -434,7 +435,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
         <p>Réponse attendue : {openReview.trueFalseFeedback.expected?'vrai':'faux'}.</p>
         <p>{openReview.trueFalseFeedback.explanation}</p>
         <blockquote>{openReview.trueFalseFeedback.primaryQuote}</blockquote>
-        <p><a href={sourceOriginal(openReview.trueFalseFeedback.reference.sourceId)} target="_blank" rel="noopener noreferrer">Ouvrir la source originale</a> · Bloc {openReview.trueFalseFeedback.reference.blockId}</p>
+        <p><a href={sourceOriginal(openReview.trueFalseFeedback.reference.sourceId)} target="_blank" rel="noopener noreferrer">Ouvrir la source originale</a> · {passageLabel(openReview.trueFalseFeedback.reference.blockId)}</p>
         <p>{openReview.trueFalseFeedback.improvementHint}</p>
         <p>La justification est enregistrée, mais pas évaluée. Aucun score de maîtrise.</p>
         <button type="button" className="primary" disabled={busy} onClick={finishOpen}>{openReview.session.status==='completed'?'Voir le bilan':'Continuer'}</button>
@@ -560,7 +561,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
             {formatPreference==='quiz_single_choice'&&selectedNotions.length===1&&eligibleQuizPicks.length>0&&<fieldset className="revision-formats"><legend>Passage source pour le {quizLabel}</legend>
               {eligibleQuizPicks.map(pick=><label key={`${pick.sourceId}:${pick.blockId}`}>
                 <input type="radio" name="revision-quiz-pick" value={`${pick.sourceId}:${pick.blockId}`} checked={chosenQuizPick?.sourceId===pick.sourceId&&chosenQuizPick?.blockId===pick.blockId} disabled={busy} onChange={()=>{setQuizPick({sourceId:pick.sourceId,blockId:pick.blockId});setRecap(false);creationId.current='';setError('');}}/>
-                <span><strong>{pick.sourceName}</strong><br/><small>Bloc {pick.blockId}</small></span>
+                <span><strong>{pick.sourceName}</strong><br/><small>{passageLabel(pick.blockId)}</small></span>
               </label>)}
             </fieldset>}
             {unavailableForTrueFalse&&selectedNotions.length>0&&<p className="notice notice-error" role="status">Choisis une seule notion rattachée à au moins deux passages pour le vrai/faux.</p>}
@@ -571,7 +572,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
                 <input type="radio" name="revision-open-pick" value={pick.sourceId+':'+pick.blockId}
                   checked={chosenOpenPick?.sourceId===pick.sourceId&&chosenOpenPick?.blockId===pick.blockId} disabled={busy}
                   onChange={()=>{setQuizPick({sourceId:pick.sourceId,blockId:pick.blockId});setRecap(false);creationId.current='';setError('');}}/>
-                <span><strong>{pick.sourceName}</strong><br/><small>Bloc {pick.blockId}</small></span>
+                <span><strong>{pick.sourceName}</strong><br/><small>{passageLabel(pick.blockId)}</small></span>
               </label>)}
             </fieldset>}
             {unavailableForOpen&&selectedNotions.length>0&&<p className="notice notice-error" role="status">{eligibleOpenPicks.length?
@@ -582,8 +583,8 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
             <p className="notice notice-error" role="status" aria-live="polite">{unavailableForOrdering.length>0?`Mise en ordre indisponible pour : ${unavailableForOrdering.map(notion=>notion.name).join(', ')}. Ta sélection est conservée : choisis Adaptatif, Flashcards uniquement, ou retire ces notions.`:formatPreference==='quiz_single_choice'&&selectedNotions.length>0&&unavailableForQuiz?(selectedNotions.length>1?`Le ${quizLabel} nécessite exactement une seule notion sélectionnée et un passage source choisi.`:eligibleQuizPicks.length===0?`${quizLabel} indisponible pour : ${selectedNotions[0]!.name}. Choisis une notion avec un passage éligible, ou passe en Adaptatif / Flashcards uniquement.`:`Choisis explicitement un passage source pour le ${quizLabel}.`):''}</p>
             {!recap?<button type="button" className="primary" disabled={!selected.size||busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={()=>setRecap(true)}>Voir le récapitulatif</button>:<div className="revision-recap">
               <h3 ref={recapHeading} tabIndex={-1}>Récapitulatif</h3><p>{course?.name} · {selectedNotions.length} exercice{selectedNotions.length>1?'s':''} · {formatLabel(formatPreference,quizLabel,course?.trueFalseGeneration==='model'?'Vrai/faux':'Vrai/faux simulé')}{formatPreference==='open_question'&&shortAnswers&&course?.openQuestionGeneration==='model'?' · réponses courtes':''}{survival&&survivalAllowed?' · mode survie':''}</p>
-              {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>{quizLabel} · source : {chosenQuizPick.sourceName} (bloc {chosenQuizPick.blockId})</p>}
-              {chosenOpenPick&&<p>Passage choisi : {chosenOpenPick.sourceName} · Bloc {chosenOpenPick.blockId}</p>}
+              {formatPreference==='quiz_single_choice'&&chosenQuizPick&&<p>{quizLabel} · source : {chosenQuizPick.sourceName} ({passageLabel(chosenQuizPick.blockId,undefined,false)})</p>}
+              {chosenOpenPick&&<p>Passage choisi : {chosenOpenPick.sourceName} · {passageLabel(chosenOpenPick.blockId)}</p>}
               {formatPreference==='open_question'?<ol aria-label="Ordre des questions ouvertes">{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ol>:
                 <ul>{selectedNotions.map(notion=><li key={notion.id}>{notion.name}</li>)}</ul>}
               <div className="revision-actions"><button type="button" className="primary" disabled={busy||unavailableForOrdering.length>0||unavailableForQuiz||unavailableForOpen||unavailableForTrueFalse||unavailableForCase||requiresCase} onClick={begin}>{busy?'Démarrage…':'Démarrer'}</button>

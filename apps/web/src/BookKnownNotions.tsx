@@ -8,9 +8,9 @@ type Match={domainId:string;courseId:string;sectionId:string;notionId:string;tit
 type Known={status:'concepts_required';canGenerate:boolean;reason?:string}|{status:'ready';notions:Array<{title:string;description?:string;category:Category;matches:Match[];matchCount:number}>;
   rules:Record<string,string>};
 const missing:Record<string,string>={
-  disabled:'L’analyse S2 n’est pas activée sur ce serveur : les notions du chapitre ne peuvent pas être détectées.',
+  disabled:'L’analyse des notions n’est pas activée : les notions du chapitre ne peuvent pas être détectées.',
   part_empty:'Ce chapitre ne contient pas de texte à analyser.',
-  too_large:'Ce chapitre est trop long pour l’analyse S2.',
+  too_large:'Ce chapitre est trop long pour être analysé en une fois.',
   not_prepared:'Le livre n’est pas encore préparé.',
 };
 

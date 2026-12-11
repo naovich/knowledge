@@ -35,6 +35,7 @@ async function browserChecks(){
  const browser=await chromium.launch({headless:true,
    ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
  const session=await browser.newContext({viewport:{width:390,height:844}});
+ await session.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
  await session.route('**/*',route=>{
    try{if([apiOrigin,web].includes(loopback(route.request().url())))return route.continue();}catch{/* no external navigation */}
    return route.abort();

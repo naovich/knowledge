@@ -1,3 +1,5 @@
+import {plainDisclosure} from '../ui/wording';
+import {useDemoTools} from '../ui/demo-tools';
 import {topicSkeletonLimits} from '../../../../packages/topic-skeleton-limits.mts';
 import {Link} from '@tanstack/react-router';
 import {domainRequest} from './domain-model';
@@ -11,10 +13,10 @@ import {readTopicPlanInput,readTopicDraft,saveTopicDraft,deleteTopicDraft,topicC
 /* E3-US01 first slice: read-only S3 mock preview from a topic. Independent from the multi-source workflow. */
 
 const topicErrors:Record<string,string>={
-  S3_DISABLED:'S3 est désactivé sur ce serveur. Aucun aperçu depuis un sujet ne peut être créé.',
-  S3_UNAVAILABLE:'S3 mock local est indisponible. Aucun aperçu n’a été créé ; réessaie plus tard.',
-  S3_TIMEOUT:'S3 mock n’a pas répondu à temps. Aucun aperçu n’a été créé.',
-  S3_INVALID_RESPONSE:'S3 mock a renvoyé une réponse invalide ou inconnue. Aucun aperçu n’a été créé.',
+  S3_DISABLED:'La création de plan n’est pas activée. Aucun aperçu depuis un sujet ne peut être créé.',
+  S3_UNAVAILABLE:'Le mode démonstration est indisponible. Aucun aperçu n’a été créé ; réessaie plus tard.',
+  S3_TIMEOUT:'Le mode démonstration n’a pas répondu à temps. Aucun aperçu n’a été créé.',
+  S3_INVALID_RESPONSE:'Le mode démonstration a renvoyé une réponse inattendue. Aucun aperçu n’a été créé.',
   S3_COURSE_CHANGED:'Le cours a changé pendant la demande. Aucun aperçu n’a été créé ; relance-la.',
 };
 const topicModelErrors:Record<string,string>={
@@ -54,15 +56,16 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
   const request=useRef<AbortController|null>(null);
   useEffect(()=>()=>{request.current?.abort();request.current=null;},[]);
   // The AI writes the outline when this server allows it; otherwise the S3 mock simulation stays available.
-  const [aiAvailable,setAiAvailable]=useState<boolean|null>(null);
+  const [aiAvailable,setAiAvailable]=useState<boolean|null>(null),[checkFailed,setCheckFailed]=useState(false);
   useEffect(()=>{
     const abort=new AbortController();
     readS3TopicModelEnabled(domainId,course.id,abort.signal).then(value=>{if(!abort.signal.aborted)setAiAvailable(value);},
-      ()=>{if(!abort.signal.aborted)setAiAvailable(false);});
+      ()=>{if(!abort.signal.aborted){setAiAvailable(false);setCheckFailed(true);}});
     return ()=>abort.abort();
   },[domainId,course.id]);
   const ai=aiAvailable===true;
-  const enabled=ai||capability?.enabled===true;
+  const demo=useDemoTools();
+  const enabled=ai||(demo&&capability?.enabled===true);
   const shownAi=preview?preview.executionMode==='model':ai;
 
   async function run(input:TopicPlanInput,confirmed=false){
@@ -78,7 +81,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
       if(abort.signal.aborted||request.current!==abort)return;
       setPreview(next);setDirty(false);setReview(null);setAdded(null);
       setNotice(mode==='model'?'Plan proposé par l’IA. Relis-le : rien n’a été ajouté au cours et aucune source n’a été utilisée.':
-        'Aperçu S3 mock reçu. Rien n’a été ajouté au cours et aucune source n’a été utilisée.');
+        'Plan de démonstration prêt. Rien n’a été ajouté au cours et aucun document n’a été utilisé.');
     }catch(cause){
       if(abort.signal.aborted||request.current!==abort)return;
       const code=cause instanceof S3CoursePlanApiError?cause.code:'';
@@ -126,7 +129,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     if(!latest.preview){setError('Aucun brouillon lisible à reprendre ici.');return;}
     setPreview(latest.preview);setDirty(false);setReview(null);setAdded(null);setError('');setPendingReplace(null);setClarification(null);
     setTopic(latest.preview.topic);setObjective(latest.preview.objective);setLevel(latest.preview.targetLevel);
-    setNotice('Brouillon local repris sans appel à S3. Le cours est inchangé.');
+    setNotice('Brouillon repris sans nouvelle demande. Le cours est inchangé.');
   }
   function deleteLocally(){
     if(busy||saved.raw===null)return;
@@ -196,10 +199,14 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     modules:current.modules.map(module=>module.id!==moduleId?module:{...module,
       items:module.items.map(item=>item.id===itemId?{...item,[field]:value}:item)})}));
 
+  if(aiAvailable===false&&!demo&&!preview&&saved.raw===null)return <section className="domains-conflict course-plan-controls" aria-labelledby={id+'heading'}>
+    <h6 id={id+'heading'}>Préparer un plan depuis un sujet</h6>
+    <p>{checkFailed?'Impossible de vérifier si l’IA est disponible. Recharge la page pour réessayer.':'L’IA n’est pas configurée : le plan depuis un sujet n’est pas disponible.'} Pour essayer sans IA, active le mode démonstration dans <Link to="/reglages">Réglages</Link>.</p>
+  </section>;
   return <section className="domains-conflict course-plan-controls" aria-labelledby={id+'heading'}>
     <h6 id={id+'heading'}>Préparer un plan depuis un sujet</h6>
     {ai?<p><strong>Plan proposé par l’IA.</strong> Seuls le sujet, l’objectif et le niveau cible sont envoyés à l’IA. Aucune source n’est lue, envoyée ni citée : le plan repose sur des connaissances générales, à vérifier. Rien n’est ajouté au cours sans ta confirmation.</p>:
-      <p><strong>S3 mock — pas une IA.</strong> La prévisualisation est une simulation locale en lecture seule : seuls le sujet, l’objectif et le niveau cible sont envoyés au service S3 mock local. Aucune source n’est lue, envoyée ni citée, et rien n’est ajouté au cours.</p>}
+      <p><strong>Mode démonstration, sans IA.</strong> Le plan est simulé à partir du sujet, de l’objectif et du niveau. Aucun document n’est lu, et rien n’est ajouté au cours.</p>}
     <label htmlFor={id+'topic'}><strong>Sujet</strong></label>
     <input id={id+'topic'} value={topic} maxLength={topicPlanLimits.topicMax} disabled={busy} aria-invalid={invalidField==='topic'}
       aria-describedby={id+'topic-hint'} onChange={event=>{setTopic(event.currentTarget.value);setInvalidField(null);setClarification(null);setPendingReplace(null);}}/>
@@ -217,8 +224,8 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
     </select>
     <div className="domains-actions">
       <button type="button" disabled={busy||!enabled||!!clarification||aiAvailable===null} onClick={submit}>
-        {adding?'Ajout au cours…':reviewing?'Vérification du cours…':busy?(ai?'L’IA prépare le plan…':'Appel explicite à S3 mock…'):
-          aiAvailable===null?'Vérification du service…':ai?'Proposer un plan avec l’IA':enabled?'Prévisualiser depuis ce sujet':'S3 mock désactivé'}
+        {adding?'Ajout au cours…':reviewing?'Vérification du cours…':busy?(ai?'L’IA prépare le plan…':'Préparation du plan de démonstration…'):
+          aiAvailable===null?'Vérification du service…':ai?'Proposer un plan avec l’IA':enabled?'Prévisualiser depuis ce sujet':'Mode démonstration désactivé'}
       </button>
       {busy&&!adding&&<button type="button" onClick={cancel}>Annuler la demande</button>}
     </div>
@@ -251,12 +258,12 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
       </>}
     </div>}
     {error&&<p role="alert" className="domains-error">{error}</p>}
-    {preview&&<section className="course-plan-draft" aria-label={shownAi?'Plan proposé par l’IA depuis le sujet':'Aperçu S3 mock depuis le sujet'}>
-      <p className="course-plan-preview-label">{preview.disclosure} · {shownAi?'Aperçu à relire':'Simulation en lecture seule'} · Niveau {coursePlanLevelLabels[preview.targetLevel]}</p>
+    {preview&&<section className="course-plan-draft" aria-label={shownAi?'Plan proposé par l’IA depuis le sujet':'Plan de démonstration depuis le sujet'}>
+      <p className="course-plan-preview-label">{plainDisclosure(preview.disclosure)} · {shownAi?'Aperçu à relire':'Simulation en lecture seule'} · Niveau {coursePlanLevelLabels[preview.targetLevel]}</p>
       {preview.courseRevision<course.revision&&<p role="status">Le cours a changé depuis cet aperçu. Régénère-le pour reprendre avec sa version actuelle.</p>}
       <p>Sujet : {preview.topic}</p>
       <p>Objectif : {preview.objective}</p>
-      <p><strong>Origine :</strong> {shownAi?'plan écrit par l’IA sans aucune source, à partir de connaissances générales.':'contenu simulé par S3 mock sans aucune source.'} Aucune référence n’est affichée car aucune n’existe.</p>
+      <p><strong>Origine :</strong> {shownAi?'plan écrit par l’IA sans aucune source, à partir de connaissances générales.':'contenu simulé, sans aucun document.'} Aucune référence n’est affichée car aucune n’existe.</p>
       <label htmlFor={id+'title'}><strong>Titre de l’aperçu</strong></label>
       <input id={id+'title'} value={preview.title} maxLength={300} disabled={busy}
         onChange={event=>{const value=event.currentTarget.value;edit(current=>({...current,title:value}));}}/>
@@ -268,7 +275,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
             onChange={event=>editItem(module.id,item.id,'title',event.currentTarget.value)}/></label>
           <label>Objectif de l’étape<textarea rows={2} value={item.description} maxLength={4000} disabled={busy}
             onChange={event=>editItem(module.id,item.id,'description',event.currentTarget.value)}/></label>
-          <p className="course-plan-provenance">{shownAi?'Origine : proposé par l’IA, sans source.':'Origine : générée sans source par S3 mock.'}</p>
+          <p className="course-plan-provenance">{shownAi?'Origine : proposé par l’IA, sans source.':'Origine : simulée sans document (mode démonstration).'}</p>
         </li>)}</ol>
       </section>)}
       {preview.warnings.length>0&&<ul className="domains-warning">{preview.warnings.map((warning,index)=><li key={index}>{warning.message}</li>)}</ul>}
@@ -279,7 +286,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
           <h6 id={id+'topic-application'} ref={integrationHeading} tabIndex={-1}>Vérifier l’ébauche sans source</h6>
           <p>Ajout de {preview.modules.length} module(s) et {preview.modules.reduce((n,module)=>n+module.items.length,0)} chapitre(s).
             Les {effectiveReview.existing} éléments existants restent en place.</p>
-          <p>Ébauche de sujet relue, sans référence ni notion. Aucun nouvel appel à S3.</p>
+          <p>Ébauche de sujet relue, sans référence ni notion. Aucune nouvelle demande.</p>
           <button type="button" className="primary" disabled={busy} onClick={()=>void applySkeleton()}>Confirmer l’ajout sans source</button>
           <button type="button" disabled={busy} onClick={()=>setReview(null)}>Annuler l’ajout</button>
         </section>}

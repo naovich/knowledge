@@ -12,6 +12,7 @@ import {SectionMindMap} from './SectionMindMap';
 import {SectionAudio} from './SectionAudio';
 import {ChapterBoss} from './ChapterBoss';
 import {sourceOriginal} from '../api';
+import {passageLabel} from '../ui/wording';
 import './course-reader.css';
 
 const route='/domains/$domainId/courses/$courseId';
@@ -85,7 +86,7 @@ function SectionContent({domainId,courseId,item,focusOnOpen,cardView}:{domainId:
     {cardView&&<p>Fiches : extraits des notions enregistrées, sans génération automatique.</p>}
     {item.section.description&&<p className="reader-prose">{item.section.description}</p>}
     {!!refs.length&&<ul aria-label="Passages sources de la section">{refs.map((ref,i)=>{
-      const label=ref.sourceName+' · '+(ref.page?'page '+ref.page+' · ':'')+'bloc '+ref.blockId;
+      const label=ref.sourceName+(ref.page?' · page '+ref.page:'')+' · '+passageLabel(ref.blockId,undefined,false);
       return <li key={i}>{ref.preparedVersion?
         <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
           search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}>{label}</Link>:

@@ -12,6 +12,7 @@ import {ContentTags} from './TagPanels';
 import {TargetSourceAttachments} from '../SourceAttachments';
 import {getNotion,type Notion} from './notion-model';
 import type {NotionIdentity} from './notion-links-model';
+import {passageLabel} from '../ui/wording';
 import './domains.css';
 
 export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionIdentity;fromMindMap?:boolean}){
@@ -43,10 +44,10 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
         <ContentTags target={{kind:'notion',id:notionId,domainId,courseId,sectionId,label:notion.name}}/>
         <TargetSourceAttachments target={{kind:'notion',id:notionId,domainId,courseId,sectionId}} label={notion.name} defaultOpen/>
         {notion.detectionOrigin&&<section aria-label="Origine de la notion">
-          <p>Détection S2 {notion.detectionOrigin.mode==='mock'?'simulée':'par modèle'}{notion.detectionOrigin.partId?' sur un chapitre du livre':''} · ajout confirmé.</p>
+          <p>Détectée {notion.detectionOrigin.mode==='mock'?'en mode démonstration':'par l’IA'}{notion.detectionOrigin.partId?' sur un chapitre du livre':''} · ajout confirmé.</p>
           <ul aria-label="Passages d’origine">{notion.detectionOrigin.blockIds.map(block=><li key={block}>
             <Link to="/sources/$sourceId" params={{sourceId:notion.detectionOrigin!.sourceId}}
-              search={{domainId,courseId,block,version:notion.detectionOrigin!.preparedVersion}}>Bloc {block}</Link>
+              search={{domainId,courseId,block,version:notion.detectionOrigin!.preparedVersion}}>{passageLabel(block)}</Link>
           </li>)}</ul>
         </section>}
         <LearningEvidence identity={identity} canMark/>

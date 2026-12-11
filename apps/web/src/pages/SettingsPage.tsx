@@ -2,6 +2,7 @@ import {Monitor,Moon,Sun} from 'lucide-react';
 import {useState} from 'react';
 import {LearningPreferences} from '../domains/LearningPreferences';
 import {LocalWorkspace} from '../domains/LocalWorkspace';
+import {demoToolsEnabled,setDemoTools} from '../ui/demo-tools';
 import {readMotion,readTheme,saveMotion,saveTheme,type MotionChoice,type ThemeChoice} from '../ui/preferences';
 import './pages.css';
 
@@ -10,7 +11,7 @@ const themes:{id:ThemeChoice;label:string;icon:typeof Sun}[]=[
 
 /** E16-US02: settings reachable from the menu; E16-US00: dark mode and motion choices. */
 export function SettingsPage(){
-  const [theme,setTheme]=useState(readTheme),[motion,setMotion]=useState(readMotion);
+  const [theme,setTheme]=useState(readTheme),[motion,setMotion]=useState(readMotion),[demo,setDemo]=useState(demoToolsEnabled);
   function pickTheme(value:ThemeChoice){setTheme(value);saveTheme(value);}
   function pickMotion(value:MotionChoice){setMotion(value);saveMotion(value);}
   return <div className="page settings">
@@ -26,5 +27,10 @@ export function SettingsPage(){
     </section>
     <section className="card settings-block"><LearningPreferences defaultOpen/></section>
     <section className="card settings-block"><LocalWorkspace/></section>
+    <section className="card settings-block" aria-labelledby="settings-advanced">
+      <h2 id="settings-advanced">Avancé</h2>
+      <label className="switch-row"><input type="checkbox" checked={demo} onChange={event=>{const on=event.currentTarget.checked;setDemo(on);setDemoTools(on);}}/>
+        Mode démonstration<span className="muted">Affiche des plans simulés, sans IA, pour essayer l’application. Ils sont toujours signalés comme tels.</span></label>
+    </section>
   </div>;
 }

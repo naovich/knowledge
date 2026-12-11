@@ -46,7 +46,7 @@ export function AnnotationCard({annotation,children,onOpenPassage,preparedVersio
     {stale&&<p className="assist-note">Annotée sur une préparation précédente du livre : relance une vérification pour relier le passage.</p>}
     {annotation.location&&!stale&&<p>{onOpenPassage?<button type="button" className="text-button" onClick={()=>onOpenPassage(annotation.location!.blockId)}>
       Voir le passage{annotation.location.page?' (page '+annotation.location.page+')':''}</button>
-      :<span className="assist-note">Passage {annotation.location.page?'page '+annotation.location.page:'bloc '+annotation.location.blockId}</span>}</p>}
+      :<span className="assist-note">Passage {annotation.location.page?'page '+annotation.location.page:'cité dans le texte'}</span>}</p>}
     <p>{annotation.explanation}</p>
     <p><strong>Pourquoi :</strong> {annotation.reason}</p>
     {annotation.alternative&&<p><strong>{annotation.decision==='replace'?'À remplacer par :':'Approche actuelle :'}</strong> {annotation.alternative}</p>}

@@ -57,27 +57,27 @@ const text=(value:unknown,maximum:number):value is string=>typeof value==='strin
 export class S3CoursePlanApiError extends Error{
   constructor(public readonly status:number,public readonly code:string,serverMessage?:string){
     const labels:Record<string,string>={
-      S3_DISABLED:'S3 est désactivé sur ce serveur. La prévisualisation déterministe reste disponible.',
-      INVALID_S3_SELECTION:'La sélection S3 est invalide. Choisis à nouveau les sources et le niveau.',
-      S3_SOURCE_INCOMPATIBLE:'Une source ne fournit plus des offsets S1 vérifiables. Relance sa préparation.',
-      S3_MOCK_ARTIFACT_INVALID:'Un résultat S2 simulé n’est plus compatible avec sa source préparée.',
+      S3_DISABLED:'La création de plan n’est pas activée. Le plan automatique reste disponible.',
+      INVALID_S3_SELECTION:'La sélection est invalide. Choisis à nouveau les sources et le niveau.',
+      S3_SOURCE_INCOMPATIBLE:'Un document n’est plus lisible de façon fiable. Relance sa préparation.',
+      S3_MOCK_ARTIFACT_INVALID:'Une analyse de démonstration ne correspond plus à son document. Relance l’analyse.',
       S3_SOURCE_UNAVAILABLE:'Une source sélectionnée n’est plus disponible. Recharge la liste puis réessaie.',
       S3_SOURCE_CHANGED:'Une source a changé pendant la préparation. La prévisualisation actuelle est conservée.',
       S3_COURSE_CHANGED:'Le cours a changé pendant la préparation. La prévisualisation actuelle est conservée.',
-      S3_TIMEOUT:'S3 mock n’a pas répondu à temps. La prévisualisation actuelle est conservée.',
-      S3_UNAVAILABLE:'S3 mock local est indisponible. La prévisualisation déterministe reste disponible.',
-      S3_INVALID_RESPONSE:'S3 mock a renvoyé une proposition invalide. Aucun résultat n’a été publié.',
-      ADOPTION_PLAN_UNUSABLE:'Cette proposition S3 mock ne peut pas être intégrée dans la structure.',
-      INVALID_S3_ADOPTION:'La demande d’intégration S3 mock est invalide.',
-      S3_PROPOSAL_EXPIRED:'Cette proposition S3 mock a expiré. Génère une nouvelle prévisualisation S3 mock.',
-      S3_PROPOSAL_STALE:'Cette proposition S3 mock n’est plus à jour. Génère une nouvelle prévisualisation S3 mock.',
-      S3_PROPOSAL_NOT_FOUND:'Cette proposition S3 mock est introuvable ou expirée. Génère une nouvelle prévisualisation S3 mock.',
-      S3_STRUCTURE_CHANGED:'La structure du cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
-      STALE_COURSE_REVISION:'Le cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
-      STALE_STRUCTURE_REVISION:'La structure du cours a changé depuis la prévisualisation S3 mock. Génère une nouvelle prévisualisation S3 mock.',
+      S3_TIMEOUT:'Le plan n’a pas été prêt à temps. La prévisualisation actuelle est conservée.',
+      S3_UNAVAILABLE:'La création de plan est indisponible pour le moment. Le plan automatique reste disponible.',
+      S3_INVALID_RESPONSE:'La proposition reçue est invalide. Aucun résultat n’a été publié.',
+      ADOPTION_PLAN_UNUSABLE:'Cette proposition ne peut pas être intégrée dans la structure.',
+      INVALID_S3_ADOPTION:'La demande d’ajout au cours est invalide.',
+      S3_PROPOSAL_EXPIRED:'Cette proposition a expiré. Génère une nouvelle prévisualisation.',
+      S3_PROPOSAL_STALE:'Cette proposition n’est plus à jour. Génère une nouvelle prévisualisation.',
+      S3_PROPOSAL_NOT_FOUND:'Cette proposition est introuvable ou expirée. Génère une nouvelle prévisualisation.',
+      S3_STRUCTURE_CHANGED:'La structure du cours a changé depuis la prévisualisation. Génère une nouvelle prévisualisation.',
+      STALE_COURSE_REVISION:'Le cours a changé depuis la prévisualisation. Génère une nouvelle prévisualisation.',
+      STALE_STRUCTURE_REVISION:'La structure du cours a changé depuis la prévisualisation. Génère une nouvelle prévisualisation.',
       INVALID_S3_TOPIC_REQUEST:'Le sujet, l’objectif ou le niveau cible est invalide. Corrige-les puis relance l’aperçu.',
     };
-    super(labels[code]??(status>=500?'S3 mock local est indisponible. Réessaie sans perdre l’aperçu courant.':serverMessage??'La demande S3 mock n’a pas abouti.'));
+    super(labels[code]??(status>=500?'La création de plan est indisponible pour le moment. Réessaie, l’aperçu actuel est conservé.':serverMessage??'Le plan de démonstration n’a pas pu être créé.'));
   }
 }
 

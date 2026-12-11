@@ -19,6 +19,7 @@ import {HomePage} from './pages/HomePage';
 import {SettingsPage} from './pages/SettingsPage';
 import {CreateCoursePage} from './pages/CreateCoursePage';
 import './style.css';
+import {passageLabel} from './ui/wording';
 import {applyAppearance} from './ui/preferences';
 
 applyAppearance();
@@ -260,12 +261,12 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
       </div>
       <div className="field" hidden={mode!=='web'}><label htmlFor="web-url">Adresse de la page web</label>
         <input id="web-url" name="url" type="url" inputMode="url" placeholder="https://…" maxLength={2048} required={mode==='web'} disabled={loading||mode!=='web'} aria-describedby="web-help"/>
-        <small id="web-help">S1 récupère le contenu principal d’une page publique, sans exécuter JavaScript. L’adresse reste consultable.</small>
+        <small id="web-help">Knowledge récupère le texte principal d’une page publique. L’adresse reste consultable.</small>
       </div>
       <div className="field" hidden={mode==='text'||mode==='web'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.doc ou .docx)':mode==='image'?'Fichier image':mode==='media'?'Fichier audio ou vidéo':'Fichier PDF'}</label>
         <input key={mode} id="file" name="file" type="file" accept={mode==='media'?'.mp3,.m4a,.wav,.mp4,.webm,audio/mpeg,audio/mp4,audio/wav,video/mp4,video/webm':mode==='docx'?'.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='image'?'.png,.jpg,.jpeg,image/png,image/jpeg':'.pdf,application/pdf'} required={mode!=='text'&&mode!=='web'} disabled={loading||mode==='text'||mode==='web'} aria-describedby={mode==='docx'?'docx-help':mode==='image'?'image-help':mode==='media'?'media-help':undefined}/>
-        {mode==='image'&&<small id="image-help">8 Mio maximum. S1 reconnaît le texte visible sans interpréter le dessin.</small>}
-        {mode==='media'&&<small id="media-help">MP3, M4A, WAV, MP4 ou WebM. S1 produit une transcription horodatée quand la parole est exploitable ; cela peut prendre quelques minutes.</small>}
+        {mode==='image'&&<small id="image-help">8 Mio maximum. Le texte visible est reconnu ; le dessin n’est pas interprété.</small>}
+        {mode==='media'&&<small id="media-help">MP3, M4A, WAV, MP4 ou WebM. La parole est transcrite avec ses minutages ; cela peut prendre quelques minutes.</small>}
         {mode==='docx'&&<small id="docx-help">Un ancien fichier .doc est converti par le module de préparation ; l’original reste téléchargeable.</small>}
       </div>
       <div className="field" hidden={mode!=='text'}><label htmlFor="text-title">Titre du texte</label>
@@ -403,9 +404,9 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
     {isMedia&&<MediaPlayer id={source.id} video={source.kind==='video'} duration={source.prepared?.metadata?.durationSec}/>}
     {source.prepared||outline!=='summary'?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
       <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>
-      {outline==='ignored'?<><p className="assist-note">Structure mise de côté pour cette consultation. La source et le résultat S1 sont conservés.</p>
+      {outline==='ignored'?<><p className="assist-note">Structure mise de côté pour cette consultation. Le document et sa préparation sont conservés.</p>
         <button className="text-button" type="button" onClick={()=>void detectOutline()}>Revoir la structure</button></>:<>
-        <p className="assist-note">Plan transmis par S1. Aucun chapitre ni aucune section du cours n’est créé automatiquement.</p>
+        <p className="assist-note">Plan détecté dans le document. Aucun chapitre ni aucune section du cours n’est créé automatiquement.</p>
         {preparing&&outline==='consult'&&!source.prepared?<p role="status" className="assist-note">Détection de structure en cours…</p>
           :<DetectedOutline source={source}/>}
         {outline==='consult'&&<div className="reader-actions">
@@ -493,7 +494,7 @@ function outlineHierarchy(entries:OutlineEntry[]){
 function blockTarget(id:string){return 'source-block-'+encodeURIComponent(id);}
 function DetectedOutline({source}:{source:Source}){
   const entries=source.prepared?.tableOfContents;
-  if(!entries?.length)return <p className="assist-note">Aucune structure n’a été renvoyée par S1. Tu peux examiner l’original ou relancer la détection.</p>;
+  if(!entries?.length)return <p className="assist-note">Aucune structure n’a été trouvée dans ce document. Tu peux examiner l’original ou relancer la détection.</p>;
   const blocks=new Set(source.prepared?.blocks?.map(block=>block.blockId));
   function group(nodes:OutlineNode[]){
     return <ol className="outline">{nodes.map(({entry,order,children})=>{
@@ -504,7 +505,7 @@ function DetectedOutline({source}:{source:Source}){
           :entry.blockId&&blocks.has(entry.blockId)?<button className="reference" type="button" onClick={()=>{
             const target=document.getElementById(blockTarget(entry.blockId!));
             target?.focus();
-          }}>Consulter le bloc {entry.blockId}</button>:null}
+          }}>Consulter le passage</button>:null}
         <TimeReference start={entry.sourceRef?.startSec} end={entry.sourceRef?.endSec}/>
       </div>{children.length>0&&group(children)}</li>;
     })}</ol>;
@@ -546,13 +547,13 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
         :<p className="assist-note">Aucun texte n’a été renvoyé.</p>}
     </section>
     <section aria-labelledby="blocs-titre">
-      <h3 id="blocs-titre">Blocs et références</h3>
+      <h3 id="blocs-titre">Passages et références</h3>
       {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i} id={blockTarget(block.blockId)} tabIndex={-1}>
-        <div><code>{block.blockId}</code>{block.blockId===citedBlock&&<strong>Passage cité</strong>}{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/><TimeReference start={block.sourceRef?.startSec} end={block.sourceRef?.endSec}/>
+        <div><span className="block-index">{passageLabel(block.blockId,i+1)}</span>{block.blockId===citedBlock&&<strong>Passage cité</strong>}{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/><TimeReference start={block.sourceRef?.startSec} end={block.sourceRef?.endSec}/>
           {!validPage(block.sourceRef?.page)&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
             onClick={()=>showPassage(block.fullTextRange!)}>Repérer le passage dans le texte extrait</button>}</div>
-        {block.text?.trim()?<p>{block.text}</p>:<p className="assist-note">Aucun texte associé à ce bloc.</p>}
-      </li>)}</ol>:<p className="assist-note">Aucun bloc n’a été renvoyé.</p>}
+        {block.text?.trim()?<p>{block.text}</p>:<p className="assist-note">Aucun texte associé à ce passage.</p>}
+      </li>)}</ol>:<p className="assist-note">Aucun passage n’a été trouvé.</p>}
     </section>
   </div>;
 }
