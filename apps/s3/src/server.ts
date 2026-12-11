@@ -49,7 +49,7 @@ export const s3SourceAuthorizationHeader = 'x-knowledge-s3-authorize-source-text
 export const s3RevisionQuizAuthorizationHeader = 'x-knowledge-s3-authorize-revision-quiz' as const;
 export const defaultS3ModelTimeoutMs = 10_000;
 // A reasoning model writes a full multi-source plan in 25 to 60 s (measured with deepseek-flash): 30 s was too short.
-export const maximumS3ModelTimeoutMs = 120_000;
+export const maximumS3ModelTimeoutMs = 165_000;
 /** One outline from a topic alone: far smaller than a sourced plan. */
 export const topicPlanModelTimeoutMs = 60_000;
 export const defaultS3RevisionQuizTimeoutMs = 10_000;

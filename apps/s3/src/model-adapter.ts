@@ -98,7 +98,9 @@ function responseSchema(request: LearningPlanRequestV1): Readonly<Record<string,
         minItems: 1,
         maxItems: learningPlanLimitsV1.blockIdsPerReference,
         uniqueItems: true,
-        items: Object.freeze({ enum: Object.freeze(source.blocks.map(block => block.blockId)) }),
+        // A long list of IDs would only weigh on the prompt: the v1 contract refuses unknown IDs anyway.
+        items: source.blocks.length > 500 ? identifierSchema
+          : Object.freeze({ enum: Object.freeze(source.blocks.map(block => block.blockId)) }),
       }),
     }, ['sourceId', 'blockIds']));
 

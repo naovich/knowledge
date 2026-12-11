@@ -25,7 +25,7 @@ export const learningPlanLimitsV1 = Object.freeze({
   parseNodes: 100_000,
   parseContainerEntries: 10_000,
   sources: 16,
-  blocksPerSource: 500,
+  blocksPerSource: 4_000,
   sourceBlockText: 20_000,
   semanticItemsPerSource: 200,
   semanticText: 4_000,

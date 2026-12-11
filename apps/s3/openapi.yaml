@@ -196,7 +196,7 @@ components:
         sourceId: { $ref: '#/components/schemas/Id' }
         blocks:
           type: array
-          maxItems: 500
+          maxItems: 4000
           items: { $ref: '#/components/schemas/SourceBlock' }
         semanticAnalysis:
           type: object

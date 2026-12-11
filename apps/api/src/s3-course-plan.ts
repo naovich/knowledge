@@ -58,7 +58,7 @@ type Dependencies = {
   proposals?: S3CourseProposalRegistry;
   port?: number;
   timeoutMs?: number;
-  /** Real model generation only: S3 gives the model up to 120 s, so the API waits longer. */
+  /** Real model generation only: S3 gives the model up to 165 s, so the API waits longer. */
   modelTimeoutMs?: number;
   modelPreviewEnabled?: boolean;
   /** Real outline from a topic alone (KNOWLEDGE_S3_TOPIC_MODEL on the API and on S3). */
@@ -457,7 +457,7 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
   };
   const bridge = transport===null ? null : makeS3LearningPlanBridge({...sharedBridgeDependencies,transport});
   const modelBridge = dependencies.modelPreviewEnabled===true&&dependencies.port!==undefined ?
-    makeS3ModelLearningPlanBridge({...sharedBridgeDependencies,timeoutMs:dependencies.modelTimeoutMs??130_000,
+    makeS3ModelLearningPlanBridge({...sharedBridgeDependencies,timeoutMs:dependencies.modelTimeoutMs??175_000,
       transport:makeAuthorizedLoopbackS3ModelTransport({port:dependencies.port})}) : null;
 
   const modelProposals=modelBridge?makeS3CourseProposalRegistry():null;
