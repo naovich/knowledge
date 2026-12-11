@@ -119,7 +119,8 @@ const sourcesRoute=createRoute({
   validateSearch:(raw:Record<string,unknown>)=>query(readContext(raw.context),domainQuery(raw)),
   component:Sources,
 });
-const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',component:LibraryIntro});
+// E16-US19: the sources index is drawn by the layout itself (import and latest documents).
+const libraryRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'/',component:()=>null});
 const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',validateSearch:(raw:Record<string,unknown>):Partial<SourceCitation>=>{
   if(typeof raw.block==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(raw.block)&&
     typeof raw.version==='string'&&/^[a-f0-9]{64}$/.test(raw.version))return {block:raw.block,version:raw.version};
@@ -204,7 +205,9 @@ function Sources(){
   // E16-US19: the import first, the latest documents as cards; a document opens full width with its outline beside it.
   const reading=useRouterState({select:state=>state.matches.some(match=>match.routeId===detailRoute.id)});
   const sources=inventory.state==='ready'?inventory.value.sources:[];
-  const recent=[...sources].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,6);
+  const [everything,setEverything]=useState(false);
+  const ordered=[...sources].sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  const recent=everything?ordered:ordered.slice(0,6);
   return <refreshContext.Provider value={refresh}>
     {reading?<nav className="sources-back" aria-label="Documents">
       <Link to="/sources" search={query(scope,portal)} className="text-button"><ArrowLeft aria-hidden="true"/>Importer ou choisir un document</Link>
@@ -217,11 +220,13 @@ function Sources(){
       {domainId&&courseId&&<><p className="assist-note">Le contexte proposé ci-dessous facilite le classement de l’import. Il n’associe pas durablement la source au cours : toutes les sources prêtes restent réutilisables séparément.</p>
         <Link to="/domains" search={{domainId,courseId}} className="text-button">Retour au cours</Link></>}
     </section>}
-    {reading?<div className="sources-reading"><Outlet/></div>:<div className="sources-home">
+    {reading&&<div className="sources-reading"><Outlet/></div>}
+    {/* Kept mounted while a document is open, so an import in progress still reports its outcome. */}
+    <div className="sources-home" hidden={reading}>
       <ImportForm key={scope} scope={scope} onImported={afterImport}/>
       <section className="panel library-panel sources-recent" aria-labelledby="liste-titre" aria-busy={inventory.state==='loading'}>
         <div className="split"><div><p className="section-kicker">Documents</p><h2 id="liste-titre">Derniers documents</h2></div>
-          <Link to="/bibliotheque" search={{tab:'documents'}} className="secondary">Tous les documents{inventory.state==='ready'?' ('+sources.length+')':''}</Link>
+          <Link to="/bibliotheque" search={{tab:'documents'}} className="secondary">Tous les documents{inventory.state==='ready'&&!scope?' ('+sources.length+')':''}</Link>
         </div>
         <ContextFilter key={scope} scope={scope} onApply={changeContext}/>
         {inventory.state==='loading'&&<Loading>Chargement des sources…</Loading>}
@@ -236,8 +241,10 @@ function Sources(){
             </Link>
           </li>)}</ul>
           :<p className="empty-list">{scope?'Aucune source dans ce contexte.':'Aucune source importée.'}</p>)}
+        {inventory.state==='ready'&&ordered.length>6&&<button type="button" className="text-button" aria-expanded={everything} onClick={()=>setEverything(value=>!value)}>
+          {everything?'Ne montrer que les derniers':'Voir les '+(ordered.length-6)+' autres documents'+(scope?' de ce contexte':'')}</button>}
       </section>
-    </div>}
+    </div>
   </refreshContext.Provider>;
 }
 
@@ -264,11 +271,12 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
   const [loading,setLoading]=useState(false),[failure,setFailure]=useState('');
   const [way,setWay]=useState<ImportWay>('file');
   const [file,setFile]=useState<File|null>(null),[kind,setKind]=useState<FileKind|null>(null),[dragging,setDragging]=useState(false);
-  function select(next:ImportWay){setWay(next);setFailure('');}
+  function select(next:ImportWay){setWay(next);setFailure('');if(next!=='file'){setFile(null);setKind(null);}}
   function pick(next:File|undefined|null){
     setFailure('');
     if(!next){setFile(null);setKind(null);return;}
-    const detected=detectFileKind(next);
+    // The extension decides here (the type a browser announces is not enough for the import routes).
+    const detected=detectFileKind({name:next.name});
     if(!detected){setFile(null);setKind(null);setFailure('Ce format n’est pas pris en charge. Choisis un PDF, un document Word, une image JPEG ou PNG, ou un fichier audio ou vidéo.');return;}
     setFile(next);setKind(detected);
   }
@@ -304,13 +312,14 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
       </fieldset>
       <div hidden={way!=='file'} className="import-file">
         <label className={'dropzone'+(dragging?' dragging':'')+(file?' filled':'')}
-          onDragOver={event=>{event.preventDefault();setDragging(true);}} onDragLeave={()=>setDragging(false)}
-          onDrop={event=>{event.preventDefault();setDragging(false);pick(event.dataTransfer.files[0]);}}>
+          onDragOver={event=>{event.preventDefault();if(!loading)setDragging(true);}}
+          onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDragging(false);}}
+          onDrop={event=>{event.preventDefault();setDragging(false);if(!loading)pick(event.dataTransfer.files[0]);}}>
           <FileUp aria-hidden="true"/>
           {file&&kind?<span><strong>{file.name}</strong><br/><small>{fileKindLabels[kind]} reconnu · clique pour en choisir un autre</small></span>
             :<span><strong>Glisse ton fichier ici</strong> ou clique pour le choisir<br/><small>PDF, Word, image, audio ou vidéo : le format est reconnu tout seul.</small></span>}
           <input className="sr-only" name="file" type="file" accept={acceptedFiles} aria-label="Fichier à importer" disabled={loading||way!=='file'}
-            onChange={event=>pick(event.currentTarget.files?.[0])}/>
+            onChange={event=>{pick(event.currentTarget.files?.[0]);event.currentTarget.value='';}}/>
         </label>
         <small className="assist-note">Un ancien fichier .doc est converti par le module de préparation ; l’original reste téléchargeable. Une image : 8 Mio maximum, le texte visible est reconnu. L’audio et la vidéo sont transcrits avec leurs minutages.</small>
       </div>
@@ -329,19 +338,9 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
         <small>Facultatif. La source sera classée dans ce contexte.</small>
       </div>
       <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':way==='web'?'Importer la page web':way==='text'?'Importer le texte':kind?importLabels[kind]:'Importer le fichier'}</button>
-      {loading&&<p className="assist-note" role="status">{way==='web'?'L’adresse est envoyée au module de préparation, qui récupère la page.':kind==='media'?'Le fichier est envoyé au module de préparation pour la transcription.':'Le document est envoyé au module de préparation.'}</p>}
+      {loading&&<p className="assist-note" role="status">{way==='web'?'L’adresse est envoyée au module de préparation, qui récupère la page.':way==='file'&&kind==='media'?'Le fichier est envoyé au module de préparation pour la transcription.':'Le document est envoyé au module de préparation.'}</p>}
       {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     </form>
-  </section>;
-}
-
-function LibraryIntro(){
-  return <section className="panel reader-intro" aria-labelledby="lecture-titre">
-    <div className="illustration" aria-hidden="true"><div className="illustration-lines"/><div className="illustration-card"><Icon kind="book"/><i/><i/><i/></div><span>PDF</span></div>
-    <p className="eyebrow">Espace de lecture</p>
-    <h2 id="lecture-titre">Tes documents, côté lecture</h2>
-    <p>Ouvre une source importée pour consulter le texte extrait, la structure détectée et les références aux pages.</p>
-    <span className="hint"><Icon kind="file"/> Les originaux restent consultables après import.</span>
   </section>;
 }
 

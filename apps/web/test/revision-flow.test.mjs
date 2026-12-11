@@ -4093,7 +4093,8 @@ test('Chrome imports from one drop zone that recognises the format and reads a d
   await page.getByText('PDF reconnu',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Importer le PDF',exact:true}).click();
   await page.getByRole('heading',{name:'Lumière - document fictif.pdf',exact:true}).waitFor();
-  assert.equal(await page.locator('.library-column').count(),0,'the document reads full width');
+  assert.equal(await page.locator('.sources-reading .reader').count(),1);
+  assert.equal(await page.locator('.sources-home').isVisible(),false,'the document reads full width, without the import or the list beside it');
   await page.getByRole('link',{name:'Importer ou choisir un document'}).click();
   const recent=page.getByRole('region',{name:'Derniers documents'});
   await recent.getByRole('link',{name:/Lumière - document fictif\.pdf/}).waitFor();
