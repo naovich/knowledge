@@ -17,6 +17,7 @@ import {AppShell} from './ui/AppShell';
 import {EmptyState} from './ui/States';
 import {HomePage} from './pages/HomePage';
 import {ProposalsPage} from './proposals/ProposalsPage';
+import {ProgressPage,readProgressSearch} from './progress/ProgressPage';
 import {SettingsPage} from './pages/SettingsPage';
 import {CreateCoursePage} from './create/CreateCoursePage';
 import {LibraryPage} from './library/LibraryPage';
@@ -94,7 +95,8 @@ const indexRoute=createRoute({getParentRoute:()=>rootRoute,path:'/',component:Ho
 const homeAlias=createRoute({getParentRoute:()=>rootRoute,path:'/accueil',beforeLoad:()=>{throw redirect({to:'/',replace:true});}});
 const libraryAlias=createRoute({getParentRoute:()=>rootRoute,path:'/bibliotheque',component:LibraryPage});
 const reviseAlias=createRoute({getParentRoute:()=>rootRoute,path:'/reviser',beforeLoad:()=>{throw redirect({to:'/revision',search:{courseId:undefined},replace:true});}});
-const progressRoute=createRoute({getParentRoute:()=>rootRoute,path:'/progres',beforeLoad:()=>{throw redirect({to:'/carte',search:{},replace:true});}});
+const progressRoute=createRoute({getParentRoute:()=>rootRoute,path:'/progres',validateSearch:readProgressSearch,component:ProgressRoutePage});
+function ProgressRoutePage(){const {tab,courseId}=progressRoute.useSearch();return <ProgressPage tab={tab} courseId={courseId}/>;}
 const settingsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/reglages',component:SettingsPage});
 const proposalsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/propositions',component:ProposalsPage});
 const createRouteDef=createRoute({getParentRoute:()=>rootRoute,path:'/creer',component:CreateCoursePage});
