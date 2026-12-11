@@ -1,6 +1,8 @@
 import type {RevisionSession} from './revision-api';
 import { RevisionRecallSignal } from './RevisionRecallSignal';
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {GraduationCap,Play,Repeat} from 'lucide-react';
+import {ToolCard} from './ui/Workshop';
 
 import { RevisionMaintenance } from './RevisionMaintenance';
 import {loadRevisionPlanning,postponeRevision,type PlanningCourse,type PlanningSuggestion,type RevisionPlanningDashboard} from './revision-planning-api';
@@ -52,12 +54,26 @@ function SuggestionList({course,suggestions,selected,selectionCourseId,onToggle,
   })}</ul>;
 }
 
+// E16-US15: which course details are unfolded, kept for the browser tab (a session or a reload must not fold them).
+const openDetailsKey='knowledge.planning-open';
+function readOpenDetails():ReadonlySet<string>{
+  try{const stored=JSON.parse(sessionStorage.getItem(openDetailsKey)??'[]');
+    return new Set(Array.isArray(stored)?stored.filter((item):item is string=>typeof item==='string'):[]);}
+  catch{return new Set();}
+}
+
 export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
   refreshToken?:number;
   completedRecall?:RevisionSession|null;
   onUseSelection:(selection:{courseId:string;notionIds:string[]})=>boolean;
 }) {
   const [refreshing,setRefreshing]=useState(true);
+  // E16-US15: « Avant un examen » and « Entretien » are tools, opened on demand (the exam one from its #plan-examen link).
+  const [examOpen,setExamOpen]=useState(()=>typeof location!=='undefined'&&location.hash==='#plan-examen');
+  const [upkeepOpen,setUpkeepOpen]=useState(false);
+  // Opened course details survive a planning refresh (after a postponement or a session).
+  const [openDetails,setOpenDetails]=useState<ReadonlySet<string>>(readOpenDetails);
+  useEffect(()=>{try{sessionStorage.setItem(openDetailsKey,JSON.stringify([...openDetails]));}catch{/* storage unavailable: the detail simply folds again */}},[openDetails]);
   const [planning,setPlanning]=useState<RevisionPlanningDashboard|null>(null);
   const [selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
   const [postponeChoice,setPostponeChoice]=useState<PostponeChoice|null>(null);
@@ -155,7 +171,21 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
     {!planning&&!error&&<p className="notice" role="status"><span className="spinner" aria-hidden="true"/>Chargement du planning…</p>}
     {error&&<div className="notice notice-error" role="alert"><p>{error}</p><button type="button" className="secondary" onClick={()=>setReload(value=>value+1)}>Réessayer</button></div>}
     {planning&&planning.courses.length===0&&<p className="revision-muted">Aucune notion disponible avec une date de création exploitable.</p>}
+    {planning&&planning.courses.length>0&&<div className="ws-grid planning-tools">
+      <ToolCard icon={GraduationCap} tone="sun" title="Avant un examen"
+        action={<button type="button" className={examOpen?'secondary':'primary'} aria-expanded={examOpen} aria-controls="plan-examen-tool" onClick={()=>setExamOpen(value=>!value)}>
+          {examOpen?'Fermer le plan d’examen':'Préparer un examen'}</button>}>
+        <p>Un cours, une date : jusqu’à 8 notions ciblées avant le jour J.</p>
+      </ToolCard>
+      <ToolCard icon={Repeat} tone="ok" title="Entretenir mes acquis"
+        action={<button type="button" className={upkeepOpen?'secondary':'primary'} aria-expanded={upkeepOpen} aria-controls="entretien-tool" onClick={()=>setUpkeepOpen(value=>!value)}>
+          {upkeepOpen?'Fermer l’entretien':'Entretenir mes connaissances'}</button>}>
+        <p>Jusqu’à 5 notions d’un cours, dues ou prévues dans les 7 prochains jours.</p>
+      </ToolCard>
+    </div>}
+    <div id="plan-examen-tool" hidden={!examOpen}>
     {planning&&planning.courses.length>0&&<section className="planning-course" aria-labelledby="plan-examen">
+
       <header><h3 id="plan-examen">Avant examen</h3><p>Choisis explicitement un cours et une date d’examen pour préparer jusqu’à 8 notions ciblées.</p></header>
       <div className="revision-actions">
         <div><label htmlFor="exam-course">Cours</label>
@@ -203,22 +233,36 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
         </section>}
       </div>}
     </section>}
+    </div>
+    <div id="entretien-tool" hidden={!upkeepOpen}>
     {planning&&planning.courses.length>0&&<RevisionMaintenance planning={planning} onPrepare={chosen=>{
       const transferred=onUseSelection(chosen);
       if(transferred){setRecap(false);setExamRecap(false);}
       return transferred;
     }}/>}
+    </div>
     {planning&&<RevisionRecallSignal planning={planning} onPrepare={(courseId,notionIds)=>{
       if(onUseSelection({courseId,notionIds})){setRecap(false);setExamRecap(false);}
     }}/>}
     {planning&&planning.courses.map(course=><article className="planning-course" key={course.id}>
-      <header><h3>{course.name}</h3><p>{course.domainName}</p></header>
+      <header className="planning-course-head"><div><h3>{course.name}</h3><p>{course.domainName}</p></div>
+        {/* E16-US15: one action per course: review what is due now (pick or postpone single notions below). */}
+        <button type="button" className="primary" disabled={!course.dueSuggestions.length} aria-label={'Réviser '+course.name}
+          onClick={()=>{if(onUseSelection({courseId:course.id,notionIds:course.dueSuggestions.map(item=>item.notion.id)})){setRecap(false);setExamRecap(false);}}}>
+          <Play aria-hidden="true"/>Réviser{course.dueSuggestions.length?' ('+course.dueSuggestions.length+')':''}</button>
+      </header>
+      {/* E16-US15: the notion by notion detail (select, postpone) stays one click away so the planning reads by course. */}
+      <details className="planning-detail" open={openDetails.has(course.id)} onToggle={event=>{
+        const open=event.currentTarget.open;
+        setOpenDetails(previous=>{if(previous.has(course.id)===open)return previous;const next=new Set(previous);if(open)next.add(course.id);else next.delete(course.id);return next;});
+      }}><summary>Détail des notions : {course.dueSuggestions.length} à réviser, {course.upcomingSuggestions.length} à venir</summary>
       <div className="planning-columns">
         <section aria-labelledby={`due-${course.id}`}><h4 id={`due-${course.id}`}>À réviser maintenant <span className="count">{course.dueSuggestions.length}</span></h4>
           <SuggestionList course={course} suggestions={course.dueSuggestions} selected={selected} selectionCourseId={selectionCourse?.id??''} onToggle={toggle} {...postponementProps}/></section>
         <section aria-labelledby={`upcoming-${course.id}`}><h4 id={`upcoming-${course.id}`}>À venir <span className="count">{course.upcomingSuggestions.length}</span></h4>
           <SuggestionList course={course} suggestions={course.upcomingSuggestions} selected={selected} selectionCourseId={selectionCourse?.id??''} onToggle={toggle} {...postponementProps}/></section>
       </div>
+      </details>
     </article>)}
     {planning&&<div className="planning-footer">
       <button type="button" className="primary" disabled={!selection.length} onClick={()=>{setExamRecap(false);setRecap(true);}}>Voir le récapitulatif ({selection.length})</button>
