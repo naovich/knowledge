@@ -40,7 +40,7 @@
 .progress-boss-flag svg{color:#d49a00}
 .progress-station.is-current .progress-station-marker{animation:progress-pulse 2.4s var(--ease) infinite}
 @keyframes progress-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--path) 45%,transparent)}50%{box-shadow:0 0 0 10px transparent}}
-.progress-badges{list-style:none;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr));gap:.7rem}
+.progress-badges{list-style:none;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr));gap:.7rem}
 .progress-badges li{display:grid;gap:.2rem;justify-items:center;text-align:center;padding:1rem .8rem;border-radius:var(--r-lg);border:1.5px dashed var(--line-strong);background:var(--card);opacity:.75}
 .progress-badges li svg{width:2rem;height:2rem;color:var(--muted)}
 .progress-badges li.is-earned{opacity:1;border-style:solid;border-color:var(--path)}
