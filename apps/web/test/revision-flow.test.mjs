@@ -3127,7 +3127,7 @@ test('Chrome saves study preferences and suggests, but never silently chooses, a
   page.on('request',req=>{if(['POST','PATCH'].includes(req.method()))writes.push(new URL(req.url()).pathname);});
   // E16-US17: session choices are in « Révision », language and detail in « Apprentissage ».
   await page.goto(origin+'/reglages?section=revision');
-  const settings=page.getByRole('group',{name:'Préférences de séance'});
+  const settings=page.locator('.settings-pane:not([hidden])');
   const controls=[
     ['Révision','Format de révision préféré','flashcard'],
     ['Révision','Durée de séance préférée','short'],
@@ -3142,7 +3142,7 @@ test('Chrome saves study preferences and suggests, but never silently chooses, a
     const saved=page.waitForResponse(res=>res.request().method()==='PATCH'&&res.url().endsWith('/api/learning-preferences'));
     await choose(group,value);
     assert.equal((await saved).status(),200);
-    await page.getByText('Préférences de séance enregistrées.',{exact:true}).waitFor();
+    await settings.getByText('Préférences de séance enregistrées.',{exact:true}).waitFor();
     assert.equal(await chosen(group),value);
   }
   await page.reload();

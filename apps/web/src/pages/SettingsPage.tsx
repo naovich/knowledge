@@ -44,16 +44,15 @@ export function SettingsPage({section='apparence'}:{section?:SettingsSection}){
         <section className="card settings-block"><GamificationThemePicker/></section>
       </div>
       <div hidden={section!=='apprentissage'} className="settings-pane">
-        {section==='apprentissage'&&<section className="card settings-block"><LearningPreferences part="learning" bare/></section>}
+        <section className="card settings-block"><LearningPreferences part="learning" bare/></section>
       </div>
       <div hidden={section!=='revision'} className="settings-pane">
-        {section==='revision'&&<section className="card settings-block"><LearningPreferences part="revision" bare/></section>}
+        <section className="card settings-block"><LearningPreferences part="revision" bare/></section>
       </div>
       <div hidden={section!=='espace'} className="settings-pane">
-        {section==='espace'&&<>
-          <div className="card settings-block"><LocalOnboarding/></div>
-          <section className="card settings-block"><LocalWorkspace/></section>
-        </>}
+        {/* Every section stays mounted, so changing tab never cancels a save in progress. */}
+        <div className="card settings-block"><LocalOnboarding/></div>
+        <section className="card settings-block"><LocalWorkspace/></section>
       </div>
       <div hidden={section!=='avance'} className="settings-pane">
         <section className="card settings-block" aria-labelledby="settings-advanced">
