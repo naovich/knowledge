@@ -18,6 +18,7 @@ import {EmptyState} from './ui/States';
 import {HomePage} from './pages/HomePage';
 import {SettingsPage} from './pages/SettingsPage';
 import {CreateCoursePage} from './create/CreateCoursePage';
+import {LibraryPage} from './library/LibraryPage';
 import './style.css';
 import {passageLabel} from './ui/wording';
 import {applyAppearance} from './ui/preferences';
@@ -90,7 +91,7 @@ const rootRoute=createRootRoute({component:AppShell,notFoundComponent:()=>(
 const indexRoute=createRoute({getParentRoute:()=>rootRoute,path:'/',component:HomePage});
 // E16-US02: new names for existing screens; the older addresses keep working.
 const homeAlias=createRoute({getParentRoute:()=>rootRoute,path:'/accueil',beforeLoad:()=>{throw redirect({to:'/',replace:true});}});
-const libraryAlias=createRoute({getParentRoute:()=>rootRoute,path:'/bibliotheque',beforeLoad:()=>{throw redirect({to:'/domains',search:{domainId:undefined,courseId:undefined},replace:true});}});
+const libraryAlias=createRoute({getParentRoute:()=>rootRoute,path:'/bibliotheque',component:LibraryPage});
 const reviseAlias=createRoute({getParentRoute:()=>rootRoute,path:'/reviser',beforeLoad:()=>{throw redirect({to:'/revision',search:{courseId:undefined},replace:true});}});
 const progressRoute=createRoute({getParentRoute:()=>rootRoute,path:'/progres',beforeLoad:()=>{throw redirect({to:'/carte',search:{},replace:true});}});
 const settingsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/reglages',component:SettingsPage});

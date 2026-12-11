@@ -286,6 +286,9 @@ export function DomainsPage({focusDomainId,focusCourseId,focusNodeId,planSourceI
     setCreated(domain.id);setCreating(false);setNotice('Domaine « '+domain.name+' » créé.');
   },[]);
   return <section className="domains-page" aria-labelledby="knowledge-domains-title">
+    <div className="edit-mode-banner"><p>Mode édition : modifie domaines, cours et plans.</p>
+      {focusDomainId&&focusCourseId?<Link to="/domains/$domainId/courses/$courseId" params={{domainId:focusDomainId,courseId:focusCourseId}} search={{}} className="secondary">Revenir à la consultation</Link>
+        :<Link to="/bibliotheque" className="secondary">Revenir à la consultation</Link>}</div>
     <header className="domains-header">
       <div><h1 id="knowledge-domains-title">Domaines de la bibliothèque</h1>
         <p>Regroupe tes cours autour de grands sujets d’apprentissage.</p></div>

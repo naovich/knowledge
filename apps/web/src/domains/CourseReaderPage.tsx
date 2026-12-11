@@ -13,6 +13,7 @@ import {SectionAudio} from './SectionAudio';
 import {ChapterBoss} from './ChapterBoss';
 import {sourceOriginal} from '../api';
 import {passageLabel} from '../ui/wording';
+import {CourseOverview} from '../library/CourseOverview';
 import './course-reader.css';
 
 const route='/domains/$domainId/courses/$courseId';
@@ -130,13 +131,14 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
     // Both entry and exit replace the main link; move focus to the visible course title.
     if(plan&&previousMode.current!==mode){previousMode.current=mode;heading.current?.focus();}
   },[mode,plan]);
+  if(plan&&!sectionId&&!mode)return <CourseOverview domain={plan.domain} course={plan.course} nodes={plan.nodes} heading={heading}/>;
   return <section className={'course-reader'+(focused?' course-reader-focus':'')} aria-labelledby="course-reader-title">
     {plan&&<Breadcrumb items={[{label:'Bibliothèque'},{label:plan.domain.name,domainId},
       ...(active?[{label:plan.course.name,domainId,courseId},{label:active.chapter.name}]:[{label:plan.course.name}])]}/>}
     <div className="revision-actions">
       {focused||treeView||cardView||mindMap?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>
         {focused?'Quitter le mode focus':'Revenir à la lecture'}
-      </Link>:<Link to="/domains" search={{domainId,courseId}}>Retour à la bibliothèque</Link>}
+      </Link>:<Link to={route} params={{domainId,courseId}} search={{}}>Retour au cours</Link>}
       {!focused&&plan&&<Link to="/revision" search={{courseId}}>Réviser ce cours</Link>}
       {!focused&&!treeView&&!cardView&&!mindMap&&active&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'focus'}}>Apprendre en mode focus</Link>}
       {!focused&&!treeView&&!cardView&&!mindMap&&plan&&<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection,mode:'tree'}}>Consulter l’arbre de connaissance</Link>}
@@ -170,7 +172,7 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
           {active?(mindMap?<SectionMindMap key={JSON.stringify([domainId,courseId,active.section.id])}
             domainId={domainId} courseId={courseId} courseName={plan.course.name} moduleName={active.module.name} chapterName={active.chapter.name} section={active.section} focusOnOpen={!!sectionId}/>:
             <SectionContent key={active.section.id} domainId={domainId} courseId={courseId} item={active} focusOnOpen={!!sectionId} cardView={cardView}/>):
-            <div role="alert"><p>Cette section ne se trouve pas dans ce cours.</p><Link to={route} params={{domainId,courseId}} search={{sectionId:undefined,mode}}>Reprendre au début</Link></div>}
+            <div role="alert"><p>Cette section ne se trouve pas dans ce cours.</p><Link to={route} params={{domainId,courseId}} search={{sectionId:sections[0]?.section.id,mode}}>Reprendre au début</Link></div>}
           {active&&<nav aria-label="Continuer la lecture" className="revision-actions">
             {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id,mode}}>Section précédente</Link>}
             {index+1<sections.length&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index+1]!.section.id,mode}}>Section suivante</Link>}

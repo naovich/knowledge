@@ -26,7 +26,7 @@ export function useFocusMode(on:boolean){
   },[on]);
 }
 
-function NavItem({to,icon:Icon,label,short,active}:{to:'/'|'/domains'|'/revision'|'/progres'|'/sources'|'/reglages';icon:LucideIcon;label:string;short?:string;active:boolean}){
+function NavItem({to,icon:Icon,label,short,active}:{to:'/'|'/bibliotheque'|'/revision'|'/progres'|'/sources'|'/reglages';icon:LucideIcon;label:string;short?:string;active:boolean}){
   return <Link to={to} className="nav-item" aria-current={active?'page':undefined} aria-label={short&&short!==label?label:undefined}>
     <Icon aria-hidden="true"/><span className="nav-label">{short??label}</span></Link>;
 }
@@ -40,7 +40,7 @@ export function AppShell({children}:{children?:ReactNode}){
       <Link to="/" className="brand" aria-label="Knowledge, accueil"><Logo/><span>Knowledge</span></Link>
       <nav aria-label="Navigation principale" className="nav-main">
         <NavItem to="/" icon={House} label="Accueil" active={current==='home'}/>
-        <NavItem to="/domains" icon={LibraryBig} label="Bibliothèque" active={current==='library'}/>
+        <NavItem to="/bibliotheque" icon={LibraryBig} label="Bibliothèque" active={current==='library'}/>
         <NavItem to="/revision" icon={Repeat2} label="Réviser" active={current==='revision'}/>
         <NavItem to="/progres" icon={Trophy} label="Progrès" active={current==='progress'}/>
       </nav>
@@ -60,7 +60,7 @@ export function AppShell({children}:{children?:ReactNode}){
     <main id="contenu" tabIndex={-1} className="shell">{children??<Outlet/>}</main>
     <nav className="tabbar" aria-label="Navigation principale">
       <NavItem to="/" icon={House} label="Accueil" active={current==='home'}/>
-      <NavItem to="/domains" icon={LibraryBig} label="Bibliothèque" short="Biblio" active={current==='library'}/>
+      <NavItem to="/bibliotheque" icon={LibraryBig} label="Bibliothèque" short="Biblio" active={current==='library'}/>
       <Link to="/creer" className="tab-create" aria-label="Créer un cours" aria-current={current==='create'?'page':undefined}><Plus aria-hidden="true"/></Link>
       <NavItem to="/revision" icon={Repeat2} label="Réviser" active={current==='revision'}/>
       <NavItem to="/progres" icon={Trophy} label="Progrès" active={current==='progress'}/>

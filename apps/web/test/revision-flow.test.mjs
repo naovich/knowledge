@@ -429,6 +429,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal(await available.getByRole('checkbox',{checked:true}).count(),0,'a new course must not inherit the prior selection');
 
   await page.getByRole('link',{name:'Bibliothèque',exact:true}).click();
+  await page.getByRole('link',{name:'Modifier la bibliothèque',exact:true}).click();
   await page.getByRole('button',{name:'Modifier le domaine'}).click();
   await page.locator('a[href="/revision?courseId='+records.empty.course.id+'"]').click();
   await page.getByText(/Le cours demandé n’est pas disponible pour la révision/).waitFor();
@@ -1789,6 +1790,7 @@ test('Chrome reads only section content with an on-device French voice and stops
     window.audioTest={engine,trace};
   });
   await page.goto(origin+'/domains/'+records.domain.id+'/courses/'+records.optics.course.id);
+  await page.getByRole('link',{name:'Commencer',exact:true}).click();
   const audio=page.getByRole('region',{name:'Lecture audio de la section'});
   const listen=audio.getByRole('button',{name:'Écouter cette section'});
   await listen.waitFor();
@@ -1818,7 +1820,7 @@ test('Chrome reads only section content with an on-device French voice and stops
   await audio.getByText('Lecture audio indisponible : aucune voix française locale détectée.').waitFor();
   await page.evaluate(()=>{window.audioTest.engine.available=true;window.audioTest.engine.dispatchEvent(new Event('voiceschanged'));});
   await listen.click();
-  await page.getByRole('link',{name:'Retour à la bibliothèque'}).click();
+  await page.getByRole('link',{name:'Retour au cours'}).click();
   await page.waitForFunction(()=>window.audioTest.trace.filter(x=>x==='stop').length===4);
 });
 
@@ -3695,7 +3697,10 @@ test('Chrome creates a course from a pasted text, reviews the AI plan on one scr
   await page.goto(origin+'/creer');
   await page.getByText('Un texte',{exact:true}).click();
   await page.getByLabel('Texte à étudier').fill('Pression des fluides\n\nLa pression augmente avec la profondeur dans un fluide au repos.\n\nUn gradient de pression met le fluide en mouvement.');
-  assert.equal(await page.getByLabel('Nom du cours').inputValue(),'Pression des fluides','the name is prefilled from the first line');
+  // The name is prefilled from the first line once React has re-rendered.
+  const courseName=page.getByLabel('Nom du cours');
+  for(let attempt=0;attempt<50&&await courseName.inputValue()!=='Pression des fluides';attempt++)await page.waitForTimeout(50);
+  assert.equal(await courseName.inputValue(),'Pression des fluides','the name is prefilled from the first line');
   await page.getByLabel('Domaine').selectOption('new');
   await page.getByLabel('Nom du nouveau domaine').fill('Physique créée');
   await page.getByText(/transmis à l’IA.*vaut accord/).waitFor();
