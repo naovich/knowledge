@@ -80,7 +80,7 @@ try{
   const binding=(kind,id,tagId)=>'/api/tag-associations/'+kind+'/'+id+(tagId?'/'+tagId:'')
     +(kind==='domain'?'':kind==='course'?'?domainId='+domain.id:'?'+scopes+(kind==='notion'?'&sectionId='+section.id:''));
   async function part(target){
-    const summary=card.getByText('Tags : '+target,{exact:true});
+    const summary=page.getByText('Tags : '+target,{exact:true});
     await summary.click();
     return summary.locator('..');
   }
@@ -96,16 +96,19 @@ try{
   assert.deepEqual((await json(binding('domain',domain.id),200)).tags.map(t=>t.id).sort(),[global.id,domainTag.id].sort());
   assert(!(await json(binding('domain',domain.id),200)).availableTags.some(t=>t.id===scoped.id));
 
-  await card.getByRole('button',{name:'Modifier le domaine'}).click();
+  // E16-US13: a course and its outline are tagged in the course workshop.
+  await card.getByRole('link',{name:'Ouvrir l’atelier du cours '+courseName,exact:true}).click();
+  const workshop=page.getByRole('region',{name:courseName,exact:true});
+  await workshop.getByRole('tab',{name:'Infos et tags'}).click();
   const inCourse=await part(courseName);
   await attach(inCourse,scoped);
-  await card.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
+  await workshop.getByRole('tab',{name:'Plan'}).click();
   for(const [kind,id,display] of [['module',module.id,'Module 1 : Familles'],['chapter',chapter.id,'Chapitre 1 : Espèces'],['section',section.id,'Section 1 : Oiseaux']]){
     const target=await part(display);
     await attach(target,global);
     assert.deepEqual((await json(binding(kind,id),200)).tags.map(t=>t.id),[global.id]);
   }
-  await card.getByRole('button',{name:'Voir les notions de la section'}).click();
+  await workshop.getByRole('button',{name:'Voir les notions de la section'}).click();
   const inNotion=await part(notion.name);
   await attach(inNotion,scoped);
   await inNotion.getByRole('button',{name:'Créer et associer un tag'}).click();
@@ -118,6 +121,9 @@ try{
   await expect(inNotion.getByRole('list',{name:'Tags associés'}).getByRole('listitem')).toHaveCount(1);
   assert((await json(binding('course',course.id),200)).tags.some(t=>t.id===scoped.id),'Removing notion association must not alter course');
 
+  await page.getByRole('navigation',{name:'Fil d’Ariane'}).getByRole('link',{name:domainName,exact:true}).click();
+  await page.getByText('Gérer les tags',{exact:true}).click();
+  await part(domainName);
   const filter=page.getByRole('region',{name:'Contenus par tag'});
   const selector=filter.getByLabel('Filtrer les contenus par tag');
   const results=filter.getByRole('list',{name:'Contenus du tag'});
@@ -167,7 +173,6 @@ try{
   assert((await json(binding('notion',notion.id),200)).tags.some(tag=>tag.id===global.id));
   await expect(mergePanel.getByRole('region',{name:'Historique des fusions'}).getByText(/Marqueur à regrouper/)).toBeVisible();
   console.log('Chrome E1-US13 : aperçu et annulation sans effet, fusion confirmée, dédoublonnage et historique.');
-  await card.getByRole('button',{name:'Masquer la structure'}).click();
   await selector.selectOption(global.id);
   await results.getByRole('link',{name:'Familles',exact:true}).click();
   await expect(page.locator('#course-node-'+module.id)).toBeFocused();

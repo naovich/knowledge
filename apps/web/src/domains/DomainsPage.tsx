@@ -6,6 +6,10 @@ import {LibraryTree} from './LibraryTree';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
 import { type Domain,type DomainFields,type FieldName,DomainApiError,changedFields,createDomain,domainNameError,fieldsOf,listDomains,maxDomainName,maxDomainText,normalizedName,readDomainDraft,rebaseFields,saveDomain,storeDomainDraft } from './domain-model';
 import { CoursePanel } from './CoursePanel';
+import {CourseWorkshop} from './CourseWorkshop';
+import type {WorkshopTab} from './workshop-tabs';
+import {DangerZone} from '../ui/Workshop';
+import {Pencil,PencilOff} from 'lucide-react';
 import { Enrichments } from './Enrichments';
 import {DeleteElement} from './DeleteElement';
 import {affectedText,deleteDomain,type DeleteResult} from './delete-model';
@@ -97,12 +101,12 @@ function CreateDomain({domains,onCreated,onCancel}:{
 
 type SavePhase='saved'|'pending'|'saving'|'error'|'conflict'|'duplicate'|'recovered';
 
-function DomainCard({domain,onUpdated,onDeleted,onMissing,initialOpen=false,focusCourseId,focusNodeId,planSourceId}:{
-  domain:Domain;onUpdated:(domain:Domain)=>void;onDeleted:(result:DeleteResult)=>void;onMissing:()=>void;initialOpen?:boolean;focusCourseId?:string;focusNodeId?:string;planSourceId?:string;
+function DomainCard({domain,onUpdated,onDeleted,onMissing,initialOpen=false}:{
+  domain:Domain;onUpdated:(domain:Domain)=>void;onDeleted:(result:DeleteResult)=>void;onMissing:()=>void;initialOpen?:boolean;
 }){
   const [recovered]=useState(()=>readDomainDraft(domain));
   const [open,setOpen]=useState(initialOpen||Boolean(recovered)),[visited,setVisited]=useState(initialOpen||Boolean(recovered));
-  useEffect(()=>{if(initialOpen){setVisited(true);setOpen(true);}},[initialOpen,focusCourseId,focusNodeId]);
+  useEffect(()=>{if(initialOpen){setVisited(true);setOpen(true);}},[initialOpen]);
   const [saved,setSaved]=useState(recovered?.baseline??domain);
   const [draft,setDraft]=useState<DomainFields>(()=>recovered?.draft??fieldsOf(domain));
   const [lastName,setLastName]=useState(recovered?.lastName??domain.name);
@@ -197,25 +201,16 @@ function DomainCard({domain,onUpdated,onDeleted,onMissing,initialOpen=false,focu
     phase==='conflict'?'Conflit : tes modifications ne sont pas enregistrées.':
     phase==='duplicate'?'Doublon : confirmation nécessaire.':phase==='recovered'?'Brouillon récupéré, non enregistré.':
     dirty?'Modifications à enregistrer…':updateName?'Nom non enregistré.':'Enregistré.';
-  return <article className="domains-card">
-    <h2>{lastName}</h2>
-    {!open&&<><p>{saved.description||'Aucune description.'}</p>{saved.goal&&<p><strong>Objectif :</strong> {saved.goal}</p>}</>}
-    <div className="domains-actions">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={()=>{setVisited(true);setOpen(value=>!value);}}>
-        {open?'Masquer les informations':'Modifier le domaine'}
+  return <article className={'domains-card domain-tile'+(open?' is-open':'')}>
+    <header className="domain-tile-head">
+      <div><h2>{lastName}</h2>
+        {!open&&<>{saved.description&&<p className="muted">{saved.description}</p>}{saved.goal&&<p className="muted"><strong>Objectif :</strong> {saved.goal}</p>}</>}</div>
+      <button type="button" className="secondary" aria-expanded={open} aria-controls={id} onClick={()=>{setVisited(true);setOpen(value=>!value);}}>
+        {open?<PencilOff aria-hidden="true"/>:<Pencil aria-hidden="true"/>}{open?'Masquer les informations':'Modifier le domaine'}
       </button>
-      <span className="domains-status" role="status">{status}</span>
-    </div>
-    <DeleteElement label={'le domaine « '+lastName+' »'} disabled={phase==='saving'||phase==='pending'}
-      check={async signal=>{
-        const fresh=(await listDomains(signal)).find(item=>item.id===domain.id);
-        if(!fresh)throw new DomainApiError('DOMAIN_NOT_FOUND','Ce domaine n’existe plus.');
-        return {domain:fresh,courseIds:(await listCourses(domain.id,signal)).map(course=>course.id)};
-      }}
-      describe={({courseIds})=>courseIds.length?affectedText({courses:courseIds.length},false)+' avec toute leur structure et leurs notions':''}
-      remove={({domain:fresh,courseIds},signal)=>deleteDomain(fresh.id,fresh.revision,courseIds,signal)}
-      onMissing={onMissing} onDeleted={onDeleted}/>
-    <div id={id} hidden={!open}><div className="domains-form">
+    </header>
+    <span className={'domains-status'+(open||phase!=='saved'?'':' sr-only')} role="status">{status}</span>
+    <div id={id} hidden={!open} className="domain-tile-edit"><div className="domains-form">
       <DomainFieldsForm draft={draft} change={change} error={updateName}/>
       <p>Les modifications valides sont enregistrées automatiquement. Un nom invalide ne remplace jamais le dernier nom valide.</p>
       {phase==='error'&&<div className="domains-conflict">
@@ -254,17 +249,43 @@ function DomainCard({domain,onUpdated,onDeleted,onMissing,initialOpen=false,focu
       </div>
       {visited&&<details><summary>Rechercher des informations pour ce domaine</summary>
         <Enrichments target={{kind:'domain',domainId:domain.id}} label={lastName}/></details>}
-      {visited&&<CoursePanel domainId={domain.id} domainName={lastName} focusCourseId={focusCourseId} focusNodeId={focusNodeId} planSourceId={planSourceId}/>}
+      <DangerZone>
+      <DeleteElement label={'le domaine « '+lastName+' »'} disabled={phase==='saving'||phase==='pending'}
+        check={async signal=>{
+          const fresh=(await listDomains(signal)).find(item=>item.id===domain.id);
+          if(!fresh)throw new DomainApiError('DOMAIN_NOT_FOUND','Ce domaine n’existe plus.');
+          return {domain:fresh,courseIds:(await listCourses(domain.id,signal)).map(course=>course.id)};
+        }}
+        describe={({courseIds})=>courseIds.length?affectedText({courses:courseIds.length},false)+' avec toute leur structure et leurs notions':''}
+        remove={({domain:fresh,courseIds},signal)=>deleteDomain(fresh.id,fresh.revision,courseIds,signal)}
+        onMissing={onMissing} onDeleted={onDeleted}/>
+      </DangerZone>
     </div>
+    <CoursePanel domainId={domain.id} domainName={lastName}/>
     <ContentTags target={{kind:'domain',id:domain.id,label:lastName}} names={{domains:{[domain.id]:lastName}}}/>
   </article>;
 }
 
-export function DomainsPage({focusDomainId,focusCourseId,focusNodeId,planSourceId}:{focusDomainId?:string;focusCourseId?:string;focusNodeId?:string;planSourceId?:string}={}){
+export function DomainsPage({focusDomainId,focusCourseId,focusNodeId,planSourceId,tab='plan'}:{focusDomainId?:string;focusCourseId?:string;focusNodeId?:string;planSourceId?:string;tab?:WorkshopTab}={}){
+  // A message belongs to the page it was written for (a moved course announces itself in its new domain), so it
+  // never follows the user to another course or back to the grid.
+  const here=(focusDomainId??'')+':'+(focusCourseId??'');
+  const [message,setMessage]=useState<{text:string;at:string}|null>(null);
+  const notice=message?.at===here?message.text:'';
+  const setNotice=useCallback((text:string)=>setMessage({text,at:here}),[here]);
+  // E16-US13: editing a course opens its workshop, alone on the page.
+  if(focusDomainId&&focusCourseId)return <>
+    {notice&&<p className="state state-success" role="status">{notice}</p>}
+    <CourseWorkshop key={here} domainId={focusDomainId} courseId={focusCourseId} tab={tab}
+      focusNodeId={focusNodeId} planSourceId={planSourceId} onNotice={(text,at)=>setMessage({text,at})}/>
+  </>;
+  return <DomainList focusDomainId={focusDomainId} notice={notice} setNotice={setNotice}/>;
+}
+
+function DomainList({focusDomainId,notice,setNotice}:{focusDomainId?:string;notice:string;setNotice:(text:string)=>void}){
   const [domains,setDomains]=useState<Domain[]>([]),[loadKey,retry]=useState(0);
   const [loading,setLoading]=useState(true),[error,setError]=useState('');
   const [creating,setCreating]=useState(false),[created,setCreated]=useState<string|null>(null);
-  const [notice,setNotice]=useState('');
   useEffect(()=>{
     const abort=new AbortController();
     void listDomains(abort.signal).then(result=>{
@@ -280,40 +301,39 @@ export function DomainsPage({focusDomainId,focusCourseId,focusNodeId,planSourceI
   const removed=useCallback((result:DeleteResult)=>{
     setDomains(current=>current.filter(item=>item.id!==result.deleted.id));
     setNotice('Domaine « '+result.deleted.name+' » supprimé de ta bibliothèque active.');
-  },[]);
+  },[setNotice]);
   const add=useCallback((domain:Domain)=>{
     setDomains(current=>[...current.filter(item=>item.id!==domain.id),domain]);
     setCreated(domain.id);setCreating(false);setNotice('Domaine « '+domain.name+' » créé.');
-  },[]);
+  },[setNotice]);
   return <section className="domains-page" aria-labelledby="knowledge-domains-title">
-    <div className="edit-mode-banner"><p>Mode édition : modifie domaines, cours et plans.</p>
-      {focusDomainId&&focusCourseId?<Link to="/domains/$domainId/courses/$courseId" params={{domainId:focusDomainId,courseId:focusCourseId}} search={{}} className="secondary">Revenir à la consultation</Link>
-        :<Link to="/bibliotheque" className="secondary">Revenir à la consultation</Link>}</div>
     <header className="domains-header">
-      <div><h1 id="knowledge-domains-title">Domaines de la bibliothèque</h1>
-        <p>Regroupe tes cours autour de grands sujets d’apprentissage.</p></div>
+      <div><p className="eyebrow">Mode édition</p><h1 id="knowledge-domains-title">Domaines de la bibliothèque</h1>
+        <p>Regroupe tes cours autour de grands sujets. Choisis un cours pour ouvrir son atelier.</p></div>
       <div className="domains-actions">
-        <Link to="/espace">Mon espace</Link>
-        {!loading&&!error&&!creating&&<button type="button" onClick={()=>{setCreating(true);setNotice('');}}>Nouveau domaine</button>}
+        <Link to="/bibliotheque" className="secondary">Revenir à la consultation</Link>
+        {!loading&&!error&&!creating&&<button type="button" className="primary" onClick={()=>{setCreating(true);setNotice('');}}>Nouveau domaine</button>}
       </div>
     </header>
     {loading&&<p role="status">Chargement des domaines…</p>}
     {error&&<div className="domains-card"><p role="alert" className="domains-error">{error}</p>
       <button type="button" onClick={()=>{setLoading(true);setError('');retry(key=>key+1);}}>Recharger les domaines</button></div>}
-    {!loading&&!error&&<LearningPreferences/>}
-    {!loading&&!error&&<LibraryReviewAttention key={(focusDomainId??'')+':'+(focusCourseId??'')}
-      domainId={focusDomainId} courseId={focusCourseId}/>}
-    {!loading&&!error&&<LibraryTree domains={domains}/>}
-    {!loading&&!error&&<TagLibrary domains={domains}/>}
     {creating&&<CreateDomain domains={domains} onCreated={add} onCancel={()=>setCreating(false)}/>}
-    {notice&&<p role="status">{notice}</p>}
+    {notice&&<p className="state state-success" role="status">{notice}</p>}
     {!loading&&!error&&domains.length===0&&!creating&&<p>Aucun domaine pour le moment.</p>}
-    {domains.length>0&&<ul className="domains-list" aria-label="Liste des domaines">
-      {domains.map(domain=><li key={domain.id}><DomainCard domain={domain} onUpdated={updated} onDeleted={removed}
+    {domains.length>0&&<ul className="domains-grid" aria-label="Liste des domaines">
+      {domains.map(domain=><li key={domain.id} className={created===domain.id||focusDomainId===domain.id?'is-wide':undefined}>
+        <DomainCard domain={domain} onUpdated={updated} onDeleted={removed}
         onMissing={()=>setDomains(current=>current.filter(item=>item.id!==domain.id))}
-        initialOpen={created===domain.id||focusDomainId===domain.id} focusCourseId={focusDomainId===domain.id?focusCourseId:undefined} focusNodeId={focusDomainId===domain.id?focusNodeId:undefined}
-        planSourceId={focusDomainId===domain.id?planSourceId:undefined}/></li>)}
+        initialOpen={created===domain.id||focusDomainId===domain.id}/></li>)}
     </ul>}
+    {!loading&&!error&&<section className="domains-tools" aria-labelledby="domains-tools-title">
+      <h2 id="domains-tools-title">Outils de la bibliothèque</h2>
+      <LibraryReviewAttention key={focusDomainId??''} domainId={focusDomainId}/>
+      <LibraryTree domains={domains}/>
+      <TagLibrary domains={domains}/>
+      <LearningPreferences/>
+    </section>}
   </section>;
 }
 export default DomainsPage;

@@ -223,8 +223,9 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   const writes=[];
   page.on('request',request=>{if(request.method()==='POST'&&request.url().includes('/api/revision/'))writes.push(new URL(request.url()).pathname);});
 
+  // E16-US13: « Réviser ce cours » sits in the course workshop header.
   await page.goto(origin+'/domains');
-  await page.getByRole('button',{name:'Modifier le domaine'}).click();
+  await page.getByRole('link',{name:'Ouvrir l’atelier du cours '+records.optics.course.name,exact:true}).click();
   await page.locator('a[href="/revision?courseId='+records.optics.course.id+'"]').click();
   await page.getByRole('heading',{name:'Révision',exact:true}).waitFor();
   assert.match(page.url(),new RegExp(`courseId=${records.optics.course.id}`));
@@ -432,7 +433,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
 
   await page.getByRole('link',{name:'Bibliothèque',exact:true}).click();
   await page.getByRole('link',{name:'Modifier la bibliothèque',exact:true}).click();
-  await page.getByRole('button',{name:'Modifier le domaine'}).click();
+  await page.getByRole('link',{name:'Ouvrir l’atelier du cours Cours sans carte',exact:true}).click();
   await page.locator('a[href="/revision?courseId='+records.empty.course.id+'"]').click();
   await page.getByText(/Le cours demandé n’est pas disponible pour la révision/).waitFor();
   assert.equal(await page.locator('#revision-course').inputValue(),'','an unavailable course must not silently select another course');
@@ -1088,7 +1089,8 @@ test('Chrome links to exact library notions and separates due dates from self-re
   const commands=[];
   page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))commands.push(req.url());});
   await page.setViewportSize({width:390,height:844});
-  await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id);
+  // E16-US13: what to review in this course sits in the « Infos et tags » tab of its workshop.
+  await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id+'&tab=infos');
   const attention=page.getByRole('region',{name:'À revoir dans la bibliothèque'});
   const dates=attention.getByRole('region',{name:'Échéances du planning'});
   const recalls=attention.getByRole('region',{name:'Oublis et hésitations observés'});
@@ -1135,7 +1137,7 @@ test('Chrome links to exact library notions and separates due dates from self-re
   await flash.getByRole('button',{name:'À revoir',exact:true}).click();
   await page.getByRole('region',{name:'Prochaines révisions de cette séance'}).waitFor();
   const beforeFragile=commands.length;
-  await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id);
+  await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id+'&tab=infos');
   await page.getByText('Notions fragiles ou à revoir',{exact:true}).click();
   const fragileLink=fragile.getByRole('link',{name:'Loi de la réflexion',exact:true});
   await fragileLink.waitFor();
@@ -1238,9 +1240,7 @@ test('Chrome opens the personal dashboard without writes, then shows real comple
   await page.setViewportSize({width:390,height:844});
   const writes=[];
   page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(new URL(req.url()).pathname);});
-  await page.goto(origin+'/domains');
-  await page.getByRole('heading',{name:'Domaines de la bibliothèque',exact:true}).waitFor();
-  await page.getByRole('link',{name:'Mon espace',exact:true}).click();
+  await page.goto(origin+'/espace');
   await page.getByRole('heading',{name:'Mon espace',exact:true}).waitFor();
   const open=page.getByRole('region',{name:'Révisions à reprendre'});
   await open.getByText('Aucune séance ouverte.',{exact:false}).waitFor();
@@ -1420,8 +1420,9 @@ test('Chrome shows the mastery score, states, history and course progression fro
   assert.match(points[0],/100 \/ 100 · Maîtrisée$/u);
   assert.match(points[2],/100 \/ 100 · Découverte$/u);
 
-  await page.goto(origin+'/domains?domainId='+domain.id);
-  const card=page.locator('li.domains-card').filter({has:page.getByRole('heading',{name:'Optique locale',exact:true,level:4})});
+  // E16-US13: the course mastery is in the « Infos et tags » tab of the course workshop.
+  await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id+'&tab=infos');
+  const card=page.locator('.course-workshop');
   await card.getByText('Progression du cours',{exact:true}).click();
   const progress=card.locator('details.mastery-progress');
   await progress.getByText(/Maîtrise 32 % · couverture 50 % · 1 maîtrisée sur 4/u).waitFor();
@@ -1430,7 +1431,7 @@ test('Chrome shows the mastery score, states, history and course progression fro
   assert.match(await row.innerText(),/32 %\s+1 \/ 4\s+Non validé/u);
   assert.match(await progress.getByRole('list',{name:'Notions fragiles'}).innerText(),/^Réfraction · 27 \/ 100$/u);
   // E1-US20: the structure shows the E10 mastery of each module, chapter, section and notion, with the target level.
-  await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+  await card.getByRole('tab',{name:'Plan'}).click();
   const structure=page.getByRole('region',{name:'Structure du cours « Optique locale »'});
   await structure.getByText(/au regard du niveau cible\s+Débutant/u).waitFor();
   await structure.getByText(/^Maîtrise 32 % · 1 maîtrisée sur 4 · 1 fragile · chapitre non validé$/u).waitFor();
@@ -1438,6 +1439,7 @@ test('Chrome shows the mastery score, states, history and course progression fro
   await procedureSection.getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
   const procedureCard=procedureSection.locator('li.domains-card').filter({has:page.getByText('Réglage du microscope',{exact:true})});
   await procedureCard.getByText('Maîtrise : Maîtrisée · 100 / 100',{exact:true}).waitFor();
+  await page.goto(origin+'/domains?domainId='+domain.id);
   await page.getByText('Progression du domaine',{exact:true}).click();
   const byCourse=page.getByRole('list',{name:'Progression par cours'});
   await byCourse.getByText(/Optique locale/u).waitFor();
@@ -1451,9 +1453,8 @@ test('Chrome deletes a notion only after an inline confirmation and updates the 
   const {domain,optics}=records;
   const [,refraction]=optics.notions;
   let dialogs=0;page.on('dialog',dialog=>{dialogs++;void dialog.dismiss();});
-  await page.goto(origin+'/domains?domainId='+domain.id);
-  const card=page.locator('li.domains-card').filter({has:page.getByRole('heading',{name:'Optique locale',exact:true,level:4})});
-  await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+  await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id);
+  const card=page.locator('.course-workshop');
   const structure=page.getByRole('region',{name:'Structure du cours « Optique locale »'});
   await structure.getByText(/sur 4/u).first().waitFor();
   const section=page.locator('#course-node-'+refraction.sectionId);
@@ -1483,9 +1484,8 @@ test('Chrome deletes a section, a course and a domain after confirmations that n
   const {domain,optics}=records;
   const [,refraction]=optics.notions;
   let dialogs=0;page.on('dialog',dialog=>{dialogs++;void dialog.dismiss();});
-  await page.goto(origin+'/domains?domainId='+domain.id);
-  const card=page.locator('li.domains-card').filter({has:page.getByRole('heading',{name:'Optique locale',exact:true,level:4})});
-  await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+  await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id);
+  const card=page.locator('.course-workshop');
   const section=page.locator('#course-node-'+refraction.sectionId);
   const remove=section.getByRole('button',{name:/^Supprimer la section « /u});
   await remove.click();
@@ -1499,6 +1499,7 @@ test('Chrome deletes a section, a course and a domain after confirmations that n
     url:'/api/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+refraction.sectionId+'/notions/'+refraction.id});
   assert.equal(notion.statusCode,404);
 
+  await card.getByRole('tab',{name:'Paramètres'}).click();
   await card.getByRole('button',{name:'Supprimer le cours « Optique locale »',exact:true}).click();
   const course=card.getByRole('group',{name:'Supprimer le cours « Optique locale » ?'});
   await course.getByRole('button',{name:'Confirmer la suppression',exact:true}).waitFor();
@@ -2099,9 +2100,6 @@ test('Chrome opens an exact versioned source passage from an adopted course plan
   assert.equal(proposal.adoption.eligible,true);
   await post(root+'/plan-proposals/s3-mock/apply',{proposalId:proposal.adoption.proposalId,confirm:true});
   await page.goto(origin+'/domains?'+new URLSearchParams({domainId:course.domainId,courseId:course.id}));
-  const courseCard=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
-    .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
-  await courseCard.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
   const link=page.getByRole('link',{name:'Ouvrir le passage 1 dans affine.docx',exact:true});
   await link.click();
   const focus=page.locator('#source-block-b0001');
@@ -2126,9 +2124,9 @@ test('Chrome opens an exact versioned source passage from an adopted course plan
 
 async function openModelPlanPanel(page,origin,course){
   await page.goto(origin+'/domains?'+new URLSearchParams({domainId:course.domainId,courseId:course.id}));
-  const card=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
-    .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
-  await card.getByRole('button',{name:'Masquer le brouillon de plan'}).waitFor();
+  // E16-US13: the plan draft is a tool of the workshop « Plan » tab, opened on demand.
+  const card=page.locator('.course-workshop');
+  await card.getByRole('button',{name:'Préparer un plan depuis des sources'}).click();
   return card.getByRole('region',{name:'Préparer un plan depuis des sources'});
 }
 
@@ -2197,9 +2195,6 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
   const proposal=(await post(root+'/plan-proposals/s3-mock',{sourceIds:[stored.id],targetLevel:'beginner'})).proposal;
   await post(root+'/plan-proposals/s3-mock/apply',{proposalId:proposal.adoption.proposalId,confirm:true});
   await page.goto(origin+'/domains?'+new URLSearchParams({domainId:course.domainId,courseId:course.id}));
-  const card=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
-    .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
-  await card.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
   await page.getByRole('link',{name:'Ouvrir le passage 1 dans trajectoire.pdf',exact:true}).first().click();
   await assertFocused(page,focus,'the adopted chapter also opens the exact block');
   const changed='Ce nouveau texte ne doit pas être présenté comme la citation.';
@@ -2257,8 +2252,7 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   await assertFocused(page,inspect,'cancel returns focus to the review button');
   assert.equal(modelInputs.length,0);
   await inspect.click();
-  const card=page.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
-    .filter({has:page.getByRole('heading',{name:course.name,exact:true})});
+  const card=page.locator('.course-workshop');
   await card.getByRole('button',{name:'Masquer le brouillon de plan'}).click();
   await card.getByRole('button',{name:'Préparer un plan depuis des sources'}).click();
   await inspect.waitFor();
@@ -2361,6 +2355,7 @@ test('Chrome S3 model pilot sends only the reviewed sources with fresh explicit 
   assert.equal(modelInputs.length,3,'reporting does not contact the model');
   assert.deepEqual(await snapshot(),before);
   await page.reload();
+  await page.locator('.course-workshop').getByRole('button',{name:'Préparer un plan depuis des sources'}).click();
   await pilot.getByRole('heading',{name:'Plan proposé par l’IA'}).waitFor();
   assert.equal(await output.count(),0,'a reload does not retain the preview');
   assert.equal(await confirm.count(),0);
@@ -3910,4 +3905,49 @@ test('Chrome lists documents in the library, opens the reading first and creates
   await page.getByText(/Lecture du contenu · terminé/).waitFor();
   await page.getByText(/Ton cours est créé, sans plan|Relire le cours proposé|Analyse de sa structure/).first().waitFor();
   assert.deepEqual(imports,[],'the document is not imported a second time');
+});
+
+test('Chrome E16-US13/US14: editing a course opens its workshop, one tab per kind of work, kept in the address',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  const {domain,optics}=records;
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/domains');
+  // The domain list is a grid of cards: each course row offers reading and its workshop.
+  const grid=page.getByRole('list',{name:'Liste des domaines'});
+  await grid.getByRole('link',{name:'Lire le cours Optique locale',exact:true}).waitFor();
+  await grid.getByRole('link',{name:'Ouvrir l’atelier du cours Optique locale',exact:true}).click();
+  const workshop=page.getByRole('region',{name:'Optique locale',exact:true});
+  await workshop.getByRole('heading',{name:'Optique locale',level:1}).waitFor();
+  assert.equal(await page.getByRole('list',{name:'Liste des domaines'}).count(),0,'the workshop shows only this course');
+  assert.equal(await workshop.getByRole('link',{name:'Lire ce cours'}).getAttribute('href'),'/domains/'+domain.id+'/courses/'+optics.course.id);
+  assert.equal(await workshop.getByRole('link',{name:'Réviser ce cours'}).getAttribute('href'),'/revision?courseId='+optics.course.id);
+  const tabs=workshop.getByRole('tablist',{name:'Atelier du cours'});
+  assert.deepEqual(await tabs.getByRole('tab').allInnerTexts(),['Plan','Sources','IA','Infos et tags','Paramètres']);
+  const plan=tabs.getByRole('tab',{name:'Plan'});
+  assert.equal(await plan.getAttribute('aria-selected'),'true');
+  await workshop.getByRole('region',{name:'Structure du cours « Optique locale »'}).waitFor();
+  // Keyboard: arrows move between tabs and the choice goes into the address.
+  await plan.focus();
+  await page.keyboard.press('ArrowRight');
+  const sources=tabs.getByRole('tab',{name:'Sources'});
+  await page.waitForURL(url=>url.searchParams.get('tab')==='sources');
+  assert.equal(await sources.getAttribute('aria-selected'),'true');
+  assert.equal(await sources.evaluate(el=>el===document.activeElement),true);
+  await workshop.getByRole('link',{name:'Importer une source pour ce cours'}).waitFor();
+  await page.keyboard.press('End');
+  await page.waitForURL(url=>url.searchParams.get('tab')==='parametres');
+  // Deletion stays apart, in the sensitive zone at the bottom of « Paramètres ».
+  const danger=workshop.getByRole('region',{name:'Zone sensible'});
+  await danger.getByRole('button',{name:'Supprimer le cours « Optique locale »',exact:true}).waitFor();
+  await workshop.getByRole('button',{name:'Déplacer le cours : Optique locale'}).waitFor();
+  assert.equal(await workshop.getByRole('button',{name:/Supprimer le cours/}).count(),1);
+  await page.reload();
+  assert.equal(await tabs.getByRole('tab',{name:'Paramètres'}).getAttribute('aria-selected'),'true','the tab survives a reload');
+  await tabs.getByRole('tab',{name:'Plan'}).click();
+  await page.waitForURL(url=>!url.searchParams.has('tab'));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  // The breadcrumb leads back to the domain grid.
+  await page.getByRole('navigation',{name:'Fil d’Ariane'}).getByRole('link',{name:domain.name,exact:true}).click();
+  await page.getByRole('list',{name:'Liste des domaines'}).waitFor();
 });

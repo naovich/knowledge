@@ -99,10 +99,9 @@ async function browserChecks(){
     const panel=page.getByRole('region',{name:'Notions de la section « '+section.name+' »'});
     const editor=panel.getByRole('group',{name:'Blocs de lecture'});
     async function openSection(){
-      const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
-      await card.getByRole('button',{name:'Modifier le domaine'}).click();
-      await card.getByRole('heading',{name:course.name,exact:true}).locator('..').getByRole('button',{name:'Ouvrir la structure du cours'}).click();
-      await card.getByRole('region',{name:'Structure du cours « '+course.name+' »'}).getByRole('button',{name:'Voir les notions de la section'}).click();
+      // E16-US13: the outline lives in the course workshop, opened from the domain grid.
+      if(!new URL(page.url()).searchParams.get('courseId'))await page.getByRole('link',{name:'Ouvrir l’atelier du cours '+course.name,exact:true}).first().click();
+      await page.getByRole('region',{name:'Structure du cours « '+course.name+' »'}).getByRole('button',{name:'Voir les notions de la section'}).click();
       await expect(panel.getByRole('button',{name:'Nouvelle notion'})).toBeVisible();
     }
     await page.goto(web+'/domains');

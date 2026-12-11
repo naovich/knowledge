@@ -140,10 +140,10 @@ async function browserChecks(){
     page.setDefaultTimeout(timeout);
     function panel(){return page.getByRole('region',{name:'Structure du cours « '+course.name+' »'});}
     async function openStructure(){
-      const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
-      await card.getByRole('button',{name:'Modifier le domaine'}).click();
-      const courseCard=card.getByRole('heading',{name:course.name,exact:true}).locator('..');
-      await courseCard.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
+      // E16-US13: the outline is the default tab of the course workshop, opened from the domain grid.
+      if(new URL(page.url()).searchParams.get('courseId')!==course.id)
+        await page.getByRole('link',{name:'Ouvrir l’atelier du cours '+course.name,exact:true}).click();
+      await page.getByRole('tab',{name:'Plan'}).click();
       await expect(panel().getByRole('button',{name:'Ajouter un module'})).toBeVisible();
     }
     function row(name){return panel().getByText(name,{exact:true}).locator('../..');}
@@ -195,11 +195,11 @@ async function browserChecks(){
     await expect(panel().getByText('Module 1 : Module partiel',{exact:true})).toBeVisible();
     assert.deepEqual((await load(path)).filter(n=>n.kind==='module').map(n=>n.id),modules.toReversed());
     console.log('Chrome structure: create nested and partial nodes, duplicate labels discernible, reorder survives reload, stale mutation alerts and reloads actual order.');
-    const top=page.getByRole('heading',{name:course.name,exact:true}).locator('..');
-    await top.getByRole('button',{name:'Modifier le cours'}).click();
+    await page.getByRole('tab',{name:'Infos et tags'}).click();
     const courseEditor=page.getByRole('region',{name:'Édition du cours'});
     await courseEditor.getByLabel('Niveau cible').selectOption('advanced');
     await expect.poll(async()=>(await json(courseRoot(domain.id)+'/'+course.id,200)).course.level).toBe('advanced');
+    await page.getByRole('tab',{name:'Plan'}).click();
     const changed=[['Module 1 : Module partiel','module','du module'],
       ['Chapitre 1 : Saisons','chapter','du chapitre'],['Section 1 : Observation','section','de la section']];
     const original=await load(path);
@@ -236,10 +236,10 @@ async function browserChecks(){
     const sectionEditor=row('Section 1 : Observation').getByRole('region',{name:'Édition de la section'});
     const interrupted='Brouillon de structure interrompu pendant le changement de cours.';
     await sectionEditor.getByLabel('Description',{exact:true}).fill(interrupted);
-    const otherCard=page.getByRole('heading',{name:otherCourse.name,exact:true}).locator('..');
     try{
       await pending;
-      await otherCard.getByRole('button',{name:'Ouvrir la structure du cours'}).click();
+      await page.getByRole('navigation',{name:'Fil d’Ariane'}).getByRole('link',{name:domain.name,exact:true}).click();
+      await page.getByRole('link',{name:'Ouvrir l’atelier du cours '+otherCourse.name,exact:true}).click();
       await expect(page.getByRole('region',{name:'Structure du cours « '+otherCourse.name+' »'})).toBeVisible();
       await page.goto(web+'/');
     }finally{release();}
@@ -316,8 +316,7 @@ async function browserChecks(){
     const emptySection=await makeNode(treePath,'section',treeChapter.id,'Section de lecture vide');
     await page.setViewportSize({width:390,height:844});
     const readerDomain=page.getByRole('article').filter({has:page.getByRole('heading',{name:treeDomain.name,exact:true})});
-    await readerDomain.getByRole('button',{name:'Modifier le domaine'}).click();
-    await readerDomain.getByRole('link',{name:'Lire ce cours',exact:true}).click();
+    await readerDomain.getByRole('link',{name:'Lire le cours '+treeCourse.name,exact:true}).click();
     const reader=page.getByRole('region',{name:treeCourse.name});
     // E16-US06: the course page shows its plan first; « Commencer » opens the first section.
     await expect(reader.getByRole('navigation',{name:'Plan du cours'})).toBeVisible();
@@ -462,8 +461,7 @@ async function browserChecks(){
     const chapterToMove=await makeNode(movePath,'chapter',fromModule.id,'Chapitre mobile');
     const child=await makeNode(movePath,'section',chapterToMove.id,'Enfant conservé');
     await page.goto(web+'/domains?domainId='+moveDomain.id+'&courseId='+moveCourse.id);
-    const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:moveDomain.name,exact:true})});
-    await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+    const card=page.locator('.course-workshop');
     const moveUI=card.getByRole('region',{name:'Structure du cours « '+moveCourse.name+' »'});
     const moveButton=moveUI.getByRole('button',{name:'Déplacer chapitre : Chapitre mobile',exact:true});
     await moveButton.click();
@@ -490,7 +488,6 @@ async function browserChecks(){
     const childNotions=courseRoot(moveDomain.id)+'/'+moveCourse.id+'/sections/'+child.id+'/notions';
     const passenger=(await json(childNotions,201,'POST',{name:'Notion embarquée'})).notion;
     await page.reload();
-    await card.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
     await moveButton.click();
     await moveForm.getByLabel('Cours de destination',{exact:true}).selectOption(awayDomain.id+'/'+awayCourse.id);
     await target.selectOption(awayModule.id);
@@ -513,15 +510,17 @@ async function browserChecks(){
     const tPath=endpoint(homeDomain.id,travelling.id);
     const tSection=await makeNode(tPath,'section',(await makeNode(tPath,'chapter',(await makeNode(tPath,'module',travelling.id,'M')).id,'C')).id,'S');
     const tNotion=(await json(courseRoot(homeDomain.id)+'/'+travelling.id+'/sections/'+tSection.id+'/notions',201,'POST',{name:'Bagage'})).notion;
-    await page.goto(web+'/domains?domainId='+homeDomain.id+'&courseId='+travelling.id);
-    const homeCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:homeDomain.name,exact:true})});
+    // E16-US13: moving a course lives in the « Paramètres » tab of its workshop.
+    await page.goto(web+'/domains?domainId='+homeDomain.id+'&courseId='+travelling.id+'&tab=parametres');
+    const homeCard=page.locator('.course-workshop');
     await homeCard.getByRole('button',{name:'Déplacer le cours : Cours voyageur',exact:true}).click();
     const courseForm=homeCard.getByRole('form',{name:'Déplacer le cours Cours voyageur',exact:true});
     await courseForm.getByLabel('Domaine de destination',{exact:true}).selectOption(newHome.id);
     await expect(courseForm.getByText('Nouvel emplacement : '+newHome.name+'.',{exact:true})).toBeVisible();
     await courseForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
-    await expect(homeCard.getByText('Cours « Cours voyageur » déplacé vers le domaine « '+newHome.name+' ».',{exact:true})).toBeVisible();
-    await expect(homeCard.getByRole('heading',{name:'Cours voyageur',exact:true})).toHaveCount(0);
+    await expect(page.getByText('Cours « Cours voyageur » déplacé vers le domaine « '+newHome.name+' ».',{exact:true})).toBeVisible();
+    await page.waitForURL(url=>url.searchParams.get('domainId')===newHome.id);
+    await expect(page.getByRole('navigation',{name:'Fil d’Ariane'}).getByRole('link',{name:newHome.name,exact:true})).toBeVisible();
     assert.deepEqual((await json(courseRoot(newHome.id),200)).courses.map(item=>item.id),[travelling.id]);
     assert.deepEqual((await json(courseRoot(homeDomain.id),200)).courses,[]);
     assert.equal((await json(courseRoot(newHome.id)+'/'+travelling.id+'/sections/'+tSection.id+'/notions/'+tNotion.id,200)).notion.name,'Bagage');
@@ -551,8 +550,7 @@ async function browserChecks(){
     await json('/api/tag-associations/notion/'+movable.id+'/'+notionTag.id+tagQuery(departure),200,'PUT');
     await json(notionsOf(departure)+'/'+movable.id+'/learning-note',200,'PATCH',{text:'Note synthétique',expectedRevision:0});
     await page.goto(web+'/domains?domainId='+notionDomain.id+'&courseId='+notionCourse.id);
-    const notionCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:notionDomain.name,exact:true})});
-    await notionCard.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
+    const notionCard=page.locator('.course-workshop');
     const notionUI=notionCard.getByRole('region',{name:'Structure du cours « '+notionCourse.name+' »'});
     const sectionRow=section=>notionUI.locator('#course-node-'+section.id);
     await sectionRow(arrival).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
@@ -595,7 +593,6 @@ async function browserChecks(){
     const stale=(await json(notionsOf(departure),201,'POST',{name:'Horodatage'})).notion;
     const drafted=(await json(notionsOf(departure),201,'POST',{name:'Fenêtre'})).notion;
     await page.goto(web+'/domains?domainId='+notionDomain.id+'&courseId='+notionCourse.id);
-    await notionCard.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
     for(const section of [arrival,departure])await sectionRow(section).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
     const item=(section,name)=>sectionRow(section).getByRole('listitem').filter({has:page.getByText(name,{exact:true})});
     await expect(item(departure,'Horodatage')).toBeVisible();
@@ -686,7 +683,6 @@ async function browserChecks(){
     const courseTag=(await json('/api/tags',201,'POST',{label:'Propre au cours '+nameSuffix,scope:{kind:'course',domainId:notionDomain.id,courseId:notionCourse.id}})).tag;
     await json('/api/tag-associations/notion/'+traveller.id+'/'+courseTag.id+tagQuery(departure),200,'PUT');
     await page.goto(web+'/domains?domainId='+notionDomain.id+'&courseId='+notionCourse.id);
-    await notionCard.getByRole('button',{name:'Ouvrir la structure du cours',exact:true}).click();
     await sectionRow(departure).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
     await item(departure,'Déduplication').getByRole('button',{name:'Déplacer la notion : Déduplication',exact:true}).click();
     const farForm=sectionRow(departure).getByRole('form',{name:'Déplacer la notion Déduplication',exact:true});
