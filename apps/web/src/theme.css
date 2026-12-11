@@ -95,6 +95,8 @@
   label{font-weight:600}
   fieldset{border:1.5px solid var(--line);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4) var(--sp-4);margin:0;min-width:0}
   legend{font-weight:680;padding-inline:.35rem}
+  /* E16-US01: a checkbox or radio with its text forms one touch target of at least 44 px. */
+  label:has(>input[type=checkbox]),label:has(>input[type=radio]){display:flex;align-items:center;gap:.55rem;min-height:2.75rem}
   details>summary{cursor:pointer;font-weight:650;border-radius:var(--r-sm);min-height:2.75rem;display:flex;align-items:center;gap:.5rem;list-style:none}
   details>summary::-webkit-details-marker{display:none}
   details>summary::before{content:"";width:.5rem;height:.5rem;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);
