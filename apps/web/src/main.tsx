@@ -4,7 +4,9 @@ import {ProgressMap} from './domains/ProgressMap';
 import {readMapFocus} from './domains/progress-map-model';
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider,useNavigate} from '@tanstack/react-router';
+import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider,useNavigate,useRouterState} from '@tanstack/react-router';
+import {ArrowLeft,FileUp,Globe,Type} from 'lucide-react';
+import {acceptedFiles,detectFileKind,fileKindLabels,type FileKind} from './create/creation-model';
 import {errorMessage,importDocument,importText,importWebPage,listSources,sourceDisplayName,prepareSource,readOriginalText,readSource,readSourceForCitation,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
 import {readWorkshopTab,type WorkshopTab} from './domains/workshop-tabs';
@@ -22,6 +24,7 @@ import {SettingsPage,settingsSections,type SettingsSection} from './pages/Settin
 import {CreateCoursePage} from './create/CreateCoursePage';
 import {LibraryPage,readLibrarySearch} from './library/LibraryPage';
 import './style.css';
+import './create/create.css';
 import {passageLabel} from './ui/wording';
 import {applyAppearance} from './ui/preferences';
 
@@ -198,38 +201,43 @@ function Sources(){
     const dest=source.context??'';
     await navigate({to:'/sources/$sourceId',params:{sourceId:source.id},search:query(dest,portal)});
   }
+  // E16-US19: the import first, the latest documents as cards; a document opens full width with its outline beside it.
+  const reading=useRouterState({select:state=>state.matches.some(match=>match.routeId===detailRoute.id)});
+  const sources=inventory.state==='ready'?inventory.value.sources:[];
+  const recent=[...sources].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,6);
   return <refreshContext.Provider value={refresh}>
-    <section className="page-title" aria-labelledby="titre-sources">
+    {reading?<nav className="sources-back" aria-label="Documents">
+      <Link to="/sources" search={query(scope,portal)} className="text-button"><ArrowLeft aria-hidden="true"/>Importer ou choisir un document</Link>
+      <Link to="/bibliotheque" search={{tab:'documents'}} className="text-button">Tous les documents</Link>
+      {domainId&&courseId&&<Link to="/domains" search={{domainId,courseId}} className="text-button">Retour au cours</Link>}
+    </nav>:<section className="page-title" aria-labelledby="titre-sources">
       <p className="eyebrow"><span aria-hidden="true"/>Bibliothèque</p>
       <h1 id="titre-sources">Sources</h1>
       <p>Importe tes sources, retrouve le texte préparé et remonte jusqu’à la source d’origine.</p>
       {domainId&&courseId&&<><p className="assist-note">Le contexte proposé ci-dessous facilite le classement de l’import. Il n’associe pas durablement la source au cours : toutes les sources prêtes restent réutilisables séparément.</p>
         <Link to="/domains" search={{domainId,courseId}} className="text-button">Retour au cours</Link></>}
-    </section>
-    <div className="workspace">
-      <aside className="library-column" aria-label="Bibliothèque de sources">
-        <ImportForm key={scope} scope={scope} onImported={afterImport}/>
-        <section className="panel library-panel" aria-labelledby="liste-titre" aria-busy={inventory.state==='loading'}>
-          <div className="split"><div><p className="section-kicker">Documents</p><h2 id="liste-titre">Sources importées</h2></div>
-            {inventory.state==='ready'&&<span className="count" aria-label={inventory.value.sources.length+' sources'}>{inventory.value.sources.length}</span>}
-          </div>
-          <ContextFilter key={scope} scope={scope} onApply={changeContext}/>
-          {inventory.state==='loading'&&<Loading>Chargement des sources…</Loading>}
-          {inventory.state==='error'&&<ErrorNotice retry={refresh}>{inventory.message}</ErrorNotice>}
-          {inventory.state==='ready'&&inventory.value.unavailableCount>0&&<p className="notice" role="status">Données locales illisibles pour {inventory.value.unavailableCount} source(s). Les autres sources restent disponibles.</p>}
-          {inventory.state==='ready'&&(inventory.value.sources.length
-            ?<ul className="documents">{inventory.value.sources.map(source=><li key={source.id}>
-              <Link to="/sources/$sourceId" params={{sourceId:source.id}} search={query(scope,portal)} className="document-link" activeProps={{'aria-current':'page'}}>
-                <span className="file-icon"><Icon kind="file"/></span>
-                <span className="source-list-text"><strong>{documentName(source)}</strong><small><ContextLabel value={source.context}/></small></span>
-                <Badge status={source.status}/>
-              </Link>
-            </li>)}</ul>
-            :<p className="empty-list">{scope?'Aucune source dans ce contexte.':'Aucune source importée.'}</p>)}
-        </section>
-      </aside>
-      <div className="reader-column"><Outlet/></div>
-    </div>
+    </section>}
+    {reading?<div className="sources-reading"><Outlet/></div>:<div className="sources-home">
+      <ImportForm key={scope} scope={scope} onImported={afterImport}/>
+      <section className="panel library-panel sources-recent" aria-labelledby="liste-titre" aria-busy={inventory.state==='loading'}>
+        <div className="split"><div><p className="section-kicker">Documents</p><h2 id="liste-titre">Derniers documents</h2></div>
+          <Link to="/bibliotheque" search={{tab:'documents'}} className="secondary">Tous les documents{inventory.state==='ready'?' ('+sources.length+')':''}</Link>
+        </div>
+        <ContextFilter key={scope} scope={scope} onApply={changeContext}/>
+        {inventory.state==='loading'&&<Loading>Chargement des sources…</Loading>}
+        {inventory.state==='error'&&<ErrorNotice retry={refresh}>{inventory.message}</ErrorNotice>}
+        {inventory.state==='ready'&&inventory.value.unavailableCount>0&&<p className="notice" role="status">Données locales illisibles pour {inventory.value.unavailableCount} source(s). Les autres sources restent disponibles.</p>}
+        {inventory.state==='ready'&&(recent.length
+          ?<ul className="documents document-cards">{recent.map(source=><li key={source.id}>
+            <Link to="/sources/$sourceId" params={{sourceId:source.id}} search={query(scope,portal)} className="document-link document-card">
+              <span className="file-icon"><Icon kind="file"/></span>
+              <span className="source-list-text"><strong>{documentName(source)}</strong><small><ContextLabel value={source.context}/> · {formatDate(source.createdAt)}</small></span>
+              <Badge status={source.status}/>
+            </Link>
+          </li>)}</ul>
+          :<p className="empty-list">{scope?'Aucune source dans ce contexte.':'Aucune source importée.'}</p>)}
+      </section>
+    </div>}
   </refreshContext.Provider>;
 }
 
@@ -248,65 +256,80 @@ function ContextFilter({scope,onApply}:{scope:string;onApply:(s:string)=>void}){
   </form>;
 }
 
+type ImportWay='file'|'web'|'text';
+const importWays:{way:ImportWay;label:string;icon:typeof FileUp}[]=[{way:'file',label:'Fichier',icon:FileUp},{way:'web',label:'Page web',icon:Globe},{way:'text',label:'Texte brut',icon:Type}];
+const importLabels:Record<FileKind,string>={pdf:'Importer le PDF',docx:'Importer le document Word',image:'Importer l’image',media:'Importer le fichier audio ou vidéo'};
+/** E16-US19: three ways to import, one drop zone that recognises the format by itself (as in « Créer un cours »). */
 function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,scope:string)=>Promise<void>}){
   const [loading,setLoading]=useState(false),[failure,setFailure]=useState('');
-  const [mode,setMode]=useState<'pdf'|'text'|'docx'|'image'|'web'|'media'>('pdf');
-  function select(kind:'pdf'|'text'|'docx'|'image'|'web'|'media'){setMode(kind);setFailure('');}
+  const [way,setWay]=useState<ImportWay>('file');
+  const [file,setFile]=useState<File|null>(null),[kind,setKind]=useState<FileKind|null>(null),[dragging,setDragging]=useState(false);
+  function select(next:ImportWay){setWay(next);setFailure('');}
+  function pick(next:File|undefined|null){
+    setFailure('');
+    if(!next){setFile(null);setKind(null);return;}
+    const detected=detectFileKind(next);
+    if(!detected){setFile(null);setKind(null);setFailure('Ce format n’est pas pris en charge. Choisis un PDF, un document Word, une image JPEG ou PNG, ou un fichier audio ou vidéo.');return;}
+    setFile(next);setKind(detected);
+  }
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     if(loading)return;
     const form=e.currentTarget, values=new FormData(form);
-    const file=values.get('file');
     setFailure('');
     const raw=values.get('text'),address=values.get('url');
-    if(mode==='web'){
+    if(way==='web'){
       if(typeof address!=='string'||!/^https?:\/\/\S+$/i.test(address.trim())){setFailure('Saisis l’adresse complète de la page, commençant par http:// ou https://.');return;}
-    }else if(mode!=='text'){
-      if(!(file instanceof File)||!file.size){setFailure('Choisis un fichier non vide.');return;}
-      if(!(mode==='pdf'?/\.pdf$/i:mode==='image'?/\.(?:png|jpe?g)$/i:mode==='media'?/\.(?:mp3|m4a|wav|mp4|webm)$/i:/\.docx?$/i).test(file.name)){setFailure(mode==='pdf'?'Choisis un fichier dont l’extension est .pdf.':mode==='image'?'Choisis une image JPEG ou PNG.':mode==='media'?'Choisis un fichier MP3, M4A, WAV, MP4 ou WebM.':'Choisis un document Word .doc ou .docx.');return;}
+    }else if(way==='file'){
+      if(!file||!kind){setFailure('Choisis ou glisse un fichier.');return;}
+      if(!file.size){setFailure('Choisis un fichier non vide.');return;}
     }else if(typeof raw!=='string'||!raw.trim()){setFailure('Saisis ou colle un texte non vide.');return;}
     setLoading(true);
     try{
       const context=readContext(values.get('context'));
-      const source=mode==='web'?await importWebPage((address as string).trim(),context):mode!=='text'?await importDocument(file as File,context,mode):await importText(raw as string,readContext(values.get('title')),context);
-      form.reset();
+      const source=way==='web'?await importWebPage((address as string).trim(),context):way==='file'?await importDocument(file!,context,kind!):await importText(raw as string,readContext(values.get('title')),context);
+      form.reset();setFile(null);setKind(null);
       await onImported(source,scope);
     }catch(error){setFailure(errorMessage(error));}
     finally{setLoading(false);}
   }
   return <section className="panel import-panel" aria-labelledby="import-titre">
     <div className="split"><div><p className="section-kicker">Nouvelle source</p><h2 id="import-titre">Importer un document</h2></div><span className="file-icon"><Icon kind="upload"/></span></div>
-    <form className="upload-form" onSubmit={submit}>
-      <div className="format-selector" role="group" aria-label="Format de la source">
-        <button type="button" aria-pressed={mode==='pdf'} disabled={loading} onClick={()=>select('pdf')}>PDF</button>
-        <button type="button" aria-pressed={mode==='docx'} disabled={loading} onClick={()=>select('docx')}>Word (.doc ou .docx)</button>
-        <button type="button" aria-pressed={mode==='image'} disabled={loading} onClick={()=>select('image')}>Image (JPEG ou PNG)</button>
-        <button type="button" aria-pressed={mode==='text'} disabled={loading} onClick={()=>select('text')}>Texte brut</button>
-        <button type="button" aria-pressed={mode==='web'} disabled={loading} onClick={()=>select('web')}>Page web</button>
-        <button type="button" aria-pressed={mode==='media'} disabled={loading} onClick={()=>select('media')}>Audio ou vidéo</button>
+    <form className="upload-form" onSubmit={submit} noValidate>
+      <fieldset className="create-kinds import-ways" disabled={loading}><legend>Je veux importer</legend>
+        {importWays.map(entry=><label key={entry.way} className={'choice'+(way===entry.way?' selected':'')}>
+          <input type="radio" name="import-way" value={entry.way} checked={way===entry.way} onChange={()=>select(entry.way)}/>
+          <entry.icon aria-hidden="true"/>{entry.label}
+        </label>)}
+      </fieldset>
+      <div hidden={way!=='file'} className="import-file">
+        <label className={'dropzone'+(dragging?' dragging':'')+(file?' filled':'')}
+          onDragOver={event=>{event.preventDefault();setDragging(true);}} onDragLeave={()=>setDragging(false)}
+          onDrop={event=>{event.preventDefault();setDragging(false);pick(event.dataTransfer.files[0]);}}>
+          <FileUp aria-hidden="true"/>
+          {file&&kind?<span><strong>{file.name}</strong><br/><small>{fileKindLabels[kind]} reconnu · clique pour en choisir un autre</small></span>
+            :<span><strong>Glisse ton fichier ici</strong> ou clique pour le choisir<br/><small>PDF, Word, image, audio ou vidéo : le format est reconnu tout seul.</small></span>}
+          <input className="sr-only" name="file" type="file" accept={acceptedFiles} aria-label="Fichier à importer" disabled={loading||way!=='file'}
+            onChange={event=>pick(event.currentTarget.files?.[0])}/>
+        </label>
+        <small className="assist-note">Un ancien fichier .doc est converti par le module de préparation ; l’original reste téléchargeable. Une image : 8 Mio maximum, le texte visible est reconnu. L’audio et la vidéo sont transcrits avec leurs minutages.</small>
       </div>
-      <div className="field" hidden={mode!=='web'}><label htmlFor="web-url">Adresse de la page web</label>
-        <input id="web-url" name="url" type="url" inputMode="url" placeholder="https://…" maxLength={2048} required={mode==='web'} disabled={loading||mode!=='web'} aria-describedby="web-help"/>
+      <div className="field" hidden={way!=='web'}><label htmlFor="web-url">Adresse de la page web</label>
+        <input id="web-url" name="url" type="url" inputMode="url" placeholder="https://…" maxLength={2048} disabled={loading||way!=='web'} aria-describedby="web-help"/>
         <small id="web-help">Knowledge récupère le texte principal d’une page publique. L’adresse reste consultable.</small>
       </div>
-      <div className="field" hidden={mode==='text'||mode==='web'}><label htmlFor="file">{mode==='docx'?'Fichier Word (.doc ou .docx)':mode==='image'?'Fichier image':mode==='media'?'Fichier audio ou vidéo':'Fichier PDF'}</label>
-        <input key={mode} id="file" name="file" type="file" accept={mode==='media'?'.mp3,.m4a,.wav,.mp4,.webm,audio/mpeg,audio/mp4,audio/wav,video/mp4,video/webm':mode==='docx'?'.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document':mode==='image'?'.png,.jpg,.jpeg,image/png,image/jpeg':'.pdf,application/pdf'} required={mode!=='text'&&mode!=='web'} disabled={loading||mode==='text'||mode==='web'} aria-describedby={mode==='docx'?'docx-help':mode==='image'?'image-help':mode==='media'?'media-help':undefined}/>
-        {mode==='image'&&<small id="image-help">8 Mio maximum. Le texte visible est reconnu ; le dessin n’est pas interprété.</small>}
-        {mode==='media'&&<small id="media-help">MP3, M4A, WAV, MP4 ou WebM. La parole est transcrite avec ses minutages ; cela peut prendre quelques minutes.</small>}
-        {mode==='docx'&&<small id="docx-help">Un ancien fichier .doc est converti par le module de préparation ; l’original reste téléchargeable.</small>}
+      <div className="field" hidden={way!=='text'}><label htmlFor="text-title">Titre du texte</label>
+        <input id="text-title" name="title" placeholder="Texte sans titre" maxLength={160} disabled={loading||way!=='text'}/>
       </div>
-      <div className="field" hidden={mode!=='text'}><label htmlFor="text-title">Titre du texte</label>
-        <input id="text-title" name="title" placeholder="Texte sans titre" maxLength={160} disabled={loading||mode!=='text'}/>
-      </div>
-      <div className="field" hidden={mode!=='text'}><label htmlFor="source-text">Texte à importer</label>
-        <textarea id="source-text" name="text" rows={6} placeholder="Colle ou saisis ton texte…" required={mode==='text'} disabled={loading||mode!=='text'}/>
+      <div className="field" hidden={way!=='text'}><label htmlFor="source-text">Texte à importer</label>
+        <textarea id="source-text" name="text" rows={6} placeholder="Colle ou saisis ton texte…" disabled={loading||way!=='text'}/>
       </div>
       <div className="field"><label htmlFor="context">Contexte pédagogique</label>
         <input id="context" name="context" placeholder="Bibliothèque générale" defaultValue={scope} maxLength={contextLimit} disabled={loading}/>
         <small>Facultatif. La source sera classée dans ce contexte.</small>
       </div>
-      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':mode==='pdf'?'Importer le PDF':mode==='docx'?'Importer le document Word':mode==='image'?'Importer l’image':mode==='web'?'Importer la page web':mode==='media'?'Importer le fichier audio ou vidéo':'Importer le texte'}</button>
-      {loading&&<p className="assist-note" role="status">{mode==='web'?'L’adresse est envoyée au module de préparation, qui récupère la page.':mode==='media'?'Le fichier est envoyé au module de préparation pour la transcription.':'Le document est envoyé au module de préparation.'}</p>}
+      <button className="primary" type="submit" disabled={loading}><Icon kind="upload"/>{loading?'Préparation en cours…':way==='web'?'Importer la page web':way==='text'?'Importer le texte':kind?importLabels[kind]:'Importer le fichier'}</button>
+      {loading&&<p className="assist-note" role="status">{way==='web'?'L’adresse est envoyée au module de préparation, qui récupère la page.':kind==='media'?'Le fichier est envoyé au module de préparation pour la transcription.':'Le document est envoyé au module de préparation.'}</p>}
       {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     </form>
   </section>;

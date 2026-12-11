@@ -194,6 +194,8 @@ try{
   await summary.getByRole('button',{name:consent('générer le résumé')}).click();
   await sourceChangeRequest;
   await page.evaluate(()=>{window.__knowledgeSpaTest='same-document';});
+  // E16-US19: a document reads full width; the other documents are one step back.
+  await page.getByRole('link',{name:'Importer ou choisir un document'}).click();
   await page.getByRole('link',{name:/Autre source S2 synthétique/}).click();
   assert.equal(new URL(page.url()).pathname,'/sources/'+otherSource.id);
   assert.equal(await page.evaluate(()=>window.__knowledgeSpaTest),'same-document');
@@ -204,6 +206,7 @@ try{
   }).toBe('Une étoile produit de la lumière et structure un système planétaire.');
   await expect(page.getByText('Une étoile produit de la lumière et structure un système planétaire.',{exact:true})).toHaveCount(0);
 
+  await page.getByRole('link',{name:'Importer ou choisir un document'}).click();
   await page.getByRole('link',{name:/^Source S2 synthétique/}).click();
   assert.equal(new URL(page.url()).pathname,'/sources/'+source.id);
   assert.equal(await page.evaluate(()=>window.__knowledgeSpaTest),'same-document');

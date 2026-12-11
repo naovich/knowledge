@@ -108,7 +108,7 @@ async function browserChecks(source){
     await expect(page.getByText('Deuxième bloc',{exact:false}).first()).toBeVisible({timeout});
 
     await page.goto(web+'/sources');
-    await page.getByRole('button',{name:'Texte brut',exact:true}).click();
+    await page.getByRole('radio',{name:'Texte brut',exact:true}).check();
     const browserTitle='Texte collé depuis Chrome '+suffix;
     const browserText='Texte fictif à conserver.\n\nLes saisons changent.';
     await page.getByLabel(/^Texte à importer/).fill(browserText);
