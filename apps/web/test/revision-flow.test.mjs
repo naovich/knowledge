@@ -4010,7 +4010,7 @@ test('Chrome splits revision into four tabs and revises a planned course in one 
   await exam.click();
   await page.getByRole('region',{name:'Avant examen'}).waitFor();
   const course=records.optics.course.name;
-  const review=page.getByRole('button',{name:'Réviser '+course,exact:true});
+  const review=page.getByRole('button',{name:new RegExp('^Réviser '+course+' \\(\\d+ notions? à revoir\\)$')});
   await review.click();
   await tabs.getByRole('tab',{name:'Sur mesure',selected:true}).waitFor();
   assert.equal(await page.locator('#revision-course').inputValue(),records.optics.course.id);
