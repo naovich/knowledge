@@ -1,7 +1,7 @@
 import {Link,useNavigate} from '@tanstack/react-router';
 import {BookOpenText,FileUp,Globe,Lightbulb,PenLine,RotateCcw,Sparkles,Trash2} from 'lucide-react';
 import {useEffect,useId,useRef,useState,type DragEvent,type FormEvent} from 'react';
-import {errorMessage,importDocument,importText,importWebPage,listSources,prepareSource,type Source} from '../api';
+import {errorMessage,importDocument,importText,importWebPage,listSources,prepareSource,readSource,sourceDisplayName,type Source} from '../api';
 import {createCourse,listCourses,targetLevels,type TargetLevel} from '../domains/course-model';
 import {createDomain,DomainApiError,listDomains,type Domain} from '../domains/domain-model';
 import {readLearningPreferences} from '../domains/learning-preferences-model';
@@ -20,7 +20,7 @@ import {
 import {PlanReview} from './PlanReview';
 import './create.css';
 
-const kinds:Array<{kind:InputKind;label:string;icon:typeof FileUp}>=[
+const kinds:Array<{kind:Exclude<InputKind,'source'>;label:string;icon:typeof FileUp}>=[
   {kind:'file',label:'Un fichier',icon:FileUp},{kind:'web',label:'Une page web',icon:Globe},
   {kind:'text',label:'Un texte',icon:PenLine},{kind:'topic',label:'Un sujet',icon:Lightbulb},
 ];
@@ -31,9 +31,11 @@ const stepOf=(job:CreationJob)=>job.step==='reading'?0:job.step==='analysis'||jo
 const isUnreadable=(source:Source)=>source.status==='error'||source.status==='empty';
 
 /** E16-US03: « Créer un cours » from one document, a page, a pasted text or a topic, with a resumable progress. */
-export function CreateCoursePage(){
+export function CreateCoursePage({sourceId}:{sourceId?:string}={}){
   const [job,setJob]=useState<CreationJob|null>(()=>readCreationJob());
-  const [resumeOffered,setResumeOffered]=useState(()=>Boolean(job&&!['done','review'].includes(job.step)));
+  // A saved creation never hides the document the learner just asked for: it is offered to resume or abandon first.
+  const otherDocument=Boolean(sourceId&&job&&job.sourceId!==sourceId);
+  const [resumeOffered,setResumeOffered]=useState(()=>Boolean(job&&(!['done','review'].includes(job.step)||otherDocument)));
   const running=useRef<AbortController|null>(null);
   const update=(next:CreationJob)=>{saveCreationJob(next);setJob(next);return next;};
   useEffect(()=>()=>running.current?.abort(),[]);
@@ -162,10 +164,11 @@ export function CreateCoursePage(){
         <button type="button" className="primary" onClick={()=>{setResumeOffered(false);void run(job);}}><RotateCcw aria-hidden="true"/>Reprendre</button>
         <button type="button" onClick={restart}><Trash2 aria-hidden="true"/>Abandonner et recommencer</button>
       </div>
+      {otherDocument&&<p>Pour créer un cours avec le document choisi, abandonne d’abord cette création.</p>}
       <p className="muted">Abandonner ne supprime rien : un document déjà importé reste dans Documents, un cours déjà créé reste dans la bibliothèque.</p>
     </section>
   </div>;
-  if(!job)return <CreationForm onStart={(next,file,text)=>void run(next,file,text)}/>;
+  if(!job)return <CreationForm key={sourceId??''} sourceId={sourceId} onStart={(next,file,text)=>void run(next,file,text)}/>;
   return <div className="page create-page">
     <h1>{job.step==='review'||job.step==='applying'||job.step==='done'?'Relire le cours proposé':'Création du cours « '+job.courseName+' »'}</h1>
     {job.step!=='review'&&job.step!=='applying'&&job.step!=='done'&&<Progress job={job} running={running.current!==null}
@@ -177,9 +180,15 @@ export function CreateCoursePage(){
 }
 const messageOf=(cause:unknown)=>cause instanceof DomainApiError||cause instanceof S3CoursePlanApiError?cause.message:errorMessage(cause);
 function planExpired(job:CreationJob){return Boolean(job.plan?.expiresAt&&Date.parse(job.plan.expiresAt)<=Date.now()&&!job.applied);}
+/** The course name for a document already imported: its title, its page address or its file name. */
+function sourceCourseName(source:Source){
+  if(source.title)return suggestedCourseName({kind:'text',text:source.title});
+  return source.kind==='web'?suggestedCourseName({kind:'web',url:source.filename}):suggestedCourseName({kind:'file',fileName:sourceDisplayName(source)});
+}
 function demoAllowed(){try{return localStorage.getItem('knowledge.demo-tools')==='1';}catch{return false;}}
 async function prepareIfNeeded(id:string,signal:AbortSignal){
-  const found=(await listSources('',signal)).sources.find(source=>source.id===id);
+  // The list sends metadata only: read the document itself to know whether it is already prepared.
+  const found=await readSource(id,signal).catch(()=>null);
   if(found&&found.prepared&&found.status!=='error')return found;
   return prepareSource(id,signal);
 }
@@ -223,10 +232,19 @@ function Progress({job,running,onRetry,onRestart,onNoPlan}:{job:CreationJob;runn
   </section>;
 }
 
-function CreationForm({onStart}:{onStart:(job:CreationJob,file?:File,text?:string)=>void}){
+function CreationForm({sourceId,onStart}:{sourceId?:string;onStart:(job:CreationJob,file?:File,text?:string)=>void}){
   const id=useId();
   const demo=useDemoTools();
-  const [kind,setKind]=useState<InputKind>('file');
+  const [kind,setKind]=useState<InputKind>(sourceId?'source':'file');
+  // E16-US10: « Créer un cours avec ce document » starts from a document already imported, without importing it again.
+  const [existing,setExisting]=useState<{state:'loading'}|{state:'ready';source:Source}|{state:'error';message:string}|null>(sourceId?{state:'loading'}:null);
+  useEffect(()=>{
+    if(!sourceId)return;
+    const abort=new AbortController();
+    readSource(sourceId,abort.signal).then(source=>{if(!abort.signal.aborted)setExisting({state:'ready',source});},
+      error=>{if(!abort.signal.aborted)setExisting({state:'error',message:errorMessage(error)});});
+    return ()=>abort.abort();
+  },[sourceId]);
   const [file,setFile]=useState<File|null>(null),[fileKind,setFileKind]=useState<FileKind|null>(null),[dragging,setDragging]=useState(false);
   const [url,setUrl]=useState(''),[text,setText]=useState(''),[topic,setTopic]=useState(''),[objective,setObjective]=useState('');
   const [name,setName]=useState(''),[nameTouched,setNameTouched]=useState(false);
@@ -242,8 +260,9 @@ function CreationForm({onStart}:{onStart:(job:CreationJob,file?:File,text?:strin
   },[attempt]);
   useEffect(()=>{
     if(nameTouched)return;
-    setName(suggestedCourseName({kind,fileName:file?.name,url,text,topic}));
-  },[kind,file,url,text,topic,nameTouched]);
+    setName(kind==='source'?existing?.state==='ready'?sourceCourseName(existing.source):''
+      :suggestedCourseName({kind,fileName:file?.name,url,text,topic}));
+  },[kind,file,url,text,topic,nameTouched,existing]);
   useEffect(()=>{if(domainChoice==='new'&&!newDomain&&domains?.length===0)setNewDomain('Mes cours');},[domainChoice,domains,newDomain]);
 
   function pick(next:File|undefined|null){
@@ -258,6 +277,8 @@ function CreationForm({onStart}:{onStart:(job:CreationJob,file?:File,text?:strin
   function submit(event:FormEvent){
     event.preventDefault();
     const courseName=name.trim().replace(/\s+/gu,' ');
+    if(kind==='source'&&existing?.state==='error')return setProblem('Ce document est introuvable : choisis un autre point de départ.');
+    if(kind==='source'&&existing?.state!=='ready')return setProblem('Le document n’est pas encore chargé.');
     if(kind==='file'&&!file)return setProblem('Choisis ou glisse un fichier.');
     if(kind==='web'&&!/^https?:\/\/\S+$/iu.test(url.trim()))return setProblem('Saisis l’adresse complète de la page, commençant par http:// ou https://.');
     if(kind==='text'&&!text.trim())return setProblem('Colle un texte non vide.');
@@ -271,6 +292,12 @@ function CreationForm({onStart}:{onStart:(job:CreationJob,file?:File,text?:strin
     if(courseName.length>160)return setProblem('Le nom du cours ne doit pas dépasser 160 caractères.');
     if(domainChoice==='new'&&!newDomain.trim())return setProblem('Donne un nom au nouveau domaine.');
     const jobId=newId();
+    if(kind==='source'&&existing?.state==='ready'){
+      const source=existing.source;
+      return onStart({version:1,id:jobId,startedAt:new Date(Date.now()-1000).toISOString(),input:{kind:'source',label:sourceDisplayName(source)},
+        courseName,level,domain:domainChoice==='new'?{newName:newDomain.trim()}:{id:domainChoice},
+        context:source.context??'',sourceId:source.id,sourceStatus:source.status,step:'analysis'});
+    }
     onStart({version:1,id:jobId,startedAt:new Date(Date.now()-1000).toISOString(),
       input:{kind,label:kind==='file'?file!.name:kind==='web'?url.trim():kind==='text'?courseName:topic.trim(),
         ...(kind==='file'?{fileKind:fileKind!}:{}),...(kind==='topic'?{topic:topic.trim(),objective:objective.trim()}:{})},
@@ -281,12 +308,18 @@ function CreationForm({onStart}:{onStart:(job:CreationJob,file?:File,text?:strin
     <h1>Créer un cours</h1>
     <p className="lead">Dépose un document, une page web, un texte ou un simple sujet : Knowledge le lit et te propose un cours à relire.</p>
     <form className="card create-form" onSubmit={submit} noValidate>
-      <fieldset className="create-kinds"><legend>Je pars de</legend>
+      {kind==='source'&&<section className="create-from-source" aria-label="Document de départ">
+        <BookOpenText aria-hidden="true"/>
+        {existing?.state==='ready'?<p>À partir de <strong>« {sourceDisplayName(existing.source)} »</strong>, déjà dans tes documents : il ne sera pas importé une seconde fois.</p>
+          :existing?.state==='error'?<p role="alert">Ce document est introuvable : {existing.message}</p>:<p>Chargement du document…</p>}
+        <Link to="/creer" search={{}} className="text-button">Partir d’autre chose</Link>
+      </section>}
+      {kind!=='source'&&<fieldset className="create-kinds"><legend>Je pars de</legend>
         {kinds.map(entry=><label key={entry.kind} className={'choice'+(kind===entry.kind?' selected':'')}>
           <input type="radio" name="creation-kind" value={entry.kind} checked={kind===entry.kind} onChange={()=>{setKind(entry.kind);setProblem('');}}/>
           <entry.icon aria-hidden="true"/>{entry.label}
         </label>)}
-      </fieldset>
+      </fieldset>}
       {kind==='file'&&<label className={'dropzone'+(dragging?' dragging':'')+(file?' filled':'')} htmlFor={id+'file'}
         onDragOver={event=>{event.preventDefault();setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={drop}>
         <FileUp aria-hidden="true"/>

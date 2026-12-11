@@ -147,3 +147,25 @@ button.reference{background:none;border:0;padding:0;cursor:pointer}
 .book-targeted { display:grid; gap:.35rem; min-width:0; margin-block:.6rem; overflow-wrap:anywhere; }
 .source-address{overflow-wrap:anywhere;margin-top:-.25rem}
 .media-original{margin:1rem 0}.media-original>h3{font-size:1.07rem;font-weight:700;letter-spacing:-.025em}.media-original video{width:100%;max-height:360px;background:#000;border-radius:12px}.media-original audio{width:100%}
+/* E16-US10: an opened document shows its reading and table of contents first; study tools follow. */
+@media(max-width:820px){.workspace:has(.reader-column>.reader) .reader-column{order:-1}}
+.reader-layout{display:grid;gap:1rem}
+@media(min-width:1500px){
+  .reader-layout.has-outline{grid-template-columns:minmax(14rem,18rem) minmax(0,1fr);align-items:start}
+  .reader-layout.has-outline>.document-outline{position:sticky;top:1rem;max-height:calc(100dvh - 2rem);overflow:auto;border-top:0;padding-top:0}
+}
+.reader-main{display:grid;gap:1rem;min-width:0}
+.reader-main .blocks li>p{font-size:1.04rem;line-height:1.7;max-width:70ch}
+.reader-study-title{margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--line);font-size:1.15rem}
+.book-steps{list-style:none;margin:.35rem 0 0;padding:0;display:flex;flex-wrap:wrap;gap:.3rem .9rem;align-items:center}
+.book-steps>li{display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem}
+.book-step-number{display:inline-grid;place-items:center;width:1.5rem;height:1.5rem;border-radius:50%;background:var(--accent-soft);color:var(--pri);font-weight:800;font-size:.8rem}
+.book-step-panel{display:grid;gap:.8rem;scroll-margin-top:1rem}
+.book-step-panel:focus{outline:none}
+.book-study>summary strong{font-weight:750}
+@media(max-width:820px){
+  body:has(.reader-column>.reader) .page-title>p{display:none}
+  .reader .reader-actions{gap:.4rem}
+  .reader .reader-actions>.primary{flex:1 1 100%}
+  .reader .reader-actions>:not(.primary){flex:1 1 calc(50% - .4rem);min-height:2.75rem;font-size:.9rem;padding-inline:.6rem}
+}

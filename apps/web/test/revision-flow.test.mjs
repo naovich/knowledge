@@ -3858,3 +3858,56 @@ test('Chrome shows progress as a themed path with level, streak, quests, badges 
   await page.getByRole('link',{name:'Insignes'}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
 });
+
+test('Chrome lists documents in the library, opens the reading first and creates a course without a new import (E16-US10)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,dataDir}=setup;
+  const store=await makeSourceStore(dataDir);
+  const book=await store.create('grand-livre.pdf','',Buffer.from('%PDF-1.4\n'),{kind:'pdf',title:'Grand livre'});
+  await store.save({...book,status:'ready',prepared:{fullText:'Premier chapitre. Second chapitre.',blocks:[
+    {blockId:'b0001',kind:'chapter_title',text:'Premier chapitre',sourceRef:{page:1}},
+    {blockId:'b0002',kind:'paragraph',text:'La lumière se propage en ligne droite.',sourceRef:{page:1}},
+    {blockId:'b0003',kind:'chapter_title',text:'Second chapitre',sourceRef:{page:2}},
+  ],tableOfContents:[{blockId:'b0001',kind:'chapter_title',title:'Premier chapitre',sourceRef:{page:1}},
+    {blockId:'b0003',kind:'chapter_title',title:'Second chapitre',sourceRef:{page:2}}]}});
+  const page2=await store.create('notes.txt','',Buffer.from('Notes'),{kind:'text',title:'Notes de cours'});
+  await store.save({...page2,status:'ready',prepared:{fullText:'Notes',blocks:[{blockId:'n1',kind:'paragraph',text:'Notes'}],tableOfContents:[]}});
+  const imports=[];
+  page.on('request',req=>{if(req.method()==='POST'&&/\/api\/sources(\/(web|text|docx|image|media))?$/.test(new URL(req.url()).pathname))imports.push(req.url());});
+
+  await page.goto(origin+'/bibliotheque?tab=documents');
+  await page.getByRole('link',{name:'Documents'}).and(page.locator('[aria-current="page"]')).filter({visible:true}).first().waitFor();
+  const grid=page.getByRole('list',{name:'Documents'});
+  await grid.getByRole('article',{name:'grand-livre.pdf'}).getByText(/^PDF · /).waitFor();
+  await page.getByLabel('Type de document').selectOption({label:'Texte'});
+  await grid.getByRole('article',{name:'Notes de cours'}).waitFor();
+  assert.equal(await grid.getByRole('article',{name:'grand-livre.pdf'}).count(),0,'the type filter hides the PDF');
+  await page.getByRole('button',{name:'Effacer'}).click();
+  await grid.getByRole('article',{name:'grand-livre.pdf'}).getByRole('link',{name:'grand-livre.pdf',exact:true}).click();
+
+  await page.getByRole('heading',{name:'grand-livre.pdf',level:2}).waitFor();
+  const outline=page.locator('#plan-source');
+  await outline.getByText('Premier chapitre',{exact:true}).waitFor();
+  const reading=await page.evaluate(()=>{
+    const order=(selector)=>{const node=document.querySelector(selector);return node?[...document.querySelectorAll('#plan-source, .blocks, .book-study, .reader-study-title')].indexOf(node):-1;};
+    return {outline:order('#plan-source'),blocks:order('.blocks'),study:order('.book-study')};
+  });
+  assert(reading.outline<reading.study&&reading.blocks<reading.study,'the reading and its table of contents come before the study tools');
+  assert.equal(await page.getByText(/b000\d/).count(),0,'block ids are never shown');
+
+  await page.getByText('Étudier comme un livre',{exact:true}).click();
+  const steps=page.getByRole('list',{name:'Parcours du chapitre « Premier chapitre »'});
+  await steps.getByText('Lire',{exact:false}).first().waitFor();
+  await steps.getByRole('button',{name:'Se tester : Premier chapitre'}).waitFor();
+  await steps.getByRole('button',{name:'Ajouter au cours : Premier chapitre'}).waitFor();
+
+  await page.getByRole('link',{name:'Créer un cours avec ce document'}).click();
+  await page.getByRole('heading',{name:'Créer un cours',level:1}).waitFor();
+  await page.getByText(/À partir de/).getByText('« grand-livre.pdf »').waitFor();
+  assert.equal(await page.getByLabel('Nom du cours').inputValue(),'Grand livre');
+  assert.equal(await page.getByRole('radio',{name:'Un fichier'}).count(),0,'no new upload is offered');
+  await page.getByRole('button',{name:'Créer le cours'}).click();
+  await page.getByText(/Lecture du contenu · terminé/).waitFor();
+  await page.getByText(/Ton cours est créé, sans plan|Relire le cours proposé|Analyse de sa structure/).first().waitFor();
+  assert.deepEqual(imports,[],'the document is not imported a second time');
+});

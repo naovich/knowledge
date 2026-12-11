@@ -71,3 +71,7 @@
   .review-row input[type=checkbox]{margin:0 .35rem}
   .origin,.review-notions{padding-left:.4rem}
 }
+/* E16-US10: starting from a document already in the library. */
+.create-from-source{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;padding:1rem 1.1rem;border-radius:var(--r-lg);background:var(--accent-soft);margin-bottom:1rem}
+.create-from-source>svg{width:1.6rem;height:1.6rem;color:var(--pri);flex:none}
+.create-from-source p{margin:0;flex:1 1 16rem}

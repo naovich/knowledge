@@ -48,3 +48,25 @@
 .course-top{align-items:center}
 .course-top .breadcrumb{margin:0}
 .course-more{margin-left:auto}
+/* E16-US10: documents tab. */
+.library-tabs{display:flex;gap:.3rem;margin-block:.25rem 1rem;border-bottom:1px solid var(--line)}
+.library-tabs a{display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem;padding:0 1rem;text-decoration:none;color:var(--muted);font-weight:650;border-bottom:3px solid transparent;margin-bottom:-1px}
+.library-tabs a svg{width:1.05rem;height:1.05rem}
+.library-tabs a.is-selected{color:var(--ink);border-bottom-color:var(--pri)}
+.documents-tab .library-filters>a{margin-left:auto}
+.documents-grid{list-style:none;margin:1rem 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:.9rem}
+.document-card{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:.9rem;align-items:start;padding:1rem;height:100%}
+.document-card:hover{border-color:var(--pri)}
+.document-card:focus-within{outline:3px solid var(--focus,var(--pri));outline-offset:2px}
+.document-card-icon{display:grid;place-items:center;width:3rem;height:3rem;border-radius:var(--r-md,12px);background:var(--accent-soft);color:var(--pri)}
+.document-card-icon svg{width:1.5rem;height:1.5rem}
+.document-card-icon.is-web{background:light-dark(#e3f5e8,#173524);color:light-dark(#21733d,#8fdca7)}
+.document-card-icon.is-media{background:light-dark(#fde8ef,#3a1826);color:light-dark(#a8345c,#f3a6c0)}
+.document-card-icon.is-image,.document-card-icon.is-text{background:light-dark(#fff3c4,#3a3110);color:light-dark(#8a6400,#ffd95e)}
+.document-card-body{display:grid;gap:.3rem;min-width:0}
+.document-card-body h3{margin:0;font-size:1.02rem;overflow-wrap:anywhere}
+.document-card-body h3 a{color:var(--ink);text-decoration:none}
+.document-card-body h3 a.stretched::after{content:"";position:absolute;inset:0;border-radius:inherit}
+.document-card-body .pill{justify-self:start}
+.document-card-create{position:relative;z-index:1;justify-self:start;display:inline-flex;align-items:center;gap:.35rem;min-height:2.75rem}
+.document-card-create svg{width:1rem;height:1rem}
