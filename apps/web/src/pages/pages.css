@@ -35,3 +35,20 @@
 .home-stats a{display:inline-flex;align-items:center;min-height:2.75rem}
 .home-block h2 svg{width:1.2rem;height:1.2rem;vertical-align:-.15em;margin-right:.4rem;color:var(--accent)}
 .home-sessions{margin:.4rem 0 0;padding-left:1.1rem;display:grid;gap:.2rem}
+/* E16-US17: settings sections in tabs, previews in the choice tiles */
+.settings-pane:not([hidden]){display:grid;gap:1rem}
+.settings .ws-tabs{gap:1.25rem}
+.settings-choices{display:grid;gap:1.4rem}
+.theme-preview{display:grid;grid-template-columns:28% 1fr;grid-template-rows:1fr 1fr 1fr;gap:4px;height:100%;padding:6px;background:#eef1ff}
+.theme-preview i{grid-row:1/4;border-radius:5px;background:#fff}
+.theme-preview b{border-radius:4px;background:#d9defc}
+.theme-preview em{border-radius:4px;background:#ffd257;width:45%}
+.theme-preview.is-dark{background:#0e1230}.theme-preview.is-dark i{background:#181d45}.theme-preview.is-dark b{background:#2a3170}
+.theme-preview.is-split{background:linear-gradient(90deg,#eef1ff 50%,#0e1230 50%)}
+.theme-preview.is-split i{background:linear-gradient(90deg,#fff 50%,#181d45 50%)}
+.theme-preview.is-split b{background:linear-gradient(90deg,#d9defc 50%,#2a3170 50%)}
+.game-preview{display:grid;place-content:center;height:100%;text-align:center;gap:.1rem;font-weight:700;background:linear-gradient(135deg,#2c338f,#5b3fd1);color:#fff}
+.game-preview small{font-weight:500;opacity:.8;font-size:.75rem}
+.game-preview.is-adventure{background:linear-gradient(135deg,#7a4a12,#c7822a)}
+.game-preview.is-space{background:linear-gradient(135deg,#0b1033,#3b2a8a)}
+.game-preview.is-garden{background:linear-gradient(135deg,#1f6b45,#6cbf7c)}

@@ -201,7 +201,7 @@ function ScopedTopicPlanPreview({domainId,course,capability}:TopicPlanProps){
 
   if(aiAvailable===false&&!demo&&!preview&&saved.raw===null)return <section className="domains-conflict course-plan-controls" aria-labelledby={id+'heading'}>
     <h6 id={id+'heading'}>Préparer un plan depuis un sujet</h6>
-    <p>{checkFailed?'Impossible de vérifier si l’IA est disponible. Recharge la page pour réessayer.':'L’IA n’est pas configurée : le plan depuis un sujet n’est pas disponible.'} Pour essayer sans IA, active le mode démonstration dans <Link to="/reglages">Réglages</Link>.</p>
+    <p>{checkFailed?'Impossible de vérifier si l’IA est disponible. Recharge la page pour réessayer.':'L’IA n’est pas configurée : le plan depuis un sujet n’est pas disponible.'} Pour essayer sans IA, active le mode démonstration dans <Link to="/reglages" search={{section:'avance'}}>Réglages › Avancé</Link>.</p>
   </section>;
   return <section className="domains-conflict course-plan-controls" aria-labelledby={id+'heading'}>
     <h6 id={id+'heading'}>Préparer un plan depuis un sujet</h6>

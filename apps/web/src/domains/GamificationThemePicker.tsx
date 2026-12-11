@@ -1,7 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
-import {ChoiceChips} from '../ui/Workshop';
+import {ChoiceTiles} from '../ui/Workshop';
+import {Compass,Rocket,Sprout,Trophy} from 'lucide-react';
 import {themeIds,themeOf,themes,type GamificationTheme} from './gamification-theme';
 import {onPreferencesSaved,readLearningPreferences,saveLearningPreferences,type LearningPreferences} from './learning-preferences-model';
+
+const themeIcons:Record<GamificationTheme,typeof Trophy>={classic:Trophy,adventure:Compass,space:Rocket,garden:Sprout};
 
 /** E16-US18: the game theme (grades, badges and quests names) is a setting: chips in Réglages instead of a list in « Mon espace ». */
 export function GamificationThemePicker(){
@@ -29,11 +32,13 @@ export function GamificationThemePicker(){
     }finally{if(saving.current===c){saving.current=null;setBusy(false);}}
   }
   return <section aria-labelledby="settings-game">
-    <h2 id="settings-game">Thème de jeu</h2>
+    <h2 id="settings-game">Univers du jeu</h2>
     <p className="muted">Il change les noms des grades, des badges, des quêtes et des boss, jamais les règles.</p>
     {error&&!prefs?<p role="alert">{error} <button type="button" className="secondary" onClick={()=>setAttempt(n=>n+1)}>Réessayer</button></p>
-      :<ChoiceChips legend="Thème de gamification" disabled={!prefs||busy} value={theme}
-        options={themeIds.map(id=>({value:id,label:themes[id].name,hint:themes[id].story}))} onChange={value=>void choose(value)}/>}
+      :<ChoiceTiles legend="Thème de gamification" disabled={!prefs||busy} value={theme}
+        options={themeIds.map(id=>({value:id,label:themes[id].name,hint:themes[id].story,icon:themeIcons[id],
+          preview:<span className={'game-preview is-'+id}><span>{themes[id].grades[1]??themes[id].grades[0]}</span><small>{themes[id].boss}</small></span>}))}
+        onChange={value=>void choose(value)}/>}
     {message&&<p role="status">{message}</p>}
   </section>;
 }

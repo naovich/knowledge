@@ -27,7 +27,7 @@ export function HomePage(){
     <h1>Bonjour</h1>
     <EmptyState illustration="sky" title="Ton ciel est encore vide"
       action={<div className="row center"><Link to="/creer" className="primary big">Créer mon premier cours</Link>
-        <Link to="/reglages" className="secondary">Régler mes préférences</Link></div>}>
+        <Link to="/reglages" search={{section:'apprentissage'}} className="secondary">Régler mes préférences</Link></div>}>
       Dépose un document ou choisis un sujet : chaque notion apprise allumera une étoile.
     </EmptyState>
   </div>;

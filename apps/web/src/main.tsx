@@ -18,7 +18,7 @@ import {EmptyState} from './ui/States';
 import {HomePage} from './pages/HomePage';
 import {ProposalsPage} from './proposals/ProposalsPage';
 import {ProgressPage,readProgressSearch} from './progress/ProgressPage';
-import {SettingsPage} from './pages/SettingsPage';
+import {SettingsPage,settingsSections,type SettingsSection} from './pages/SettingsPage';
 import {CreateCoursePage} from './create/CreateCoursePage';
 import {LibraryPage,readLibrarySearch} from './library/LibraryPage';
 import './style.css';
@@ -98,7 +98,15 @@ function LibraryRoutePage(){const {tab}=libraryAlias.useSearch();return <Library
 const reviseAlias=createRoute({getParentRoute:()=>rootRoute,path:'/reviser',beforeLoad:()=>{throw redirect({to:'/revision',search:{courseId:undefined},replace:true});}});
 const progressRoute=createRoute({getParentRoute:()=>rootRoute,path:'/progres',validateSearch:readProgressSearch,component:ProgressRoutePage});
 function ProgressRoutePage(){const {tab,courseId}=progressRoute.useSearch();return <ProgressPage tab={tab} courseId={courseId}/>;}
-const settingsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/reglages',component:SettingsPage});
+const settingsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/reglages',
+  validateSearch:(raw:Record<string,unknown>):{section?:SettingsSection}=>{
+    const section=settingsSections.find(item=>item!=='apparence'&&item===raw.section);
+    return section?{section}:{};
+  },component:Settings});
+function Settings(){
+  const {section}=settingsRoute.useSearch();
+  return <SettingsPage section={section}/>;
+}
 const proposalsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/propositions',component:ProposalsPage});
 const createRouteDef=createRoute({getParentRoute:()=>rootRoute,path:'/creer',
   validateSearch:(raw:Record<string,unknown>):{sourceId?:string}=>{const sourceId=readPortalId(raw.sourceId);return sourceId?{sourceId}:{};},component:CreateRoutePage});
