@@ -43,7 +43,7 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(timeout);
   await page.goto(web + '/sources');
-  await page.getByLabel('Fichier PDF').setInputFiles({ name: filename, mimeType: 'application/pdf', buffer: pdf });
+  await page.getByLabel('Fichier à importer').setInputFiles({ name: filename, mimeType: 'application/pdf', buffer: pdf });
   const uploaded = page.waitForResponse(r => new URL(r.url()).pathname === '/api/sources' && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Importer le PDF' }).click();
   const response = await uploaded;

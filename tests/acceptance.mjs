@@ -48,7 +48,7 @@ async function newBrowserContext(browser){
 async function importFromBrowser(page,filename,context=contextName){
   await page.goto(web+'/sources');
   await expect(page.getByRole('heading',{name:'Sources',exact:true})).toBeVisible({timeout});
-  await page.getByLabel('Fichier PDF').setInputFiles({name:filename,mimeType:'application/pdf',buffer:pdf});
+  await page.getByLabel('Fichier à importer').setInputFiles({name:filename,mimeType:'application/pdf',buffer:pdf});
   await page.getByLabel('Contexte pédagogique').fill(context);
   const pending=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath&&r.request().method()==='POST',{timeout});
   await page.getByRole('button',{name:'Importer le PDF'}).click();
@@ -96,9 +96,8 @@ async function imageChecks(browser){
     const image=await artwork.screenshot({type:'png'});
     const mimeType='image/png';
     await page.goto(web+'/sources');
-    await page.getByRole('button',{name:'Image (JPEG ou PNG)',exact:true}).click();
     const name='diagram-'+runId+'.png';
-    await page.getByLabel('Fichier image').setInputFiles({name,mimeType,buffer:image});
+    await page.getByLabel('Fichier à importer').setInputFiles({name,mimeType,buffer:image});
     await page.getByLabel('Contexte pédagogique').fill(contextName);
     const pending=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath+'/image'&&r.request().method()==='POST',{timeout});
     await page.getByRole('button',{name:'Importer l’image',exact:true}).click();
@@ -148,12 +147,11 @@ async function wordChecks(browser){
   try{
     const page=await session.newPage();
     await page.goto(web+'/sources');
-    await page.getByRole('button',{name:'Word (.doc ou .docx)',exact:true}).click();
     await expect(page.getByText('Un ancien fichier .doc est converti',{exact:false})).toBeVisible({timeout});
     const buffer=await readFile(new URL('./fixtures/office.docx',import.meta.url));
     const mimeType='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     const name='Exercice synthétique '+runId+'.docx';
-    await page.getByLabel('Fichier Word (.doc ou .docx)').setInputFiles({name,mimeType,buffer});
+    await page.getByLabel('Fichier à importer').setInputFiles({name,mimeType,buffer});
     await page.getByLabel('Contexte pédagogique').fill(contextName);
     const pending=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath+'/docx'&&r.request().method()==='POST',{timeout});
     await page.getByRole('button',{name:'Importer le document Word'}).click();

@@ -2072,8 +2072,7 @@ for(const mode of ['simulated','native'])test('Chrome imports and cites a DOCX w
   await page.setViewportSize({width:390,height:844});
   const fixtureBytes=await readFile(docxFixture);
   await page.goto(origin+'/sources');
-  await page.getByRole('button',{name:'Word (.doc ou .docx)',exact:true}).click();
-  const file=page.getByLabel('Fichier Word (.doc ou .docx)',{exact:true});
+  const file=page.getByLabel('Fichier à importer',{exact:true});
   const submit=page.getByRole('button',{name:'Importer le document Word',exact:true});
   await file.setInputFiles({name:'ancien.doc',mimeType:'application/msword',buffer:fixtureBytes});
   await submit.click();
@@ -2110,8 +2109,7 @@ for(const mode of ['simulated','native'])test('Chrome imports and cites a DOCX w
   if(mode==='native'){
     const legacyBytes=await readFile(new URL('../../../tests/fixtures/office.doc',import.meta.url));
     await page.goto(origin+'/sources');
-    await page.getByRole('button',{name:'Word (.doc ou .docx)',exact:true}).click();
-    await page.getByLabel('Fichier Word (.doc ou .docx)',{exact:true}).setInputFiles({name:'Ancien support.doc',mimeType:'application/msword',buffer:legacyBytes});
+    await page.getByLabel('Fichier à importer',{exact:true}).setInputFiles({name:'Ancien support.doc',mimeType:'application/msword',buffer:legacyBytes});
     await page.getByRole('button',{name:'Importer le document Word',exact:true}).click();
     await page.getByRole('heading',{name:'Ancien support.doc',exact:true}).waitFor();
     assert.match(await page.getByLabel('Contenu du texte extrait',{exact:true}).textContent(),/triangle ALTITUDE EXERCISE/);
@@ -3687,8 +3685,7 @@ test('Chrome builds one model-pilot plan from two PDFs actually extracted by nat
   const imported=[];
   for(const sample of fixtureDocs){
     await page.goto(origin+'/sources');
-    await page.getByRole('button',{name:'PDF',exact:true}).click();
-    await page.getByLabel('Fichier PDF',{exact:true}).setInputFiles({
+    await page.getByLabel('Fichier à importer',{exact:true}).setInputFiles({
       name:sample.name,mimeType:'application/pdf',buffer:makePdf([[sample.title,sample.line]]),
     });
     await page.getByRole('button',{name:'Importer le PDF',exact:true}).click();
@@ -4079,4 +4076,26 @@ test('Chrome lays out settings in sections with illustrated choices and no short
   const theme=tiles(page,'Thème');
   await choose(theme,'dark');
   assert.equal(await chosen(theme),'dark');
+});
+
+test('Chrome imports from one drop zone that recognises the format and reads a document full width (E16-US19)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin}=setup;
+  const {makePdf}=await import('../../../tests/fixtures/pdf.mjs');
+  await page.goto(origin+'/sources');
+  const ways=page.getByRole('group',{name:'Je veux importer'});
+  for(const name of ['Fichier','Page web','Texte brut'])await ways.getByRole('radio',{name,exact:true}).waitFor();
+  assert.equal(await page.getByRole('group',{name:'Format de la source'}).count(),0,'no format to pick by hand');
+  const file=page.getByLabel('Fichier à importer',{exact:true});
+  await file.setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('x')});
+  await page.getByText(/Ce format n’est pas pris en charge/).waitFor();
+  await file.setInputFiles({name:'Lumière - document fictif.pdf',mimeType:'application/pdf',buffer:makePdf([['Chapter 1 - Light','A synthetic ray.']])});
+  await page.getByText('PDF reconnu',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Importer le PDF',exact:true}).click();
+  await page.getByRole('heading',{name:'Lumière - document fictif.pdf',exact:true}).waitFor();
+  assert.equal(await page.locator('.library-column').count(),0,'the document reads full width');
+  await page.getByRole('link',{name:'Importer ou choisir un document'}).click();
+  const recent=page.getByRole('region',{name:'Derniers documents'});
+  await recent.getByRole('link',{name:/Lumière - document fictif\.pdf/}).waitFor();
+  assert.equal(await recent.getByRole('link',{name:/^Tous les documents/}).getAttribute('href'),'/bibliotheque?tab=documents');
 });
