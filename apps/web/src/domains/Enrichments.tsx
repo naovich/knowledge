@@ -137,7 +137,7 @@ export function AdditionBody({addition}:{addition:Addition}){
       <ul>{addition.sources.map(source=><ResearchSource key={source.url} source={source}/>)}</ul>
       <p className="assist-note">Demande : « {addition.framing.subject} »{addition.framing.scope?' · périmètre : '+addition.framing.scope:''}
         {addition.framing.level?' · niveau : '+addition.framing.level:''}{addition.framing.goal?' · objectif : '+addition.framing.goal:''} · {infoLabel[addition.framing.infoType]}.
-        {' '}Proposé le {new Date(addition.createdAt).toLocaleDateString('fr-FR')} par recherche web (S4).</p>
+        {' '}Proposé le {new Date(addition.createdAt).toLocaleDateString('fr-FR')} par recherche web.</p>
     </details>
     {addition.integration&&addition.status==='integrated'&&<p>Intégré dans{' '}
       <Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId" params={addition.integration}>la notion</Link>

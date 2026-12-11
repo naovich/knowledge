@@ -298,7 +298,7 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
             </div>:<button type="button" className="secondary" disabled={adopting}
               onClick={()=>{setConfirm(null);setManual({key:item.candidateKey,sectionId:''});}}>Choisir une autre section</button>)}
           {confirm?.key===item.candidateKey&&<div className="notice" role="group" aria-label="Vérifier l’ajout de la notion">
-            <p>Ajouter « {item.title} » à « {confirm.label} » en conservant l’origine S2 ?</p>
+            <p>Ajouter « {item.title} » à « {confirm.label} » en gardant le lien vers le document ?</p>
             <button type="button" ref={confirmButton} disabled={adopting} onClick={()=>void adopt()}>Confirmer l’ajout</button>{' '}
             <button type="button" disabled={adopting} onClick={()=>setConfirm(null)}>Annuler l’ajout</button>
           </div>}

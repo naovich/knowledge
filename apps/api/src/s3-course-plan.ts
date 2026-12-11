@@ -15,6 +15,7 @@ import {
   s3StructurePreview,
   S3CourseAdoptionPlanError,
   type S3CourseAdoptionPlanErrorCode,
+  type S3CourseAdoptionCandidate,
 } from './s3-course-adoption-plan.ts';
 import {
   makeS3CourseProposalRegistry,
@@ -163,8 +164,8 @@ type AdoptionStatus =
       expiresAt: string;
       disclosure: (typeof s3StructurePreview)[keyof typeof s3StructurePreview]['disclosure'];
       counts?: Readonly<{modules:number;chapters:number;sections:number}>;
-      outline?: readonly Readonly<{name:string;chapters:readonly Readonly<{
-        name:string;origin:'source'|'generated';sections:readonly string[];
+      outline?: readonly Readonly<{name:string;moduleId:string;chapters:readonly Readonly<{
+        name:string;blockId:string;origin:'source'|'generated';sections:readonly string[];
       }>[]}>[];
     }>
   | Readonly<{
@@ -191,14 +192,57 @@ function registryApiError(error: S3CourseProposalRegistryError): ApiError {
   return new ApiError(status, code, message);
 }
 
-function readApplyPayload(body: unknown, isModel:boolean): { proposalId: string; confirm: true; omitUnsourcedChapters:boolean } {
+/** E16-US04: the learner reviews the whole plan on one screen. The selection keeps, orders and renames items of the
+ * registered plan only: modules by planModuleId, chapters by planBlockId, sections by their position in the chapter
+ * (a chapter without a sections list keeps all its sections). */
+export type S3ApplySelection = ReadonlyArray<Readonly<{ moduleId: string; name?: string; chapters: ReadonlyArray<Readonly<{
+  blockId: string; name?: string; sections?: ReadonlyArray<Readonly<{ index: number; name?: string }>>;
+}>> }>>;
+type ApplyPayload = { proposalId: string; confirm: true; omitUnsourcedChapters: boolean; selection?: S3ApplySelection };
+const selectionError = () => new ApiError(400, 'INVALID_S3_APPLY_REQUEST', 'La sélection du plan est invalide.');
+function selectionName(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw selectionError();
+  const name = value.normalize('NFC').trim();
+  if (!name || name.length > 160 || /[\u0000-\u001f\u007f]/u.test(name)) throw selectionError();
+  return name;
+}
+const exactKeys = (value: unknown, required: string[], optional: string[]) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  return required.every(key => keys.includes(key)) && keys.every(key => required.includes(key) || optional.includes(key));
+};
+function readSelection(value: unknown): S3ApplySelection {
+  if (!Array.isArray(value) || !value.length || value.length > 64) throw selectionError();
+  return value.map(module => {
+    if (!exactKeys(module, ['moduleId', 'chapters'], ['name'])) throw selectionError();
+    const raw = module as Record<string, unknown>;
+    if (typeof raw.moduleId !== 'string' || !raw.moduleId || raw.moduleId.length > 256 || !Array.isArray(raw.chapters) || raw.chapters.length > 256)
+      throw selectionError();
+    return { moduleId: raw.moduleId, name: selectionName(raw.name), chapters: raw.chapters.map(chapter => {
+      if (!exactKeys(chapter, ['blockId'], ['name', 'sections'])) throw selectionError();
+      const rawChapter = chapter as Record<string, unknown>;
+      if (typeof rawChapter.blockId !== 'string' || !rawChapter.blockId || rawChapter.blockId.length > 256 ||
+        (rawChapter.sections !== undefined && (!Array.isArray(rawChapter.sections) || rawChapter.sections.length > 256))) throw selectionError();
+      if (rawChapter.sections === undefined) return { blockId: rawChapter.blockId, name: selectionName(rawChapter.name) };
+      return { blockId: rawChapter.blockId, name: selectionName(rawChapter.name), sections: (rawChapter.sections as unknown[]).map(section => {
+        if (!exactKeys(section, ['index'], ['name'])) throw selectionError();
+        const rawSection = section as Record<string, unknown>;
+        if (!Number.isSafeInteger(rawSection.index) || (rawSection.index as number) < 0) throw selectionError();
+        return { index: rawSection.index as number, name: selectionName(rawSection.name) };
+      }) };
+    }) };
+  });
+}
+function readApplyPayload(body: unknown, isModel:boolean): ApplyPayload {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new ApiError(400, 'INVALID_S3_APPLY_REQUEST', 'Envoie uniquement proposalId et confirm: true au format JSON.');
   const keys = Object.keys(body);
   const record = body as Record<string, unknown>;
   const omitUnsourcedChapters=isModel&&Object.hasOwn(record,'omitUnsourcedChapters')&&record.omitUnsourcedChapters===true;
+  const hasSelection=Object.hasOwn(record,'selection');
   if (
-    keys.length !== (omitUnsourcedChapters?3:2) ||
+    keys.length !== 2+(omitUnsourcedChapters?1:0)+(hasSelection?1:0) ||
     !Object.hasOwn(record, 'proposalId') ||
     !Object.hasOwn(record, 'confirm') ||
     typeof record.proposalId !== 'string' ||
@@ -209,7 +253,38 @@ function readApplyPayload(body: unknown, isModel:boolean): { proposalId: string;
   ) {
     throw new ApiError(400, 'INVALID_S3_APPLY_REQUEST', 'Envoie uniquement proposalId et confirm: true sans révision ni contenu.');
   }
-  return { proposalId: record.proposalId, confirm: true, omitUnsourcedChapters };
+  return { proposalId: record.proposalId, confirm: true, omitUnsourcedChapters, ...(hasSelection ? { selection: readSelection(record.selection) } : {}) };
+}
+
+/** Keeps, orders and renames items of the registered candidate. Never adds an item nor changes a citation. */
+export function selectS3Candidate(candidate: S3CourseAdoptionCandidate, selection: S3ApplySelection): S3CourseAdoptionCandidate {
+  const seenModules = new Set<string>();
+  const modules = selection.map(choice => {
+    const module = candidate.modules.find(entry => entry.origin.planModuleId === choice.moduleId);
+    if (!module || seenModules.has(choice.moduleId)) throw selectionError();
+    seenModules.add(choice.moduleId);
+    const seenChapters = new Set<string>();
+    const chapters = choice.chapters.map(chapterChoice => {
+      const chapter = module.chapters.find(entry => entry.origin.planBlockId === chapterChoice.blockId);
+      if (!chapter || seenChapters.has(chapterChoice.blockId)) throw selectionError();
+      seenChapters.add(chapterChoice.blockId);
+      const seenSections = new Set<number>();
+      const sections = chapterChoice.sections === undefined ? chapter.sections : chapterChoice.sections.map(sectionChoice => {
+        const section = chapter.sections[sectionChoice.index];
+        if (!section || seenSections.has(sectionChoice.index)) throw selectionError();
+        seenSections.add(sectionChoice.index);
+        return sectionChoice.name ? { ...section, name: sectionChoice.name } : section;
+      });
+      return { ...chapter, ...(chapterChoice.name ? { name: chapterChoice.name } : {}), sections };
+    });
+    if (!chapters.length) throw selectionError();
+    return { ...module, ...(choice.name ? { name: choice.name } : {}), chapters };
+  });
+  // The structure store checks that the cited sources are exactly those the kept items cite.
+  const cited = new Set(modules.flatMap(module => module.chapters.flatMap(chapter => [
+    ...chapter.origin.provenance.refs, ...chapter.sections.flatMap(section => section.origin.provenance.refs),
+  ].map(ref => ref.sourceId))));
+  return { ...candidate, modules, citedSourceIds: candidate.citedSourceIds.filter(sourceId => cited.has(sourceId)) };
 }
 
 function unusableAdoptionReason(code: S3CourseAdoptionPlanErrorCode): string {
@@ -285,8 +360,8 @@ function registerAdoptionProposal(input: {
       ...(mode==='model'?{counts:{modules:candidate.modules.length,
         chapters:candidate.modules.reduce((n,module)=>n+module.chapters.length,0),
         sections:candidate.modules.reduce((n,module)=>n+module.chapters.reduce((sum,chapter)=>sum+chapter.sections.length,0),0)},
-        outline:candidate.modules.map(module=>({name:module.name,chapters:module.chapters.map(chapter=>({
-          name:chapter.name,origin:chapter.origin.provenance.kind,sections:chapter.sections.map(section=>section.name),
+        outline:candidate.modules.map(module=>({name:module.name,moduleId:module.origin.planModuleId,chapters:module.chapters.map(chapter=>({
+          name:chapter.name,blockId:chapter.origin.planBlockId,origin:chapter.origin.provenance.kind,sections:chapter.sections.map(section=>section.name),
         }))}))}:{}),
     };
   } catch (error) {
@@ -669,8 +744,9 @@ export function makeS3CoursePlanHandler(dependencies: Dependencies) {
           return chapters.length?[{...module,chapters}]:[];
         }),
       }:registered.candidate;
-      if(!candidate.modules.length)throw new ApiError(422,'S3_PLAN_NO_SOURCED_CHAPTERS','Aucun chapitre de cet aperçu ne cite une source. Rien n’a été ajouté.');
-      const applied = await dependencies.courseStructure.applyS3Candidate(domainId!, courseId!, candidate);
+      const chosen=payload.selection?selectS3Candidate(candidate,payload.selection):candidate;
+      if(!chosen.modules.length)throw new ApiError(422,'S3_PLAN_NO_SOURCED_CHAPTERS','Aucun chapitre de cet aperçu ne cite une source. Rien n’a été ajouté.');
+      const applied = await dependencies.courseStructure.applyS3Candidate(domainId!, courseId!, chosen);
       // Scope was validated before the write; expiry or eviction during the write does not change its result.
       registry.invalidate(domainId!, courseId!, registered.proposalId);
       const notionReceipt=isModel&&!applied.replayed?notionReceipts.advanceAfterStructureApplication(registered.proposalId,{

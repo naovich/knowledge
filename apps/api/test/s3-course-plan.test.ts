@@ -11,6 +11,7 @@ import { DeterministicMockLearningPlanGenerator } from '../../s3/src/mock-genera
 import { buildS3Service } from '../../s3/src/server.ts';
 import { buildApi } from '../src/server.ts';
 import { makeSourceStore } from '../src/storage.ts';
+import { selectS3Candidate } from '../src/s3-course-plan.ts';
 
 const headers = { host: '127.0.0.1:undefined', 'content-type': 'application/json' };
 
@@ -374,6 +375,8 @@ test('model preview is off by default, requires per-request consent and makes no
   assert.deepEqual(await trial.snapshot(),latestBefore);
   const structurePayload={proposalId:application.proposalId,confirm:true};
   assert.equal((await trial.post(trial.model+'/apply',{...structurePayload,confirm:false})).statusCode,400);
+  assert.equal((await trial.post(trial.model+'/apply',{...structurePayload,selection:[{moduleId:'inconnu',chapters:[]}]})).statusCode,400);
+  assert.equal((await trial.post(trial.model+'/apply',{...structurePayload,selection:[]})).statusCode,400);
   assert.equal((await trial.post(trial.mock+'/apply',structurePayload)).statusCode,409);
   assert.deepEqual(await trial.snapshot(),latestBefore);
   const callsBeforeApply=modelInputs.length;
@@ -393,4 +396,33 @@ test('model preview is off by default, requires per-request consent and makes no
   assert.deepEqual((await listNotions()).json().notions,added);
   assert.equal(modelInputs.length,callsBeforeApply);
 
+});
+
+test('E16-US04: a plan selection keeps, orders and renames registered items only', () => {
+  const section=(name:string)=>({kind:'section',name,description:'',origin:{planModuleId:'m1',planBlockId:'c1',provenance:{kind:'source',refs:[]}}});
+  const chapter=(id:string,sections:string[],sourceId='s')=>({kind:'chapter',name:'Chapitre '+id,description:'',goal:'',sections:sections.map(section),
+    origin:{planModuleId:'m1',planBlockId:id,provenance:{kind:'source',refs:[{sourceId,blockId:'b0001'}]}}});
+  const candidate={citedSourceIds:['s','t'],modules:[
+    {kind:'module',name:'Module 1',description:'',goal:'',origin:{planModuleId:'m1'},chapters:[chapter('c1',['A','B']),chapter('c2',[])]},
+    {kind:'module',name:'Module 2',description:'',goal:'',origin:{planModuleId:'m2'},chapters:[chapter('c3',['C'],'t')]},
+  ]} as unknown as Parameters<typeof selectS3Candidate>[0];
+  const chosen=selectS3Candidate(candidate,[
+    {moduleId:'m2',chapters:[{blockId:'c3'}]},
+    {moduleId:'m1',name:'Bases',chapters:[{blockId:'c2',sections:[]},{blockId:'c1',name:'Premiers pas',sections:[{index:1,name:'Deuxième'},{index:0}]}]},
+  ]);
+  assert.deepEqual(chosen.modules.map(module=>module.name),['Module 2','Bases']);
+  assert.deepEqual(chosen.modules[1]!.chapters.map(chapter=>chapter.name),['Chapitre c2','Premiers pas']);
+  assert.deepEqual(chosen.modules[1]!.chapters[1]!.sections.map(entry=>entry.name),['Deuxième','A']);
+  assert.deepEqual(chosen.modules[1]!.chapters[1]!.origin,candidate.modules[0]!.chapters[0]!.origin,'citations are kept as registered');
+  const kept=selectS3Candidate(candidate,[{moduleId:'m1',chapters:[{blockId:'c1'}]}]);
+  assert.deepEqual(kept.citedSourceIds,['s'],'a source no kept item cites is no longer declared');
+  assert.deepEqual(chosen.citedSourceIds,['s','t']);
+  assert.deepEqual(kept.modules[0]!.chapters[0]!.sections.map(entry=>entry.name),['A','B'],'no sections list keeps every section');
+  for(const bad of [
+    [{moduleId:'m9',chapters:[{blockId:'c1'}]}],
+    [{moduleId:'m1',chapters:[]}],
+    [{moduleId:'m1',chapters:[{blockId:'c1'}]},{moduleId:'m1',chapters:[{blockId:'c2'}]}],
+    [{moduleId:'m1',chapters:[{blockId:'c3',sections:[]}]}],
+    [{moduleId:'m1',chapters:[{blockId:'c1',sections:[{index:2}]}]}],
+  ])assert.throws(()=>selectS3Candidate(candidate,bad),/sélection/);
 });

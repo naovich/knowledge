@@ -24,8 +24,8 @@ export type S3MockCoursePlanProposal={
 };
 const modelDisclosure='Aperçu produit en mode modèle S3, sans intégration automatique.' as const;
 const modelStructureDisclosure='Plan proposé par IA (S3)' as const;
-type S3ModelApplyOutline=readonly {name:string;chapters:readonly {
-  name:string;origin:'source'|'generated';sections:readonly string[];
+export type S3ModelApplyOutline=readonly {name:string;moduleId?:string;chapters:readonly {
+  name:string;blockId?:string;origin:'source'|'generated';sections:readonly string[];
 }[]}[];
 export type S3ModelStructureApplication=
   | {eligible:true;status:'eligible';proposalId:string;expiresAt:string;counts:{modules:number;chapters:number;sections:number};outline?:S3ModelApplyOutline;disclosure:typeof modelStructureDisclosure}
@@ -138,11 +138,11 @@ function validStructureApplication(value:unknown){
     Number(counts.chapters)+Number(counts.sections)>256)return false;
   let chapters=0,sections=0;
   for(const module of value.outline){
-    if(!record(module)||Object.keys(module).length!==2||!text(module.name,160)||!Array.isArray(module.chapters)||module.chapters.length>256)return false;
+    if(!record(module)||Object.keys(module).length!==(module.moduleId===undefined?2:3)||(module.moduleId!==undefined&&!text(module.moduleId,256))||!text(module.name,160)||!Array.isArray(module.chapters)||module.chapters.length>256)return false;
     chapters+=module.chapters.length;
     if(chapters>Number(counts.chapters))return false;
     for(const chapter of module.chapters){
-      if(!record(chapter)||Object.keys(chapter).length!==3||!text(chapter.name,160)||
+      if(!record(chapter)||Object.keys(chapter).length!==(chapter.blockId===undefined?3:4)||(chapter.blockId!==undefined&&!text(chapter.blockId,256))||!text(chapter.name,160)||
         (chapter.origin!=='source'&&chapter.origin!=='generated')||!Array.isArray(chapter.sections)||chapter.sections.length>256||
         (chapter.origin==='generated'&&chapter.sections.length>0)||chapter.sections.some(section=>!text(section,160)))return false;
       sections+=chapter.sections.length;
@@ -337,15 +337,17 @@ function appliedProposal<D extends S3MockCoursePlanApplied['disclosure']|typeof 
   };
 }
 
-export async function applyS3MockCoursePlan(domainId:string,courseId:string,proposalId:string,signal:AbortSignal){
+export async function applyS3MockCoursePlan(domainId:string,courseId:string,proposalId:string,signal:AbortSignal,selection?:S3ApplySelection){
   if(!proposalIdPattern.test(proposalId))throw new S3CoursePlanApiError(400,'INVALID_S3_ADOPTION');
   const body=await request(path(domainId,courseId)+'/apply',signal,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true}),
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true,...(selection?{selection}:{})}),
   });
   if(!record(body)||!Object.hasOwn(body,'applied'))throw new S3CoursePlanApiError(502,'S3_INVALID_RESPONSE');
   return appliedProposal(body.applied,proposalId,courseId,'S3 mock — pas une IA');
 }
 
+/** E16-US04: items kept, in order, with optional new names (sections by position in their chapter). */
+export type S3ApplySelection=Array<{moduleId:string;name?:string;chapters:Array<{blockId:string;name?:string;sections?:Array<{index:number;name?:string}>}>}>;
 export type AppliedModelSection={sectionId:string;moduleId:string;blockId:string};
 function appliedModelSections(value:unknown):AppliedModelSection[]{
   if(!record(value)||!Array.isArray(value.nodes)||value.nodes.length!==value.createdCount)return [];
@@ -363,10 +365,10 @@ export function suggestedAppliedSection(sections:readonly AppliedModelSection[]|
   return matches?.length===1?matches[0]?.sectionId:undefined;
 }
 
-export async function applyS3ModelStructure(domainId:string,courseId:string,proposalId:string,signal:AbortSignal,omitUnsourcedChapters=false){
+export async function applyS3ModelStructure(domainId:string,courseId:string,proposalId:string,signal:AbortSignal,omitUnsourcedChapters=false,selection?:S3ApplySelection){
   if(!proposalIdPattern.test(proposalId))throw new S3CoursePlanApiError(400,'INVALID_S3_ADOPTION');
   const body=await request(path(domainId,courseId,'model')+'/apply',signal,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true,...(omitUnsourcedChapters?{omitUnsourcedChapters:true}:{})}),
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposalId,confirm:true,...(omitUnsourcedChapters?{omitUnsourcedChapters:true}:{}),...(selection?{selection}:{})}),
   });
   const raw=record(body)?body.applied:undefined;
   const applied=appliedProposal(raw,proposalId,courseId,modelStructureDisclosure);
