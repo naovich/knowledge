@@ -55,10 +55,15 @@ export function readModelModeConfig(env: Readonly<Record<string, string | undefi
   return config;
 }
 
+/** Fits the models of every provider; a smaller model may need LLM_MAX_OUTPUT_TOKENS. */
+export const defaultMaxOutputTokens = 16_384;
+/** DeepSeek counts its reasoning: a plan for a whole book does not fit in the default. */
+const deepSeekMaxOutputTokens = 65_536;
+
 /** Output cap for one plan; LLM_MAX_OUTPUT_TOKENS overrides it for models with a lower limit. */
 export function readMaxOutputTokens(env: Readonly<Record<string, string | undefined>>): number {
   const raw = env.LLM_MAX_OUTPUT_TOKENS?.trim();
-  if (!raw) return 16_384;
+  if (!raw) return env.LLM_PROVIDER?.trim().toLowerCase() === 'deepseek' ? deepSeekMaxOutputTokens : defaultMaxOutputTokens;
   const value = Number(raw);
   if (!/^\d+$/.test(raw) || value < 1_024 || value > 128_000)
     throw new Error('LLM_MAX_OUTPUT_TOKENS must be an integer from 1024 to 128000.');
@@ -136,9 +141,12 @@ export function makeLlmModelPort(
       const result = await generateJsonText(generate, {
           model,
           maxRetries: 0,
-          maxOutputTokens: options.maxOutputTokens ?? 16_384,
+          maxOutputTokens: options.maxOutputTokens ?? defaultMaxOutputTokens,
           abortSignal: signal,
+          // DeepSeek reasons at length by default: on a whole book that alone uses up the output cap and the deadline.
+          providerOptions: { deepseek: { reasoningEffort: 'low' } },
           system: request.instructions +
+            '\nGive every module and block a title phrased as a learning step (for example "Comprendre ..."), so that it never equals the label of one of its notions.' +
             '\nAnswer with the JSON document only, without Markdown. It must validate against this JSON Schema (' +
             request.output.schemaName + '):\n' + JSON.stringify(request.output.jsonSchema),
           messages: [{
@@ -150,7 +158,73 @@ export function makeLlmModelPort(
         log('S3 model response hit the output token limit (LLM_MAX_OUTPUT_TOKENS).');
         throw new LearningPlanModelAdapterError('MODEL_RESPONSE_TRUNCATED');
       }
-      return unfence(result.text);
+      return repairPlanText(unfence(result.text));
     },
   };
+}
+
+type PlanRecord = Record<string, unknown>;
+const recordsOf = (value: unknown): PlanRecord[] =>
+  Array.isArray(value) ? value.filter((item): item is PlanRecord => !!item && typeof item === 'object' && !Array.isArray(item)) : [];
+
+const sameShape = (value: unknown) => typeof value === 'string' ? value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim() : value;
+
+/** Merges repeated references to one source and repeated blocks, without adding or losing any citation. */
+function mergeReferences(value: unknown): void {
+  if (!Array.isArray(value) || recordsOf(value).length !== value.length ||
+    recordsOf(value).some(reference => !Array.isArray(reference.blockIds))) return;
+  const bySource = new Map<unknown, PlanRecord>();
+  for (const reference of recordsOf(value)) {
+    const first = bySource.get(reference.sourceId) ?? reference;
+    first.blockIds = [...new Set([...(first.blockIds as unknown[]), ...(reference.blockIds as unknown[])])];
+    bySource.set(reference.sourceId, first);
+  }
+  value.splice(0, value.length, ...bySource.values());
+}
+
+/**
+ * The v1 contract refuses a whole plan for one slip of form, which is frequent on a whole book. Repairs only slips
+ * whose fix claims nothing more than the model did: it merges repeated references, takes a block that also declares
+ * generated content as generated, and removes an optional notion that repeats a title or another notion, or its ID, or
+ * cites a passage its block does not cite. The contract still judges the result.
+ */
+export function repairPlanText(text: string): string {
+  let plan: PlanRecord;
+  try { plan = JSON.parse(text) as PlanRecord; } catch { return text; }
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return text;
+  const dropped = new Set<unknown>(), keptIds = new Set<unknown>(), reused = new Set<unknown>();
+  for (const module of recordsOf(plan.modules)) for (const block of recordsOf(module.blocks)) {
+    const provenance = recordsOf([block.provenance])[0];
+    if (provenance && (provenance.kind === 'generated' || provenance.disclosure === 'generated_without_source')) {
+      block.provenance = { kind: 'generated', disclosure: 'generated_without_source' };
+    } else if (provenance?.kind === 'source') {
+      block.provenance = { kind: 'source', references: provenance.references };
+      mergeReferences(provenance.references);
+    }
+    if (!Array.isArray(block.notions)) continue;
+    const cited = new Map(recordsOf(recordsOf([block.provenance])[0]?.references).map(reference =>
+      [reference.sourceId, new Set(Array.isArray(reference.blockIds) ? reference.blockIds : [])]));
+    const taken = new Set<unknown>([sameShape(module.title), sameShape(block.title)]);
+    const kept = recordsOf(block.notions).filter(notion => {
+      mergeReferences(notion.references);
+      const label = sameShape(notion.label);
+      const references = recordsOf(notion.references);
+      const supported = references.length > 0 && references.every(reference => Array.isArray(reference.blockIds) &&
+        reference.blockIds.every(id => cited.get(reference.sourceId)?.has(id)));
+      if (taken.has(label) || !supported) { dropped.add(notion.notionId); return false; }
+      // Two notions under one ID: keep the first, and no link or tag, since either could be meant.
+      if (keptIds.has(notion.notionId)) { reused.add(notion.notionId); dropped.add(notion.notionId); return false; }
+      taken.add(label);
+      keptIds.add(notion.notionId);
+      return true;
+    });
+    if (kept.length) block.notions = kept; else delete block.notions;
+  }
+  for (const id of keptIds) if (!reused.has(id)) dropped.delete(id);
+  for (const [field, keys] of [['notionLinks', ['fromNotionId', 'toNotionId']], ['notionTags', ['notionId']]] as const) {
+    if (!Array.isArray(plan[field])) continue;
+    const kept = (plan[field] as PlanRecord[]).filter(item => !keys.some(key => dropped.has(item?.[key])));
+    if (kept.length) plan[field] = kept; else delete plan[field];
+  }
+  return JSON.stringify(plan);
 }

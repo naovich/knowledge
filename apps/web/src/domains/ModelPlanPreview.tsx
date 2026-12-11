@@ -174,7 +174,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
       </div>
     </aside>}
     {busy&&<div className="domains-actions">
-      <p role="status">Aperçu en cours… La génération par le modèle peut prendre jusqu’à deux minutes.</p>
+      <p role="status">Aperçu en cours… La génération par le modèle peut prendre jusqu’à trois minutes.</p>
       <button type="button" onClick={()=>cancel(true)}>Arrêter d’attendre</button>
     </div>}
     {notice&&<p role="status">{notice}</p>}

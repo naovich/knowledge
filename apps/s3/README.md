@@ -35,15 +35,17 @@ and the selected provider's key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 key or an unknown provider then stops the start-up. S3 injects
 `ModelLearningPlanGenerator` backed by the AI SDK port in
 [`src/llm-provider.ts`](./src/llm-provider.ts), enables model mode and uses the
-maximum 120-second deadline (a reasoning model needs 25 to 60 seconds for a
-multi-source plan). Every model request still needs the two headers
+maximum 165-second deadline (a plan for a whole book takes 45 to 160 seconds). Every model request still needs the two headers
 described below; the Knowledge API sends them only when started with
-`KNOWLEDGE_S3_MODEL_PREVIEW=1`, and then waits 130 seconds so that S3's own
+`KNOWLEDGE_S3_MODEL_PREVIEW=1`, and then waits 175 seconds so that S3's own
 timeout is the one reported.
 The port sends fixed instructions and the JSON Schema as the system message and
 the untrusted request JSON as a separate user message, makes no retry, and the
 returned text is validated by the adapter and the v1 contract (no mock fallback).
-Output is capped at 16,384 tokens (`LLM_MAX_OUTPUT_TOKENS` changes it); a reply
+Slips of form whose fix claims nothing more than the model did (repeated references,
+an optional notion repeating a title or citing outside its block) are repaired first. Output is
+capped at 65,536 tokens with DeepSeek and 16,384 with other providers
+(`LLM_MAX_OUTPUT_TOKENS` changes it); a reply
 cut at that limit fails as `MODEL_RESPONSE_TRUNCATED`. A failed provider call
 logs only the error class and HTTP status on stderr, never the prompt, the output
 or the key.
@@ -139,7 +141,7 @@ accounting and the required distinction between source-backed blocks and
 `generated_without_source` blocks.
 
 The service also applies a bounded model deadline (10 seconds by default,
-configurable only from 1 to 120 seconds), passes an `AbortSignal` through the
+configurable only from 1 ms to 165 seconds), passes an `AbortSignal` through the
 generator and model port, and aborts it on timeout or when the real HTTP response
 socket closes before completion (including after the JSON body has been read).
 Request and result byte, field, and cardinality bounds remain those of the v1
