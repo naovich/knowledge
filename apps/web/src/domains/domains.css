@@ -151,3 +151,79 @@
 .enrichments :is(.enrichment-framing,.critical-annotation form) :is(input,select,textarea) { box-sizing: border-box; width: 100%; padding: .45rem; border: 1px solid var(--line); border-radius: .35rem; font: inherit; font-weight: 400; color:var(--ink);background:var(--field); }
 .enrichments .critical-annotation form label { display: grid; gap: .25rem; font-weight: 600; margin-bottom: .5rem; }
 .enrichments .tag-suggestion { margin: .5rem 0; }
+
+/* E16-US13: domain grid and course workshop. */
+.domains-page .domains-grid{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,24rem),1fr));gap:1rem;align-items:start}
+.domains-page .domains-grid>li{min-width:0;display:grid}
+.domains-page .domains-grid>li.is-wide,.domains-page .domains-grid>li:has(.domain-tile.is-open){grid-column:1/-1}
+.domains-page .domain-tile{display:grid;gap:.75rem;padding:1.15rem;border-radius:var(--r-lg,18px);background:var(--card);box-shadow:var(--shadow-2);border:1px solid light-dark(#dfe5fb,var(--line))}
+.domains-page .domain-tile-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.6rem}
+.domains-page .domain-tile-head h2{margin:0;font-size:1.3rem}
+.domains-page .domain-tile-head p{margin:.25rem 0 0}
+.domains-page .domain-tile-head>button{display:inline-flex;align-items:center;gap:.4rem;min-height:2.5rem}
+.domains-page .domain-tile-head>button svg{width:1rem;height:1rem}
+.domains-page .domain-tile-edit:not([hidden]){display:grid;gap:.8rem}
+.domains-page .domain-tile .domains-courses{margin:0;padding:.75rem 0 0;display:grid;gap:.6rem}
+.domains-page .domains-courses h3{display:flex;align-items:center;gap:.5rem;margin:0;font-size:1rem}
+.domains-page .domains-courses ul.domains-list{gap:.5rem;margin:0}
+.domains-page .course-row{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem .7rem;padding:.6rem .7rem;border-radius:.9rem;background:var(--soft)}
+.domains-page .course-row-text{flex:1 1 9rem;min-width:0}
+.domains-page .course-row h4{margin:0;font-size:1rem}
+.domains-page .course-row p{margin:0;font-size:.88rem}
+.domains-page .course-row-star{display:grid;place-items:center;width:2.25rem;height:2.25rem;border-radius:.7rem;background:var(--night,#1b1f52);color:var(--star,#ffd95e)}
+.domains-page .course-row-star svg{width:1.1rem;height:1.1rem;fill:currentColor}
+.domains-page .course-row-actions{display:flex;gap:.4rem;flex-wrap:wrap;justify-content:flex-end;margin-inline-start:auto}
+.domains-page .course-row-actions a{display:inline-flex;align-items:center;gap:.35rem;min-height:2.5rem;padding:0 .8rem;border-radius:.75rem;text-decoration:none}
+.domains-page .domains-courses>button{display:inline-flex;align-items:center;gap:.4rem;justify-self:start}
+.domains-page .domains-courses>button svg{width:1rem;height:1rem}
+.domains-page .domains-tools{display:grid;gap:.75rem;margin-top:1rem}
+.domains-page .domains-tools>h2{margin:0;font-size:1.15rem}
+.domains-page .domain-tile .ws-danger{margin-top:.25rem}
+@media (max-width:560px){
+  .domains-page .course-row-actions{flex-basis:100%;justify-content:stretch}
+  .domains-page .course-row-actions a{flex:1;justify-content:center}
+}
+.course-workshop{gap:1.1rem}
+.course-workshop .workshop-hero{min-height:clamp(13rem,22vw,15rem);gap:.35rem}
+.course-workshop .workshop-hero h1{margin:0;font-size:clamp(1.7rem,3.4vw,2.4rem)}
+.course-workshop .workshop-hero p{margin:0}
+.course-workshop .workshop-lead{max-width:40rem}
+.course-workshop .workshop-hero .row-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.6rem}
+.course-workshop .workshop-hero .row-actions a{display:inline-flex;align-items:center;gap:.4rem}
+.course-workshop .workshop-pane:not([hidden]){display:grid;gap:1rem;min-width:0}
+.course-workshop .card{padding:1.15rem;min-width:0;overflow-wrap:anywhere}
+.course-workshop .workshop-h{margin:0 0 .6rem;font-size:1.1rem}
+.course-workshop .workshop-structure .domains-structure{margin:0;padding:0;border:0}
+.course-workshop .workshop-structure .domains-structure>h5{font-size:1.15rem;margin:0 0 .5rem}
+.course-workshop #workshop-plan-draft .course-plan{margin:0;border:0;padding:0}
+.course-workshop .ws-danger p{margin:0;color:var(--muted)}
+/* E16-US13: calmer course outline. A module is a card, its chapters and sections hang from a line; each row keeps its
+ * tools in a light toolbar that stands out on hover or focus (always shown on touch screens). */
+.course-workshop .domains-structure .domains-structure-list{gap:.5rem;padding-inline-start:0;border:0;margin:0}
+.course-workshop .domains-structure-node{display:grid;gap:.4rem;padding:.55rem .7rem;border-radius:.9rem}
+.course-workshop .domains-structure-node:focus{outline:3px solid var(--ring);outline-offset:2px}
+.course-workshop .domains-structure-node.is-module{background:var(--soft);padding:.85rem 1rem}
+.course-workshop .domains-structure-node:not(.is-module){margin-inline-start:.2rem;border-inline-start:2px solid var(--line);border-radius:0 .9rem .9rem 0}
+.course-workshop .domains-structure-node.is-module>.domains-structure-summary>strong{font-size:1.08rem}
+.course-workshop .domains-structure-summary{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .7rem}
+.course-workshop .domains-structure-summary .structure-mastery{margin:0;font-size:.82rem;color:var(--muted)}
+.course-workshop .node-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem;margin-inline-start:auto}
+.course-workshop .node-tools>button{min-height:2.25rem;padding:.2rem .6rem;font-size:.86rem;border:0;background:transparent;box-shadow:none;color:var(--link)}
+.course-workshop .node-tools>button:hover:not(:disabled){background:var(--card)}
+.course-workshop .node-tools>button.danger-ghost{color:var(--danger,#b42318)}
+.course-workshop .node-tools>.node-icon{width:2.25rem;padding:0;display:grid;place-items:center}
+.course-workshop .node-tools>.node-icon svg{width:1rem;height:1rem}
+.course-workshop .node-tools>:not(button){flex-basis:100%}
+@media (hover:hover){
+  .course-workshop .domains-structure-summary>.node-tools>button{opacity:.35;transition:opacity .15s}
+  .course-workshop .domains-structure-node:is(:hover,:focus-within)>.domains-structure-summary>.node-tools>button{opacity:1}
+}
+.course-workshop .node-meta{display:flex;flex-wrap:wrap;gap:.4rem;align-items:flex-start}
+.course-workshop .node-meta>*{margin:0}
+.course-workshop .node-meta>details:not([open]){border:0;padding:0;background:none;box-shadow:none}
+.course-workshop .node-meta>details>summary{font-size:.84rem;padding:.25rem .65rem;border-radius:99px;background:var(--card);border:1px solid var(--line);color:var(--muted);min-height:auto}
+.course-workshop .node-meta>details[open]{flex-basis:100%}
+.course-workshop .domains-structure-node>p{margin:0;color:var(--muted)}
+.course-workshop .domains-structure-node>button{justify-self:start;min-height:2.25rem;font-size:.88rem}
+.course-workshop .domains-structure>p.hint{display:block;margin:0 0 .6rem;color:var(--muted)}
+.course-workshop .domains-structure>p.hint>button{display:inline-flex;margin-inline-start:.4rem;min-height:2.25rem;font-size:.86rem}

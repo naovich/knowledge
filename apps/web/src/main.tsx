@@ -8,6 +8,7 @@ import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
 import {errorMessage,importDocument,importText,importWebPage,listSources,sourceDisplayName,prepareSource,readOriginalText,readSource,readSourceForCitation,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
+import {readWorkshopTab,type WorkshopTab} from './domains/workshop-tabs';
 import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import {CourseReaderPage} from './domains/CourseReaderPage';
 import {SemanticPanels} from './semantic/SemanticPanels';
@@ -114,11 +115,13 @@ const detailRoute=createRoute({getParentRoute:()=>sourcesRoute,path:'$sourceId',
     typeof raw.version==='string'&&/^[a-f0-9]{64}$/.test(raw.version))return {block:raw.block,version:raw.version};
   return {};
 },component:SourceDetail});
-const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',validateSearch:(raw:Record<string,unknown>):{domainId?:string;courseId?:string;nodeId?:string;planSourceId?:string}=>{
+const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',validateSearch:(raw:Record<string,unknown>):{domainId?:string;courseId?:string;nodeId?:string;planSourceId?:string;tab?:Exclude<WorkshopTab,'plan'>}=>{
   const domainId=readPortalId(raw.domainId),courseId=domainId?readPortalId(raw.courseId):undefined;
   // E11-US03: a course created for a book opens its plan with that book already chosen.
   const planSourceId=courseId?readPortalId(raw.planSourceId):undefined;
-  return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined,...(planSourceId?{planSourceId}:{})};
+  // E16-US13: the workshop tab stays in the address; Plan is the default and is left out.
+  const tab=courseId?readWorkshopTab(raw.tab):'plan';
+  return {domainId,courseId,nodeId:courseId?readPortalId(raw.nodeId):undefined,...(planSourceId?{planSourceId}:{}),...(tab!=='plan'?{tab}:{})};
 },component:Domains});
 const localDashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/espace',component:LocalDashboard});
 const progressMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/carte',validateSearch:readMapFocus,component:ProgressMapPage});
@@ -132,8 +135,8 @@ function Revision(){
   return <RevisionPage initialCourseId={courseId} initialNotionId={notionId}/>;
 }
 function Domains(){
-  const {domainId,courseId,nodeId,planSourceId}=domainsRoute.useSearch();
-  return <DomainsPage focusDomainId={domainId} focusCourseId={courseId} focusNodeId={nodeId} planSourceId={planSourceId}/>;
+  const {domainId,courseId,nodeId,planSourceId,tab}=domainsRoute.useSearch();
+  return <DomainsPage focusDomainId={domainId} focusCourseId={courseId} focusNodeId={nodeId} planSourceId={planSourceId} tab={tab??'plan'}/>;
 }
 const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',
   validateSearch:(raw:Record<string,unknown>):{from?:'mind-map'}=>({from:raw.from==='mind-map'?'mind-map':undefined}),component:LinkedNotion});

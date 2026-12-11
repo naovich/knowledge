@@ -1,5 +1,6 @@
 import {plainDisclosure,passageLabel} from '../ui/wording';
 import {Link} from '@tanstack/react-router';
+import {ArrowDown,ArrowUp} from 'lucide-react';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import {sourceOriginal} from '../api';
 import {ContentTags} from './TagPanels';
@@ -148,36 +149,42 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
       {siblings.map((node,index)=>{
         const child=nextStructureKind[node.kind],position=index+1;
         const identity=label(node.kind)+' '+position+' : '+node.name;
-        return <li key={node.id} id={'course-node-'+node.id} tabIndex={-1} className="domains-structure-node">
+        return <li key={node.id} id={'course-node-'+node.id} tabIndex={-1} className={'domains-structure-node is-'+node.kind}>
           <div className="domains-structure-summary">
             <strong>{identity}</strong>
-            <div className="domains-actions">
-              <button type="button" disabled={busy||index===0} aria-label={'Monter '+identity} onClick={()=>void move(node,-1)}>Monter</button>
-              <button type="button" disabled={busy||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}>Descendre</button>
+            <NodeMastery entry={mastery?.byNode.get(node.id)}/>
+            <div className="node-tools">
+              <button type="button" className="node-icon" disabled={busy||index===0} aria-label={'Monter '+identity} title="Monter" onClick={()=>void move(node,-1)}><ArrowUp aria-hidden="true"/></button>
+              <button type="button" className="node-icon" disabled={busy||index===siblings.length-1} aria-label={'Descendre '+identity} title="Descendre" onClick={()=>void move(node,1)}><ArrowDown aria-hidden="true"/></button>
+              <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}
+                onClick={()=>{setEdited(current=>new Set([...current,node.id]));setEditing(current=>current===node.id?null:node.id);}}>
+                {editing===node.id?'Masquer l’édition':'Modifier '+(node.kind==='section'?'la section':'le '+lower(node.kind))}
+              </button>
+              <MoveWithinCourse node={node} nodes={nodes} domainId={domainId} courseId={courseId} courseName={courseName}
+                disabled={busy||!!editor||!!editing||!!sectionOpen} onMoved={(next,destination)=>{
+                  setNodes(current=>preserveNewerNodeEdits(current,next.nodes));refreshMastery();
+                  setNotice('« '+next.node.name+' » déplacé vers '+destination+'.');
+                  requestAnimationFrame(()=>document.getElementById('course-node-'+next.node.id)?.focus());
+                }}/>
+              <DeleteElement label={(node.kind==='section'?'la section':'le '+lower(node.kind))+' « '+node.name+' »'}
+                disabled={busy||!!editor||!!editing||!!sectionOpen}
+                check={signal=>readStructureSnapshot(domainId,courseId,signal).then(snapshot=>{
+                  if(!snapshot.nodes.some(item=>item.id===node.id))throw new DomainApiError('STRUCTURE_NODE_NOT_FOUND','Cet élément n’existe plus.');
+                  return snapshot;
+                })}
+                describe={snapshot=>affectedText(descendants(snapshot.nodes,node.id),true)||(node.kind==='section'?'ses notions':'')}
+                remove={(snapshot,signal)=>deleteStructureNode(domainId,courseId,node.id,snapshot.structureRevision,signal)}
+                onMissing={()=>{setLoading(true);setReload(n=>n+1);}}
+                onDeleted={result=>{
+                  setNotice(label(node.kind)+' « '+result.deleted.name+' » supprimé'+(node.kind==='section'?'e':'')+' de ta bibliothèque active.');
+                  setReload(n=>n+1);refreshMastery();
+                }}/>
             </div>
           </div>
-          <MoveWithinCourse node={node} nodes={nodes} domainId={domainId} courseId={courseId} courseName={courseName}
-            disabled={busy||!!editor||!!editing||!!sectionOpen} onMoved={(next,destination)=>{
-              setNodes(current=>preserveNewerNodeEdits(current,next.nodes));refreshMastery();
-              setNotice('« '+next.node.name+' » déplacé vers '+destination+'.');
-              requestAnimationFrame(()=>document.getElementById('course-node-'+next.node.id)?.focus());
-            }}/>
-          <DeleteElement label={(node.kind==='section'?'la section':'le '+lower(node.kind))+' « '+node.name+' »'}
-            disabled={busy||!!editor||!!editing||!!sectionOpen}
-            check={signal=>readStructureSnapshot(domainId,courseId,signal).then(snapshot=>{
-              if(!snapshot.nodes.some(item=>item.id===node.id))throw new DomainApiError('STRUCTURE_NODE_NOT_FOUND','Cet élément n’existe plus.');
-              return snapshot;
-            })}
-            describe={snapshot=>affectedText(descendants(snapshot.nodes,node.id),true)||(node.kind==='section'?'ses notions':'')}
-            remove={(snapshot,signal)=>deleteStructureNode(domainId,courseId,node.id,snapshot.structureRevision,signal)}
-            onMissing={()=>{setLoading(true);setReload(n=>n+1);}}
-            onDeleted={result=>{
-              setNotice(label(node.kind)+' « '+result.deleted.name+' » supprimé'+(node.kind==='section'?'e':'')+' de ta bibliothèque active.');
-              setReload(n=>n+1);refreshMastery();
-            }}/>
-          <NodeMastery entry={mastery?.byNode.get(node.id)}/>
-          <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
-          <TargetSourceAttachments target={{kind:node.kind,id:node.id,domainId,courseId}} label={identity}/>
+          <div className="node-meta">
+            <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
+            <TargetSourceAttachments target={{kind:node.kind,id:node.id,domainId,courseId}} label={identity}/>
+          </div>
           {node.description&&<p>{node.description}</p>}
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
           {node.origin&&<p className="course-plan-provenance"><strong>Origine intégrée :</strong> {node.origin.kind==='s3-learning-plan' ? (node.origin.executionMode==='mock'
@@ -187,10 +194,6 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
               {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}{ref.preparedVersion?<Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
                   search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}
                   aria-label={'Ouvrir le '+passageLabel(ref.blockId,undefined,false)+' dans '+ref.sourceName}> · voir le passage</Link>:null}</span>)}</p>}
-          <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}
-            onClick={()=>{setEdited(current=>new Set([...current,node.id]));setEditing(current=>current===node.id?null:node.id);}}>
-            {editing===node.id?'Masquer l’édition':'Modifier '+(node.kind==='section'?'la section':'le '+lower(node.kind))}
-          </button>
           <div id={id+'edit-'+node.id} hidden={editing!==node.id}>
             {edited.has(node.id)&&<HierarchyEditor element={node} domainId={domainId} courseId={courseId} nodeId={node.id} onUpdated={updateNode}/>}
           </div>

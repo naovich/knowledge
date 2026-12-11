@@ -10,8 +10,10 @@ const phases={pending:'Modifications à enregistrer…',saving:'Enregistrement�
 const debounceMs=450;
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible d’enregistrer cet élément. Réessaie.';
 
-export function HierarchyEditor({element,domainId,courseId,nodeId,onUpdated}:EditScope&{
+export function HierarchyEditor({element,domainId,courseId,nodeId,onUpdated,onBusy}:EditScope&{
   element:EditableElement;onUpdated:(value:EditableElement)=>void;
+  /** E16-US13: tells the page when local changes are not saved yet, so moving or deleting can wait. */
+  onBusy?:(busy:boolean)=>void;
 }){
   const id=useId(),kind=editableElementKind(element);
   const scope=useMemo(()=>({domainId,courseId,nodeId}),[domainId,courseId,nodeId]);
@@ -28,6 +30,9 @@ export function HierarchyEditor({element,domainId,courseId,nodeId,onUpdated}:Edi
   const nameError=editableNameError(draft.name);
   const localDirty=hasLocalElementDraft(kind,saved,draft,lastName);
   useEffect(()=>()=>{request.current?.abort();lookup.current?.abort();},[]);
+  const busy=localDirty||phase!=='saved';
+  useEffect(()=>{onBusy?.(busy);},[busy,onBusy]);
+  useEffect(()=>()=>onBusy?.(false),[onBusy]);
   useEffect(()=>{
     if(recoverable||!localDirty)return;
     const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};

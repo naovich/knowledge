@@ -69,7 +69,7 @@ try {
   assert.deepEqual(attached.items.map(x => x.target.id).sort(), [first.id, second.id, notion.id].sort());
   await expect(page.getByText(first.name, { exact: false }).filter({ visible: true }).first()).toBeVisible();
   for (const course of [first, second]) {
-    const query = new URLSearchParams({ domainId: domain.id, courseId: course.id });
+    const query = new URLSearchParams({ domainId: domain.id, courseId: course.id, tab: 'sources' });
     await page.goto(web + '/domains?' + query);
     const original = page.locator('a[href^="/api/sources/' + source.id + '/original"]').first();
     await expect(original).toBeVisible();

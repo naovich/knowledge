@@ -73,7 +73,7 @@ export function CoursePlanPanel({domainId,course,active,initialSourceId}:{domain
     const book=inventory.sources.find(source=>source.id===initialSourceId);
     if(book?.status==='ready'){setSelected(new Set([book.id]));setLevel(course.level);}
     else setNotice(book?'Le livre n’est pas entièrement préparé : choisis une source prête pour ce plan.':'Le livre n’est plus dans tes sources : choisis une source prête pour ce plan.');
-    void navigate({to:'/domains',search:previous=>({...previous,planSourceId:undefined}),replace:true});
+    void navigate({from:'/domains',to:'/domains',search:previous=>({...previous,planSourceId:undefined}),replace:true});
   },[initialSourceId,inventory,course.level,navigate]);
   useEffect(()=>{if(confirmS3)confirmS3Ref.current?.focus();},[confirmS3]);
   useEffect(()=>{

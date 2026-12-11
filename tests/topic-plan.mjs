@@ -50,11 +50,14 @@ try{
     else otherWrites.push(request.method()+' '+pathname);
   });
   async function openPlan(target=course){
-    const domainCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
-    const domainToggle=domainCard.getByRole('button',{name:/^(Modifier le domaine|Masquer les informations)$/});
-    if(await domainToggle.getAttribute('aria-expanded')==='false')await domainToggle.click();
-    const courseCard=domainCard.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
-      .filter({has:page.getByRole('heading',{name:target.name,exact:true})}).first();
+    // E16-US13: each course is edited in its own workshop; switching course goes back through the domain grid.
+    const current=new URL(page.url()).searchParams.get('courseId');
+    if(current!==target.id){
+      if(current)await page.getByRole('navigation',{name:'Fil d’Ariane'}).getByRole('link',{name:domain.name,exact:true}).click();
+      await page.getByRole('link',{name:'Ouvrir l’atelier du cours '+target.name,exact:true}).first().click();
+      await page.waitForURL(url=>url.searchParams.get('courseId')===target.id);
+    }
+    const courseCard=page.getByRole('region',{name:target.name,exact:true});
     const planToggle=courseCard.getByRole('button',{name:/^(Préparer un plan depuis des sources|Masquer le brouillon de plan)$/});
     if(await planToggle.getAttribute('aria-expanded')==='false')await planToggle.click();
     const panel=courseCard.getByRole('region',{name:'Préparer un plan depuis des sources'});

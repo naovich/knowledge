@@ -58,11 +58,10 @@ try{
       acceptedApplyBody=request.postDataJSON();
   });
   async function openPlan(){
-    const domainCard=page.getByRole('article').filter({has:page.getByRole('heading',{name:domain.name,exact:true})});
-    const domainToggle=domainCard.getByRole('button',{name:/^(Modifier le domaine|Masquer les informations)$/});
-    if(await domainToggle.getAttribute('aria-expanded')==='false')await domainToggle.click();
-    const courseCard=domainCard.getByRole('list',{name:'Liste des cours'}).getByRole('listitem')
-      .filter({has:page.getByRole('heading',{name:course.name,exact:true})}).first();
+    // E16-US13: a course is edited in its own workshop, reached from its row in the domain grid.
+    if(!new URL(page.url()).searchParams.get('courseId'))await page.getByRole('link',{name:'Ouvrir l’atelier du cours '+course.name,exact:true}).first().click();
+    const courseCard=page.getByRole('region',{name:course.name,exact:true});
+    await courseCard.getByRole('tab',{name:'Plan'}).click();
     const planToggle=courseCard.getByRole('button',{name:/^(Préparer un plan depuis des sources|Masquer le brouillon de plan)$/});
     if(await planToggle.getAttribute('aria-expanded')==='false')await planToggle.click();
     return {courseCard,panel:courseCard.getByRole('region',{name:'Préparer un plan depuis des sources'})};
@@ -81,6 +80,7 @@ try{
   assert.equal(semanticPosts,0,'Opening the course must not trigger S2 generation');
   assert.equal(s3Posts,0,'Opening the course must not trigger S3 generation');
 
+  await courseCard.getByRole('tab',{name:'Sources'}).click();
   await courseCard.getByRole('link',{name:'Importer une source pour ce cours'}).click();
   await expect(page).toHaveURL(new RegExp('/sources\\?'));
   await expect(page.getByLabel('Contexte pédagogique')).toHaveValue(domain.name+' · '+course.name);
