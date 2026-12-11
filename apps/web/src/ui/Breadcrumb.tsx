@@ -15,7 +15,7 @@ export function Breadcrumb({items}:{items:Crumb[]}){
         :!item.domainId&&i>0?<span>{item.label}</span>
         :item.courseId&&item.domainId?<Link to="/domains/$domainId/courses/$courseId" params={{domainId:item.domainId,courseId:item.courseId}} search={{sectionId:item.sectionId}}>{item.label}</Link>
         :item.domainId?<Link to="/domains" search={{domainId:item.domainId,courseId:undefined}}>{item.label}</Link>
-        :<Link to="/domains" search={{domainId:undefined,courseId:undefined}}>{item.label}</Link>;
+        :<Link to="/bibliotheque">{item.label}</Link>;
       return <li key={i}>{link}{!last&&<ChevronRight aria-hidden="true"/>}</li>;
     })}
   </ol></nav>;

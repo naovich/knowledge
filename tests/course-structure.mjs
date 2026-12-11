@@ -319,6 +319,9 @@ async function browserChecks(){
     await readerDomain.getByRole('button',{name:'Modifier le domaine'}).click();
     await readerDomain.getByRole('link',{name:'Lire ce cours',exact:true}).click();
     const reader=page.getByRole('region',{name:treeCourse.name});
+    // E16-US06: the course page shows its plan first; « Commencer » opens the first section.
+    await expect(reader.getByRole('navigation',{name:'Plan du cours'})).toBeVisible();
+    await reader.getByRole('link',{name:'Commencer',exact:true}).click();
     await expect(reader.getByText('Une définition enregistrée, sans génération.',{exact:true})).toBeVisible();
     await expect(reader.getByText('Lire l’observation',{exact:true})).toBeVisible();
     await expect(reader.getByRole('link',{name:'Ouvrir la fiche « Notion de bibliothèque »'})).toHaveAttribute('href',notionPath.slice(4));
@@ -447,7 +450,8 @@ async function browserChecks(){
     await expect(reader).toBeVisible();
     console.log('Chrome E4-US08 : notes privées de cours/section/notion, autosave, versions concurrentes et brouillon sans rejeu.');
 
-    await reader.getByRole('link',{name:'Retour à la bibliothèque'}).click();
+    await reader.getByRole('link',{name:'Retour au cours'}).click();
+    await reader.getByRole('navigation',{name:'Fil d’Ariane'}).getByRole('link',{name:treeDomain.name,exact:true}).click();
     await expect(page.getByRole('heading',{name:'Domaines de la bibliothèque'})).toBeVisible();
     console.log('Chrome E4-US01 : lecture du cours à 390 px, contenu enregistré, section vide, reprise et actions contextuelles.');
     const moveDomain=await createDomain('Déplacement '+nameSuffix);

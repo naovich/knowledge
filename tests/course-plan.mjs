@@ -71,6 +71,8 @@ try{
   await page.goto(web+'/');
   await expect(page.getByRole('heading',{name:'Bonjour',exact:true})).toBeVisible();
   await page.getByRole('navigation',{name:'Navigation principale'}).first().getByRole('link',{name:'Bibliothèque',exact:true}).click();
+  await expect(page).toHaveURL(/\/bibliotheque$/);
+  await page.getByRole('link',{name:'Modifier la bibliothèque',exact:true}).click();
   await expect(page).toHaveURL(/\/domains$/);
   await expect(page.getByRole('navigation',{name:'Portfolio'}).getByRole('link',{name:'Sources'})).toHaveCount(0);
   let {courseCard,panel}=await openPlan();

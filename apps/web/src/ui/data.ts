@@ -19,16 +19,20 @@ export function useLoad<T>(load:(signal:AbortSignal)=>Promise<T>,deps:unknown[]=
 }
 export const loadProgressMap=(signal:AbortSignal)=>domainRequest<ProgressMapData>('/api/progress/map',signal);
 
+type MapCourse=ProgressMapData['domains'][number]['courses'][number];
 export type CourseSummary={domainId:string;domainName:string;courseId:string;name:string;summary:MapSummary;
-  chapters:ProgressMapData['domains'][number]['courses'][number]['chapters']};
+  chapters:MapCourse['chapters'];looseNotions?:MapCourse['looseNotions']};
 export function coursesOf(map:ProgressMapData):CourseSummary[]{
   return map.domains.flatMap(domain=>domain.courses.map(course=>({domainId:domain.domainId,domainName:domain.name,courseId:course.courseId,
-    name:course.name,summary:course.summary,chapters:course.chapters})));
+    name:course.name,summary:course.summary,chapters:course.chapters,looseNotions:course.looseNotions})));
 }
 const started=new Set(['discovery','fragile','in-progress','mastered','advanced']);
 export function chapterState(chapter:CourseSummary['chapters'][number]):StarState{
   if(chapter.validated||(chapter.summary.notions>0&&chapter.summary.mastered>=chapter.summary.notions))return 'done';
-  return chapter.notions.some(notion=>started.has(notion.state))?'doing':'todo';
+  if(chapter.notions.some(notion=>started.has(notion.state)))return 'doing';
+  // A large library sends later chapters without their notions: fall back on the chapter summary.
+  const {mastered,fragile,score}=chapter.summary;
+  return !chapter.notions.length&&(mastered>0||fragile>0||score!==null)?'doing':'todo';
 }
 /** The course to pick up: the unfinished one with the latest activity, else one already started, else the first unfinished. */
 export function courseToResume(courses:CourseSummary[],recentNotionIds:readonly string[]=[]){
