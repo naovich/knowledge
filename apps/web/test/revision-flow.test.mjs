@@ -171,6 +171,8 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   t.after(async()=>{await browser.close();await app.close();await rm(dataDir,{recursive:true,force:true});});
   const page=await browser.newPage();
   await page.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
+  // A test-specific page route can settle the same request while the API answer is computed: nothing left to send.
+  const answered=error=>{if(!/already handled/u.test(String(error?.message)))throw error;};
   await page.context().route('http://127.0.0.1:41731/**',async route=>{
     const request=route.request(),url=new URL(request.url());
     if(url.pathname.startsWith('/api/')){
@@ -185,12 +187,12 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
       const response=await app.inject({method:request.method(),url:url.pathname+url.search,
         headers:{...localHeaders,...ocrHeaders,...(payload===null?{}:{'content-type':contentType??'application/json'})},
         ...(payload===null?{}:{payload})});
-      await route.fulfill({status:response.statusCode,headers:{'content-type':String(response.headers['content-type']??'application/json')},body:response.rawPayload});return;
+      await route.fulfill({status:response.statusCode,headers:{'content-type':String(response.headers['content-type']??'application/json')},body:response.rawPayload}).catch(answered);return;
     }
     const relative=url.pathname.startsWith('/assets/')?url.pathname.slice(1):'index.html';
     const asset=normalize(join(dist,relative));
     if(!asset.startsWith(dist))throw new Error('Invalid asset path.');
-    await route.fulfill({status:200,contentType:mime(asset),body:await readFile(asset)});
+    await route.fulfill({status:200,contentType:mime(asset),body:await readFile(asset)}).catch(answered);
   });
   return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs,modelOptions,trueFalseService,visualFeedbackInputs};
 }
