@@ -359,7 +359,7 @@ function RelationCards({links}:{links:NotionLink[]}){
         <span className="notion-link-path">{hierarchy(link.target)}</span></li>)}</ul>:<p>{empty}</p>}</div>
   </section>;
   return <div className="ws-grid relation-cards">
-    {card('Prérequis','À apprendre avant',links.filter(link=>link.relation==='prerequisite'),'Aucun prérequis déclaré.')}
-    {card('Ensuite','Ce que cette notion prépare',links.filter(link=>link.relation==='prerequisite_for'),'Aucune notion déclarée pour la suite.')}
+    {card('Prérequis','À apprendre avant',links.filter(link=>link.relation==='prerequisite'||link.relation==='depends_on'),'Aucun prérequis ni dépendance déclaré.')}
+    {card('Ensuite','Ce que cette notion prépare',links.filter(link=>link.relation==='prerequisite_for'||link.relation==='dependency_of'),'Aucune notion déclarée pour la suite.')}
   </div>;
 }
