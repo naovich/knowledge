@@ -1,6 +1,5 @@
 import {Link} from '@tanstack/react-router';
 import {ContentTags,TagLibrary} from './TagPanels';
-import {LearningPreferences} from './LearningPreferences';
 import {LibraryReviewAttention} from './LibraryReviewAttention';
 import {LibraryTree} from './LibraryTree';
 import { useCallback,useEffect,useId,useRef,useState,type ChangeEvent,type FormEvent,type ReactNode } from 'react';
@@ -332,7 +331,6 @@ function DomainList({focusDomainId,notice,setNotice}:{focusDomainId?:string;noti
       <LibraryReviewAttention key={focusDomainId??''} domainId={focusDomainId}/>
       <LibraryTree domains={domains}/>
       <TagLibrary domains={domains}/>
-      <LearningPreferences/>
     </section>}
   </section>;
 }

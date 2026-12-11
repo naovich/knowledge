@@ -50,3 +50,15 @@
 .progress-summary .sky-art{opacity:.5}
 .progress-path:has(>li:only-child)::before{display:none}
 @media (max-width:700px){.progress-courses{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.3rem;scrollbar-width:thin}.progress-course-chip{flex:none}}
+/* E16-US18: Progrès › Historique. */
+.progress-history{display:grid;gap:1rem}
+.progress-history-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem}
+.progress-history .card{padding:1.1rem;min-width:0;overflow-wrap:anywhere}
+.progress-history .card h2{margin:0 0 .4rem;font-size:1.15rem}
+.progress-history .card p{margin:.2rem 0}
+.progress-history .activity-history>summary{cursor:pointer;font-weight:700}
+.progress-history button,.progress-history select{min-height:2.75rem}
+.progress-history select{padding:.4rem .6rem;border:1px solid var(--line);border-radius:var(--r-md,.6rem);background:var(--field);color:var(--ink);font:inherit;max-width:100%}
+.progress-history table{border-collapse:collapse;width:100%}
+.progress-history :is(th,td){padding:.35rem .5rem;border-bottom:1px solid var(--line);text-align:left}
+.progress-history details>summary{cursor:pointer;font-weight:650;min-height:2.5rem;display:flex;align-items:center}

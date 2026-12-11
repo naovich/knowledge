@@ -48,8 +48,8 @@ export function DangerZone({title='Zone sensible',children}:{title?:string;child
 
 export type Choice<T extends string>={value:T;label:string;hint?:string};
 /** Choice chips: a radio group (one value) or a checkbox group (several), styled as large pills. */
-export function ChoiceChips<T extends string>({legend,options,value,onChange,disabled=false}:{
-  legend:string;options:readonly Choice<T>[];value:T|readonly T[];onChange:(value:T)=>void;disabled?:boolean;
+export function ChoiceChips<T extends string>({legend,options,value,onChange,disabled=false,children}:{
+  legend:string;options:readonly Choice<T>[];value:T|readonly T[];onChange:(value:T)=>void;disabled?:boolean;children?:ReactNode;
 }){
   const name=useId(),multiple=Array.isArray(value);
   return <fieldset className="ws-chips" disabled={disabled}><legend>{legend}</legend>
@@ -60,5 +60,6 @@ export function ChoiceChips<T extends string>({legend,options,value,onChange,dis
         <span>{option.label}</span>
       </label>;
     })}</div>
+    {children}
   </fieldset>;
 }

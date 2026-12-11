@@ -1,6 +1,8 @@
 import {Monitor,Moon,Sun} from 'lucide-react';
 import {useState} from 'react';
 import {LearningPreferences} from '../domains/LearningPreferences';
+import {LocalOnboarding} from '../domains/LocalOnboarding';
+import {GamificationThemePicker} from '../domains/GamificationThemePicker';
 import {LocalWorkspace} from '../domains/LocalWorkspace';
 import {demoToolsEnabled,setDemoTools} from '../ui/demo-tools';
 import {readMotion,readTheme,saveMotion,saveTheme,type MotionChoice,type ThemeChoice} from '../ui/preferences';
@@ -26,6 +28,9 @@ export function SettingsPage(){
         Réduire les animations<span className="muted">Les animations s’arrêtent aussi si ton appareil le demande.</span></label>
     </section>
     <section className="card settings-block"><LearningPreferences defaultOpen/></section>
+    {/* E16-US18: the first-steps guide and the game theme moved here from « Mon espace ». */}
+    <section className="card settings-block"><GamificationThemePicker/></section>
+    <div className="card settings-block"><LocalOnboarding preferences={false}/></div>
     <section className="card settings-block"><LocalWorkspace/></section>
     <section className="card settings-block" aria-labelledby="settings-advanced">
       <h2 id="settings-advanced">Avancé</h2>

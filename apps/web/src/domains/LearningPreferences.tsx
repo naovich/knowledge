@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {targetLevels} from './course-model';
+import {ChoiceChips} from '../ui/Workshop';
 import {onPreferencesSaved,readLearningPreferences,saveLearningPreferences,goalLabels,studyLabels,type StudyField,type StudyChange,type LearningGoal,type LearningPreferences as Preferences,type LearningPreferencesChange,type StartingLevel} from './learning-preferences-model';
 
 const levels=Object.keys(targetLevels) as StartingLevel[];
@@ -65,14 +66,13 @@ export function LearningPreferences({defaultOpen=false}:{defaultOpen?:boolean}={
           <option value="">Non renseigné</option>
           {levels.map(value=><option key={value} value={value}>{targetLevels[value]}</option>)}
         </select>
-        <fieldset disabled={busy||requiresRefresh}>
-          <legend>Objectifs d’apprentissage</legend>
-          <p>Choisis un ou plusieurs objectifs. Tu peux aussi n’en définir aucun.</p>
-          {goals.map(goal=><label key={goal}><input type="checkbox" checked={chosenGoals.includes(goal)} onChange={event=>{
-            change({goals:event.currentTarget.checked?[...chosenGoals,goal]:chosenGoals.filter(value=>value!==goal)});
-          }}/> {goalLabels[goal]}</label>)}
+        {/* E16-US18: goals as chips (the checkbox list was squeezed letter by letter in narrow layouts). */}
+        <ChoiceChips legend="Objectifs d’apprentissage" disabled={busy||requiresRefresh} value={chosenGoals}
+          options={goals.map(goal=>({value:goal,label:goalLabels[goal]}))}
+          onChange={goal=>change({goals:chosenGoals.includes(goal)?chosenGoals.filter(value=>value!==goal):[...chosenGoals,goal]})}>
+          <p className="muted">Choisis un ou plusieurs objectifs. Tu peux aussi n’en définir aucun.</p>
           {!chosenGoals.length&&<p>Aucun objectif renseigné.</p>}
-        </fieldset>
+        </ChoiceChips>
         <fieldset disabled={busy||requiresRefresh}>
           <legend>Préférences de séance</legend>
           <p>Le format préféré est une suggestion. La langue, le détail et le moment du retour sont des repères : ils ne traduisent pas les cours et ne modifient pas les exercices existants.</p>

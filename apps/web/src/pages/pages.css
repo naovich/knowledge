@@ -34,3 +34,4 @@
 .choice-card svg{width:2rem;height:2rem;color:var(--link)}
 .home-stats a{display:inline-flex;align-items:center;min-height:2.75rem}
 .home-block h2 svg{width:1.2rem;height:1.2rem;vertical-align:-.15em;margin-right:.4rem;color:var(--accent)}
+.home-sessions{margin:.4rem 0 0;padding-left:1.1rem;display:grid;gap:.2rem}
