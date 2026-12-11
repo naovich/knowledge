@@ -1,3 +1,4 @@
+import {Breadcrumb,useCoursePath} from '../ui/Breadcrumb';
 import {LearningNotePanel} from './LearningNotePanel';
 import {NotionTutor} from './NotionTutor';
 import {NotionEnrichment} from './NotionEnrichment';
@@ -18,6 +19,7 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
   const scope=useMemo(()=>({domainId,courseId,sectionId}),[domainId,courseId,sectionId]);
   const [notion,setNotion]=useState<Notion|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0),[noteVersion,setNoteVersion]=useState(0),[editorVersion,setEditorVersion]=useState(0);
   const title=useRef<HTMLHeadingElement>(null);
+  const path=useCoursePath(domainId,courseId,sectionId);
   useEffect(()=>{
     const controller=new AbortController();
     setError('');setNotion(null);
@@ -31,6 +33,8 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
   const loaded=Boolean(notion);
   useEffect(()=>{if(loaded)title.current?.focus();},[loaded]);
   return <section className="domains-page panel linked-notion" aria-labelledby="linked-notion-title">
+    <Breadcrumb items={[{label:'Bibliothèque'},{label:path?.domain??'Domaine',domainId},{label:path?.course??'Cours',domainId,courseId},
+      ...(path?.chapter?[{label:path.chapter.name,domainId,courseId,sectionId}]:[]),{label:notion?.name??'Notion'}]}/>
     <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Retour aux domaines</Link>
     {fromMindMap&&<Link to="/domains/$domainId/courses/$courseId" params={{domainId,courseId}} search={{sectionId,mode:'mind-map'}}>Retour à la carte mentale</Link>}
     <h1 id="linked-notion-title" ref={title} tabIndex={-1}>{notion?.name??'Notion liée'}</h1>

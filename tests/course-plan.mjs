@@ -68,6 +68,8 @@ try{
   }
 
   await page.goto(web+'/');
+  await expect(page.getByRole('heading',{name:'Bonjour',exact:true})).toBeVisible();
+  await page.getByRole('navigation',{name:'Navigation principale'}).first().getByRole('link',{name:'Bibliothèque',exact:true}).click();
   await expect(page).toHaveURL(/\/domains$/);
   await expect(page.getByRole('navigation',{name:'Portfolio'}).getByRole('link',{name:'Sources'})).toHaveCount(0);
   let {courseCard,panel}=await openPlan();
@@ -192,7 +194,7 @@ try{
   await expect(courseCard.getByText('S3 mock, pas une IA',{exact:false}).first()).toBeVisible();
 
   await page.goto(web+'/route-inconnue');
-  await expect(page.getByRole('link',{name:'Retour aux domaines'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Revenir à l’accueil'})).toBeVisible();
   console.log('Chrome E3 : aperçu multisource sans écriture ; intégration S3 simulée seulement après confirmation, provenance après rechargement, structure existante préservée.');
 }finally{
   await session.close();await browser.close();

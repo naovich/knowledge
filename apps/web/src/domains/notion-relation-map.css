@@ -3,12 +3,12 @@
 .notion-map-graph line { stroke: currentColor; stroke-width: 1.5; opacity: 0.22; }
 .notion-map-graph line.is-active { stroke-width: 2; opacity: 0.85; }
 .notion-map-node { cursor: pointer; }
-.notion-map-node circle { fill: Canvas; stroke: currentColor; stroke-width: 2; }
-.notion-map-node text { fill: currentColor; font-size: 13px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: Canvas; stroke-width: 3px; }
+.notion-map-node circle { fill: var(--card); stroke: currentColor; stroke-width: 2; }
+.notion-map-node text { fill: currentColor; font-size: 13px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
 .notion-map-center circle, .notion-map-node.is-active circle { fill: currentColor; }
 .notion-map-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem; }
 .notion-map-legend button { min-width: 0; text-align: left; overflow-wrap: anywhere; }
-.notion-map-legend button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
+.notion-map-legend button[aria-pressed="true"] { outline: 2px solid var(--line); outline-offset: -2px; }
 .notion-map-legend small { display: block; }
 .notion-map-selection { overflow-wrap: anywhere; }
 

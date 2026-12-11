@@ -346,6 +346,6 @@ function NotionLinkRow({from,link,sources,hidden,onUpdated,onRemoved}:{
         <button type="button" ref={confirmButton} disabled={deleting} onClick={()=>void remove()}>{deleting?'Suppression…':'Confirmer la suppression'}</button>
         <button type="button" disabled={deleting} onClick={()=>{setConfirming(false);setError('');requestAnimationFrame(()=>deleteButton.current?.focus());}}>Annuler la suppression</button>
       </div>
-    </div>:<button type="button" ref={deleteButton} disabled={citationBusy||dirty||phase==='saving'||phase==='conflict'} onClick={()=>{setError('');setConfirming(true);}}>Supprimer le lien avec {link.target.name}</button>}
+    </div>:<button type="button" className="danger-ghost" ref={deleteButton} disabled={citationBusy||dirty||phase==='saving'||phase==='conflict'} onClick={()=>{setError('');setConfirming(true);}}>Supprimer le lien avec {link.target.name}</button>}
   </li>;
 }

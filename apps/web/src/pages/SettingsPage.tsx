@@ -1,0 +1,30 @@
+import {Monitor,Moon,Sun} from 'lucide-react';
+import {useState} from 'react';
+import {LearningPreferences} from '../domains/LearningPreferences';
+import {LocalWorkspace} from '../domains/LocalWorkspace';
+import {readMotion,readTheme,saveMotion,saveTheme,type MotionChoice,type ThemeChoice} from '../ui/preferences';
+import './pages.css';
+
+const themes:{id:ThemeChoice;label:string;icon:typeof Sun}[]=[
+  {id:'system',label:'Comme l’appareil',icon:Monitor},{id:'light',label:'Clair',icon:Sun},{id:'dark',label:'Sombre',icon:Moon}];
+
+/** E16-US02: settings reachable from the menu; E16-US00: dark mode and motion choices. */
+export function SettingsPage(){
+  const [theme,setTheme]=useState(readTheme),[motion,setMotion]=useState(readMotion);
+  function pickTheme(value:ThemeChoice){setTheme(value);saveTheme(value);}
+  function pickMotion(value:MotionChoice){setMotion(value);saveMotion(value);}
+  return <div className="page settings">
+    <h1>Réglages</h1>
+    <section className="card settings-block" aria-labelledby="settings-look">
+      <h2 id="settings-look">Apparence</h2>
+      <fieldset className="choice-group"><legend>Thème</legend>
+        {themes.map(({id,label,icon:Icon})=><label key={id} className="choice">
+          <input type="radio" name="theme" value={id} checked={theme===id} onChange={()=>pickTheme(id)}/><Icon aria-hidden="true"/>{label}</label>)}
+      </fieldset>
+      <label className="switch-row"><input type="checkbox" checked={motion==='reduce'} onChange={event=>pickMotion(event.currentTarget.checked?'reduce':'system')}/>
+        Réduire les animations<span className="muted">Les animations s’arrêtent aussi si ton appareil le demande.</span></label>
+    </section>
+    <section className="card settings-block"><LearningPreferences defaultOpen/></section>
+    <section className="card settings-block"><LocalWorkspace/></section>
+  </div>;
+}

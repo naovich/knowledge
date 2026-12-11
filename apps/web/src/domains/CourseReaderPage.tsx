@@ -1,3 +1,4 @@
+import {Breadcrumb} from '../ui/Breadcrumb';
 import {LearningNotePanel} from './LearningNotePanel';
 import {useEffect,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
@@ -129,6 +130,8 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
     if(plan&&previousMode.current!==mode){previousMode.current=mode;heading.current?.focus();}
   },[mode,plan]);
   return <section className={'course-reader'+(focused?' course-reader-focus':'')} aria-labelledby="course-reader-title">
+    {plan&&<Breadcrumb items={[{label:'Bibliothèque'},{label:plan.domain.name,domainId},
+      ...(active?[{label:plan.course.name,domainId,courseId},{label:active.chapter.name}]:[{label:plan.course.name}])]}/>}
     <div className="revision-actions">
       {focused||treeView||cardView||mindMap?<Link to={route} params={{domainId,courseId}} search={{sectionId:focusSection}}>
         {focused?'Quitter le mode focus':'Revenir à la lecture'}

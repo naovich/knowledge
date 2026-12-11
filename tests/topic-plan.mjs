@@ -60,7 +60,7 @@ try{
     return {panel,planToggle,topic:panel.getByRole('region',{name:'Préparer un plan depuis un sujet'})};
   }
 
-  await page.goto(web+'/');
+  await page.goto(web+'/domains');
   let {panel,topic}=await openPlan();
   // The existing multi-source workflow stays present and unchanged next to the topic slice.
   await expect(panel.getByText('Prévisualisation déterministe, sans S3.',{exact:false})).toBeVisible();

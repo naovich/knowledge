@@ -272,7 +272,7 @@ export function Enrichments({target,label,onNotionChanged}:{target:EnrichmentTar
         <button type="button" className="secondary" disabled={busy} onClick={()=>void patch(addition,{status:'hidden'},locked?'Ajout masqué et retiré de la notion.':'Ajout masqué.')}>Masquer</button>
         {confirm===addition.id
           ?<button type="button" className="secondary" disabled={busy} onClick={()=>void patch(addition,{status:'deleted'},'Ajout supprimé.')}>Confirmer la suppression</button>
-          :<button type="button" className="secondary" disabled={busy} onClick={()=>setConfirm(addition.id)}>Supprimer</button>}
+          :<button type="button" className="danger-ghost" disabled={busy} onClick={()=>setConfirm(addition.id)}>Supprimer</button>}
       </div>
       {locked&&<details><summary>Classer par tags</summary><AdditionTags addition={addition} onChanged={replace}/></details>}
     </article>;

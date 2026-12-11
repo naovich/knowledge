@@ -1,0 +1,178 @@
+/* E16-US00/US01 — Direction artistique « chaque cours est un ciel » : jetons, styles de base et états communs.
+ * Couleurs en light-dark() : le mode suit l'appareil, ou le choix enregistré dans Réglages (html[data-theme]).
+ * Contraste vérifié ≥ 4,5:1 pour le texte (ink, mut, link, danger, ok, warn) sur bg, card et soft, en clair et en sombre. */
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/gabarito";
+
+:root{
+  color-scheme:light dark;
+  --font-text:"Figtree Variable",Figtree,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-display:"Gabarito Variable",Gabarito,"Figtree Variable",ui-sans-serif,system-ui,sans-serif;
+  --bg:light-dark(#eef2ff,#0e1230);
+  --card:light-dark(#fff,#191e45);
+  --soft:light-dark(#e3e9ff,#262d61);
+  --field:light-dark(#fbfcff,#141939);
+  --ink:light-dark(#171b45,#f1f3ff);
+  --mut:light-dark(#4f5582,#b3baea);
+  --line:light-dark(#d3daf6,#363e7c);
+  --line-strong:light-dark(#9aa4d6,#5b64a8);
+  --pri:light-dark(#3b3fd0,#ffd35c);
+  --pri-hover:light-dark(#2f33b0,#ffdf85);
+  --onpri:light-dark(#fff,#1b1f52);
+  --link:light-dark(#3b3fd0,#b9c2ff);
+  --sun:#ffb36b;--star:#ffd95e;--star-deep:#f2b72d;--night:#10144a;
+  --ok:light-dark(#176b50,#6fe0b4);--ok-bg:light-dark(#d9f5e8,#14443a);
+  --warn:light-dark(#8a4b0f,#ffc580);--warn-bg:light-dark(#fff1dc,#46300f);
+  --danger:light-dark(#b42344,#ff9aae);--danger-bg:light-dark(#ffe8ec,#4a1828);
+  --on-danger:light-dark(#fff,#2a0a12);
+  --r-sm:.6rem;--r-md:.95rem;--r-lg:1.4rem;
+  --sp-1:.25rem;--sp-2:.5rem;--sp-3:.75rem;--sp-4:1rem;--sp-5:1.5rem;--sp-6:2rem;--sp-7:3rem;
+  --shadow-1:light-dark(0 1px 2px #2c338f14,0 0 0 1px #363e7c);
+  --shadow-2:light-dark(0 10px 30px #2c338f1c,none);
+  --shadow-3:light-dark(0 20px 50px #1c226033,0 20px 50px #0008);
+  --ease:cubic-bezier(.2,.8,.2,1);--fast:.14s;--medium:.28s;
+  /* Compatibilité avec les feuilles existantes. */
+  --canvas:var(--bg);--surface:var(--card);--surface-alt:var(--soft);--paper:var(--field);
+  --muted:var(--mut);--accent:var(--link);--accent-hover:var(--pri-hover);--accent-soft:var(--soft);
+  --focus:var(--sun);--success:var(--ok);--success-bg:var(--ok-bg);
+  --radius-panel:var(--r-lg);--radius-control:var(--r-md);--shadow:var(--shadow-2);
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+
+@layer base{
+  html{-webkit-text-size-adjust:100%}
+  body{font-family:var(--font-text);font-size:1rem;line-height:1.55;color:var(--ink);background:var(--bg);overflow-x:clip}
+  h1,h2,h3,h4{font-family:var(--font-display);color:var(--ink);line-height:1.15;letter-spacing:-.012em;text-wrap:balance;margin:0}
+  h1{font-size:clamp(1.85rem,3.4vw,2.6rem);font-weight:750}
+  h2{font-size:clamp(1.3rem,2.2vw,1.55rem);font-weight:700}
+  h3{font-size:1.15rem;font-weight:680}
+  h4{font-size:1rem;font-weight:680}
+  p{margin:0}
+  a{color:var(--link);text-underline-offset:.2em;text-decoration-thickness:.08em}
+  a:hover{text-decoration-thickness:.14em}
+  strong,b{font-weight:700}
+  small{font-size:.875rem}
+  code,kbd,pre,samp{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.92em}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:var(--r-md);padding:var(--sp-4)}
+  :not(pre)>code{background:var(--soft);border-radius:.35rem;padding:.08em .35em}
+  blockquote{margin:0;border-inline-start:.25rem solid var(--sun);padding-inline-start:var(--sp-4);color:var(--mut)}
+  hr{border:0;border-top:1px solid var(--line);margin-block:var(--sp-5)}
+  ul:not([class]),ol:not([class]){padding-inline-start:1.35rem}
+  ul:not([class]){list-style:disc}ol:not([class]){list-style:decimal}
+  ul:not([class])>li+li,ol:not([class])>li+li{margin-top:.25rem}
+  ::selection{background:light-dark(#ffe08a,#5b4a00);color:var(--ink)}
+  :focus-visible{outline:3px solid var(--sun);outline-offset:2px;border-radius:.3rem}
+
+  /* Boutons : tout bouton se reconnaît comme tel, même sans classe (secondaire par défaut). */
+  button,.button{
+    display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:2.75rem;padding:.55rem 1.05rem;
+    font:650 .97rem/1.2 var(--font-text);color:var(--link);background:var(--card);border:1.5px solid var(--line);
+    border-radius:var(--r-md);cursor:pointer;text-decoration:none;text-align:center;
+    transition:transform var(--fast) var(--ease),background-color var(--fast),border-color var(--fast),box-shadow var(--fast);
+  }
+  button:hover:not(:disabled),.button:hover{border-color:var(--line-strong);background:var(--soft)}
+  button:active:not(:disabled){transform:translateY(1px)}
+  button:disabled{opacity:.55;cursor:not-allowed}
+  button[aria-busy=true]{cursor:progress}
+  button svg,.button svg{width:1.1rem;height:1.1rem;flex:none}
+
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]),select,textarea{
+    width:100%;min-height:2.75rem;padding:.6rem .8rem;font:inherit;color:var(--ink);background:var(--field);
+    border:1.5px solid var(--line);border-radius:var(--r-md);transition:border-color var(--fast),box-shadow var(--fast);
+  }
+  textarea{min-height:5rem;resize:vertical;line-height:1.5}
+  input::placeholder,textarea::placeholder{color:var(--mut);opacity:.85}
+  :is(input,select,textarea):hover:not(:disabled){border-color:var(--line-strong)}
+  :is(input,select,textarea):focus-visible{outline:none;border-color:var(--link);box-shadow:0 0 0 3px light-dark(#3b3fd033,#b9c2ff40)}
+  :is(input,select,textarea)[aria-invalid=true]{border-color:var(--danger)}
+  input[type=checkbox],input[type=radio]{accent-color:var(--pri);width:1.2rem;height:1.2rem;margin:0;flex:none;cursor:pointer}
+  input[type=range]{accent-color:var(--pri)}
+  input[type=file]{font:inherit;max-width:100%}
+  input[type=file]::file-selector-button{min-height:2.5rem;padding:.4rem .9rem;margin-right:.7rem;font:650 .92rem var(--font-text);
+    color:var(--onpri);background:var(--pri);border:0;border-radius:var(--r-sm);cursor:pointer}
+  label{font-weight:600}
+  fieldset{border:1.5px solid var(--line);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4) var(--sp-4);margin:0;min-width:0}
+  legend{font-weight:680;padding-inline:.35rem}
+  details>summary{cursor:pointer;font-weight:650;border-radius:var(--r-sm);min-height:2.75rem;display:flex;align-items:center;gap:.5rem;list-style:none}
+  details>summary::-webkit-details-marker{display:none}
+  details>summary::before{content:"";width:.5rem;height:.5rem;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);
+    transition:transform var(--fast) var(--ease);margin-inline:.2rem .15rem;color:var(--mut)}
+  details[open]>summary::before{transform:rotate(45deg)}
+  table{border-collapse:collapse;width:100%}
+  th,td{text-align:left;padding:.6rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-weight:680;color:var(--mut);font-size:.9rem}
+  progress{accent-color:var(--pri);width:100%;height:.6rem}
+  mark{background:light-dark(#ffeaa0,#5b4a00);color:inherit;border-radius:.2rem;padding:0 .15em}
+  [hidden]{display:none!important}
+}
+
+/* Variantes de boutons, aussi pour les liens qui ressemblent à des boutons. */
+:is(a,label,span).primary,:is(a,label,span).secondary,:is(a,label,span).danger,:is(a,label,span).danger-ghost,:is(a,label,span).ghost,a.icon-button{
+  display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:2.75rem;padding:.55rem 1.05rem;
+  font:650 .97rem/1.2 var(--font-text);border:1.5px solid var(--line);border-radius:var(--r-md);cursor:pointer;text-decoration:none;text-align:center;
+  transition:transform var(--fast) var(--ease),background-color var(--fast),border-color var(--fast)}
+:is(a,label,span):is(.primary,.secondary,.danger,.danger-ghost,.ghost,.icon-button) svg{width:1.1rem;height:1.1rem;flex:none}
+.primary,button.primary,a.primary{color:var(--onpri);background:var(--pri);border-color:transparent;box-shadow:inset 0 -3px #00000024;font-weight:700}
+.primary:hover:not(:disabled),a.primary:hover{background:var(--pri-hover);border-color:transparent;transform:translateY(-1px)}
+.secondary,a.secondary{color:var(--link);background:var(--card);border:1.5px solid var(--line)}
+.danger,button.danger{color:var(--on-danger);background:var(--danger);border-color:transparent;font-weight:700}
+.danger:hover:not(:disabled){background:var(--danger);filter:brightness(1.08);border-color:transparent}
+.danger-ghost,button.danger-ghost{color:var(--danger);background:transparent;border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
+.danger-ghost:hover:not(:disabled){background:var(--danger-bg);border-color:var(--danger)}
+.ghost,button.ghost{background:transparent;border-color:transparent}
+.ghost:hover:not(:disabled){background:var(--soft);border-color:transparent}
+.text-button,button.text-button{min-height:2.75rem;padding:0 .15rem;background:none;border:0;color:var(--link);font-weight:650;
+  text-decoration:underline;text-underline-offset:.22em;justify-content:flex-start}
+.text-button:hover:not(:disabled){background:none;text-decoration-thickness:.14em}
+.icon-button,button.icon-button{min-width:2.75rem;padding:.5rem;aspect-ratio:1}
+.big{min-height:3rem;padding-inline:1.35rem;font-size:1.03rem;border-radius:1rem}
+
+/* Cartes et surfaces. */
+.card,.panel{background:var(--card);border:1px solid light-dark(transparent,var(--line));border-radius:var(--r-lg);box-shadow:var(--shadow-2)}
+.card{padding:clamp(1rem,2.2vw,1.4rem)}
+.muted,.mut{color:var(--mut)}
+.pill{display:inline-flex;align-items:center;gap:.35rem;font-size:.85rem;font-weight:650;padding:.22rem .7rem;border-radius:99px;background:var(--soft);color:var(--ink);white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}.pill.warn{background:var(--warn-bg);color:var(--warn)}.pill.danger{background:var(--danger-bg);color:var(--danger)}
+.pill.sun{background:light-dark(#ffe9d4,#4a3219);color:light-dark(#7a3d00,#ffc996)}
+
+/* États communs : chargement, vide, erreur, réussite (E16-US01). */
+.state{display:flex;align-items:flex-start;gap:.75rem;padding:.85rem 1rem;border-radius:var(--r-md);background:var(--soft);color:var(--ink);font-size:.95rem}
+.state>svg{flex:none;width:1.25rem;height:1.25rem;margin-top:.1rem}
+.state-error{background:var(--danger-bg);color:var(--danger)}
+.state-success{background:var(--ok-bg);color:var(--ok)}
+.state-warning{background:var(--warn-bg);color:var(--warn)}
+.state-body{display:grid;gap:.5rem;min-width:0}
+.state-body>p{margin:0}
+.notice{background:var(--soft);color:var(--ink)}
+.notice-error{background:var(--danger-bg);color:var(--danger)}
+.notice-warning{background:var(--warn-bg);color:var(--warn)}
+.empty-state{display:grid;justify-items:center;text-align:center;gap:.6rem;padding:clamp(1.5rem,4vw,2.5rem) 1rem;border:2px dashed var(--line);border-radius:var(--r-lg)}
+.empty-state svg.illu{width:min(11rem,60%);height:auto}
+.empty-state p{color:var(--mut);max-width:28rem}
+.spinner{display:inline-block;flex:none;width:1.1rem;height:1.1rem;border:2.5px solid var(--line);border-top-color:var(--pri);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+.skeleton{background:linear-gradient(90deg,var(--soft) 25%,var(--card) 50%,var(--soft) 75%);background-size:300% 100%;animation:shimmer 1.4s ease infinite;border-radius:var(--r-sm)}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+
+/* Ciel du cours : illustration, étoiles et progression. */
+.sky{position:relative;overflow:hidden;isolation:isolate;color:#fff;border-radius:var(--r-lg);background:var(--night)}
+.sky>svg.sky-art{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.sky p,.sky small{color:#e8ebff}
+.sky h1,.sky h2,.sky h3{color:#fff}
+.sky .primary{background:var(--star);color:#1b1f52}
+.sky .primary:hover{background:#ffe48a}
+.sky a:not(.primary):not(.secondary){color:#fff}
+.bar{height:.55rem;border-radius:9px;background:var(--soft);overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:9px;background:var(--sun);transition:width var(--medium) var(--ease)}
+.twinkle{animation:twinkle 3.2s ease-in-out infinite alternate}
+@keyframes twinkle{from{opacity:.55}to{opacity:1}}
+.pop{animation:pop .45s var(--ease) both}
+@keyframes pop{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+.rise{animation:rise .32s var(--ease) both}
+@keyframes rise{from{transform:translateY(6px);opacity:0}to{transform:none;opacity:1}}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+:root[data-motion=reduce] *,:root[data-motion=reduce] *::before,:root[data-motion=reduce] *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}

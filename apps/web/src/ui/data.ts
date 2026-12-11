@@ -1,0 +1,39 @@
+import {useEffect,useState} from 'react';
+import {domainRequest} from '../domains/domain-model';
+import type {ProgressMapData,MapSummary} from '../domains/progress-map-model';
+import type {StarState} from './Sky';
+
+export type Loadable<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
+const explain=(error:unknown)=>error instanceof Error&&error.message?error.message:'Impossible de charger cette page. Vérifie que l’application locale est lancée, puis réessaie.';
+/** Loads once per `deps` change, aborting a stale request; `reload` asks again. */
+export function useLoad<T>(load:(signal:AbortSignal)=>Promise<T>,deps:unknown[]=[]){
+  const [result,setResult]=useState<Loadable<T>>({state:'loading'}),[attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    const c=new AbortController();setResult({state:'loading'});
+    load(c.signal).then(value=>{if(!c.signal.aborted)setResult({state:'ready',value});})
+      .catch(error=>{if(!c.signal.aborted)setResult({state:'error',message:explain(error)});});
+    return ()=>c.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[attempt,...deps]);
+  return [result,()=>setAttempt(n=>n+1)] as const;
+}
+export const loadProgressMap=(signal:AbortSignal)=>domainRequest<ProgressMapData>('/api/progress/map',signal);
+
+export type CourseSummary={domainId:string;domainName:string;courseId:string;name:string;summary:MapSummary;
+  chapters:ProgressMapData['domains'][number]['courses'][number]['chapters']};
+export function coursesOf(map:ProgressMapData):CourseSummary[]{
+  return map.domains.flatMap(domain=>domain.courses.map(course=>({domainId:domain.domainId,domainName:domain.name,courseId:course.courseId,
+    name:course.name,summary:course.summary,chapters:course.chapters})));
+}
+const started=new Set(['discovery','fragile','in-progress','mastered','advanced']);
+export function chapterState(chapter:CourseSummary['chapters'][number]):StarState{
+  if(chapter.validated||(chapter.summary.notions>0&&chapter.summary.mastered>=chapter.summary.notions))return 'done';
+  return chapter.notions.some(notion=>started.has(notion.state))?'doing':'todo';
+}
+/** The course to pick up: one already started and not finished, else the first unfinished one. */
+export function courseToResume(courses:CourseSummary[]){
+  const open=courses.filter(course=>course.summary.notions===0||course.summary.mastered<course.summary.notions);
+  const begun=open.filter(course=>course.chapters.some(chapter=>chapterState(chapter)!=='todo'));
+  return begun.sort((a,b)=>b.summary.mastered-a.summary.mastered)[0]??open[0]??courses[0];
+}
+export const plural=(n:number,one:string,many=one+'s')=>n+' '+(n===1?one:many);
