@@ -6,7 +6,7 @@ import {softStreak} from '../domains/streak-model';
 import {loadRevisionPlanning} from '../revision-planning-api';
 import {SkyArt} from '../ui/Sky';
 import {EmptyState,ErrorState,LoadingState} from '../ui/States';
-import {chapterState,courseToResume,coursesOf,loadProgressMap,plural,useLoad} from '../ui/data';
+import {chapterState,courseToResume,coursesOf,loadProgressMap,plural,resumeSection,useLoad} from '../ui/data';
 import './pages.css';
 
 /** E16-US05: the home page answers "what do I do now?" with at most three blocks. */
@@ -27,7 +27,8 @@ export function HomePage(){
       Dépose un document ou choisis un sujet : chaque notion apprise allumera une étoile.
     </EmptyState>
   </div>;
-  const course=courseToResume(courses)!;
+  const recent=xp.state==='ready'?[...xp.value.recent].sort((a,b)=>b.at.localeCompare(a.at)).map(item=>item.notionId):[];
+  const course=courseToResume(courses,recent)!;
   const next=course.chapters.find(chapter=>chapterState(chapter)!=='done')??course.chapters[0];
   const due=planning.state==='ready'?planning.value.courses.filter(c=>c.dueSuggestions.length):[];
   const dueCount=due.reduce((sum,c)=>sum+c.dueSuggestions.length,0);
@@ -44,7 +45,7 @@ export function HomePage(){
       <p>{finished?'Cours terminé':'Reprendre '+course.name}</p>
       <h2 id="home-resume">{finished?course.name:next?.name??course.name}</h2>
       <p>{plural(course.summary.mastered,'étoile allumée','étoiles allumées')} sur {course.summary.notions}</p>
-      <Link to="/domains/$domainId/courses/$courseId" params={{domainId:course.domainId,courseId:course.courseId}} search={{}} className="primary big">
+      <Link to="/domains/$domainId/courses/$courseId" params={{domainId:course.domainId,courseId:course.courseId}} search={{sectionId:finished?undefined:resumeSection(next)}} className="primary big">
         <Play aria-hidden="true"/>{finished?'Relire le cours':'Continuer'}</Link>
     </section>
     {dueCount>0&&<section className="card home-block" aria-labelledby="home-due">

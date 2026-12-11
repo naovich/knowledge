@@ -1,6 +1,6 @@
 import {Link,Outlet,useRouterState} from '@tanstack/react-router';
 import {FileText,House,LibraryBig,Plus,Repeat2,Settings,Trophy,type LucideIcon} from 'lucide-react';
-import {useEffect,useState,type ReactNode} from 'react';
+import {useEffect,type ReactNode} from 'react';
 import {Logo} from './Sky';
 import './shell.css';
 
@@ -16,9 +16,15 @@ export function sectionOf(path:string):Section{
   if(path.startsWith('/reglages'))return 'settings';
   return null;
 }
-const focusEvent='knowledge:focus-mode';
-/** A full-screen activity (a revision session) hides the menu while it runs (E16-US08). */
-export function setFocusMode(on:boolean){window.dispatchEvent(new CustomEvent(focusEvent,{detail:on}));}
+/** A full-screen activity (a revision session) hides the menu while it runs (E16-US08). The menu comes back as
+ * soon as the component asking for it unmounts or stops asking, whatever the navigation. */
+export function useFocusMode(on:boolean){
+  useEffect(()=>{
+    if(!on)return;
+    document.documentElement.dataset.focus='1';
+    return ()=>{delete document.documentElement.dataset.focus;};
+  },[on]);
+}
 
 function NavItem({to,icon:Icon,label,short,active}:{to:'/'|'/domains'|'/revision'|'/progres'|'/sources'|'/reglages';icon:LucideIcon;label:string;short?:string;active:boolean}){
   return <Link to={to} className="nav-item" aria-current={active?'page':undefined} aria-label={short&&short!==label?label:undefined}>
@@ -28,12 +34,7 @@ function NavItem({to,icon:Icon,label,short,active}:{to:'/'|'/domains'|'/revision
 export function AppShell({children}:{children?:ReactNode}){
   const path=useRouterState({select:state=>state.location.pathname});
   const current=sectionOf(path);
-  const [focus,setFocus]=useState(false);
-  useEffect(()=>{
-    const on=(event:Event)=>setFocus(Boolean((event as CustomEvent<boolean>).detail));
-    window.addEventListener(focusEvent,on);return ()=>window.removeEventListener(focusEvent,on);
-  },[]);
-  return <div className="app" data-focus={focus||undefined}>
+  return <div className="app">
     <a className="skip" href="#contenu">Aller au contenu</a>
     <aside className="sidebar" aria-label="Menu">
       <Link to="/" className="brand" aria-label="Knowledge, accueil"><Logo/><span>Knowledge</span></Link>

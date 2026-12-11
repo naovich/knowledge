@@ -30,10 +30,20 @@ export function chapterState(chapter:CourseSummary['chapters'][number]):StarStat
   if(chapter.validated||(chapter.summary.notions>0&&chapter.summary.mastered>=chapter.summary.notions))return 'done';
   return chapter.notions.some(notion=>started.has(notion.state))?'doing':'todo';
 }
-/** The course to pick up: one already started and not finished, else the first unfinished one. */
-export function courseToResume(courses:CourseSummary[]){
+/** The course to pick up: the unfinished one with the latest activity, else one already started, else the first unfinished. */
+export function courseToResume(courses:CourseSummary[],recentNotionIds:readonly string[]=[]){
   const open=courses.filter(course=>course.summary.notions===0||course.summary.mastered<course.summary.notions);
+  for(const notionId of recentNotionIds){
+    const recent=open.find(course=>course.chapters.some(chapter=>chapter.notions.some(notion=>notion.notionId===notionId)));
+    if(recent)return recent;
+  }
   const begun=open.filter(course=>course.chapters.some(chapter=>chapterState(chapter)!=='todo'));
   return begun.sort((a,b)=>b.summary.mastered-a.summary.mastered)[0]??open[0]??courses[0];
 }
 export const plural=(n:number,one:string,many=one+'s')=>n+' '+(n===1?one:many);
+/** Where "Continuer" lands: the section of the first notion not yet mastered in the chapter. */
+export function resumeSection(chapter:CourseSummary['chapters'][number]|undefined){
+  if(!chapter)return undefined;
+  const todo=chapter.notions.find(notion=>notion.state!=='mastered'&&notion.state!=='advanced')??chapter.notions[0];
+  return todo?.sectionId;
+}

@@ -34,7 +34,7 @@ export function LinkedNotionPage({identity,fromMindMap=false}:{identity:NotionId
   useEffect(()=>{if(loaded)title.current?.focus();},[loaded]);
   return <section className="domains-page panel linked-notion" aria-labelledby="linked-notion-title">
     <Breadcrumb items={[{label:'Bibliothèque'},{label:path?.domain??'Domaine',domainId},{label:path?.course??'Cours',domainId,courseId},
-      ...(path?.chapter?[{label:path.chapter.name,domainId,courseId,sectionId}]:[]),{label:notion?.name??'Notion'}]}/>
+      ...(path?.chapter?[{label:path.chapter.name}]:[]),...(path?.section?[{label:path.section.name,domainId,courseId,sectionId}]:[]),{label:notion?.name??'Notion'}]}/>
     <Link to="/domains" search={{domainId:undefined,courseId:undefined}}>Retour aux domaines</Link>
     {fromMindMap&&<Link to="/domains/$domainId/courses/$courseId" params={{domainId,courseId}} search={{sectionId,mode:'mind-map'}}>Retour à la carte mentale</Link>}
     <h1 id="linked-notion-title" ref={title} tabIndex={-1}>{notion?.name??'Notion liée'}</h1>

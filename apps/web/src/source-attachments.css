@@ -1,7 +1,7 @@
 .source-attachments{display:grid;gap:.75rem;margin-top:1.5rem}
 .source-attachments .attachment-picker{display:grid;gap:.75rem}
 .source-attachments select,.source-attachments .panel select{width:100%;min-width:0;max-width:100%;padding:.55rem .65rem;border:1px solid var(--line,currentColor);border-radius:var(--radius-control,.4rem);font:inherit;color:inherit;background:var(--paper,Canvas)}
-.source-attachments select:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.source-attachments select:focus-visible{outline:3px solid var(--ring);outline-offset:2px}
 .source-attachments fieldset{display:grid;gap:.35rem;border:1px solid var(--line,currentColor);border-radius:var(--radius-control,.4rem);padding:.6rem .8rem;max-height:22rem;overflow:auto}
 .attachment-list{display:grid;gap:.6rem;list-style:none;padding:0;margin:0}
 .attachment-list>li{display:grid;gap:.3rem;padding:.6rem .75rem;border:1px solid var(--line,currentColor);border-radius:var(--radius-control,.4rem)}

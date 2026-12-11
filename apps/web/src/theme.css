@@ -20,6 +20,7 @@
   --pri-hover:light-dark(#2f33b0,#ffdf85);
   --onpri:light-dark(#fff,#1b1f52);
   --link:light-dark(#3b3fd0,#b9c2ff);
+  --ring:light-dark(#3b3fd0,#ffb36b);
   --sun:#ffb36b;--star:#ffd95e;--star-deep:#f2b72d;--night:#10144a;
   --ok:light-dark(#176b50,#6fe0b4);--ok-bg:light-dark(#d9f5e8,#14443a);
   --warn:light-dark(#8a4b0f,#ffc580);--warn-bg:light-dark(#fff1dc,#46300f);
@@ -27,14 +28,14 @@
   --on-danger:light-dark(#fff,#2a0a12);
   --r-sm:.6rem;--r-md:.95rem;--r-lg:1.4rem;
   --sp-1:.25rem;--sp-2:.5rem;--sp-3:.75rem;--sp-4:1rem;--sp-5:1.5rem;--sp-6:2rem;--sp-7:3rem;
-  --shadow-1:light-dark(0 1px 2px #2c338f14,0 0 0 1px #363e7c);
-  --shadow-2:light-dark(0 10px 30px #2c338f1c,none);
-  --shadow-3:light-dark(0 20px 50px #1c226033,0 20px 50px #0008);
+  --shadow-1:0 1px 2px light-dark(#2c338f14,#0000);
+  --shadow-2:0 10px 30px light-dark(#2c338f1c,#0000);
+  --shadow-3:0 20px 50px light-dark(#1c226033,#0008);
   --ease:cubic-bezier(.2,.8,.2,1);--fast:.14s;--medium:.28s;
   /* Compatibilité avec les feuilles existantes. */
   --canvas:var(--bg);--surface:var(--card);--surface-alt:var(--soft);--paper:var(--field);
   --muted:var(--mut);--accent:var(--link);--accent-hover:var(--pri-hover);--accent-soft:var(--soft);
-  --focus:var(--sun);--success:var(--ok);--success-bg:var(--ok-bg);
+  --focus:var(--ring);--success:var(--ok);--success-bg:var(--ok-bg);
   --radius-panel:var(--r-lg);--radius-control:var(--r-md);--shadow:var(--shadow-2);
 }
 :root[data-theme=light]{color-scheme:light}
@@ -62,7 +63,7 @@
   ul:not([class]){list-style:disc}ol:not([class]){list-style:decimal}
   ul:not([class])>li+li,ol:not([class])>li+li{margin-top:.25rem}
   ::selection{background:light-dark(#ffe08a,#5b4a00);color:var(--ink)}
-  :focus-visible{outline:3px solid var(--sun);outline-offset:2px;border-radius:.3rem}
+  :focus-visible{outline:3px solid var(--ring);outline-offset:2px;border-radius:.3rem}
 
   /* Boutons : tout bouton se reconnaît comme tel, même sans classe (secondaire par défaut). */
   button,.button{
@@ -120,7 +121,7 @@
 .danger:hover:not(:disabled){background:var(--danger);filter:brightness(1.08);border-color:transparent}
 .danger-ghost,button.danger-ghost{color:var(--danger);background:transparent;border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
 .danger-ghost:hover:not(:disabled){background:var(--danger-bg);border-color:var(--danger)}
-.ghost,button.ghost{background:transparent;border-color:transparent}
+.ghost,:is(a,button).ghost{background:transparent;border-color:transparent}
 .ghost:hover:not(:disabled){background:var(--soft);border-color:transparent}
 .text-button,button.text-button{min-height:2.75rem;padding:0 .15rem;background:none;border:0;color:var(--link);font-weight:650;
   text-decoration:underline;text-underline-offset:.22em;justify-content:flex-start}
@@ -129,7 +130,7 @@
 .big{min-height:3rem;padding-inline:1.35rem;font-size:1.03rem;border-radius:1rem}
 
 /* Cartes et surfaces. */
-.card,.panel{background:var(--card);border:1px solid light-dark(transparent,var(--line));border-radius:var(--r-lg);box-shadow:var(--shadow-2)}
+.card,.panel{background:var(--card);border:1px solid light-dark(#dfe5fb,var(--line));border-radius:var(--r-lg);box-shadow:var(--shadow-2)}
 .card{padding:clamp(1rem,2.2vw,1.4rem)}
 .muted,.mut{color:var(--mut)}
 .pill{display:inline-flex;align-items:center;gap:.35rem;font-size:.85rem;font-weight:650;padding:.22rem .7rem;border-radius:99px;background:var(--soft);color:var(--ink);white-space:nowrap}
@@ -159,6 +160,7 @@
 .sky{position:relative;overflow:hidden;isolation:isolate;color:#fff;border-radius:var(--r-lg);background:var(--night)}
 .sky>svg.sky-art{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
 .sky p,.sky small{color:#e8ebff}
+.sky :focus-visible{outline-color:var(--star)}
 .sky h1,.sky h2,.sky h3{color:#fff}
 .sky .primary{background:var(--star);color:#1b1f52}
 .sky .primary:hover{background:#ffe48a}

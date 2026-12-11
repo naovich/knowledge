@@ -25,7 +25,7 @@
 .choice{display:inline-flex;align-items:center;gap:.55rem;min-height:2.9rem;padding:.4rem 1rem .4rem .8rem;border:1.5px solid var(--line);border-radius:var(--r-md);cursor:pointer;font-weight:600;background:var(--card)}
 .choice svg{width:1.15rem;height:1.15rem;color:var(--mut)}
 .choice:has(input:checked){border-color:var(--link);background:var(--soft)}
-.choice:has(input:focus-visible){outline:3px solid var(--sun);outline-offset:2px}
+.choice:has(input:focus-visible){outline:3px solid var(--ring);outline-offset:2px}
 .switch-row{display:grid;grid-template-columns:auto 1fr;column-gap:.7rem;align-items:center;min-height:2.75rem;cursor:pointer}
 .switch-row .muted{grid-column:2;font-weight:400;font-size:.9rem}
 .grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem}

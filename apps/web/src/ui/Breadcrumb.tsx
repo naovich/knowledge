@@ -12,6 +12,7 @@ export function Breadcrumb({items}:{items:Crumb[]}){
     {items.map((item,i)=>{
       const last=i===items.length-1;
       const link=last?<span aria-current="page">{item.label}</span>
+        :!item.domainId&&i>0?<span>{item.label}</span>
         :item.courseId&&item.domainId?<Link to="/domains/$domainId/courses/$courseId" params={{domainId:item.domainId,courseId:item.courseId}} search={{sectionId:item.sectionId}}>{item.label}</Link>
         :item.domainId?<Link to="/domains" search={{domainId:item.domainId,courseId:undefined}}>{item.label}</Link>
         :<Link to="/domains" search={{domainId:undefined,courseId:undefined}}>{item.label}</Link>;
