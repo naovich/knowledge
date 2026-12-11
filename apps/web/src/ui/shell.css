@@ -39,3 +39,7 @@
 .breadcrumb a:hover{color:var(--link);text-decoration:underline}
 .breadcrumb svg{width:1rem;height:1rem;flex:none;opacity:.7}
 .breadcrumb [aria-current=page]{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+/* E16-US11: proposals waiting for a decision. */
+.nav-count{margin-left:auto;min-width:1.4rem;height:1.4rem;padding:0 .4rem;display:inline-grid;place-items:center;border-radius:99px;background:var(--sun);color:#1b1f52;font-size:.75rem;font-weight:800;line-height:1}
+.nav-item-icon{position:relative}
+.nav-item-icon .nav-count{position:absolute;top:.15rem;right:.1rem;min-width:1.1rem;height:1.1rem;font-size:.65rem;padding:0 .25rem}

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "test": "node --test src/*.test.mjs src/domains/*.test.mjs src/ui/*.test.mjs src/create/*.test.mjs src/library/*.test.mjs && vite build && node --test test/revision-flow.test.mjs",
+    "test": "node --test src/*.test.mjs src/domains/*.test.mjs src/ui/*.test.mjs src/create/*.test.mjs src/library/*.test.mjs src/proposals/*.test.mjs && vite build && node --test test/revision-flow.test.mjs",
     "test:revision-chrome": "vite build && node --test test/revision-flow.test.mjs",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",

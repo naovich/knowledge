@@ -8,6 +8,8 @@ import {affectedText,deleteCourse,descendants} from '../domains/delete-model';
 import {DeleteElement} from '../domains/DeleteElement';
 import type {Domain} from '../domains/domain-model';
 import {LearningNotePanel} from '../domains/LearningNotePanel';
+import {Enrichments} from '../domains/Enrichments';
+import {useFeatureEnabled} from '../domains/feature-flags';
 import {MoveCourse} from '../domains/MoveCourse';
 import {orderedChildren,readStructureSnapshot,type StructureNode} from '../domains/structure-model';
 import {ContentTags} from '../domains/TagPanels';
@@ -22,6 +24,7 @@ export function CourseOverview({domain,course,nodes,heading}:{domain:Domain;cour
   const navigate=useNavigate();
   const [map]=useLoad(loadProgressMap,[course.id]);
   const [notice,setNotice]=useState(takeFlash);
+  const research=useFeatureEnabled('/api/enrichments/capability');
   const summary=map.state==='ready'?coursesOf(map.value).find(entry=>entry.courseId===course.id):undefined;
   const modules=orderedChildren(nodes,course.id).filter(node=>node.kind==='module');
   const chapters=modules.flatMap(module=>orderedChildren(nodes,module.id).filter(node=>node.kind==='chapter'));
@@ -92,6 +95,11 @@ export function CourseOverview({domain,course,nodes,heading}:{domain:Domain;cour
         </div>}
         <div className="card"><TargetSourceAttachments target={{kind:'course',id:course.id,domainId:domain.id}} label={course.name} defaultOpen/></div>
         <div className="card"><LearningNotePanel scope={{domainId:domain.id,courseId:course.id}} title={course.name} label="Note personnelle du cours"/></div>
+        {research&&<details className="card course-research">
+          <summary>Chercher des compléments avec l’IA</summary>
+          <p className="muted">Lance une recherche ou programme-la : les résultats arrivent dans <Link to="/propositions">Propositions</Link>.</p>
+          <Enrichments target={{kind:'course',domainId:domain.id,courseId:course.id}} label={course.name}/>
+        </details>}
       </div>
     </div>
   </section>;

@@ -1,3 +1,4 @@
+import {announceProposalsChanged} from '../proposals/proposals-api';
 import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {Link} from '@tanstack/react-router';
 import {domainRequest} from './domain-model';
@@ -190,6 +191,7 @@ export function Enrichments({target,label,onNotionChanged}:{target:EnrichmentTar
   const replace=(addition:Addition)=>setItems(current=>current?.map(item=>item.id===addition.id?addition:item)??null);
   const search=(origin:'manual'|'request'|'deepen'|'domain',framed:Framing)=>run(async signal=>{
     const result=await domainRequest<{added:Addition[];skipped:number;limits:string[];consulted:number}>('/api/enrichments/search',signal,'POST',{target,framing:framed,origin});
+    announceProposalsChanged();
     if(signal.aborted)return;
     setLimits(result.limits);
     setNotice(result.added.length?result.added.length+(result.added.length>1?' ajouts proposés':' ajout proposé')+' à partir de '+result.consulted+' source(s) externe(s).'
@@ -200,6 +202,7 @@ export function Enrichments({target,label,onNotionChanged}:{target:EnrichmentTar
   const submit=(event:FormEvent)=>{event.preventDefault();void search('request',framing);};
   const patch=(addition:Addition,change:Record<string,unknown>,done:string)=>run(async signal=>{
     const result=await domainRequest<{addition:Addition;notionChanged?:boolean}>('/api/enrichments/'+addition.id,signal,'PATCH',{expectedRevision:addition.revision,...change});
+    announceProposalsChanged();
     if(signal.aborted)return;
     replace(result.addition);setEditing(null);
     setNotice(result.notionChanged===false?done+' La notion avait changé : ses blocs n’ont pas été retirés, modifie-la directement.':done);
@@ -212,6 +215,7 @@ export function Enrichments({target,label,onNotionChanged}:{target:EnrichmentTar
     const body=kind==='section'&&target.kind==='course'?{section:{domainId:target.domainId,courseId:target.courseId,sectionId:value}}
       :{notion:places(addition).find(place=>place.notionId===value)};
     const result=await domainRequest<{addition:Addition}>('/api/enrichments/'+addition.id+'/integrate',signal,'POST',{expectedRevision:addition.revision,...body});
+    announceProposalsChanged();
     if(signal.aborted)return;
     replace(result.addition);setNotice('Ajout intégré dans la notion, avec ses sources.');
     onNotionChanged?.();

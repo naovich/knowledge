@@ -1,0 +1,19 @@
+/* E16-US11: one list of AI proposals. */
+.proposals{max-width:56rem}
+.proposals-head p{margin-top:.25rem}
+.proposals-count{font-weight:700;margin-block:.5rem 1rem}
+.proposals-simulated{border-left:4px solid var(--warn)}
+.proposals-list{list-style:none;padding:0;margin:0;display:grid;gap:.9rem}
+.proposal{display:grid;gap:.45rem;padding:1.1rem 1.2rem}
+.proposal-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem;font-size:.9rem}
+.proposal-mock{background:var(--warn-bg);color:var(--warn)}
+.proposal-title{margin:0;font-size:1.15rem}
+.proposal-reason{margin:0}
+.proposal-more{font-size:.95rem}
+.proposal-actions{display:flex;align-items:center;gap:.5rem;margin-top:.2rem}
+.proposal-actions svg{width:1rem;height:1rem}
+.proposal-open{margin-left:auto;display:inline-flex;align-items:center;min-height:2.75rem}
+.proposal-edit{display:grid;gap:.35rem}
+.proposal-edit .row{display:flex;gap:.5rem;margin-top:.3rem}
+.proposal-done{display:flex;align-items:center;gap:.5rem;padding:.8rem 1rem;border-radius:var(--r-md);background:var(--ok-bg);color:var(--ok);font-weight:600}
+.proposal-done svg{width:1.1rem;height:1.1rem}

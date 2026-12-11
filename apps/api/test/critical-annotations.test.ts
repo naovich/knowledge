@@ -94,6 +94,9 @@ test('notion annotations: check, dedupe, statuses and listings', async t => {
   assert.equal((await api.call('GET', `/api/critical-annotations?domainId=${ids.domainId}&courseId=${ids.courseId}`)).body.annotations.length, 2);
   assert.equal((await api.call('GET', `/api/critical-annotations?domainId=${ids.domainId}&courseId=${randomUUID()}`)).body.annotations.length, 0);
   assert.equal((await api.call('GET', '/api/critical-annotations?domainId=x')).status, 400);
+  // E16-US11: the annotations waiting for the learner, everywhere.
+  assert.equal((await api.call('GET', '/api/critical-annotations?status=proposed')).body.annotations.length, 2);
+  assert.equal((await api.call('GET', '/api/critical-annotations?status=validated')).status, 400);
 
   const validated = await api.call('PATCH', '/api/critical-annotations/' + annotation.id, { status: 'validated', expectedRevision: 1 });
   assert.equal(validated.body.annotation.status, 'validated');

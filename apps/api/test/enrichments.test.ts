@@ -156,6 +156,12 @@ test('E8: framed search, contextualised proposals, statuses and integration into
   assert.deepEqual(byNotion.map((item: { id: string }) => item.id), [flex.id]);
   assert.equal((await api.call('GET', '/api/enrichments?' + new URLSearchParams({ domainId, courseId }))).body.additions.length, 2);
   assert.equal((await api.call('GET', '/api/enrichments?' + new URLSearchParams({ domainId: randomUUID() }))).body.additions.length, 0);
+  // E16-US11: only the additions still waiting for a decision, across the library.
+  const everything = [...(await api.call('GET', '/api/enrichments?' + new URLSearchParams({ domainId }))).body.additions];
+  const pending = (await api.call('GET', '/api/enrichments?status=proposed')).body.additions;
+  assert.deepEqual(pending.map((item: { id: string }) => item.id).sort(),
+    everything.filter((item: { status: string }) => item.status === 'proposed').map((item: { id: string }) => item.id).sort());
+  assert.equal((await api.call('GET', '/api/enrichments?status=integrated')).status, 400);
 
   // Hiding an integrated addition takes its blocks and sources out of the notion again.
   const hidden = await api.call('PATCH', '/api/enrichments/' + subgrid.id, { expectedRevision: 5, status: 'hidden' });
