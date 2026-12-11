@@ -72,7 +72,10 @@ const revisionTabItems:readonly TabItem<RevisionTab>[]=[{id:'aujourdhui',label:'
 
 export function RevisionPage({initialCourseId,initialNotionId,initialTab,onTab}:{initialCourseId?:string;initialNotionId?:string;initialTab?:RevisionTab;onTab?:(tab:RevisionTab)=>void}){
   // E16-US15: one tab per need. A course in the address means « réviser ce cours »: the made-to-measure form opens.
-  const [view,setView]=useState<RevisionTab>(()=>initialTab??(typeof location!=='undefined'&&location.hash==='#plan-examen'?'planning':initialCourseId?'sur-mesure':'aujourdhui'));
+  const pickTab=()=>initialTab??(typeof location!=='undefined'&&location.hash==='#plan-examen'?'planning':initialCourseId?'sur-mesure':'aujourdhui');
+  const [view,setView]=useState<RevisionTab>(pickTab);
+  // The address stays the source of truth: a menu link, « Quitter » or back/forward that changes it changes the pane too.
+  useEffect(()=>{setView(pickTab());},[initialTab,initialCourseId]); // eslint-disable-line react-hooks/exhaustive-deps
   const show=(next:RevisionTab)=>{setView(next);onTab?.(next);};
   const [home,setHome]=useState<Home|null>(null),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [study,setStudy]=useState<StudyPreferences|null>(null);

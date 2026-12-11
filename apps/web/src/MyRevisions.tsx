@@ -54,6 +54,7 @@ function SuggestionList({course,suggestions,selected,selectionCourseId,onToggle,
   })}</ul>;
 }
 
+const courseBatch=20;
 // E16-US15: which course details are unfolded, kept for the browser tab (a session or a reload must not fold them).
 const openDetailsKey='knowledge.planning-open';
 function readOpenDetails():ReadonlySet<string>{
@@ -71,10 +72,18 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
   // E16-US15: « Avant un examen » and « Entretien » are tools, opened on demand (the exam one from its #plan-examen link).
   const [examOpen,setExamOpen]=useState(()=>typeof location!=='undefined'&&location.hash==='#plan-examen');
   const [upkeepOpen,setUpkeepOpen]=useState(false);
+  const examScrolled=useRef(false);
   // Opened course details survive a planning refresh (after a postponement or a session).
   const [openDetails,setOpenDetails]=useState<ReadonlySet<string>>(readOpenDetails);
   useEffect(()=>{try{sessionStorage.setItem(openDetailsKey,JSON.stringify([...openDetails]));}catch{/* storage unavailable: the detail simply folds again */}},[openDetails]);
   const [planning,setPlanning]=useState<RevisionPlanningDashboard|null>(null);
+  // The « #plan-examen » link opens the exam tool: bring it into view once the planning is drawn.
+  useEffect(()=>{
+    if(!planning||!examOpen||examScrolled.current||location.hash!=='#plan-examen')return;
+    examScrolled.current=true;
+    const target=document.getElementById('plan-examen');
+    target?.scrollIntoView({block:'start'});
+  },[planning,examOpen]);
   const [selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
   const [postponeChoice,setPostponeChoice]=useState<PostponeChoice|null>(null);
   const [postponeMessage,setPostponeMessage]=useState<{ok:boolean;text:string}|null>(null);
@@ -247,9 +256,15 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
     {planning&&planning.courses.map(course=><article className="planning-course" key={course.id}>
       <header className="planning-course-head"><div><h3>{course.name}</h3><p>{course.domainName}</p></div>
         {/* E16-US15: one action per course: review what is due now (pick or postpone single notions below). */}
-        <button type="button" className="primary" disabled={!course.dueSuggestions.length} aria-label={'Réviser '+course.name}
-          onClick={()=>{if(onUseSelection({courseId:course.id,notionIds:course.dueSuggestions.map(item=>item.notion.id)})){setRecap(false);setExamRecap(false);}}}>
-          <Play aria-hidden="true"/>Réviser{course.dueSuggestions.length?' ('+course.dueSuggestions.length+')':''}</button>
+        {(()=>{
+          // A session takes at most 64 notions (API); one click reviews the first due batch, the oldest first.
+          const due=course.dueSuggestions,batch=due.slice(0,courseBatch);
+          const count=due.length>batch.length?batch.length+' sur '+due.length:String(due.length);
+          return <button type="button" className="primary" disabled={!due.length}
+            aria-label={due.length?'Réviser '+course.name+' ('+count+' notion'+(due.length>1?'s':'')+' à revoir)':'Réviser '+course.name+' : aucune notion à revoir maintenant'}
+            onClick={()=>{if(onUseSelection({courseId:course.id,notionIds:batch.map(item=>item.notion.id)})){clearSelection();setExamRecap(false);}}}>
+            <Play aria-hidden="true"/>Réviser{due.length?' ('+count+')':''}</button>;
+        })()}
       </header>
       {/* E16-US15: the notion by notion detail (select, postpone) stays one click away so the planning reads by course. */}
       <details className="planning-detail" open={openDetails.has(course.id)} onToggle={event=>{
