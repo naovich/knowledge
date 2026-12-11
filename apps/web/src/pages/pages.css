@@ -32,3 +32,4 @@
 .choice-card{display:grid;gap:.4rem;text-decoration:none;color:var(--ink);transition:transform var(--fast) var(--ease),box-shadow var(--fast)}
 .choice-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-3)}
 .choice-card svg{width:2rem;height:2rem;color:var(--link)}
+.home-stats a{display:inline-flex;align-items:center;min-height:2.75rem}

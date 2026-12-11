@@ -22,7 +22,7 @@
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .sidebar{display:none}
   .mobile-top{display:flex;justify-content:space-between;align-items:center;gap:.5rem;position:sticky;top:0;z-index:20;padding:.45rem .6rem .45rem .9rem;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-  .mobile-top .brand{padding:0;font-size:1.15rem}
+  .mobile-top .brand{padding:0;font-size:1.15rem;min-height:2.75rem}
   .mobile-tools{display:flex;gap:.15rem}
   .mobile-tools a{color:var(--mut)}
   .mobile-tools a[aria-current=page]{color:var(--link);background:var(--soft)}
