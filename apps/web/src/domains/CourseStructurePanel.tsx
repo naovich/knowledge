@@ -1,3 +1,4 @@
+import {plainDisclosure,passageLabel} from '../ui/wording';
 import {Link} from '@tanstack/react-router';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import {sourceOriginal} from '../api';
@@ -180,12 +181,12 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
           {node.description&&<p>{node.description}</p>}
           {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
           {node.origin&&<p className="course-plan-provenance"><strong>Origine intégrée :</strong> {node.origin.kind==='s3-learning-plan' ? (node.origin.executionMode==='mock'
-            ? (node.origin.provenanceKind==='generated'?'S3 mock, contenu sans source':'S3 mock, pas une IA')
-            : (node.origin.disclosure+(node.origin.provenanceKind==='generated'?', contenu sans source':''))) : node.origin.kind==='local-topic-skeleton'?(node.origin.generation==='model'?'plan proposé par l’IA sans source, à vérifier':'brouillon de sujet sans source'):'prévisualisation déterministe'}, niveau {node.origin.targetLevel}.{' '}
-            {node.origin.refs.map((ref,refIndex)=><span key={ref.sourceId+'-'+ref.blockId}>{refIndex?', ':''}{ref.sourceName} · bloc {ref.blockId}
+            ? (node.origin.provenanceKind==='generated'?'mode démonstration, contenu sans source':'mode démonstration, sans IA')
+            : (plainDisclosure(node.origin.disclosure)+(node.origin.provenanceKind==='generated'?', contenu sans source':''))) : node.origin.kind==='local-topic-skeleton'?(node.origin.generation==='model'?'plan proposé par l’IA sans source, à vérifier':'brouillon de sujet sans source'):'plan automatique depuis les documents'}, niveau {node.origin.targetLevel}.{' '}
+            {node.origin.refs.map((ref,refIndex)=><span key={ref.sourceId+'-'+ref.blockId}>{refIndex?', ':''}{ref.sourceName} · {passageLabel(ref.blockId,undefined,false)}
               {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}{ref.preparedVersion?<Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
                   search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}
-                  aria-label={'Ouvrir le passage '+ref.blockId+' dans '+ref.sourceName}> · voir le passage</Link>:null}</span>)}</p>}
+                  aria-label={'Ouvrir le '+passageLabel(ref.blockId,undefined,false)+' dans '+ref.sourceName}> · voir le passage</Link>:null}</span>)}</p>}
           <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}
             onClick={()=>{setEdited(current=>new Set([...current,node.id]));setEditing(current=>current===node.id?null:node.id);}}>
             {editing===node.id?'Masquer l’édition':'Modifier '+(node.kind==='section'?'la section':'le '+lower(node.kind))}

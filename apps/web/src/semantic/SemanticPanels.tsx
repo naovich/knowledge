@@ -1,3 +1,4 @@
+import {withoutServiceNames,passageLabel} from '../ui/wording';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 
 import {
@@ -10,10 +11,10 @@ import './semantic.css';
 type Load<T>={state:'loading'}|{state:'ready';value:T}|{state:'error';message:string};
 
 function reason(value:'disabled'|'not_prepared'|'too_large'|'part_empty'|null){
-  if(value==='disabled')return 'L’analyse S2 est désactivée par la configuration serveur.';
+  if(value==='disabled')return 'L’analyse est désactivée dans la configuration.';
   if(value==='part_empty')return 'Ce passage ne contient pas de texte à analyser dans la préparation actuelle (il commence au même endroit que le suivant, ou après la fin du texte).';
-  if(value==='too_large')return 'Le texte préparé dépasse la taille que S2 peut analyser en une fois.';
-  return 'Prépare d’abord une source avec des blocs de texte citables.';
+  if(value==='too_large')return 'Le texte est trop long pour être analysé en une fois.';
+  return 'Ce document n’a pas encore de texte utilisable. Relance sa préparation.';
 }
 
 function Panel({title,children,busy}:{title:string;children:ReactNode;busy:boolean}){
@@ -71,7 +72,7 @@ export function SummaryPanel({id,prepared,part}:{id:string;prepared:PreparedDocu
     finally{if(running.current===controller){running.current=null;setBusy(false);}}
   }
   const lengthKey=id+(part?'-'+part.id:'');
-  return <Panel title={part?'Résumé du chapitre « '+part.title+' » (S2)':'Résumé de la source (S2)'} busy={busy}>
+  return <Panel title={part?'Résumé du chapitre « '+part.title+' »':'Résumé du document'} busy={busy}>
     <p className="assist-note">{part?'Seul le texte de ce chapitre est analysé. ':''}Synthèse agnostique : aucun cours ni aucune notion de la bibliothèque n’est créé.</p>
     {loaded.state==='loading'&&<p role="status">Chargement du dernier résumé…</p>}
     {loaded.state==='error'&&<div className="notice notice-error" role="alert"><p>{loaded.message}</p><button className="secondary" type="button" onClick={retry}>Réessayer</button></div>}
@@ -88,16 +89,16 @@ export function SummaryPanel({id,prepared,part}:{id:string;prepared:PreparedDocu
       </select>
       {lengthUnit!=='auto'&&<><label htmlFor={'summary-length-value-'+lengthKey}>Valeur</label>
         <input id={'summary-length-value-'+lengthKey} type="number" min="0.01" max={lengthUnit==='source_percent'?100:undefined} step={lengthUnit==='source_percent'?'0.1':'1'} required value={lengthValue} disabled={busy} onChange={event=>setLengthValue(event.currentTarget.value)}/>
-        <label htmlFor={'summary-length-tolerance-'+lengthKey}>Tolérance S2 (%)</label>
+        <label htmlFor={'summary-length-tolerance-'+lengthKey}>Tolérance (%)</label>
         <input id={'summary-length-tolerance-'+lengthKey} type="number" min="0" max="100" step="1" required value={tolerancePercent} disabled={busy} onChange={event=>setTolerancePercent(event.currentTarget.value)}/>
-        {lengthValid?<p className="assist-note">S2 accepte un écart de ±{parsedTolerancePercent}% autour de cette cible.</p>
+        {lengthValid?<p className="assist-note">Écart accepté : ±{parsedTolerancePercent}% autour de cette cible.</p>
           :<p className="assist-note summary-length-error">Renseigne une cible supérieure à 0 (100 maximum en pourcentage) et une tolérance comprise entre 0 et 100 %.</p>}</>}
     </fieldset>}
     {active?.canGenerate&&<button className="secondary" type="button" disabled={busy||!lengthValid} onClick={()=>void generate()}>
       {busy?'Résumé en cours…':active.mode==='llm'?(active.summary?'Autoriser l’envoi et regénérer':'Autoriser l’envoi et générer le résumé'):(active.summary?'Regénérer le résumé':'Générer le résumé')}
     </button>}
-    {active?.simulated&&<p className="assist-note">S2 simulé explicitement ; aucun service externe n’est appelé.</p>}
-    {active?.summary&&<ResultNotice status={active.summary.status} empty="S2 n’a retourné aucun résumé exploitable."
+    {active?.simulated&&<p className="assist-note">Mode démonstration : résultat simulé, sans IA.</p>}
+    {active?.summary&&<ResultNotice status={active.summary.status} empty="Aucun résumé exploitable n’a été obtenu."
       showEmptyDetails={Boolean(active.summary.requestedLength||active.summary.warnings.length)}>
       <ResultProvenance mode={active.summary.executionMode}/>
       {active.summary.requestedLength?<RequestedLength value={active.summary.requestedLength}/>:<p className="summary-length-result">Résumé généré avec la longueur automatique.</p>}
@@ -110,7 +111,7 @@ export function SummaryPanel({id,prepared,part}:{id:string;prepared:PreparedDocu
 
 function RequestedLength({value}:{value:SummaryLength}){
   const unit=value.unit==='source_percent'?'% de la source':value.unit==='words'?'mots':'caractères';
-  return <p className="summary-length-result">Résumé généré pour une cible de <strong>{value.value} {unit}</strong>, avec une tolérance S2 de <strong>±{value.tolerancePercent}%</strong>.</p>;
+  return <p className="summary-length-result">Résumé généré pour une cible de <strong>{value.value} {unit}</strong>, avec une tolérance de <strong>±{value.tolerancePercent}%</strong>.</p>;
 }
 
 /** Sent when a book chapter's notions are detected again, so views built on them can drop an outdated result. */
@@ -138,8 +139,8 @@ export function ConceptPanel({source,prepared,part}:{source:Pick<Source,'id'>;pr
     catch(error){if(running.current===controller&&!controller.signal.aborted)setActionError(errorMessage(error));}
     finally{if(running.current===controller){running.current=null;setBusy(false);}}
   }
-  return <Panel title={part?'Notions du chapitre « '+part.title+' » (S2)':'Notions candidates détectées (S2)'} busy={busy}>
-    <p className="assist-note">Propositions issues uniquement de S2. S3 n’a pas encore évalué leur importance ni leur proximité avec les connaissances existantes.</p>
+  return <Panel title={part?'Notions du chapitre « '+part.title+' »':'Notions détectées'} busy={busy}>
+    <p className="assist-note">Propositions tirées du document. Leur importance et leur lien avec tes cours ne sont pas encore évalués.</p>
     {loaded.state==='loading'&&<p role="status">Chargement des dernières notions candidates…</p>}
     {loaded.state==='error'&&<div className="notice notice-error" role="alert"><p>{loaded.message}</p><button className="secondary" type="button" onClick={retry}>Réessayer</button></div>}
     {actionError&&<div className="notice notice-error" role="alert"><p>{actionError}</p><button className="secondary" type="button" onClick={()=>void generate()}>{active?.mode==='llm'?'Autoriser l’envoi et réessayer':'Réessayer l’analyse'}</button></div>}
@@ -148,13 +149,13 @@ export function ConceptPanel({source,prepared,part}:{source:Pick<Source,'id'>;pr
     {active?.canGenerate&&<button className="secondary" type="button" disabled={busy} onClick={()=>void generate()}>
       {busy?'Détection en cours…':active.mode==='llm'?(active.analysis?'Autoriser l’envoi et relancer la détection':'Autoriser l’envoi et détecter les notions candidates'):(active.analysis?'Relancer la détection':'Détecter les notions candidates')}
     </button>}
-    {active?.simulated&&<p className="assist-note">S2 simulé explicitement ; aucun service externe n’est appelé.</p>}
-    {active?.analysis&&<ResultNotice status={active.analysis.status} empty="S2 n’a retourné aucune notion candidate exploitable.">
+    {active?.simulated&&<p className="assist-note">Mode démonstration : résultat simulé, sans IA.</p>}
+    {active?.analysis&&<ResultNotice status={active.analysis.status} empty="Aucune notion exploitable n’a été trouvée.">
       <ResultProvenance mode={active.analysis.executionMode}/>
       {!!active.analysis.candidates.length&&<ul className="candidate-list" aria-label="Notions candidates">
         {active.analysis.candidates.map((candidate,index)=><li key={candidate.title+'-'+index}>
           <h4>{candidate.title}</h4>
-          <p>{candidate.description??'Aucune description courte retournée par S2.'}</p>
+          <p>{candidate.description??'Pas de description courte.'}</p>
           <Citations citations={candidate.citations} blocks={blocks} sourceId={source.id}/>
         </li>)}
       </ul>}
@@ -165,24 +166,24 @@ export function ConceptPanel({source,prepared,part}:{source:Pick<Source,'id'>;pr
 }
 
 function TransmissionNotice(){
-  return <p className="notice notice-warning">Le texte préparé pourrait être envoyé au fournisseur de modèle configuré dans S2. Rien ne sera envoyé avant ton autorisation explicite via un bouton « Autoriser l’envoi ».</p>;
+  return <p className="notice notice-warning">Le texte du document sera envoyé à l’IA configurée, seulement quand tu appuies sur « Autoriser l’envoi ».</p>;
 }
 
 function ResultProvenance({mode}:{mode:'mock'|'llm'}){
-  return <p className="assist-note">Provenance : S2, mode {mode==='llm'?'LLM':'mock local'}.</p>;
+  return <p className="assist-note">Provenance : {mode==='llm'?'analyse par l’IA':'mode démonstration, sans IA'}.</p>;
 }
 
 function ResultNotice({status,empty,children,showEmptyDetails=false}:{status:'ready'|'partial'|'empty';empty:string;children:ReactNode;showEmptyDetails?:boolean}){
   if(status==='empty'&&!showEmptyDetails)return <p className="notice" role="status">{empty}</p>;
   return <div className="semantic-output">
     {status==='empty'&&<p className="notice" role="status">{empty}</p>}
-    {status==='partial'&&<p className="notice notice-warning" role="status">Résultat S2 partiel. Vérifie les passages cités.</p>}
+    {status==='partial'&&<p className="notice notice-warning" role="status">Résultat partiel. Vérifie les passages cités.</p>}
     {children}
   </div>;
 }
 
 function Warnings({values}:{values:string[]}){
-  return values.length?<ul className="semantic-warnings" aria-label="Limites de l’analyse">{values.map((value,index)=><li key={index}>{value}</li>)}</ul>:null;
+  return values.length?<ul className="semantic-warnings" aria-label="Limites de l’analyse">{values.map((value,index)=><li key={index}>{withoutServiceNames(value.replace(/^S2 signale : /u,'L’analyse signale : '))}</li>)}</ul>:null;
 }
 
 function Citations({citations,blocks,sourceId}:{citations:S2Citation[];blocks:Map<string,DocumentBlock>;sourceId:string}){
@@ -193,7 +194,7 @@ function Citations({citations,blocks,sourceId}:{citations:S2Citation[];blocks:Ma
   if(!verified.length)return <p className="assist-note">Aucun passage source vérifié n’est disponible.</p>;
   return <ul className="semantic-citations" aria-label="Passages sources">{verified.map(({citation,block})=><li key={citation.blockId}>
     <button className="text-button" type="button" onClick={()=>document.getElementById('source-block-'+encodeURIComponent(citation.blockId))?.focus()}>
-      Bloc {citation.blockId}
+      {passageLabel(citation.blockId)}
     </button>
     {typeof citation.page==='number'&&citation.page===block.sourceRef?.page&&<a href={sourceOriginal(sourceId,citation.page)} target="_blank" rel="noopener noreferrer">Page {citation.page} de l’original</a>}
   </li>)}</ul>;

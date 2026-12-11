@@ -3,6 +3,7 @@ import {Link} from '@tanstack/react-router';
 import {sourceOriginal} from '../api';
 import {listDomains,type Domain} from '../domains/domain-model';
 import {listCourses,type Course} from '../domains/course-model';
+import {passageLabel} from '../ui/wording';
 import {notionCreatedEvent} from '../domains/notion-model';
 
 type Decision={status:'undecided'|'pending'|'ignored';revision:number};
@@ -107,7 +108,7 @@ function CourseAlternatives({sourceId,domainId,courseId,courseName,domains}:{
           </li>)}</ul>}
           {!!item.placements.length&&<ul>{item.placements.map(place=><li key={place.sectionId}>
             <Link to="/domains/$domainId/courses/$courseId" params={{domainId:row.domainId,courseId:row.courseId}}
-              search={{sectionId:place.sectionId}}>{sectionPath(place)}</Link>{' · Bloc(s) '+place.matchedBlockIds.join(', ')}
+              search={{sectionId:place.sectionId}}>{sectionPath(place)}</Link>{' · '+place.matchedBlockIds.length+' passage'+(place.matchedBlockIds.length>1?'s':'')}
           </li>)}</ul>}
         </li>)}
       </ul>}
@@ -207,7 +208,7 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
   }
   return <section aria-labelledby={heading} aria-busy={busy||pendingList||adopting}>
     <h4 id={heading}>{partId?'Rapprocher les notions du chapitre'+(partTitle?' « '+partTitle+' »':'')+' d’un cours':'Rapprocher des notions d’un cours'}</h4>
-    <p className="assist-note">S3 compare les notions détectées à celles du cours : par intitulé en simulation locale, ou par le sens avec l’IA quand elle est activée (les titres et définitions sont alors envoyés au fournisseur). Le résultat indique la méthode utilisée.</p>
+    <p className="assist-note">Knowledge compare les notions détectées à celles du cours : par intitulé en simulation locale, ou par le sens avec l’IA quand elle est activée (les titres et définitions sont alors envoyés au fournisseur). Le résultat indique la méthode utilisée.</p>
     {!open?<button type="button" className="secondary" onClick={()=>setOpen(true)}>{partId?'Choisir un cours pour les notions du chapitre':'Choisir un cours à comparer'}</button>:<>
       <div className="field">
         <label htmlFor={domainSelect}>Domaine de comparaison</label>
@@ -228,7 +229,7 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
       {pendingList&&<p role="status">Chargement…</p>}
       {!pendingList&&!error&&(!domains.length||(domainId&&!courses.length))&&<p>Crée d’abord un cours à comparer.</p>}
       <button type="button" className="secondary" disabled={!courseId||pendingList||busy||adopting} onClick={()=>void compare()}>
-        {busy?'Rapprochement en cours…':'Rapprocher avec ce cours (S3)'}
+        {busy?'Rapprochement en cours…':'Rapprocher avec ce cours'}
       </button>
       {courseId&&!partId&&<CourseAlternatives key={sourceId+':'+domainId+':'+courseId} sourceId={sourceId} domainId={domainId}
         courseId={courseId} courseName={courses.find(course=>course.id===courseId)?.name??'Cours sélectionné'} domains={domains}/>}
@@ -237,10 +238,10 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
         <button type="button" onClick={()=>{setError('');setReload(x=>x+1);}}>Recharger les choix</button></div>}
     </>}
     {result&&<div className="semantic-output">
-      <p>{result.mode==='model'?'Classement par le sens proposé par l’IA (S3). Aucun ajout automatique.':'Rapprochement par intitulé (simulation S3). Aucun ajout automatique.'}</p>
+      <p>{result.mode==='model'?'Classement par le sens proposé par l’IA. Aucun ajout automatique.':'Rapprochement par intitulé (mode démonstration, sans IA). Aucun ajout automatique.'}</p>
       {result.modelFallback&&<p role="status" className="notice notice-warning">L’IA n’a pas pu classer les notions : rapprochement par intitulé à la place.</p>}
       {notice&&<p role="status">{notice}</p>}
-      {result.partial&&<p>Le résultat S2 est partiel.</p>}
+      {result.partial&&<p>Le résultat de l’analyse est partiel.</p>}
       {!result.notions.length?<p>Aucune notion candidate à comparer.</p>:<ul className="candidate-list" aria-label="Notions rapprochées">
         {result.notions.map((item,index)=><li key={item.candidateKey||index}>
           <h5>{item.title}</h5>
@@ -268,7 +269,7 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
               <Link to="/domains/$domainId/courses/$courseId"
                 params={{domainId,courseId}} search={{sectionId:place.sectionId}}>
                 {sectionPath(place)}
-              </Link>{' · Bloc(s) '+place.matchedBlockIds.join(', ')}{' '}
+              </Link>{' · '+place.matchedBlockIds.length+' passage'+(place.matchedBlockIds.length>1?'s':'')}{' '}
               <button type="button" className="secondary" disabled={adopting||!item.candidateKey}
                 onClick={()=>{setManual(null);setConfirm({key:item.candidateKey,sectionId:place.sectionId,label:sectionPath(place),placement:'suggested'});}}>
                 Préparer l’ajout dans cette section
@@ -303,7 +304,7 @@ export function QualifiedNotions({sourceId,partId:rawPart,partTitle}:{sourceId:s
           </div>}
           {!!item.references.length&&<ul aria-label="Passages conservés">{item.references.map(ref=><li key={ref.blockId}>
             <a href={sourceOriginal(sourceId,ref.page)} target="_blank" rel="noopener noreferrer">
-              {ref.page!==undefined?'Page '+ref.page+' · ':''}Bloc {ref.blockId}
+              {(ref.page!==undefined?'Page '+ref.page+' · ':'')+passageLabel(ref.blockId,undefined,ref.page===undefined)}
             </a>
           </li>)}</ul>}
           {!item.adopted?.length&&item.decision&&<div className="domains-actions">

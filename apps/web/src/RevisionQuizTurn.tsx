@@ -77,7 +77,7 @@ export function RevisionQuizTurn({ prompt, feedback, busy, onSubmit, onContinue 
                   return (
                     <li key={`${refValue}-${index}`}>
                       <a href={sourceOriginal(ref.sourceId)} target="_blank" rel="noreferrer">Source {ref.sourceId}</a>
-                      {ref.blockIds.length > 0 && <span> · Blocs : <code>{ref.blockIds.join(', ')}</code></span>}{' '}
+                      {ref.blockIds.length > 0 && <span> · {ref.blockIds.length} passage{ref.blockIds.length>1?'s':''}</span>}{' '}
                       <button type="button" className="secondary" onClick={() => void copyRefId(refValue)}>{copiedRef === refValue ? 'ID copié' : 'Copier l’ID'}</button>
                     </li>
                   );

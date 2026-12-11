@@ -16,9 +16,9 @@ export function BookLinearReader({sourceId,prepared,partial}:{sourceId:string;pr
     <summary>Lire le livre dans l’ordre</summary>
     {opened&&<section aria-labelledby={title}>
       <h3 id={title} ref={heading} tabIndex={-1}>Lecture dans l’ordre</h3>
-      <p>Texte préparé par S1, sans reproduire la mise en page originale. Avancer ici ne coche aucun passage étudié.</p>
+      <p>Texte extrait du livre, sans la mise en page originale. Avancer ici ne coche aucun passage étudié.</p>
       {partial&&<p>La préparation est partielle. L’original reste la référence pour les passages manquants.</p>}
-      {part?<><p role="status">Partie {index+1} sur {parts.length}{part.blockId?' · bloc '+part.blockId:''}.</p>
+      {part?<><p role="status">Partie {index+1} sur {parts.length}.</p>
         <div className="extracted" aria-label="Passage en cours de lecture">{part.text}</div>
         <nav className="reader-actions" aria-label="Naviguer dans la lecture">
           <button type="button" disabled={index===0} onClick={()=>go(index-1)}>Partie précédente</button>

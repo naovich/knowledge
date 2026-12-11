@@ -9,12 +9,13 @@ import {ModelPreviewReport} from './ModelPreviewReport';
 import {coursePlanLevelLabels} from './course-plan-model';
 import {describePlanSourceCoverage} from './plan-source-coverage';
 import type {TargetLevel} from './course-model';
+import {passageLabel} from '../ui/wording';
 import {generateS3ModelCoursePlan,readS3ModelPlanEnabled,S3CoursePlanApiError,suggestedAppliedSection,type AppliedModelSection,type S3ModelCoursePlanProposal,type S3SuggestedNotion} from './s3-course-plan-api';
 
 type SourceChoice={id:string;name:string};
 type PlanRef=S3ModelCoursePlanProposal['modules'][number]['items'][number]['refs'][number];
 const refKey=(ref:PlanRef)=>JSON.stringify([ref.sourceId,ref.blockId]);
-const refText=(ref:PlanRef)=>`${ref.sourceName} · bloc ${ref.blockId}${ref.page?` · page ${ref.page}`:''}`;
+const refText=(ref:PlanRef)=>`${ref.sourceName} · ${passageLabel(ref.blockId,undefined,false)}${ref.page?` · page ${ref.page}`:''}`;
 type Selection={key:string;sources:SourceChoice[];targetLevel:TargetLevel};
 function coverageLabel(source:ReturnType<typeof describePlanSourceCoverage>[number]){
   if(source.status==='cited')return source.citation.count===1?'Citée dans une partie.':`Citée dans ${source.citation.count} parties.`;
@@ -150,7 +151,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   const refLink=(ref:PlanRef)=><>
     <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}} search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}
       target="_blank" rel="noopener noreferrer">
-      {ref.sourceName} · bloc {ref.blockId} (nouvel onglet)
+      {ref.sourceName} · {passageLabel(ref.blockId,undefined,false)} (nouvel onglet)
     </Link>
     {ref.page?<> · <a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer">{ref.sourceName} · page {ref.page}</a></>:null}
   </>;
@@ -160,7 +161,7 @@ export function ModelPlanPreview({domainId,courseId,sources,targetLevel,locked}:
   const links=result?linkLabels(result.plan):[];
   const tags=result?tagsWithNotions(result.plan):[];
   return <section className="domains-conflict" aria-labelledby={id+'pilot'} aria-busy={busy}>
-    <h6 id={id+'pilot'}>Aperçu S3 en mode modèle</h6>
+    <h6 id={id+'pilot'}>Plan proposé par l’IA</h6>
     <p>La demande peut transmettre au modèle le texte préparé des seules sources sélectionnées. L’aperçu seul n’ajoute rien au cours.</p>
     <button ref={prepareButton} type="button" disabled={locked||busy||!targetLevel||!sources.length||!!active} onClick={prepare}>Vérifier l’envoi des sources</button>
     {active&&<aside aria-labelledby={id+'review'}>

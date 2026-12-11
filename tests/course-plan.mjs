@@ -40,6 +40,7 @@ assert.deepEqual((await json(structure,200)).nodes,[]);
 const browser=await chromium.launch({headless:true,
   ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 const session=await browser.newContext();
+await session.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
 try{
   await session.route('**/*',route=>{
     try{if([api,web].includes(loopback(route.request().url())))return route.continue();}catch{/* block */}
@@ -73,7 +74,7 @@ try{
   await expect(page).toHaveURL(/\/domains$/);
   await expect(page.getByRole('navigation',{name:'Portfolio'}).getByRole('link',{name:'Sources'})).toHaveCount(0);
   let {courseCard,panel}=await openPlan();
-  await expect(panel.getByText('Prévisualisation déterministe, sans S3.',{exact:false})).toBeVisible();
+  await expect(panel.getByText('Plan automatique, sans IA.',{exact:false})).toBeVisible();
   await expect(panel.getByText('Brouillon modifiable',{exact:false})).toHaveCount(0);
   assert.equal(semanticPosts,0,'Opening the course must not trigger S2 generation');
   assert.equal(s3Posts,0,'Opening the course must not trigger S3 generation');
@@ -90,23 +91,24 @@ try{
   await panel.getByLabel(new RegExp('Seconde source synthétique '+suffix)).check();
   await panel.getByLabel('Niveau cible de la proposition').selectOption('advanced');
   await panel.getByRole('button',{name:'Créer la prévisualisation du plan'}).click();
-  await expect(panel.getByText('Brouillon déterministe modifiable · Niveau Avancé · sans S3')).toBeVisible();
+  await expect(panel.getByText('Plan automatique modifiable · Niveau Avancé · sans IA')).toBeVisible();
   const modules=panel.locator('.course-plan-module');
   await expect(modules).toHaveCount(2);
   await expect(modules.nth(0).getByLabel('Module 1')).toHaveValue('Module 1 — Source synthétique '+suffix);
   await expect(modules.nth(1).getByLabel('Module 2')).toHaveValue('Module 2 — Seconde source synthétique '+suffix);
-  await expect(panel.getByText(/bloc b\d{4,}/).first()).toBeVisible();
+  await expect(panel.getByText('Provenance :',{exact:false}).first()).toBeVisible();
+  await expect(panel.getByText(/bloc b\d{4,}/)).toHaveCount(0); // E16-US12: no technical block ids on screen
   await expect(panel.getByText('Rien n’a été ajouté à la structure du cours.')).toBeVisible();
   assert.equal(semanticPosts,0,'The deterministic preview only reads existing S2 artifacts');
   assert.equal(s3Posts,0,'The deterministic preview must not call S3');
-  await panel.getByRole('button',{name:'Créer avec S3 mock'}).click();
-  const s3Preview=panel.getByRole('region',{name:'Résultat S3 mock modifiable'});
-  await expect(s3Preview.getByText('S3 mock — pas une IA',{exact:false}).first()).toBeVisible();
-  await expect(s3Preview.getByText(/ne devient pas un brouillon déterministe/)).toBeVisible();
+  await panel.getByRole('button',{name:'Créer un plan de démonstration'}).click();
+  const s3Preview=panel.getByRole('region',{name:'Plan de démonstration modifiable'});
+  await expect(s3Preview.getByText('Mode démonstration, sans IA',{exact:false}).first()).toBeVisible();
+  await expect(s3Preview.getByText(/reste séparé du plan automatique/)).toBeVisible();
   await expect(s3Preview.locator('.course-plan-module')).toHaveCount(1);
   await expect(s3Preview.getByText(new RegExp('Source synthétique S3|Source synthétique '+suffix)).first()).toBeVisible();
-  await s3Preview.getByLabel('Titre du plan S3 mock').fill('Prévisualisation S3 relue '+suffix);
-  await expect(s3Preview.getByRole('button',{name:'Intégrer le plan S3',exact:true})).toBeDisabled();
+  await s3Preview.getByLabel('Titre du plan de démonstration').fill('Prévisualisation S3 relue '+suffix);
+  await expect(s3Preview.getByRole('button',{name:'Intégrer le plan',exact:true})).toBeDisabled();
   await expect(panel.getByRole('button',{name:'Vérifier l’intégration'})).toHaveCount(1);
   assert.equal(s3Posts,1,'S3 must run only after its explicit button');
   assert.equal(semanticPosts,0,'S3 wiring must not auto-generate S2 artifacts');
@@ -167,8 +169,8 @@ try{
   await panel.getByLabel(new RegExp('Source synthétique '+suffix)).check();
   await panel.getByLabel(new RegExp('Seconde source synthétique '+suffix)).check();
   await panel.getByLabel('Niveau cible de la proposition').selectOption('advanced');
-  await panel.getByRole('button',{name:'Créer avec S3 mock'}).click();
-  const integrateS3=panel.getByRole('button',{name:'Intégrer le plan S3',exact:true});
+  await panel.getByRole('button',{name:'Créer un plan de démonstration'}).click();
+  const integrateS3=panel.getByRole('button',{name:'Intégrer le plan',exact:true});
   await expect(integrateS3).toBeEnabled();
   assert.deepEqual((await json(structure,200)).nodes,beforeS3,'S3 preview is read only');
   let s3ApplyCount=0;
@@ -191,7 +193,7 @@ try{
   ({courseCard}=await openPlan());
   const structureToggle=courseCard.getByRole('button',{name:/^(Voir la structure du cours|Ouvrir la structure du cours|Masquer la structure|Structure du cours)$/i});
   if(await structureToggle.count()&&await structureToggle.getAttribute('aria-expanded')==='false')await structureToggle.click();
-  await expect(courseCard.getByText('S3 mock, pas une IA',{exact:false}).first()).toBeVisible();
+  await expect(courseCard.getByText('mode démonstration, sans IA',{exact:false}).first()).toBeVisible();
 
   await page.goto(web+'/route-inconnue');
   await expect(page.getByRole('link',{name:'Revenir à l’accueil'})).toBeVisible();

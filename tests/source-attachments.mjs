@@ -35,6 +35,7 @@ const pdf = makePdf();
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
 try {
   const context = await browser.newContext();
+  await context.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
   await context.route('**/*', route => {
     try { if ([api, web].includes(local(route.request().url()))) return route.continue(); } catch { /* blocked */ }
     return route.abort();
@@ -80,7 +81,7 @@ try {
   const targetLink = page.getByRole('link', {name:notion.name,exact:true});
   await expect(targetLink).toBeVisible();
   await targetLink.click();
-  const passage = page.getByRole('link', {name:/Page 2 · bloc/});
+  const passage = page.getByRole('link', {name:/^Page 2/});
   await expect(passage).toHaveAttribute('href','/api/sources/'+source.id+'/original#page=2');
   await expect(page.getByText('Justification',{exact:false}).first()).toBeVisible();
   console.log('Chrome E2-US07: un PDF, deux cours, rattachements persistants et original intact.');

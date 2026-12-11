@@ -11,10 +11,10 @@ type Part={id:string;title:string;page?:number;blockId?:string};
 type Book={sourceId:string;preparedVersion:string;title:string;partial:boolean;mode:'chapters'|'sections'|'pages'|'blocks'|'unavailable';
   parts:Part[];truncated:boolean;revision:number;completedIds:string[];resumePartId:string|null;selection:string[]|null};
 const label:Record<Book['mode'],string>={
-  chapters:'Chapitres détectés par S1',
-  sections:'Sections détectées par S1',
-  pages:'Repères par pages extraites par S1 (pas des chapitres détectés)',
-  blocks:'Repères par blocs extraits par S1 (pas des chapitres détectés)',
+  chapters:'Chapitres détectés dans le livre',
+  sections:'Sections détectées dans le livre',
+  pages:'Repères par pages (aucun chapitre détecté)',
+  blocks:'Repères par passages (aucun chapitre détecté)',
   unavailable:'Aucun repère exploitable',
 };
 const errorText=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer le parcours du livre.';
@@ -82,7 +82,7 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
     return part.page!==undefined?<a className="reference" href={sourceOriginal(sourceId,part.page)} target="_blank" rel="noopener noreferrer">
       {bookmarked?'Reprendre à la page '+part.page:'Page '+part.page}</a>:
       part.blockId&&<button type="button" className="reference" onClick={()=>onBlock(part.blockId!)}>
-        {bookmarked?'Reprendre à ce bloc':'Consulter le bloc'}</button>;
+        {bookmarked?'Reprendre à ce passage':'Consulter le passage'}</button>;
   }
   return <details className="document-outline book-study" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Étudier comme un livre</summary>
@@ -116,7 +116,7 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
           {proposalError&&<p role="alert">{proposalError}</p>}
           {proposal&&<div role="status" className="assist-note">
             <p>{proposal.proposed?proposal.proposed+(proposal.proposed>1?' chapitres proposés et cochés':' chapitre proposé et coché')+' ci-dessous : vérifie avant d’enregistrer.':'Aucun chapitre analysé ne contient de notion à travailler.'} {proposal.rule}</p>
-            {proposal.disabled&&<p>La détection des notions (S2) n’est pas activée sur ce serveur : aucun chapitre ne peut être jugé.</p>}
+            {proposal.disabled&&<p>La détection des notions n’est pas activée : aucun chapitre ne peut être jugé.</p>}
             {!proposal.disabled&&proposal.unjudged.length>0&&<p>{proposal.unjudged.length>1
               ?proposal.unjudged.length+' chapitres n’ont pas encore de notions détectées : ils restent comme tu les avais choisis. Détecte leurs notions pour les inclure dans la proposition.'
               :'1 chapitre n’a pas de notions détectées : il reste comme tu l’avais choisi. Détecte ses notions pour l’inclure dans la proposition.'}</p>}

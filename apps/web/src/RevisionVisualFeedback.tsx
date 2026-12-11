@@ -28,7 +28,7 @@ export function RevisionVisualFeedback({sessionId,attemptId,criteria}:{sessionId
   if(!enabled)return null;
   return <section className="revision-answer-photo" aria-labelledby={id} aria-busy={busy}>
     <h4 id={id}>Retour sur ta transcription (simulation)</h4>
-    <p>Seul le texte vérifié est analysé. La photo n’est pas envoyée à S3 et aucun score n’est enregistré.</p>
+    <p>Seul le texte vérifié est analysé. La photo n’est pas envoyée à l’IA et aucun score n’est enregistré.</p>
     {!result&&<button type="button" className="secondary" disabled={busy} onClick={()=>void ask()}>
       Demander un retour simulé sur le texte vérifié
     </button>}

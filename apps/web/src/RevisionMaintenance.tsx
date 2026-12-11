@@ -28,7 +28,7 @@ export function RevisionMaintenance({ planning, onPrepare }: RevisionMaintenance
       <header>
         <h3 id={headingId}>Entretien long terme</h3>
         <p>Choisis un seul cours pour préparer jusqu’à 5 notions dues ou prévues sur les 7 prochains jours civils.</p>
-        <p className="revision-muted">Périmètre : données du planning uniquement, sans score de maîtrise ni suggestion externe (S3).</p>
+        <p className="revision-muted">Calcul fait sur ton planning uniquement, sans score de maîtrise ni suggestion de l’IA.</p>
       </header>
       <div className="revision-actions">
         <div>

@@ -37,7 +37,7 @@ export function BookCoursePlan({sourceId,bookTitle}:{sourceId:string;bookTitle:s
   if(!open)return <button type="button" className="secondary" onClick={()=>setOpen(true)}>Créer un parcours basé sur ce livre</button>;
   return <form className="domains-form book-course-plan" aria-label="Créer un parcours basé sur ce livre" noValidate
     onSubmit={event=>{event.preventDefault();void submit();}}>
-    <p>Un nouveau cours est créé pour ce livre, puis son plan s’ouvre avec le livre déjà choisi : S3 y propose des modules et des étapes reliés aux passages du livre, à vérifier avant de les appliquer.</p>
+    <p>Un nouveau cours est créé pour ce livre, puis son plan s’ouvre avec le livre déjà choisi : l’IA y propose des modules et des étapes reliés aux passages du livre, à vérifier avant de les appliquer.</p>
     {!domains&&!loadError&&<p role="status">Chargement des domaines…</p>}
     {loadError&&<div role="alert"><p>{loadError}</p><button type="button" className="secondary" onClick={()=>setReload(n=>n+1)}>Réessayer</button></div>}
     {domains&&!domains.length&&<p>Crée d’abord un domaine dans ta bibliothèque.</p>}

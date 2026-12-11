@@ -2,6 +2,7 @@ import {Link} from '@tanstack/react-router';
 import { useEffect,useId,useMemo,useRef,useState,type ChangeEvent,type ReactNode } from 'react';
 import { NotionLinks } from './NotionLinks';
 import { DomainApiError } from './domain-model';
+import {passageLabel} from '../ui/wording';
 import { asDraft,blankPracticalCase,blockLabels,getNotion,hasLocalNotionDraft,normalizeNotion,notionCaps,notionChanges,notionConflictFields,practicalCaseCaps,readNotionDraft,safeSourceUrl,saveNotion,shift,sourceLabels,storeNotionDraft,
   type BlockKind,type DraftBlock,type DraftSource,type Notion,type NotionBlock,type NotionDraft,type NotionScope,type NotionSource,type NotionTextKey,
 } from './notion-model';
@@ -133,7 +134,7 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
       <ul>{saved.planOrigin.refs.map(ref=><li key={JSON.stringify([ref.sourceId,ref.blockId])}>
         <Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
           search={{domainId:scope.domainId,courseId:scope.courseId,block:ref.blockId,version:ref.preparedVersion}}>
-          Ouvrir le passage {ref.blockId}
+          Ouvrir le {passageLabel(ref.blockId,undefined,false)}
         </Link>
       </li>)}</ul>
     </section>}

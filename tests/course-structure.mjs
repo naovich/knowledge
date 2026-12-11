@@ -130,6 +130,7 @@ async function browserChecks(){
   const browser=await chromium.launch({headless:true,
     ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
   const session=await browser.newContext();
+  await session.addInitScript(()=>localStorage.setItem('knowledge.demo-tools','1'));
   try{
     await session.route('**/*',route=>{
       try{if([api,web].includes(loopback(route.request().url())))return route.continue();}catch{/* block */}
