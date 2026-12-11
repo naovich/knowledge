@@ -35,7 +35,9 @@ export function LearningPreferences({defaultOpen=false,part='all',bare=false}:{d
   const [choice,setChoice]=useState<StartingLevel|null>(null),[chosenGoals,setChosenGoals]=useState<LearningGoal[]>([]);
   const [requiresRefresh,setRequiresRefresh]=useState(false);
   const saving=useRef<AbortController|null>(null);
-  const title=useId(),field=useId();
+  const title=useId();
+  // A session choice shows at once; it falls back to the saved value when the save settles, whether it worked or not.
+  const [pendingStudy,setPendingStudy]=useState<Partial<Record<StudyField,string>>>({});
   useEffect(()=>{
     if(!open||saving.current)return;
     const c=new AbortController();setError('');setNotice('');setPrefs(null);
@@ -64,7 +66,7 @@ export function LearningPreferences({defaultOpen=false,part='all',bare=false}:{d
         setNotice(value.study?'Préférences de séance enregistrées.':value.goals?'Objectifs d’apprentissage enregistrés.':'Niveau de départ enregistré.');}
     }).catch(cause=>{
       if(!c.signal.aborted){setChoice(prefs.startingLevel);setChosenGoals(prefs.goals);setRequiresRefresh(true);setError(message(cause));}
-    }).finally(()=>{if(saving.current===c){saving.current=null;if(!c.signal.aborted)setBusy(false);}});
+    }).finally(()=>{if(saving.current===c){saving.current=null;setPendingStudy({});if(!c.signal.aborted)setBusy(false);}});
   }
   const shows=(which:Exclude<Part,'all'>)=>part==='all'||part===which;
   const heading=part==='revision'?'Mes préférences de séance':'Mes préférences';
@@ -86,13 +88,16 @@ export function LearningPreferences({defaultOpen=false,part='all',bare=false}:{d
             {!chosenGoals.length&&<p>Aucun objectif renseigné.</p>}
           </ChoiceChips>
         </>}
-        <div className="settings-choices" role="group" aria-label="Préférences de séance">
+        <div className="settings-choices" role="group" aria-label={part==='learning'?'Préférences d’apprentissage':'Préférences de séance'}>
           {part==='all'&&<p>Le format préféré est une suggestion. La langue, le détail et le moment du retour sont des repères : ils ne traduisent pas les cours et ne modifient pas les exercices existants.</p>}
+          {part==='learning'&&<p>La langue et le niveau de détail sont des repères : ils ne traduisent pas les cours et ne modifient pas les exercices existants.</p>}
           {studyFields.filter(setting=>shows(setting.part)).map(setting=><StudyChoice key={setting.field} setting={setting}
-            value={(prefs.study?.[setting.field]??'') as string} disabled={busy||requiresRefresh}
+            value={pendingStudy[setting.field]??(prefs.study?.[setting.field]??'') as string} disabled={busy||requiresRefresh}
             onChange={candidate=>{
-              if(!candidate||Object.hasOwn(studyLabels[setting.field],candidate))
+              if((!candidate||Object.hasOwn(studyLabels[setting.field],candidate))&&!saving.current&&!requiresRefresh){
+                setPendingStudy({[setting.field]:candidate});
                 change({study:{[setting.field]:candidate||null} as StudyChange});
+              }
             }}/>)}
         </div>
         {shows('learning')&&prefs.goals.length>0&&<section aria-labelledby={title+'-next'}>
@@ -117,12 +122,8 @@ export function LearningPreferences({defaultOpen=false,part='all',bare=false}:{d
 }
 
 function StudyChoice({setting,value,disabled,onChange}:{setting:(typeof studyFields)[number];value:string;disabled:boolean;onChange:(value:string)=>void}){
-  // The tile shows the choice at once; the saved value takes over when the save settles (or fails).
-  const [shown,setShown]=useState(value);
-  useEffect(()=>{if(!disabled)setShown(value);},[value,disabled]);
   const labels=studyLabels[setting.field] as Record<string,string>;
   const options:Tile<string>[]=[{value:'',label:'Sans préférence',hint:setting.none,icon:Sparkles},
     ...Object.entries(labels).map(([option,label])=>({value:option,label,hint:studyHints[setting.field][option]?.hint,icon:studyHints[setting.field][option]?.icon}))];
-  return <ChoiceTiles legend={setting.label} compact={setting.field!=='format'} disabled={disabled} value={shown} options={options}
-    onChange={next=>{setShown(next);onChange(next);}}/>;
+  return <ChoiceTiles legend={setting.label} compact={setting.field!=='format'} disabled={disabled} value={value} options={options} onChange={onChange}/>;
 }
