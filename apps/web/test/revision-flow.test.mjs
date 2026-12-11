@@ -197,6 +197,11 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs,modelOptions,trueFalseService,visualFeedbackInputs};
 }
 
+// E16-US17: settings choices are radio tiles grouped under their legend.
+const tiles=(scope,legend)=>scope.getByRole('group',{name:legend,exact:true});
+async function chosen(group){await group.locator('input').first().waitFor();return (await group.locator('input:checked').getAttribute('value'))??'';}
+async function choose(group,value){await group.locator('input[value="'+value+'"]').check();}
+
 // E16-US15: each course of the planning folds its notion by notion detail.
 async function openPlanningDetails(planning){
   await planning.locator('.planning-detail>summary').first().waitFor();
@@ -1179,16 +1184,14 @@ test('Chrome saves the chosen starting level and only uses it in a course after 
   const {app,page,origin,records}=setup;
   await page.setViewportSize({width:390,height:844});
   // E16-US18: learning preferences live in Réglages.
-  await page.goto(origin+'/reglages');
+  await page.goto(origin+'/reglages?section=apprentissage');
   const preference=page.getByRole('region',{name:'Mes préférences'});
-  const level=preference.getByLabel('Niveau de départ',{exact:true});
-  await level.waitFor();
-  assert.equal(await level.inputValue(),'');
-  await level.selectOption('intermediate');
+  const level=tiles(preference,'Niveau de départ');
+  assert.equal(await chosen(level),'');
+  await choose(level,'intermediate');
   await preference.getByText('Niveau de départ enregistré.',{exact:true}).waitFor();
   await page.reload();
-  await level.waitFor();
-  assert.equal(await level.inputValue(),'intermediate');
+  assert.equal(await chosen(level),'intermediate');
   await page.goto(origin+'/domains?domainId='+records.domain.id);
   await page.getByRole('article').filter({has:page.getByRole('heading',{name:'Sciences synthétiques',exact:true,level:2})})
     .getByRole('button',{name:'Nouveau cours',exact:true}).click();
@@ -1213,7 +1216,7 @@ test('Chrome saves multiple goals and updates the next actions without starting 
   await page.setViewportSize({width:390,height:844});
   const writes=[];
   page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(new URL(req.url()).pathname);});
-  await page.goto(origin+'/reglages');
+  await page.goto(origin+'/reglages?section=apprentissage');
   const preferences=page.getByRole('region',{name:'Mes préférences'});
   const objectives=preferences.getByRole('group',{name:'Objectifs d’apprentissage'});
   const exam=objectives.getByRole('checkbox',{name:'Préparer un examen'});
@@ -1271,7 +1274,6 @@ test('Chrome spreads the former personal dashboard over home, Progrès and Régl
   const recent=page.getByRole('region',{name:'Cours récemment révisés'});
   await recent.getByText('Pas encore de cours révisé.',{exact:false}).waitFor();
   await page.goto(origin+'/reglages');
-  await page.getByRole('region',{name:'Mes préférences'}).getByLabel('Niveau de départ').waitFor();
   const gameTheme=page.getByRole('group',{name:'Thème de gamification'}).getByRole('radio',{name:'Classique'});
   await page.waitForFunction(()=>document.querySelector('#settings-game ~ fieldset input:checked'));
   assert.equal(await gameTheme.isChecked(),true,'the game theme is a setting now');
@@ -1313,7 +1315,7 @@ test('Chrome spreads the former personal dashboard over home, Progrès and Régl
   assert.equal(writes.length,before);
   await page.getByRole('region',{name:'Activité vérifiée'}).getByText(/ne suffisent pas à calculer un score de maîtrise/).waitFor();
   // Goals are chips in Réglages; each one stays a real checkbox for assistive technology.
-  await page.goto(origin+'/reglages');
+  await page.goto(origin+'/reglages?section=apprentissage');
   const work=page.getByRole('group',{name:'Objectifs d’apprentissage'}).getByRole('checkbox',{name:'Progresser au travail'});
   await work.check();
   const gotoLibrary=page.getByRole('link',{name:'Choisir un domaine lié à mon travail',exact:true});
@@ -1345,7 +1347,7 @@ test('Chrome creates a named local workspace and autosaves a valid rename withou
   const before=await get(library);
   page.on('request',req=>{if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith('/api/'))writes.push(new URL(req.url()).pathname);});
   await page.setViewportSize({width:390,height:844});
-  await page.goto(origin+'/reglages');
+  await page.goto(origin+'/reglages?section=espace');
   const workspace=page.getByRole('region',{name:'Espace personnel local'});
   const name=workspace.getByRole('textbox',{name:'Nom de l’espace'});
   await workspace.getByText('Aucun nom d’espace n’a été enregistré.',{exact:false}).waitFor();
@@ -3123,30 +3125,30 @@ test('Chrome saves study preferences and suggests, but never silently chooses, a
   await page.setViewportSize({width:390,height:844});
   const writes=[];
   page.on('request',req=>{if(['POST','PATCH'].includes(req.method()))writes.push(new URL(req.url()).pathname);});
-  await page.goto(origin+'/reglages');
+  // E16-US17: session choices are in « Révision », language and detail in « Apprentissage ».
+  await page.goto(origin+'/reglages?section=revision');
   const settings=page.getByRole('group',{name:'Préférences de séance'});
   const controls=[
-    ['Format de révision préféré','flashcard'],
-    ['Durée de séance préférée','short'],
-    ['Langue d’apprentissage préférée','en'],
-    ['Niveau de détail préféré','detailed'],
-    ['Moment du retour préféré','end'],
+    ['Révision','Format de révision préféré','flashcard'],
+    ['Révision','Durée de séance préférée','short'],
+    ['Révision','Moment du retour préféré','end'],
+    ['Apprentissage','Langue d’apprentissage préférée','en'],
+    ['Apprentissage','Niveau de détail préféré','detailed'],
   ];
-  for(const [label,value] of controls){
-    const select=settings.getByLabel(label,{exact:true});
-    await select.waitFor();
-    assert.equal(await select.inputValue(),'');
+  for(const [section,label,value] of controls){
+    await page.getByRole('tab',{name:section}).click();
+    const group=tiles(settings,label);
+    assert.equal(await chosen(group),'');
     const saved=page.waitForResponse(res=>res.request().method()==='PATCH'&&res.url().endsWith('/api/learning-preferences'));
-    await select.selectOption(value);
+    await choose(group,value);
     assert.equal((await saved).status(),200);
     await page.getByText('Préférences de séance enregistrées.',{exact:true}).waitFor();
-    assert.equal(await select.inputValue(),value);
+    assert.equal(await chosen(group),value);
   }
   await page.reload();
-  for(const [label,value] of controls){
-    const select=settings.getByLabel(label,{exact:true});
-    await select.waitFor();
-    assert.equal(await select.inputValue(),value);
+  for(const [section,label,value] of controls){
+    await page.getByRole('tab',{name:section}).click();
+    assert.equal(await chosen(tiles(settings,label)),value);
   }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   const loaded=(await app.inject({method:'GET',url:'/api/learning-preferences',headers:localHeaders})).json().preferences;
@@ -3187,27 +3189,27 @@ test('Chrome guides first use without writes until choice or explicit domain cre
   const stepTwo=guide.getByRole('heading',{name:'2 sur 2 · Premiers domaines'});
   const pause=guide.getByRole('button',{name:'Reprendre plus tard'});
   const resume=guide.getByRole('button',{name:'Reprendre le guide'});
-  await page.goto(origin+'/reglages');
+  await page.goto(origin+'/reglages?section=espace');
   await standard.waitFor();
   await start.click();
   await assertFocused(page,stepOne,'start focuses the first step');
   assert.deepEqual(writes,[]);
-  // E16-US18: in Réglages the preferences sit in their own block, just above the guide.
-  const prefs=page.getByRole('region',{name:'Mes préférences'});
-  const level=prefs.getByLabel('Niveau de départ',{exact:true});
-  await level.selectOption('advanced');
+  // E16-US17: in « Mon espace » the guide shows the preferences in its first step.
+  const prefs=guide.getByRole('region',{name:'Mes préférences'});
+  const level=tiles(prefs,'Niveau de départ');
+  await choose(level,'advanced');
   await prefs.getByText('Niveau de départ enregistré.',{exact:true}).waitFor();
   await prefs.getByRole('checkbox',{name:'Préparer un examen'}).check();
   await prefs.getByText('Objectifs d’apprentissage enregistrés.',{exact:true}).waitFor();
-  await prefs.getByLabel('Format de révision préféré',{exact:true}).selectOption('flashcard');
+  await choose(tiles(prefs,'Format de révision préféré'),'flashcard');
   await prefs.getByText('Préférences de séance enregistrées.',{exact:true}).waitFor();
   await pause.click();
   await page.reload();
   await resume.click();
   await stepOne.waitFor();
-  assert.equal(await level.inputValue(),'advanced');
+  assert.equal(await chosen(level),'advanced');
   assert.equal(await prefs.getByRole('checkbox',{name:'Préparer un examen'}).isChecked(),true);
-  assert.equal(await prefs.getByLabel('Format de révision préféré',{exact:true}).inputValue(),'flashcard');
+  assert.equal(await chosen(tiles(prefs,'Format de révision préféré')),'flashcard');
   await guide.getByRole('button',{name:'Continuer vers les domaines'}).click();
   await assertFocused(page,stepTwo,'next focuses the domain step');
   const known=guide.getByRole('list',{name:'Domaines existants'});
@@ -4053,4 +4055,28 @@ test('Chrome shows a notion text first, four tabs without folded bars, relation 
   await page.keyboard.press('Escape');
   await drawer.waitFor({state:'hidden'});
   assert.equal(await edit.evaluate(node=>node===document.activeElement),true,'focus returns to « Modifier la notion »');
+});
+
+test('Chrome lays out settings in sections with illustrated choices and no short drop-down list (E16-US17)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin}=setup;
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/reglages');
+  const sections=page.getByRole('tablist',{name:'Sections des réglages'});
+  for(const name of ['Apparence','Apprentissage','Révision','Mon espace','Avancé']){
+    await sections.getByRole('tab',{name}).click();
+    await sections.getByRole('tab',{name,selected:true}).waitFor();
+    await page.locator('.settings-pane:not([hidden]) .card').first().waitFor();
+    if(name==='Apprentissage'||name==='Révision')await page.locator('.settings-pane:not([hidden]) .ws-tile').first().waitFor();
+    const short=await page.locator('.settings-pane:not([hidden]) select').evaluateAll(nodes=>nodes.filter(node=>node.options.length<6).length);
+    assert.equal(short,0,'no drop-down list for fewer than six options in '+name);
+    const silent=await page.locator('.settings-pane:not([hidden]) .ws-tile').evaluateAll(nodes=>nodes.filter(node=>!node.querySelector('.ws-tile-hint')?.textContent?.trim()).length);
+    assert.equal(silent,0,'every tile says what it changes in '+name);
+  }
+  await page.waitForURL(/section=avance/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  await page.goto(origin+'/reglages');
+  const theme=tiles(page,'Thème');
+  await choose(theme,'dark');
+  assert.equal(await chosen(theme),'dark');
 });

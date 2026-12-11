@@ -71,3 +71,23 @@ export function Reveal({inline=false,className='',summary,open,onOpen,children}:
   if(inline)return <section className={(className+' ws-inline').trim()} aria-label={summary}><h2 className="ws-inline-title">{summary}</h2>{children}</section>;
   return <details className={className} open={open} onToggle={event=>onOpen(event.currentTarget.open)}><summary>{summary}</summary>{children}</details>;
 }
+
+export type Tile<T extends string>=Choice<T>&{icon?:LucideIcon;preview?:ReactNode};
+/** E16-US17: an illustrated single choice. Each tile says what it changes (hint) and may show a small preview. */
+export function ChoiceTiles<T extends string>({legend,options,value,onChange,disabled=false,children,compact=false}:{
+  legend:string;options:readonly Tile<T>[];value:T;onChange:(value:T)=>void;disabled?:boolean;children?:ReactNode;compact?:boolean;
+}){
+  const name=useId();
+  return <fieldset className={'ws-tiles'+(compact?' is-compact':'')} disabled={disabled}><legend>{legend}</legend>
+    {children}
+    <div className="ws-tile-grid">{options.map(({value:option,label,hint,icon:Icon,preview})=>{
+      const checked=value===option;
+      return <label key={option} className={'ws-tile'+(checked?' is-on':'')}>
+        <input type="radio" name={name} value={option} checked={checked} onChange={()=>onChange(option)}/>
+        {preview&&<span className="ws-tile-preview" aria-hidden="true">{preview}</span>}
+        <span className="ws-tile-head">{Icon&&<Icon aria-hidden="true"/>}<span className="ws-tile-label">{label}</span></span>
+        {hint&&<span className="ws-tile-hint">{hint}</span>}
+      </label>;
+    })}</div>
+  </fieldset>;
+}
