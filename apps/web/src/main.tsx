@@ -8,7 +8,7 @@ import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProv
 import {errorMessage,importDocument,importText,importWebPage,listSources,sourceDisplayName,prepareSource,readOriginalText,readSource,readSourceForCitation,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
 import {readWorkshopTab,type WorkshopTab} from './domains/workshop-tabs';
-import {LinkedNotionPage} from './domains/LinkedNotionPage';
+import {LinkedNotionPage,notionTabs,type NotionTab} from './domains/LinkedNotionPage';
 import {CourseReaderPage} from './domains/CourseReaderPage';
 import {SemanticPanels} from './semantic/SemanticPanels';
 import {SourceAttachmentsPanel} from './SourceAttachments';
@@ -143,10 +143,13 @@ function Domains(){
   return <DomainsPage focusDomainId={domainId} focusCourseId={courseId} focusNodeId={nodeId} planSourceId={planSourceId} tab={tab??'plan'}/>;
 }
 const linkedNotionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId',
-  validateSearch:(raw:Record<string,unknown>):{from?:'mind-map'}=>({from:raw.from==='mind-map'?'mind-map':undefined}),component:LinkedNotion});
+  validateSearch:(raw:Record<string,unknown>):{from?:'mind-map';tab?:NotionTab}=>{
+    const tab=notionTabs.find(item=>item!=='exercer'&&item===raw.tab);
+    return {from:raw.from==='mind-map'?'mind-map':undefined,...(tab?{tab}:{})};
+  },component:LinkedNotion});
 function LinkedNotion(){
-  const params=linkedNotionRoute.useParams(),{from}=linkedNotionRoute.useSearch();
-  return <LinkedNotionPage key={JSON.stringify([params.domainId,params.courseId,params.sectionId,params.notionId])} identity={params} fromMindMap={from==='mind-map'}/>;
+  const params=linkedNotionRoute.useParams(),{from,tab}=linkedNotionRoute.useSearch();
+  return <LinkedNotionPage key={JSON.stringify([params.domainId,params.courseId,params.sectionId,params.notionId])} identity={params} fromMindMap={from==='mind-map'} tab={tab}/>;
 }
 const courseReaderRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains/$domainId/courses/$courseId',
   validateSearch:(raw:Record<string,unknown>):{sectionId?:string;mode?:'focus'|'tree'|'card'|'mind-map'}=>({

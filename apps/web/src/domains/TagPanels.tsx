@@ -1,3 +1,4 @@
+import {Reveal} from '../ui/Workshop';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {listCourses,type Course} from './course-model';
 import {TagContents} from './TagContents';
@@ -181,8 +182,8 @@ export function TagLibrary({domains}:{domains:Domain[]}){
   </details>;
 }
 
-export function ContentTags({target,names}:{target:TagTarget;names?:ScopeNames}){
-  const id=useId(),[open,setOpen]=useState(false),[rows,setRows]=useState<Associations|null>(null),[reload,retry]=useState(0);
+export function ContentTags({target,names,inline=false}:{target:TagTarget;names?:ScopeNames;inline?:boolean}){
+  const id=useId(),[open,setOpen]=useState(inline),[rows,setRows]=useState<Associations|null>(null),[reload,retry]=useState(0);
   const [picked,pick]=useState(''),[forming,form]=useState(false),[scope,setScope]=useState<TagScope['kind']>('global');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const path=associationPath(target);
@@ -230,8 +231,7 @@ export function ContentTags({target,names}:{target:TagTarget;names?:ScopeNames})
       if(request.current===c){request.current=null;if(!c.signal.aborted)setBusy(false);}
     }
   }
-  return <details className="knowledge-content-tags" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary>{'Tags : '+target.label}</summary>
+  return <Reveal inline={inline} className="knowledge-content-tags" onOpen={setOpen} summary={'Tags : '+target.label}>
     {open&&<>
       {!rows&&!error&&<p role="status">Chargement des tags…</p>}
       {rows&&rows.tags.length===0&&<p>Aucun tag associé.</p>}
@@ -260,5 +260,5 @@ export function ContentTags({target,names}:{target:TagTarget;names?:ScopeNames})
       {error&&!forming&&<p role="alert" className="domains-error">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
     </>}
-  </details>;
+  </Reveal>;
 }

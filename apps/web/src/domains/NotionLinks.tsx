@@ -17,7 +17,7 @@ const saveDelay=450;
 const failure=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les relations. Réessaie.';
 const isCode=(error:unknown,code:string)=>error instanceof DomainApiError&&error.code===code;
 
-export function NotionLinks({scope,notionId,notionName,sources,active=true}:{scope:NotionScope;notionId:string;notionName:string;sources:NotionSource[];active?:boolean}){
+export function NotionLinks({scope,notionId,notionName,sources,active=true,cards=false}:{scope:NotionScope;notionId:string;notionName:string;sources:NotionSource[];active?:boolean;cards?:boolean}){
   const {domainId,courseId,sectionId}=scope;
   const from=useMemo(()=>({domainId,courseId,sectionId,notionId}),[domainId,courseId,sectionId,notionId]);
   const [links,setLinks]=useState<NotionLink[]>([]),[loading,setLoading]=useState(true),[failureMessage,setFailureMessage]=useState('');
@@ -74,6 +74,7 @@ export function NotionLinks({scope,notionId,notionName,sources,active=true}:{sco
     {failureMessage&&<><p role="alert" className="domains-error">{failureMessage}</p>
       <button type="button" onClick={()=>setReload(value=>value+1)}>Recharger les relations</button></>}
     {(!loading||links.length>0)&&!failureMessage&&<>
+      {cards&&<RelationCards links={links}/>}
       <NotionPrerequisites key={'prerequisites-'+notionId} from={from} name={notionName} links={links}/>
       {links.length>0&&<div className="notion-input">
         <label htmlFor={title+'-type'}>Filtrer les relations par type</label>
@@ -348,4 +349,17 @@ function NotionLinkRow({from,link,sources,hidden,onUpdated,onRemoved}:{
       </div>
     </div>:<button type="button" className="danger-ghost" ref={deleteButton} disabled={citationBusy||dirty||phase==='saving'||phase==='conflict'} onClick={()=>{setError('');setConfirming(true);}}>Supprimer le lien avec {link.target.name}</button>}
   </li>;
+}
+
+/** E16-US16: what to learn before, and what this notion opens, as two cards above the full list. */
+function RelationCards({links}:{links:NotionLink[]}){
+  const card=(title:string,hint:string,items:NotionLink[],empty:string)=><section className="ws-tool card relation-card" aria-label={title}>
+    <div className="ws-tool-body"><h4>{title}</h4><p className="relation-card-hint">{hint}</p>
+      {items.length?<ul>{items.map(link=><li key={link.id}><Link to="/domains/$domainId/courses/$courseId/sections/$sectionId/notions/$notionId" params={identity(link.target)}>{link.target.name}</Link>
+        <span className="notion-link-path">{hierarchy(link.target)}</span></li>)}</ul>:<p>{empty}</p>}</div>
+  </section>;
+  return <div className="ws-grid relation-cards">
+    {card('Prérequis','À apprendre avant',links.filter(link=>link.relation==='prerequisite'),'Aucun prérequis déclaré.')}
+    {card('Ensuite','Ce que cette notion prépare',links.filter(link=>link.relation==='prerequisite_for'),'Aucune notion déclarée pour la suite.')}
+  </div>;
 }

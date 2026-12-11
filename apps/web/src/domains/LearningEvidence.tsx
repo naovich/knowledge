@@ -1,3 +1,4 @@
+import {Reveal} from '../ui/Workshop';
 import {useEffect,useId,useRef,useState} from 'react';
 import {Link} from '@tanstack/react-router';
 import {DomainApiError} from './domain-model';
@@ -21,13 +22,13 @@ export function evidenceKey({domainId,courseId,sectionId,notionId}:NotionIdentit
  * touch the next notion's data, revision, notice or error.
  */
 type MasteryListener=(mastery:Evidence['mastery'])=>void;
-export function LearningEvidence({identity,canMark=false,onMastery}:{identity:NotionIdentity;canMark?:boolean;onMastery?:MasteryListener}){
-  return <NotionLearningEvidence key={evidenceKey(identity)} identity={identity} canMark={canMark} onMastery={onMastery}/>;
+export function LearningEvidence({identity,canMark=false,onMastery,inline=false}:{identity:NotionIdentity;canMark?:boolean;onMastery?:MasteryListener;inline?:boolean}){
+  return <NotionLearningEvidence key={evidenceKey(identity)} identity={identity} canMark={canMark} onMastery={onMastery} inline={inline}/>;
 }
 
-function NotionLearningEvidence({identity,canMark,onMastery}:{identity:NotionIdentity;canMark:boolean;onMastery?:MasteryListener}){
+function NotionLearningEvidence({identity,canMark,onMastery,inline}:{identity:NotionIdentity;canMark:boolean;onMastery?:MasteryListener;inline:boolean}){
   const {domainId,courseId,sectionId,notionId}=identity;
-  const [open,setOpen]=useState(false),[reload,retry]=useState(0),[data,setData]=useState<Evidence|null>(null),[error,setError]=useState('');
+  const [open,setOpen]=useState(inline),[reload,retry]=useState(0),[data,setData]=useState<Evidence|null>(null),[error,setError]=useState('');
   const [busy,setBusy]=useState(false),[markError,setMarkError]=useState(''),[announce,setAnnounce]=useState('');
   const write=useRef<AbortController|null>(null),alive=useRef(true);
   const title=useId(),statusTitle=useId(),masteryTitle=useId();
@@ -72,8 +73,7 @@ function NotionLearningEvidence({identity,canMark,onMastery}:{identity:NotionIde
   }
 
   const reading=data?.reading;
-  return <details className="domains-card" onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>Activité d’apprentissage</summary>
+  return <Reveal inline={inline} className="domains-card" summary="Activité d’apprentissage" onOpen={setOpen}>
     {open&&<>
       {!data&&!error&&<p role="status">Chargement de l’activité…</p>}
       {error&&<div role="alert"><p>{error}</p><button type="button" onClick={()=>retry(n=>n+1)}>Réessayer</button></div>}
@@ -124,5 +124,5 @@ function NotionLearningEvidence({identity,canMark,onMastery}:{identity:NotionIde
         <Link to="/revision" search={{courseId}}>Voir les révisions de ce cours</Link>
       </section>}
     </>}
-  </details>;
+  </Reveal>;
 }

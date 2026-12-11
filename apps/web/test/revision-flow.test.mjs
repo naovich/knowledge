@@ -1669,8 +1669,13 @@ async function delayedReadingMarks({app,page,records}){
   }
   async function openPanel(name){
     await page.getByRole('heading',{name,exact:true,level:1}).waitFor();
-    const summary=page.getByText('Activité d’apprentissage',{exact:true});
-    if(!await summary.evaluate(node=>(node.parentElement instanceof HTMLDetailsElement)&&node.parentElement.open))await summary.click();
+    // E16-US16: on the notion page the learning activity sits in the « S’exercer » tab; elsewhere it is a folded panel.
+    const practice=page.getByRole('tab',{name:'S’exercer'});
+    if(await practice.count())await practice.click();
+    else{
+      const summary=page.getByText('Activité d’apprentissage',{exact:true});
+      if(!await summary.evaluate(node=>(node.parentElement instanceof HTMLDetailsElement)&&node.parentElement.open))await summary.click();
+    }
     const statuses=page.getByRole('region',{name:'Statuts d’apprentissage'});
     await statuses.waitFor();
     return statuses;
@@ -1685,13 +1690,14 @@ test('Chrome keeps a delayed reading-mark response, notice and error on the noti
   const {a,b,exact,markPath,serverReading,patches,holdNext,openPanel,settle}=await delayedReadingMarks(setup);
 
   // 1. A success that reaches the server, delayed until after the learner has moved to B.
-  await page.goto(origin+exact(a));
+  await page.goto(origin+exact(a)+'?tab=liens');
   let statuses=await openPanel(a.name);
   await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
   const first=holdNext(a,'forward');
   await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
   await first.reached;
   assert.equal(await statuses.getByRole('button',{name:'Marquer comme lu'}).isDisabled(),true,'A is busy while its write is pending');
+  await page.getByRole('tab',{name:'Liens'}).click();
   await page.getByRole('link',{name:'Ouvrir '+b.name}).click();
   statuses=await openPanel(b.name);
   await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
@@ -1870,7 +1876,7 @@ test('Chrome shows the explicitly declared relation citation in the map, never i
   const sourced=await app.inject({method:'PATCH',url:'/api'+base+b.id,headers:{...localHeaders,'content-type':'application/json'},
     payload:{expectedRevision:b.revision,sources:[{kind:'document',label:'Manuel fictif',locator:'page 8',url:'https://example.test/optique#page=8'}]}});
   assert.equal(sourced.statusCode,200,sourced.body);
-  await page.goto(origin+base+a.id);
+  await page.goto(origin+base+a.id+'?tab=liens');
   const links=page.getByRole('region',{name:'Relations directes'});
   await links.getByRole('button',{name:'Ajouter un lien'}).click();
   const form=page.getByRole('form',{name:'Créer un lien entre notions'});
@@ -1954,7 +1960,7 @@ test('Chrome filters real saved attempts by notion and format from the relation 
   const requests=[];
   page.on('request',req=>{if(req.url().includes('/api/'))requests.push({method:req.method(),url:req.url()});});
   await page.setViewportSize({width:390,height:844});
-  await page.goto(origin+base+a.id);
+  await page.goto(origin+base+a.id+'?tab=liens');
   const relations=page.getByRole('region',{name:'Relations directes'});
   await relations.getByRole('button',{name:'Ouvrir la cartographie'}).click();
   const map=relations.getByRole('region',{name:'Cartographie relationnelle'});
@@ -3104,7 +3110,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   assert.equal(after[2].notions.length,before[2].notions.length+1);
   await page.getByRole('link',{name:'Ouvrir la notion ajoutée'}).click();
   await page.getByRole('heading',{name:'Changement de milieu',exact:true}).waitFor();
-  await page.getByText('Origine de la notion',{exact:true}).click();
+  await page.getByRole('tab',{name:'Notes et sources'}).click();
   const cite=page.getByRole('list',{name:'Passages d’origine'}).getByRole('link',{name:'Passage 1'});
   assert.equal(new URL(await cite.getAttribute('href'),origin).searchParams.get('version'),payload.preparedVersion);
   await cite.click();
@@ -3250,7 +3256,7 @@ test('Chrome creates a notion from the map, then links it without creating a dup
   const get=async path=>(await app.inject({method:'GET',url:'/api'+path,headers:localHeaders})).json();
   const writes=[];
   page.on('request',req=>{if(req.method()==='POST')writes.push(new URL(req.url()).pathname);});
-  await page.goto(origin+hub);
+  await page.goto(origin+hub+'?tab=liens');
   const map=page.getByRole('region',{name:'Cartographie relationnelle'});
   await map.getByRole('button',{name:'Ouvrir la cartographie'}).click();
   const launch=map.getByRole('button',{name:'Créer un nœud de connaissance'});
@@ -3328,7 +3334,7 @@ test('Chrome proposes a read-only prerequisite path and refuses a circular graph
   await edge(a,d,'related');
   const writes=[];
   page.on('request',req=>{if(['POST','PATCH','DELETE'].includes(req.method()))writes.push(req.url());});
-  await page.goto(origin+base+a.id);
+  await page.goto(origin+base+a.id+'?tab=liens');
   await page.getByText(/^Prérequis de la notion/).click();
   const panel=page.getByRole('region',{name:'Parcours selon les prérequis',exact:true});
   await panel.getByRole('button',{name:'Proposer un parcours selon les prérequis'}).click();
@@ -3384,7 +3390,7 @@ test('Chrome checks declared prerequisite recalls without inventing a knowledge 
     if(route.endsWith('/learning-evidence'))evidenceCalls.push(route);
     if(['POST','PATCH','DELETE'].includes(req.method()))writes.push(route);
   });
-  await page.goto(origin+base+main.id);
+  await page.goto(origin+base+main.id+'?tab=liens');
   await page.getByText(/^Prérequis de la notion/).click();
   const panel=page.getByRole('region',{name:'Bases à vérifier',exact:true});
   await panel.getByRole('heading',{name:'Bases à vérifier'}).waitFor();
@@ -4019,4 +4025,32 @@ test('Chrome splits revision into four tabs and revises a planned course in one 
   await page.goto(origin+'/revision?tab=historique');
   await tabs.getByRole('tab',{name:'Historique',selected:true}).waitFor();
   await page.getByRole('heading',{name:'Terminées récemment'}).waitFor();
+});
+
+test('Chrome shows a notion text first, four tabs without folded bars, relation cards and an edit drawer (E16-US16)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  const {domain,optics}=records;
+  const notion=optics.notions[0];
+  await page.goto(origin+'/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+notion.sectionId+'/notions/'+notion.id);
+  await page.getByRole('heading',{name:notion.name,exact:true,level:1}).waitFor();
+  const tabs=page.getByRole('tablist',{name:'Autour de la notion'});
+  for(const name of ['S’exercer','Liens','Notes et sources','Générer'])await tabs.getByRole('tab',{name}).waitFor();
+  await page.getByRole('region',{name:'Statuts d’apprentissage'}).waitFor();
+  const folded=async()=>page.locator('.linked-notion details:not(details details)').evaluateAll(nodes=>nodes.filter(node=>node.offsetParent!==null).length);
+  assert.equal(await folded(),0,'no folded bar on the default view');
+  await tabs.getByRole('tab',{name:'Liens'}).click();
+  await page.waitForURL(/tab=liens/);
+  await page.getByRole('region',{name:'Prérequis',exact:true}).waitFor();
+  await page.getByRole('region',{name:'Ensuite',exact:true}).waitFor();
+  await tabs.getByRole('tab',{name:'Notes et sources'}).click();
+  await page.getByRole('textbox',{name:'Texte de la note'}).waitFor();
+  const edit=page.getByRole('button',{name:'Modifier la notion'});
+  await edit.click();
+  const drawer=page.getByRole('complementary',{name:'Modifier « '+notion.name+' »'});
+  await drawer.getByLabel('Nom de la notion').waitFor();
+  assert.equal(await edit.getAttribute('aria-expanded'),'true');
+  await page.keyboard.press('Escape');
+  await drawer.waitFor({state:'hidden'});
+  assert.equal(await edit.evaluate(node=>node===document.activeElement),true,'focus returns to « Modifier la notion »');
 });

@@ -63,3 +63,15 @@
 .boss-celebration i{position:absolute;top:0;left:calc(4% + var(--i) * 6.8%);width:.5rem;height:.5rem;border-radius:2px;background:hsl(calc(var(--i) * 47deg) 85% 60%);opacity:0;animation:boss-confetti 1.6s cubic-bezier(.2,.7,.3,1) calc(var(--i) * 40ms) 1 forwards}
 @keyframes boss-confetti{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(7rem) rotate(540deg)}}
 @media (prefers-reduced-motion:reduce){.boss-celebration{display:none}}
+/* E16-US16: notion page in tabs, panels shown plainly, relation cards, edit drawer */
+.linked-notion .ws-tabs{margin-block-start:1.5rem}
+.notion-pane:not([hidden]){display:grid;gap:1rem}
+.ws-inline{border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);padding:1rem 1.1rem;display:grid;gap:.6rem}
+.ws-inline-title{font-size:1.05rem}
+.relation-card ul{list-style:none;padding:0;margin:0;display:grid;gap:.45rem}
+.relation-card li{display:grid}
+.relation-card-hint{color:var(--muted);font-size:.85rem}
+.relation-cards{margin-block-end:.5rem}
+.ws-inline h2{font-size:1.1rem;margin-block-start:.35rem}
+.ws-inline>.ws-inline-title{font-family:var(--font-display);font-size:1.15rem}
+.linked-notion .ws-tool .ws-tool-body h4{font-size:1rem}
