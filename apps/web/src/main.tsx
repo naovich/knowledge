@@ -20,7 +20,7 @@ import {ProposalsPage} from './proposals/ProposalsPage';
 import {ProgressPage,readProgressSearch} from './progress/ProgressPage';
 import {SettingsPage} from './pages/SettingsPage';
 import {CreateCoursePage} from './create/CreateCoursePage';
-import {LibraryPage} from './library/LibraryPage';
+import {LibraryPage,readLibrarySearch} from './library/LibraryPage';
 import './style.css';
 import {passageLabel} from './ui/wording';
 import {applyAppearance} from './ui/preferences';
@@ -93,13 +93,16 @@ const rootRoute=createRootRoute({component:AppShell,notFoundComponent:()=>(
 const indexRoute=createRoute({getParentRoute:()=>rootRoute,path:'/',component:HomePage});
 // E16-US02: new names for existing screens; the older addresses keep working.
 const homeAlias=createRoute({getParentRoute:()=>rootRoute,path:'/accueil',beforeLoad:()=>{throw redirect({to:'/',replace:true});}});
-const libraryAlias=createRoute({getParentRoute:()=>rootRoute,path:'/bibliotheque',component:LibraryPage});
+const libraryAlias=createRoute({getParentRoute:()=>rootRoute,path:'/bibliotheque',validateSearch:readLibrarySearch,component:LibraryRoutePage});
+function LibraryRoutePage(){const {tab}=libraryAlias.useSearch();return <LibraryPage tab={tab}/>;}
 const reviseAlias=createRoute({getParentRoute:()=>rootRoute,path:'/reviser',beforeLoad:()=>{throw redirect({to:'/revision',search:{courseId:undefined},replace:true});}});
 const progressRoute=createRoute({getParentRoute:()=>rootRoute,path:'/progres',validateSearch:readProgressSearch,component:ProgressRoutePage});
 function ProgressRoutePage(){const {tab,courseId}=progressRoute.useSearch();return <ProgressPage tab={tab} courseId={courseId}/>;}
 const settingsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/reglages',component:SettingsPage});
 const proposalsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/propositions',component:ProposalsPage});
-const createRouteDef=createRoute({getParentRoute:()=>rootRoute,path:'/creer',component:CreateCoursePage});
+const createRouteDef=createRoute({getParentRoute:()=>rootRoute,path:'/creer',
+  validateSearch:(raw:Record<string,unknown>):{sourceId?:string}=>{const sourceId=readPortalId(raw.sourceId);return sourceId?{sourceId}:{};},component:CreateRoutePage});
+function CreateRoutePage(){const {sourceId}=createRouteDef.useSearch();return <CreateCoursePage sourceId={sourceId}/>;}
 const sourcesRoute=createRoute({
   getParentRoute:()=>rootRoute,path:'/sources',
   validateSearch:(raw:Record<string,unknown>)=>query(readContext(raw.context),domainQuery(raw)),
@@ -393,8 +396,9 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
       {isWeb&&<p className="assist-note source-address">{source.filename}</p>}
       <p><ContextLabel value={source.context}/><span className="metadata-dot" aria-hidden="true">·</span><time dateTime={source.createdAt}>{formatDate(source.createdAt)}</time></p>
       <div className="reader-actions">
-        {isWeb?/^https?:\/\//i.test(source.filename)&&<a className="primary" target="_blank" rel="noopener noreferrer" href={source.filename}>Ouvrir la page web d’origine <Icon kind="external"/></a>:
-        <a className="primary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':isDocx?'Télécharger le document Word original':isImage?'Consulter l’image originale':source.kind==='audio'?'Consulter le fichier audio original':source.kind==='video'?'Consulter la vidéo originale':'Consulter le PDF original'} <Icon kind="external"/></a>}
+        {(source.status==='ready'||source.status==='partial')&&<Link to="/creer" search={{sourceId:source.id}} className="primary"><Icon kind="book"/>Créer un cours avec ce document</Link>}
+        {isWeb?/^https?:\/\//i.test(source.filename)&&<a className="secondary" target="_blank" rel="noopener noreferrer" href={source.filename}>Ouvrir la page web d’origine <Icon kind="external"/></a>:
+        <a className="secondary" target="_blank" rel="noopener noreferrer" href={sourceOriginal(source.id)}>{isText?'Consulter le texte original':isDocx?'Télécharger le document Word original':isImage?'Consulter l’image originale':source.kind==='audio'?'Consulter le fichier audio original':source.kind==='video'?'Consulter la vidéo originale':'Consulter le PDF original'} <Icon kind="external"/></a>}
         <button className="secondary" type="button" disabled={preparing} onClick={()=>void retry()}>{preparing?'Préparation en cours…':'Relancer la préparation'}</button>
         <button className="secondary" type="button" ref={detectButton} aria-controls="plan-source" disabled={preparing}
           onClick={()=>void detectOutline()}>Détecter les chapitres et sections</button>
@@ -407,6 +411,8 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
     {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':isImage?'L’image originale reste consultable.':isWeb?'L’adresse de la page reste consultable.':isMedia?'Le fichier original reste consultable.':'Le PDF original reste consultable.'}</div>}
     {isText&&<OriginalTextPanel id={source.id}/>}
     {isMedia&&<MediaPlayer id={source.id} video={source.kind==='video'} duration={source.prepared?.metadata?.durationSec}/>}
+    {/* E16-US10: the reading and its table of contents come first; study tools follow. */}
+    <div className={'reader-layout'+(source.prepared||outline!=='summary'?' has-outline':'')}>
     {source.prepared||outline!=='summary'?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
       <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>
       {outline==='ignored'?<><p className="assist-note">Structure mise de côté pour cette consultation. Le document et sa préparation sont conservés.</p>
@@ -420,16 +426,20 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
         </div>}
       </>}
     </section>:null}
+    <div className="reader-main">
+    {citation&&!citedBlock&&<p role="status" className="notice notice-warning">
+      Ce passage ne peut plus être vérifié dans la version actuelle. La source et son original restent consultables.
+    </p>}
+    {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared} citedBlock={citedBlock}/>}
+    </div>
+    </div>
+    {(source.status==='ready'||source.status==='partial')&&<h3 className="reader-study-title">Étudier ce document</h3>}
     {!isText&&!isImage&&!isWeb&&!isMedia&&source.prepared&&(source.status==='ready'||source.status==='partial')&&<>
       <BookLinearReader key={source.id} sourceId={source.id} prepared={source.prepared} partial={source.status==='partial'}/>
       <BookStudyPlan sourceId={source.id} prepared={source.prepared} onBlock={blockId=>document.getElementById(blockTarget(blockId))?.focus()}/>
     </>}
     <SourceAttachmentsPanel source={source}/>
     {!preparing&&<SemanticPanels source={source}/>}
-    {citation&&!citedBlock&&<p role="status" className="notice notice-warning">
-      Ce passage ne peut plus être vérifié dans la version actuelle. La source et son original restent consultables.
-    </p>}
-    {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared} citedBlock={citedBlock}/>}
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;
 }
@@ -544,13 +554,6 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
         <PageReference id={id} page={limit.sourceRef?.page}/><TimeReference start={limit.sourceRef?.startSec} end={limit.sourceRef?.endSec}/>
       </li>)}</ul>
     </section>}
-    <section aria-labelledby="texte-titre">
-      <h3 id="texte-titre">Texte extrait</h3>
-      {typeof prepared.metadata?.wordCount==='number'&&Number.isSafeInteger(prepared.metadata.wordCount)&&prepared.metadata.wordCount>=0
-        &&<p className="assist-note">{prepared.metadata.wordCount.toLocaleString('fr-FR')} mots</p>}
-      {text?.trim()?<div className="extracted" aria-label="Contenu du texte extrait" ref={textBox} tabIndex={-1}>{text}</div>
-        :<p className="assist-note">Aucun texte n’a été renvoyé.</p>}
-    </section>
     <section aria-labelledby="blocs-titre">
       <h3 id="blocs-titre">Passages et références</h3>
       {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i} id={blockTarget(block.blockId)} tabIndex={-1}>
@@ -559,6 +562,13 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
             onClick={()=>showPassage(block.fullTextRange!)}>Repérer le passage dans le texte extrait</button>}</div>
         {block.text?.trim()?<p>{block.text}</p>:<p className="assist-note">Aucun texte associé à ce passage.</p>}
       </li>)}</ol>:<p className="assist-note">Aucun passage n’a été trouvé.</p>}
+    </section>
+    <section aria-labelledby="texte-titre">
+      <h3 id="texte-titre">Texte extrait</h3>
+      {typeof prepared.metadata?.wordCount==='number'&&Number.isSafeInteger(prepared.metadata.wordCount)&&prepared.metadata.wordCount>=0
+        &&<p className="assist-note">{prepared.metadata.wordCount.toLocaleString('fr-FR')} mots</p>}
+      {text?.trim()?<div className="extracted" aria-label="Contenu du texte extrait" ref={textBox} tabIndex={-1}>{text}</div>
+        :<p className="assist-note">Aucun texte n’a été renvoyé.</p>}
     </section>
   </div>;
 }

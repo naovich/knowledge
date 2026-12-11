@@ -1,5 +1,5 @@
 import {Link} from '@tanstack/react-router';
-import {PencilRuler,Search,X} from 'lucide-react';
+import {FileText,LibraryBig,PencilRuler,Search,X} from 'lucide-react';
 import {useEffect,useId,useMemo,useState} from 'react';
 import {listTags,tagDescription,type Tag} from '../domains/tag-model';
 import {SkyArt} from '../ui/Sky';
@@ -8,9 +8,13 @@ import {chapterState,coursesOf,loadProgressMap,plural,useLoad,type CourseSummary
 import '../pages/pages.css';
 import './library.css';
 import {coursesWithTag,matchesSearch,type TagContents} from './library-model';
+import {DocumentsTab} from './DocumentsTab';
+
+export type LibraryTab='cours'|'documents';
+export const readLibrarySearch=(raw:Record<string,unknown>):{tab?:'documents'}=>raw.tab==='documents'?{tab:'documents'}:{};
 
 /** E16-US06: courses as cards, grouped by domain, with their progress; search and tag filter on top. */
-export function LibraryPage(){
+export function LibraryPage({tab='cours'}:{tab?:LibraryTab}={}){
   const id=useId();
   const [map,reload]=useLoad(loadProgressMap);
   const [tags,setTags]=useState<Tag[]>([]);
@@ -33,9 +37,15 @@ export function LibraryPage(){
     <h1>Bibliothèque</h1>
     <Link to="/domains" search={{domainId:undefined,courseId:undefined}} className="secondary"><PencilRuler aria-hidden="true"/>Modifier la bibliothèque</Link>
   </div>;
-  if(map.state==='loading')return <div className="page library">{head}<LoadingState>Chargement de tes cours…</LoadingState></div>;
-  if(map.state==='error')return <div className="page library">{head}<ErrorState retry={reload}>{map.message}</ErrorState></div>;
-  if(!courses.length)return <div className="page library">{head}
+  const tabs=<>{head}
+    <nav className="library-tabs" aria-label="Contenu de la bibliothèque">
+      <Link to="/bibliotheque" search={{tab:undefined}} activeOptions={{explicitUndefined:true}} className={tab==='cours'?'is-selected':undefined}><LibraryBig aria-hidden="true"/>Cours</Link>
+      <Link to="/bibliotheque" search={{tab:'documents'}} activeOptions={{explicitUndefined:true}} className={tab==='documents'?'is-selected':undefined}><FileText aria-hidden="true"/>Documents</Link>
+    </nav></>;
+  if(tab==='documents')return <div className="page library">{tabs}<DocumentsTab courses={courses}/></div>;
+  if(map.state==='loading')return <div className="page library">{tabs}<LoadingState>Chargement de tes cours…</LoadingState></div>;
+  if(map.state==='error')return <div className="page library">{tabs}<ErrorState retry={reload}>{map.message}</ErrorState></div>;
+  if(!courses.length)return <div className="page library">{tabs}
     <EmptyState illustration="telescope" title="Aucun cours pour l’instant"
       action={<Link to="/creer" className="primary big">Créer mon premier cours</Link>}>
       Dépose un document ou choisis un sujet pour créer ton premier ciel.
@@ -45,7 +55,7 @@ export function LibraryPage(){
   const domains=[...new Map(visible.map(course=>[course.domainId,course.domainName])).entries()];
   const filtering=Boolean(query.trim()||tagId);
   return <div className="page library">
-    {head}
+    {tabs}
     <div className="library-filters" role="search" aria-label="Rechercher dans la bibliothèque">
       <label className="library-search" htmlFor={id+'q'}><Search aria-hidden="true"/><span className="sr-only">Rechercher un cours, un chapitre ou une notion</span>
         <input id={id+'q'} type="search" placeholder="Rechercher un cours, un chapitre ou une notion" value={query} onChange={event=>setQuery(event.currentTarget.value)}/></label>

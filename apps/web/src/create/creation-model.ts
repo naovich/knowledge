@@ -4,7 +4,8 @@
 import type {TargetLevel} from '../domains/course-model.ts';
 
 export type FileKind='pdf'|'docx'|'image'|'media';
-export type InputKind='file'|'web'|'text'|'topic';
+/** 'source': a document already in the library (E16-US10), read again without a new import. */
+export type InputKind='file'|'web'|'text'|'topic'|'source';
 
 const extensions:Array<[FileKind,RegExp]>=[
   ['pdf',/\.pdf$/iu],['docx',/\.docx?$/iu],['image',/\.(?:png|jpe?g)$/iu],['media',/\.(?:mp3|m4a|wav|mp4|webm)$/iu],

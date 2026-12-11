@@ -7,6 +7,10 @@ import {CriticalAnnotations} from './domains/CriticalAnnotations';
 import {BookPartQuestions} from './domains/ChapterBoss';
 import {ConceptPanel,SummaryPanel} from './semantic/SemanticPanels';
 
+type BookStep='summary'|'test'|'add';
+const bookSteps:Array<{id:BookStep;label:string}>=[{id:'summary',label:'Résumer'},{id:'test',label:'Se tester'},{id:'add',label:'Ajouter au cours'}];
+const stepTarget=(partId:string,step:BookStep)=>'book-step-'+step+'-'+encodeURIComponent(partId);
+
 type Part={id:string;title:string;page?:number;blockId?:string};
 type Book={sourceId:string;preparedVersion:string;title:string;partial:boolean;mode:'chapters'|'sections'|'pages'|'blocks'|'unavailable';
   parts:Part[];truncated:boolean;revision:number;completedIds:string[];resumePartId:string|null;selection:string[]|null};
@@ -48,7 +52,14 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
   }
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   // E11-US04 and E11-US06: one chapter at a time shows its summary and its candidate notions.
-  const [analysedPart,setAnalysedPart]=useState<string|null>(null);
+  const [analysedPart,setAnalysedPart]=useState<string|null>(null),[analysedStep,setAnalysedStep]=useState<BookStep>('summary');
+  const [stepToShow,setStepToShow]=useState<{part:string;step:BookStep;at:number}|null>(null);
+  function showStep(partId:string,step:BookStep){setAnalysedPart(partId);setAnalysedStep(step);setStepToShow({part:partId,step,at:Date.now()});}
+  useEffect(()=>{
+    if(!stepToShow)return;
+    const target=document.getElementById(stepTarget(stepToShow.part,stepToShow.step));
+    target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});
+  },[stepToShow]);
   const request=useRef<AbortController|null>(null);
   const title=useId(),path='/api/sources/'+encodeURIComponent(sourceId)+'/book-study';
   useEffect(()=>{
@@ -85,7 +96,7 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
         {bookmarked?'Reprendre à ce passage':'Consulter le passage'}</button>;
   }
   return <details className="document-outline book-study" onToggle={event=>setOpen(event.currentTarget.open)}>
-    <summary>Étudier comme un livre</summary>
+    <summary><strong>Étudier comme un livre</strong><span className="muted"> · chapitre par chapitre : lire, résumer, se tester, ajouter au cours</span></summary>
     {open&&<section aria-labelledby={title} aria-busy={busy}>
       <h3 id={title}>Parcours du livre</h3>
       {error&&<div role="alert"><p>{error}</p><button type="button" disabled={busy} onClick={()=>retry(value=>value+1)}>Recharger les repères</button></div>}
@@ -131,18 +142,30 @@ export function BookStudyPlan({sourceId,prepared,onBlock}:{sourceId:string;prepa
           <ol className="outline">{visible.map(part=><li key={part.id} className="book-study-row">
             <label><input type="checkbox" checked={book.completedIds.includes(part.id)} disabled={busy||!!error}
               onChange={event=>change({partId:part.id,completed:event.currentTarget.checked})}/> {part.title}</label>
-            {openPart(part)}
             {part.id!==book.resumePartId&&<button type="button" className="text-button" disabled={busy||!!error}
               aria-label={'Garder comme point de reprise : '+part.title} onClick={()=>change({partId:part.id,bookmark:true})}>Garder ce repère</button>}
-            <button type="button" className="text-button" aria-expanded={analysedPart===part.id}
-              aria-label={(analysedPart===part.id?'Masquer le résumé, les notions et les questions : ':'Résumé, notions et questions : ')+part.title}
-              onClick={()=>setAnalysedPart(current=>current===part.id?null:part.id)}>{analysedPart===part.id?'Masquer le résumé, les notions et les questions':'Résumé, notions et questions du chapitre'}</button>
+            {/* E16-US10: one path per chapter, read → summarize → test → add to a course. */}
+            <ol className="book-steps" aria-label={'Parcours du chapitre « '+part.title+' »'}>
+              <li><span className="book-step-number" aria-hidden="true">1</span>Lire {openPart(part)}</li>
+              {bookSteps.map((step,index)=><li key={step.id}><span className="book-step-number" aria-hidden="true">{index+2}</span>
+                <button type="button" className="text-button" aria-expanded={analysedPart===part.id&&analysedStep===step.id}
+                  aria-label={step.label+' : '+part.title}
+                  onClick={()=>showStep(part.id,step.id)}>{step.label}</button></li>)}
+              {analysedPart===part.id&&<li><button type="button" className="text-button" onClick={()=>setAnalysedPart(null)}
+                aria-label={'Fermer le parcours : '+part.title}>Fermer</button></li>}
+            </ol>
             {analysedPart===part.id&&<div className="book-part-analysis">
-              <SummaryPanel key={'summary-'+book.preparedVersion+part.id} id={sourceId} prepared={prepared} part={{id:part.id,title:part.title}}/>
-              <ConceptPanel key={'concepts-'+book.preparedVersion+part.id} source={{id:sourceId}} prepared={prepared} part={{id:part.id,title:part.title}}/>
-              <BookKnownNotions key={'known-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
-              <BookPartQuestions key={'questions-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
-              <CriticalAnnotations key={'annotations-'+book.preparedVersion+part.id} target={{kind:'book',sourceId,partId:part.id}} label={part.title} onOpenPassage={onBlock} preparedVersion={book.preparedVersion}/>
+              {analysedStep==='summary'&&<div id={stepTarget(part.id,'summary')} tabIndex={-1} className="book-step-panel">
+                <SummaryPanel key={'summary-'+book.preparedVersion+part.id} id={sourceId} prepared={prepared} part={{id:part.id,title:part.title}}/>
+                <CriticalAnnotations key={'annotations-'+book.preparedVersion+part.id} target={{kind:'book',sourceId,partId:part.id}} label={part.title} onOpenPassage={onBlock} preparedVersion={book.preparedVersion}/>
+              </div>}
+              {analysedStep==='test'&&<div id={stepTarget(part.id,'test')} tabIndex={-1} className="book-step-panel">
+                <BookPartQuestions key={'questions-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
+              </div>}
+              {analysedStep==='add'&&<div id={stepTarget(part.id,'add')} tabIndex={-1} className="book-step-panel">
+                <ConceptPanel key={'concepts-'+book.preparedVersion+part.id} source={{id:sourceId}} prepared={prepared} part={{id:part.id,title:part.title}}/>
+                <BookKnownNotions key={'known-'+book.preparedVersion+part.id} sourceId={sourceId} part={{id:part.id,title:part.title}}/>
+              </div>}
             </div>}
           </li>)}</ol></>:
           <p>Tu peux consulter le document original ou relancer sa préparation.</p>}
