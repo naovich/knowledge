@@ -68,6 +68,6 @@ export function ChoiceChips<T extends string>({legend,options,value,onChange,dis
 export function Reveal({inline=false,className='',summary,open,onOpen,children}:{
   inline?:boolean;className?:string;summary:string;open?:boolean;onOpen:(open:boolean)=>void;children:ReactNode;
 }){
-  if(inline)return <section className={(className+' ws-inline').trim()} aria-label={summary}><h3 className="ws-inline-title">{summary}</h3>{children}</section>;
+  if(inline)return <section className={(className+' ws-inline').trim()} aria-label={summary}><h2 className="ws-inline-title">{summary}</h2>{children}</section>;
   return <details className={className} open={open} onToggle={event=>onOpen(event.currentTarget.open)}><summary>{summary}</summary>{children}</details>;
 }

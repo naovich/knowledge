@@ -4,11 +4,10 @@ import {NotionEnrichment} from './NotionEnrichment';
 import {CriticalAnnotations} from './CriticalAnnotations';
 import {Enrichments} from './Enrichments';
 import {useCallback,useEffect,useId,useMemo,useRef,useState} from 'react';
-import {Link} from '@tanstack/react-router';
+import {Link,useNavigate} from '@tanstack/react-router';
 import {ArrowLeft,ArrowRight,Dumbbell,Link2,ListTree,NotebookPen,PenLine,Sparkles,WandSparkles,X} from 'lucide-react';
 import {Tabs,type TabItem} from '../ui/Workshop';
-import {useNavigate} from '@tanstack/react-router';
-import type {ReactNode} from 'react';
+import type {ReactNode,RefObject} from 'react';
 import {NotionEditor} from './NotionEditor';
 import {NotionLinks} from './NotionLinks';
 import {LearningEvidence} from './LearningEvidence';
@@ -33,11 +32,12 @@ const notionTabItems:readonly TabItem<NotionTab>[]=[{id:'exercer',label:'S’exe
   {id:'notes',label:'Notes et sources',icon:NotebookPen},{id:'generer',label:'Générer',icon:WandSparkles}];
 
 /** A side panel (full screen on a phone) that takes focus, closes with Escape and gives focus back. */
-function SidePanel({id,open,onClose,eyebrow,title,closeLabel,children}:{id:string;open:boolean;onClose:()=>void;eyebrow:string;title:string;closeLabel:string;children:ReactNode}){
+function SidePanel({id,open,onClose,eyebrow,title,closeLabel,returnTo,children}:{id:string;open:boolean;onClose:()=>void;eyebrow:string;title:string;closeLabel:string;returnTo:RefObject<HTMLElement|null>;children:ReactNode}){
   const close=useRef<HTMLButtonElement>(null),opener=useRef<HTMLElement|null>(null);
   useEffect(()=>{
     if(!open)return;
-    opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    // Focus goes back to the button that opens this panel, even when another panel was open just before.
+    opener.current=returnTo.current;
     close.current?.focus();
     document.documentElement.classList.add('assistant-open');
     return ()=>{
@@ -45,7 +45,7 @@ function SidePanel({id,open,onClose,eyebrow,title,closeLabel,children}:{id:strin
       const back=opener.current;
       if(back?.isConnected)back.focus({preventScroll:true});
     };
-  },[open]);
+  },[open,returnTo]);
   return <aside id={id} className="assistant-panel notion-edit-panel" hidden={!open} aria-label={eyebrow+' « '+title+' »'}
     onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing&&!event.defaultPrevented){event.preventDefault();onClose();}}}>
     <div className="assistant-panel-head">
@@ -61,8 +61,10 @@ export function LinkedNotionPage({identity,fromMindMap=false,tab='exercer'}:{ide
   const scope=useMemo(()=>({domainId,courseId,sectionId}),[domainId,courseId,sectionId]);
   const [notion,setNotion]=useState<Notion|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0),[noteVersion,setNoteVersion]=useState(0),[editorVersion,setEditorVersion]=useState(0);
   const [siblings,setSiblings]=useState<Notion[]>([]),[asking,setAsking]=useState(false),[asked,setAsked]=useState(false);
-  const [editing,setEditing]=useState(false),editorId=useId();
-  useEffect(()=>{setAsking(false);setAsked(false);setEditing(false);},[notionId]);
+  const [editing,setEditing]=useState(false),[editorShown,setEditorShown]=useState(false),editorId=useId(),editButton=useRef<HTMLButtonElement>(null);
+  // Once opened, the editor stays mounted (hidden) so closing the drawer never drops a pending autosave.
+  useEffect(()=>{if(editing)setEditorShown(true);},[editing]);
+  useEffect(()=>{setAsking(false);setAsked(false);setEditing(false);setEditorShown(false);},[notionId]);
   const closeEditor=useCallback(()=>setEditing(false),[]);
   // A tab is drawn the first time it is opened, then kept (a note being typed survives a tab change).
   const [seen,setSeen]=useState<ReadonlySet<NotionTab>>(()=>new Set([tab]));
@@ -119,7 +121,7 @@ export function LinkedNotionPage({identity,fromMindMap=false,tab='exercer'}:{ide
           <Link className="primary" to="/revision" search={{courseId,notionId}}>Réviser cette notion</Link>
           {tutorEnabled&&<button type="button" className="secondary" aria-expanded={asking} onClick={()=>{setEditing(false);setAsked(true);setAsking(value=>!value);}}>
             <Sparkles aria-hidden="true"/>Demander à l’assistant</button>}
-          <button type="button" className="secondary" aria-expanded={editing} aria-controls={editorId} onClick={()=>{setAsking(false);setEditing(value=>!value);}}>
+          <button ref={editButton} type="button" className="secondary" aria-expanded={editing} aria-controls={editorId} onClick={()=>{setAsking(false);setEditing(value=>!value);}}>
             <PenLine aria-hidden="true"/>Modifier la notion</button>
         </div>
         {next&&<p className="study-next">Ensuite : <Link to={notionRoute} params={{domainId,courseId,sectionId,notionId:next.id}}>{next.name}</Link></p>}
@@ -136,7 +138,7 @@ export function LinkedNotionPage({identity,fromMindMap=false,tab='exercer'}:{ide
               <LearningNotePanel key={noteVersion} scope={identity} title={notion.name} label="Note personnelle de la notion" inline/>
               <TargetSourceAttachments target={{kind:'notion',id:notionId,domainId,courseId,sectionId}} label={notion.name} inline/>
               {notion.detectionOrigin&&<section className="ws-inline" aria-label="Origine de la notion">
-                <h3 className="ws-inline-title">Origine de la notion</h3>
+                <h2 className="ws-inline-title">Origine de la notion</h2>
                 <p>Détectée {notion.detectionOrigin.mode==='mock'?'en mode démonstration':'par l’IA'}{notion.detectionOrigin.partId?' sur un chapitre du livre':''} · ajout confirmé.</p>
                 <ul aria-label="Passages d’origine">{notion.detectionOrigin.blockIds.map(block=><li key={block}>
                   <Link to="/sources/$sourceId" params={{sourceId:notion.detectionOrigin!.sourceId}}
@@ -157,8 +159,8 @@ export function LinkedNotionPage({identity,fromMindMap=false,tab='exercer'}:{ide
           </div>
         </Tabs>
         {/* Editing opens beside the text on a computer, full screen on a phone. */}
-        <SidePanel id={editorId} open={editing} onClose={closeEditor} eyebrow="Modifier" title={notion.name} closeLabel="Fermer l’édition">
-          {editing&&<NotionEditor key={editorVersion} notion={notion} scope={scope} onUpdated={setNotion} links={false}/>}
+        <SidePanel id={editorId} open={editing} onClose={closeEditor} eyebrow="Modifier" title={notion.name} closeLabel="Fermer l’édition" returnTo={editButton}>
+          {(editing||editorShown)&&<NotionEditor key={editorVersion} notion={notion} scope={scope} onUpdated={setNotion} links={false}/>}
         </SidePanel>
         {asked&&<AssistantPanel identity={identity} notionName={notion.title||notion.name} open={asking} onClose={closeAssistant}
           onNoteChanged={()=>setNoteVersion(value=>value+1)}/>}</>
