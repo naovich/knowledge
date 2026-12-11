@@ -1,3 +1,4 @@
+import {announceProposalsChanged} from '../proposals/proposals-api';
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {domainRequest} from './domain-model';
 import {appendToNote} from './note-append';
@@ -105,6 +106,7 @@ export function CriticalAnnotations({target,label,onOpenPassage,noteBase,prepare
     const body=target.kind==='notion'?{kind:'notion',domainId:target.domainId,courseId:target.courseId,sectionId:target.sectionId,notionId:target.notionId}
       :{kind:'book',sourceId:target.sourceId,partId:target.partId};
     const result=await domainRequest<{added:CriticalAnnotation[];skipped:number;limits:string[];consulted:number}>('/api/critical-annotations/check',signal,'POST',{intent,target:body});
+    announceProposalsChanged();
     if(signal.aborted)return;
     setLimits(result.limits);
     setNotice(result.added.length
@@ -114,6 +116,7 @@ export function CriticalAnnotations({target,label,onOpenPassage,noteBase,prepare
   });
   const setStatus=(annotation:CriticalAnnotation,status:AnnotationStatus)=>run(async signal=>{
     const result=await domainRequest<{annotation:CriticalAnnotation}>('/api/critical-annotations/'+annotation.id,signal,'PATCH',{status,expectedRevision:annotation.revision});
+    announceProposalsChanged();
     if(signal.aborted)return;
     setItems(current=>current?.map(item=>item.id===annotation.id?result.annotation:item)??null);
     setNotice('Annotation '+annotationStatusLabel[status].toLowerCase()+'.');

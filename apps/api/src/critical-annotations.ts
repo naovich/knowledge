@@ -328,6 +328,8 @@ export function makeCriticalAnnotations(store: AnnotationStore, options: Options
       if (part !== null && !partId.test(part)) throw new ApiError(400, 'INVALID_ANNOTATION_SCOPE', 'Ce chapitre est inconnu.');
       return all.filter(item => item.target.kind === 'book' && item.target.sourceId === sourceId && (part === null || item.target.partId === part));
     }
+    // E16-US11: every annotation still waiting for the learner, across the library and the books.
+    if (keys === 'status' && p.get('status') === 'proposed') return all.filter(item => item.status === 'proposed');
     throw new ApiError(400, 'INVALID_ANNOTATION_SCOPE', 'Choisis une notion, un cours ou un chapitre.');
   }
 

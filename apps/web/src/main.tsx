@@ -16,6 +16,7 @@ import {RevisionPage} from './RevisionPage';
 import {AppShell} from './ui/AppShell';
 import {EmptyState} from './ui/States';
 import {HomePage} from './pages/HomePage';
+import {ProposalsPage} from './proposals/ProposalsPage';
 import {SettingsPage} from './pages/SettingsPage';
 import {CreateCoursePage} from './create/CreateCoursePage';
 import {LibraryPage} from './library/LibraryPage';
@@ -95,6 +96,7 @@ const libraryAlias=createRoute({getParentRoute:()=>rootRoute,path:'/bibliotheque
 const reviseAlias=createRoute({getParentRoute:()=>rootRoute,path:'/reviser',beforeLoad:()=>{throw redirect({to:'/revision',search:{courseId:undefined},replace:true});}});
 const progressRoute=createRoute({getParentRoute:()=>rootRoute,path:'/progres',beforeLoad:()=>{throw redirect({to:'/carte',search:{},replace:true});}});
 const settingsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/reglages',component:SettingsPage});
+const proposalsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/propositions',component:ProposalsPage});
 const createRouteDef=createRoute({getParentRoute:()=>rootRoute,path:'/creer',component:CreateCoursePage});
 const sourcesRoute=createRoute({
   getParentRoute:()=>rootRoute,path:'/sources',
@@ -142,7 +144,7 @@ function CourseReader(){
   const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId,mode}=courseReaderRoute.useSearch();
   return <CourseReaderPage key={domainId+':'+courseId} domainId={domainId} courseId={courseId} sectionId={sectionId} mode={mode}/>;
 }
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,homeAlias,libraryAlias,reviseAlias,progressRoute,settingsRoute,createRouteDef,domainsRoute,revisionRoute,localDashboardRoute,progressMapRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,homeAlias,libraryAlias,reviseAlias,progressRoute,settingsRoute,proposalsRoute,createRouteDef,domainsRoute,revisionRoute,localDashboardRoute,progressMapRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});

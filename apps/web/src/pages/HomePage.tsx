@@ -1,9 +1,10 @@
 import {Link} from '@tanstack/react-router';
-import {Flame,Play,Sparkles} from 'lucide-react';
+import {Flame,Inbox,Play,Sparkles} from 'lucide-react';
 import {domainRequest} from '../domains/domain-model';
 import type {ExperiencePointsData} from '../domains/ExperiencePoints';
 import {softStreak} from '../domains/streak-model';
 import {loadRevisionPlanning} from '../revision-planning-api';
+import {usePendingProposals} from '../proposals/proposals-api';
 import {SkyArt} from '../ui/Sky';
 import {EmptyState,ErrorState,LoadingState} from '../ui/States';
 import {chapterState,courseToResume,coursesOf,loadProgressMap,plural,resumeSection,useLoad} from '../ui/data';
@@ -14,6 +15,7 @@ export function HomePage(){
   const [map,reload]=useLoad(loadProgressMap);
   const [planning]=useLoad(loadRevisionPlanning);
   const [xp]=useLoad(signal=>domainRequest<ExperiencePointsData>('/api/progress/xp',signal));
+  const pending=usePendingProposals();
   if(map.state==='loading')return <div className="page"><h1>Bonjour</h1><LoadingState>Préparation de ton accueil…</LoadingState></div>;
   if(map.state==='error')return <div className="page"><h1>Bonjour</h1><ErrorState retry={reload}>{map.message}</ErrorState></div>;
   const courses=coursesOf(map.value);
@@ -32,6 +34,7 @@ export function HomePage(){
   const next=course.chapters.find(chapter=>chapterState(chapter)!=='done')??course.chapters[0];
   const due=planning.state==='ready'?planning.value.courses.filter(c=>c.dueSuggestions.length):[];
   const dueCount=due.reduce((sum,c)=>sum+c.dueSuggestions.length,0);
+  const pendingCount=pending??0;
   const finished=course.summary.notions>0&&course.summary.mastered>=course.summary.notions;
   return <div className="page home">
     <div className="row between wrap">
@@ -52,6 +55,11 @@ export function HomePage(){
       <div><h2 id="home-due">{plural(dueCount,'notion à revoir','notions à revoir')} aujourd’hui</h2>
         <p className="muted">Dans {plural(due.length,'cours','cours')}. Une séance courte suffit.</p></div>
       <Link to="/revision" search={{}} className="primary">Réviser maintenant</Link>
+    </section>}
+    {pendingCount>0&&<section className="card home-block" aria-labelledby="home-proposals">
+      <div><h2 id="home-proposals"><Inbox aria-hidden="true"/>{plural(pendingCount,'proposition à traiter','propositions à traiter')}</h2>
+        <p className="muted">Des compléments et des remarques de l’IA sur tes cours attendent ton avis.</p></div>
+      <Link to="/propositions" className="secondary">Voir les propositions</Link>
     </section>}
     {dueCount===0&&planning.state==='ready'&&<p className="muted home-calm"><Sparkles aria-hidden="true"/>Rien à revoir aujourd’hui : continue ton cours ou révise librement.</p>}
   </div>;

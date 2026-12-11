@@ -1,10 +1,11 @@
 import {Link,Outlet,useRouterState} from '@tanstack/react-router';
-import {FileText,House,LibraryBig,Plus,Repeat2,Settings,Trophy,type LucideIcon} from 'lucide-react';
+import {FileText,House,Inbox,LibraryBig,Plus,Repeat2,Settings,Trophy,type LucideIcon} from 'lucide-react';
+import {usePendingProposals} from '../proposals/proposals-api';
 import {useEffect,type ReactNode} from 'react';
 import {Logo} from './Sky';
 import './shell.css';
 
-type Section='home'|'library'|'revision'|'progress'|'create'|'sources'|'settings'|null;
+type Section='home'|'library'|'revision'|'progress'|'create'|'sources'|'settings'|'proposals'|null;
 /** Which menu entry a path belongs to, so the active entry is visible on every screen (E16-US02). */
 export function sectionOf(path:string):Section{
   if(path==='/'||path==='/accueil')return 'home';
@@ -14,6 +15,7 @@ export function sectionOf(path:string):Section{
   if(path.startsWith('/progres')||path.startsWith('/carte')||path.startsWith('/espace'))return 'progress';
   if(path.startsWith('/sources'))return 'sources';
   if(path.startsWith('/reglages'))return 'settings';
+  if(path.startsWith('/propositions'))return 'proposals';
   return null;
 }
 /** A full-screen activity (a revision session) hides the menu while it runs (E16-US08). The menu comes back as
@@ -26,14 +28,16 @@ export function useFocusMode(on:boolean){
   },[on]);
 }
 
-function NavItem({to,icon:Icon,label,short,active}:{to:'/'|'/bibliotheque'|'/revision'|'/progres'|'/sources'|'/reglages';icon:LucideIcon;label:string;short?:string;active:boolean}){
+function NavItem({to,icon:Icon,label,short,active,count}:{to:'/'|'/bibliotheque'|'/revision'|'/progres'|'/sources'|'/reglages'|'/propositions';icon:LucideIcon;label:string;short?:string;active:boolean;count?:number|null}){
   return <Link to={to} className="nav-item" aria-current={active?'page':undefined} aria-label={short&&short!==label?label:undefined}>
-    <Icon aria-hidden="true"/><span className="nav-label">{short??label}</span></Link>;
+    <Icon aria-hidden="true"/><span className="nav-label">{short??label}</span>
+    {!!count&&<span className="nav-count"><span aria-hidden="true">{count>99?'99+':count}</span><span className="sr-only">{', '+count+' en attente'}</span></span>}</Link>;
 }
 
 export function AppShell({children}:{children?:ReactNode}){
   const path=useRouterState({select:state=>state.location.pathname});
   const current=sectionOf(path);
+  const pending=usePendingProposals();
   return <div className="app">
     <a className="skip" href="#contenu">Aller au contenu</a>
     <aside className="sidebar" aria-label="Menu">
@@ -46,6 +50,7 @@ export function AppShell({children}:{children?:ReactNode}){
       </nav>
       <Link to="/creer" className="primary create-course" aria-current={current==='create'?'page':undefined}><Plus aria-hidden="true"/>Créer un cours</Link>
       <nav aria-label="Autres pages" className="nav-secondary">
+        <NavItem to="/propositions" icon={Inbox} label="Propositions" active={current==='proposals'} count={pending}/>
         <NavItem to="/sources" icon={FileText} label="Documents" active={current==='sources'}/>
         <NavItem to="/reglages" icon={Settings} label="Réglages" active={current==='settings'}/>
       </nav>
@@ -53,6 +58,8 @@ export function AppShell({children}:{children?:ReactNode}){
     <header className="mobile-top">
       <Link to="/" className="brand" aria-label="Knowledge, accueil"><Logo size={30}/><span>Knowledge</span></Link>
       <nav aria-label="Autres pages" className="mobile-tools">
+        <Link to="/propositions" className="icon-button ghost nav-item-icon" aria-label={'Propositions'+(pending?' ('+pending+' en attente)':'')} aria-current={current==='proposals'?'page':undefined}>
+          <Inbox aria-hidden="true"/>{!!pending&&<span className="nav-count" aria-hidden="true">{pending>99?'99+':pending}</span>}</Link>
         <Link to="/sources" className="icon-button ghost" aria-label="Documents" aria-current={current==='sources'?'page':undefined}><FileText aria-hidden="true"/></Link>
         <Link to="/reglages" className="icon-button ghost" aria-label="Réglages" aria-current={current==='settings'?'page':undefined}><Settings aria-hidden="true"/></Link>
       </nav>

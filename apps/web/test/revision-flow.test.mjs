@@ -3775,3 +3775,52 @@ test('Chrome revises today in one click, hides the menu during the session and e
     await page.getByRole('heading',{name:/Récapitulatif/}).first().waitFor();
   }
 });
+
+test('Chrome lists AI proposals in one place, counts them and decides without leaving the list (E16-US05, E16-US11)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  const course={kind:'course',domainId:records.domain.id,courseId:records.optics.course.id};
+  const source={url:'https://example.org/optique',domain:'example.org',title:'Cours d’optique',dateKnown:false,sourceType:'article',reliabilityHint:.6,freshnessHint:null};
+  const addition={id:randomUUID(),revision:1,target:course,origin:'deepen',framing:{subject:'Optique locale',infoType:'complement'},decision:'add',
+    title:'Indice de réfraction',content:'L’indice mesure le ralentissement de la lumière.',reason:'Complète la loi de la réfraction.',confidence:.8,lowConfidence:false,
+    relevance:{score:.8,link:.8,freshness:null,reliability:.6,pedagogy:.7},related:[],alreadyStudied:'no',sources:[source],status:'proposed',mode:'mock',
+    newToReview:false,createdAt:'2026-12-10T10:00:00.000Z'};
+  const notion=records.optics.notions[0];
+  const annotation={id:randomUUID(),revision:1,type:'nuance',decision:'annotate',title:'Angle mesuré à la normale',passage:'L’angle se mesure.',
+    explanation:'Préciser la référence de mesure.',reason:'Évite une confusion fréquente.',confidence:.7,lowConfidence:false,evidence:[],sources:[source],
+    status:'proposed',mode:'llm',createdAt:'2026-12-11T10:00:00.000Z',
+    target:{kind:'notion',domainId:records.domain.id,courseId:records.optics.course.id,sectionId:notion.sectionId,notionId:notion.id}};
+  const patches=[];let additions=[addition],annotations=[annotation];
+  await page.route(/\/api\/enrichments\?status=proposed$/,route=>route.fulfill({json:{additions}}));
+  await page.route(/\/api\/critical-annotations\?status=proposed$/,route=>route.fulfill({json:{annotations}}));
+  await page.route(/\/api\/(enrichments|critical-annotations)\/[0-9a-f-]+$/,async route=>{
+    const body=route.request().postDataJSON();patches.push({url:route.request().url(),body});
+    if(route.request().url().includes('/enrichments/')){additions=[];return route.fulfill({json:{addition:{...addition,...body,status:body.status??'modified',revision:2}}});}
+    annotations=[];return route.fulfill({json:{annotation:{...annotation,status:body.status,revision:2}}});
+  });
+  await page.goto(origin+'/');
+  const block=page.getByRole('region',{name:'2 propositions à traiter'});
+  await block.waitFor();
+  await page.getByRole('link',{name:/^Propositions.*2 en attente/}).filter({visible:true}).first().waitFor();
+  await block.getByRole('link',{name:'Voir les propositions'}).click();
+  await page.getByRole('heading',{name:'Propositions',level:1}).waitFor();
+  await page.getByText('Résultats simulés.',{exact:true}).waitFor();
+  const cards=page.locator('article.proposal');
+  assert.equal(await cards.count(),2);
+  assert.equal(await cards.first().getByRole('heading',{level:2}).textContent(),'Angle mesuré à la normale','newest first');
+  await cards.nth(1).getByText('Simulé',{exact:true}).waitFor();
+  await cards.nth(1).getByText(/Sciences synthétiques › Optique locale · source : Cours d’optique/).waitFor();
+  await cards.first().getByRole('button',{name:'Accepter'}).click();
+  await page.getByText('Acceptée : la remarque s’affiche dans la lecture.').waitFor();
+  const enrichment=page.locator('article.proposal');
+  await enrichment.getByRole('button',{name:'Modifier'}).click();
+  await enrichment.getByLabel('Texte').fill('L’indice n = c / v mesure le ralentissement de la lumière.');
+  await enrichment.getByRole('button',{name:'Enregistrer la modification'}).click();
+  await page.getByText(/Modifiée et gardée/).waitFor();
+  await page.getByText('Tout est traité.',{exact:true}).waitFor();
+  assert.deepEqual(patches.map(item=>item.body),[
+    {status:'validated',expectedRevision:1},
+    {expectedRevision:1,title:'Indice de réfraction',content:'L’indice n = c / v mesure le ralentissement de la lumière.'},
+  ]);
+  await page.getByRole('link',{name:/^Propositions$/}).filter({visible:true}).first().waitFor();
+});

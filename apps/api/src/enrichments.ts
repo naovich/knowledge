@@ -436,6 +436,8 @@ export function makeEnrichments(store: AdditionStore, options: Options) {
         touches(item, place => place.courseId === courseId));
     }
     if (keys === 'domainId') { const domainId = id('domainId'); return all.filter(item => item.target.domainId === domainId || touches(item, place => place.domainId === domainId)); }
+    // E16-US11: every proposal still waiting for the learner, across the library.
+    if (keys === 'status' && p.get('status') === 'proposed') return all.filter(item => item.status === 'proposed');
     throw new ApiError(400, 'INVALID_ENRICHMENT_SCOPE', 'Choisis une notion, un cours ou un domaine.');
   }
 
