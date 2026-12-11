@@ -6,6 +6,8 @@ import type {QuickSession} from './revision-quick';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate} from '@tanstack/react-router';
 
+import {Tabs,type TabItem} from './ui/Workshop';
+import {CalendarDays,History,SlidersHorizontal,Sun} from 'lucide-react';
 import {
   loadRevisionHome,pauseRevision,prepareRevision,readRevisionSession,resumeRevision,startRevision,submitRevision,
   submitOrderedRevision,submitQuizRevision,submitOpenRevision,submitTrueFalseRevision,RevisionApiError,type ExerciseTurn,type RevisionCatalogCourse,type RevisionDashboard,
@@ -63,7 +65,15 @@ function survivalFailed(attempt:RevisionSession['attempts'][number]){
   return (attempt.kind==='ordered_steps'||attempt.kind==='quiz_single_choice'||attempt.kind==='true_false')&&'correct' in attempt&&!attempt.correct;
 }
 
-export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?:string;initialNotionId?:string}){
+export type RevisionTab='aujourdhui'|'planning'|'sur-mesure'|'historique';
+export const revisionTabs:readonly RevisionTab[]=['aujourdhui','planning','sur-mesure','historique'];
+const revisionTabItems:readonly TabItem<RevisionTab>[]=[{id:'aujourdhui',label:'Aujourd’hui',icon:Sun},{id:'planning',label:'Planning',icon:CalendarDays},
+  {id:'sur-mesure',label:'Sur mesure',icon:SlidersHorizontal},{id:'historique',label:'Historique',icon:History}];
+
+export function RevisionPage({initialCourseId,initialNotionId,initialTab,onTab}:{initialCourseId?:string;initialNotionId?:string;initialTab?:RevisionTab;onTab?:(tab:RevisionTab)=>void}){
+  // E16-US15: one tab per need. A course in the address means « réviser ce cours »: the made-to-measure form opens.
+  const [view,setView]=useState<RevisionTab>(()=>initialTab??(typeof location!=='undefined'&&location.hash==='#plan-examen'?'planning':initialCourseId?'sur-mesure':'aujourdhui'));
+  const show=(next:RevisionTab)=>{setView(next);onTab?.(next);};
   const [home,setHome]=useState<Home|null>(null),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
   const [study,setStudy]=useState<StudyPreferences|null>(null);
   const [courseId,setCourseId]=useState(''),[selected,setSelected]=useState<ReadonlySet<string>>(()=>new Set());
@@ -194,7 +204,7 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     const nextSelected=new Set(selection.notionIds);
     drafts.current.set(selection.courseId,{selected:nextSelected,formatPreference:'adaptive'});
     setCourseId(selection.courseId);setSelected(nextSelected);setFormatPreference('adaptive');setQuizPick(null);setRecap(true);
-    creationId.current='';submissionId.current='';setError('');focusTarget.current='recap';return true;
+    creationId.current='';submissionId.current='';setError('');focusTarget.current='recap';show('sur-mesure');return true;
   }
   function toggle(id:string){setSelected(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;});setQuizPick(null);setRecap(false);creationId.current='';}
   function chooseFormat(value:RevisionFormatPreference){setFormatPreference(value);setQuizPick(null);setRecap(false);creationId.current='';setError('');}
@@ -229,8 +239,11 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
       messageText=ended?'Survie terminée : '+streak+' réussite'+(streak>1?'s':'')+' d’affilée avant la première erreur. La séance figure dans l’historique.'
         :'Survie réussie : aucune erreur sur les '+streak+' exercices. La séance figure dans l’historique.';
     }
-    setCompletedRecall(session.attempts.some(attempt=>'selfAssessment' in attempt)?session:null);
+    const recalled=session.attempts.some(attempt=>'selfAssessment' in attempt);
+    setCompletedRecall(recalled?session:null);
     setEnded(session);
+    // The next review dates of the notions just recalled are in the planning; otherwise the session joins the history.
+    show(recalled?'planning':'historique');
     leaveTurn(messageText);
   }
   async function recoverAfterFailure(sessionId:string,cause:unknown,signal:AbortSignal){
@@ -536,7 +549,6 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
     {notice&&<p className="notice" role="status">{notice}</p>}
     {ended&&<SessionEnd key={ended.id} session={ended} onClose={()=>setEnded(null)}
       onReview={selection=>{if(usePlanningSelection(selection))setEnded(null);}}/>}
-    {home&&<RevisionToday courses={home.courses} refreshToken={reload} busy={busy} onStart={startQuick}/>}
     {completedOpen&&<section className="panel" aria-labelledby="apres-question-ouverte">
       <h2 id="apres-question-ouverte">Après la question ouverte</h2>
       <p>« {completedOpen.name} » : ta réponse est dans l’historique, sans score. Cette réponse seule ne fixe pas de prochaine date.</p>
@@ -550,13 +562,20 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
             setCompletedOpen(null);
         }}>Préparer un nouveau rappel de cette notion</button>
     </section>}
-    <MyRevisions refreshToken={reload} onUseSelection={usePlanningSelection} completedRecall={completedRecall}/>
     {unavailable&&<p className="notice notice-error" role="alert">Le cours demandé n’est pas disponible pour la révision. Il ne contient peut-être plus de notion utilisable. Choisis un autre cours ci-dessous.</p>}
     {error&&<p className="notice notice-error" role="alert">{error} <button type="button" className="secondary" onClick={refresh}>Recharger</button></p>}
     {loading&&<p className="notice" role="status"><span className="spinner" aria-hidden="true"/>Chargement des révisions…</p>}
-    {home&&<div className="revision-grid">
-      <div className="revision-stack">
-        <section className="panel revision-form" aria-labelledby="nouvelle-revision">
+    {/* E16-US15: a session left open is the first thing to resume, whatever the tab. */}
+    {home&&home.openSessions.length>0&&<SessionList title="Sessions ouvertes" empty="Aucune session ouverte." sessions={home.openSessions} onContinue={continueSession} busy={busy} className="revision-open"/>}
+    <Tabs label="Révision" items={revisionTabItems} value={view} onChange={show}>
+      <div hidden={view!=='aujourdhui'} className="revision-pane">
+        {home&&<RevisionToday courses={home.courses} refreshToken={reload} busy={busy} onStart={startQuick}/>}
+      </div>
+      <div hidden={view!=='planning'} className="revision-pane">
+        <MyRevisions refreshToken={reload} onUseSelection={usePlanningSelection} completedRecall={completedRecall}/>
+      </div>
+      <div hidden={view!=='sur-mesure'} className="revision-pane">
+        {home&&<section className="panel revision-form" aria-labelledby="nouvelle-revision">
           <div><p className="section-kicker">Séance sur mesure</p><h2 id="nouvelle-revision">Choisir les notions</h2></div>
           {!loading&&initialCourseId&&initialNotionId&&courseId===initialCourseId&&
             (requestedNotion?<p>Depuis la fiche « {requestedNotion.name} ». Vérifie la sélection et choisis le format avant de démarrer.</p>:
@@ -631,13 +650,12 @@ export function RevisionPage({initialCourseId,initialNotionId}:{initialCourseId?
                 <button type="button" className="secondary" disabled={busy} onClick={()=>setRecap(false)}>Modifier</button></div>
             </div>}
           </>}
-        </section>
+        </section>}
       </div>
-      <aside className="revision-stack">
-        <SessionList title="Sessions ouvertes" empty="Aucune session ouverte." sessions={home.openSessions} onContinue={continueSession} busy={busy}/>
-        <SessionList title="Terminées récemment" empty="Aucune session terminée." sessions={home.completedSessions.slice(0,8)} busy={busy}/>
-      </aside>
-    </div>}
+      <div hidden={view!=='historique'} className="revision-pane">
+        {home&&<SessionList title="Terminées récemment" empty="Aucune session terminée." sessions={home.completedSessions.slice(0,8)} busy={busy}/>}
+      </div>
+    </Tabs>
   </section>;
 }
 
@@ -671,8 +689,8 @@ function AnswerHistory({session}:{session:RevisionSession}){
   </details>;
 }
 
-function SessionList({title,empty,sessions,onContinue,busy}:{title:string;empty:string;sessions:RevisionSession[];onContinue?:(session:RevisionSession)=>void;busy:boolean}){
-  return <section className="panel revision-stack"><h2>{title}</h2>{sessions.length===0?<p className="revision-muted">{empty}</p>:<ul className="revision-list">
+function SessionList({title,empty,sessions,onContinue,busy,className=''}:{title:string;empty:string;sessions:RevisionSession[];onContinue?:(session:RevisionSession)=>void;busy:boolean;className?:string}){
+  return <section className={'panel revision-stack '+className}><h2>{title}</h2>{sessions.length===0?<p className="revision-muted">{empty}</p>:<ul className="revision-list">
     {sessions.map(session=>{const action=session.status==='preparation'?'Démarrer':'Reprendre';const created=dateFormat.format(new Date(session.createdAt));return <li className="revision-session" key={session.id}><h3>{session.course.name}</h3>
       <p>{session.notions.map(notion=>notion.name).join(' · ')}</p>
       <p>{formatLabel(session.formatPreference??'flashcard')}{session.survival?' · mode survie':''} · {session.status==='completed'?'Terminée '+dateFormat.format(new Date(session.completedAt!)):`${session.nextExerciseIndex} sur ${session.exerciseCount} exercice(s) enregistré(s)`}</p>

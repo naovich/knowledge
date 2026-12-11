@@ -4,7 +4,7 @@ import {ProgressMap} from './domains/ProgressMap';
 import {readMapFocus} from './domains/progress-map-model';
 import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
-import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider} from '@tanstack/react-router';
+import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider,useNavigate} from '@tanstack/react-router';
 import {errorMessage,importDocument,importText,importWebPage,listSources,sourceDisplayName,prepareSource,readOriginalText,readSource,readSourceForCitation,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
 import {DomainsPage} from './domains';
 import {readWorkshopTab,type WorkshopTab} from './domains/workshop-tabs';
@@ -12,7 +12,7 @@ import {LinkedNotionPage} from './domains/LinkedNotionPage';
 import {CourseReaderPage} from './domains/CourseReaderPage';
 import {SemanticPanels} from './semantic/SemanticPanels';
 import {SourceAttachmentsPanel} from './SourceAttachments';
-import {RevisionPage} from './RevisionPage';
+import {RevisionPage,revisionTabs,type RevisionTab} from './RevisionPage';
 import {AppShell} from './ui/AppShell';
 import {EmptyState} from './ui/States';
 import {HomePage} from './pages/HomePage';
@@ -126,13 +126,17 @@ const domainsRoute=createRoute({getParentRoute:()=>rootRoute,path:'/domains',val
 const localDashboardRoute=createRoute({getParentRoute:()=>rootRoute,path:'/espace',beforeLoad:()=>{throw redirect({to:'/',replace:true});}});
 const progressMapRoute=createRoute({getParentRoute:()=>rootRoute,path:'/carte',validateSearch:readMapFocus,component:ProgressMapPage});
 function ProgressMapPage(){return <ProgressMap focus={progressMapRoute.useSearch()}/>;}
-const revisionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/revision',validateSearch:(raw:Record<string,unknown>):{courseId?:string;notionId?:string}=>{
+const revisionRoute=createRoute({getParentRoute:()=>rootRoute,path:'/revision',validateSearch:(raw:Record<string,unknown>):{courseId?:string;notionId?:string;tab?:RevisionTab}=>{
   const courseId=readPortalId(raw.courseId);
-  return {courseId,notionId:courseId?readPortalId(raw.notionId):undefined};
+  // E16-US15: the chosen tab stays in the address.
+  const tab=revisionTabs.find(item=>item===raw.tab);
+  return {courseId,notionId:courseId?readPortalId(raw.notionId):undefined,...(tab?{tab}:{})};
 },component:Revision});
 function Revision(){
-  const {courseId,notionId}=revisionRoute.useSearch();
-  return <RevisionPage initialCourseId={courseId} initialNotionId={notionId}/>;
+  const {courseId,notionId,tab}=revisionRoute.useSearch();
+  const navigate=useNavigate();
+  return <RevisionPage initialCourseId={courseId} initialNotionId={notionId} initialTab={tab}
+    onTab={next=>void navigate({from:'/revision',to:'/revision',search:previous=>({...previous,tab:next}),replace:true,resetScroll:false})}/>;
 }
 function Domains(){
   const {domainId,courseId,nodeId,planSourceId,tab}=domainsRoute.useSearch();

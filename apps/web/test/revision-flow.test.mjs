@@ -197,6 +197,12 @@ async function fixture(t,withQuiz=false,s1Port=1,withModelPreview=false,withPhot
   return {app,page,origin:'http://127.0.0.1:41731',records,quiz,dataDir,modelInputs,modelOptions,trueFalseService,visualFeedbackInputs};
 }
 
+// E16-US15: each course of the planning folds its notion by notion detail.
+async function openPlanningDetails(planning){
+  await planning.locator('.planning-detail>summary').first().waitFor();
+  for(let closed=planning.locator('.planning-detail:not([open])>summary');await closed.count();)await closed.first().click();
+}
+
 test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, route resets and accessible focus',async t=>{
   const setup=await fixture(t);if(!setup)return;
   const {app,page,origin,records}=setup;
@@ -232,6 +238,8 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal(await page.locator('#revision-course').inputValue(),records.optics.course.id);
   assert.equal(writes.length,0,'opening the route must remain passive');
 
+  // E16-US15: with a course the « Sur mesure » tab opens; the planning has its own tab.
+  await page.getByRole('tab',{name:'Planning'}).click();
   const planning=page.getByRole('region',{name:'Mes révisions'});
   const revisionForm=page.locator('.revision-form');
   await planning.getByRole('heading',{name:'Mes révisions'}).waitFor();
@@ -240,6 +248,8 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.equal((await recalculation).status(),200);
   assert.equal(writes.length,0,'recalculating the planning must not start a session');
   const opticsPlanning=planning.getByRole('article').filter({has:page.getByRole('heading',{name:'Optique locale',exact:true})});
+  // E16-US15: the notion detail of each course is folded under the per-course action.
+  await openPlanningDetails(planning);
   const planningSuggestion=name=>opticsPlanning.locator('.planning-suggestions li')
     .filter({has:page.getByRole('heading',{name,exact:true})});
   await planningSuggestion(first).getByRole('button',{name:'Sélectionner'}).click();
@@ -310,6 +320,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await page.getByText('Session mise en pause. Tu peux la reprendre depuis les sessions ouvertes.').waitFor();
   assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'pause must close the stale recap');
   assert.equal(await available.getByRole('checkbox',{checked:true}).count(),0,'pause must clear the prior selection');
+  await page.getByRole('tab',{name:'Planning'}).click();
   const plannedLaw=planningSuggestion('Loi de la réflexion');
   await plannedLaw.getByRole('button',{name:'Sélectionner',exact:true}).click();
   const writesBeforePausedTransfer=writes.length;
@@ -353,6 +364,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await refreshedSuggestion.getByText(/Dernière autoévaluation reliée : à revoir/).waitFor();
   assert.equal(await page.locator('.flashcard, .ordered-exercise').count(),0,
     'refreshing planning after the final attempt must not relaunch a question');
+  await page.getByRole('tab',{name:'Historique'}).click();
   await page.getByText('Voir le bilan',{exact:true}).click();
   await page.getByText('Exercices enregistrés : 2',{exact:true}).waitFor();
   await page.getByText('Flashcards retenues : 1',{exact:true}).waitFor();
@@ -364,7 +376,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await completedOptics.getByText(/Flashcard · Retenue/).waitFor();
   assert.equal(writes.length,writesBeforeHistory,'reading attempt history must not restart or modify the session');
 
-
+  await page.getByRole('tab',{name:'Sur mesure'}).click();
   assert.equal(await page.locator('#revision-course').inputValue(),records.mechanics.course.id,
     'resuming an Optique session must not be confused with the course still selected in the draft form');
   await page.locator('#revision-course').selectOption(records.optics.course.id);
@@ -420,6 +432,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await page.getByText('Mises en ordre correctes : 2',{exact:true}).waitFor();
   await page.getByText('Mises en ordre à revoir : 0',{exact:true}).waitFor();
 
+  await page.getByRole('tab',{name:'Sur mesure'}).click();
   await available.getByRole('checkbox',{name:/Réglage du microscope/}).check();
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
   await revisionForm.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
@@ -445,7 +458,7 @@ test('Chrome plays the source-attested simulated QCM and never reveals correctio
   const sessionWrites=[];
   page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))sessionWrites.push(req.url());});
   await page.goto(origin+'/revision?courseId='+quiz.course.id);
-  await page.getByText('Réfraction pilote',{exact:true}).first().waitFor();
+  await page.locator('.revision-form').getByText('Réfraction pilote',{exact:true}).first().waitFor();
   assert.equal(await page.getByRole('radio',{name:/Vrai\/faux simulé/}).count(),0,'format off by default');
   assert.equal(sessionWrites.length,0);
   await page.getByRole('checkbox',{name:/Réfraction pilote/}).check();
@@ -627,8 +640,10 @@ test('Chrome saves hesitant recall after reveal and offers to revisit the exact 
   const planning=page.getByRole('region',{name:'Mes révisions'});
   await planning.getByRole('region',{name:'Prochaines révisions de cette séance'})
     .getByText(/Rappel dès le lendemain après une réponse avec hésitation/).waitFor({timeout:8000});
+  await openPlanningDetails(planning);
   await planning.locator('.planning-suggestions li').filter({hasText:'Loi de la réflexion'})
     .getByText('À revoir en priorité',{exact:true}).waitFor();
+  await page.getByRole('tab',{name:'Historique'}).click();
   const past=page.locator('.revision-session').filter({hasText:'Optique locale'}).first();
   await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
   await past.getByRole('listitem').filter({hasText:/Flashcard · Avec hésitation/}).waitFor();
@@ -639,7 +654,8 @@ test('Chrome filters exam revisions to one course and transfers without starting
   const {page,origin,records}=setup;
   const writes=[];
   page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
-  await page.goto(origin+'/revision');
+  await page.goto(origin+'/revision?tab=planning');
+  await page.getByRole('button',{name:'Préparer un examen'}).click();
   const exam=page.getByRole('region',{name:'Avant examen'});
   await exam.getByLabel('Cours',{exact:true}).selectOption(records.mechanics.course.id);
   const date=exam.getByLabel('Date d’examen');
@@ -666,14 +682,16 @@ test('Chrome prepares a maintenance review without starting a question or mixing
   const {page,origin,records}=setup;
   const writes=[];
   page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
-  await page.goto(origin+'/revision');
+  await page.goto(origin+'/revision?tab=planning');
+  await page.getByRole('button',{name:'Entretenir mes connaissances'}).click();
   const mode=page.getByRole('region',{name:'Entretien long terme'});
   await mode.getByRole('combobox',{name:'Cours',exact:true}).selectOption(records.mechanics.course.id);
   await mode.getByText('Vitesse',{exact:true}).waitFor();
   assert.equal(await mode.getByText('Loi de la réflexion',{exact:true}).count(),0);
   assert.equal(writes.length,0);
   await mode.getByRole('button',{name:'Transférer vers la révision'}).click();
-  await mode.getByRole('status').getByText(/Aucune question lancée/i).waitFor();
+  // E16-US15: the transferred selection opens the « Sur mesure » tab, still without any question.
+  await page.getByRole('tab',{name:'Sur mesure',selected:true}).waitFor();
   assert.equal(writes.length,0);
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
   await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
@@ -697,7 +715,7 @@ test('Chrome shows observed recall changes from two stored flashcard attempts wi
   }
   const writes=[];
   page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
-  await page.goto(origin+'/revision');
+  await page.goto(origin+'/revision?tab=planning');
   const panel=page.getByRole('region',{name:'Signaux de rappel observés'});
   await panel.getByText('Vitesse',{exact:true}).waitFor();
   await panel.getByText(/Non rappelée au dernier essai/).waitFor();
@@ -1056,8 +1074,9 @@ test('Chrome proposes a distinct later date and only persists it after confirmat
   const {page,origin,records}=setup;
   const writes=[];
   page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
-  await page.goto(origin+'/revision?courseId='+records.optics.course.id);
+  await page.goto(origin+'/revision?courseId='+records.optics.course.id+'&tab=planning');
   const planning=page.getByRole('region',{name:'Mes révisions'});
+  await openPlanningDetails(planning);
   const row=planning.locator('.planning-suggestions li').filter({has:page.getByRole('heading',{name:'Loi de la réflexion',exact:true})});
   const initialDate=await row.locator('time').getAttribute('datetime');
   await row.getByRole('button',{name:'Reporter',exact:true}).click();
@@ -2615,7 +2634,7 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   assert.equal(await selectedNotion.isChecked(),true);
   assert.equal(await page.getByRole('button',{name:'Démarrer',exact:true}).count(),1);
   assert.equal(preparationWrites.length,priorWrites,'the next recap does not write or start a question');
-  await page.goto(origin+'/revision');
+  await page.goto(origin+'/revision?tab=historique');
   const past=page.locator('.revision-session').filter({hasText:'Gradient de pression fictif'});
   await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
   const originalPassage=past.getByRole('link',{name:'Relire le passage cité dans cet exercice'});
@@ -3968,4 +3987,36 @@ test('Chrome E16-US13/US14: editing a course opens its workshop, one tab per kin
   // The breadcrumb leads back to the domain grid.
   await page.getByRole('navigation',{name:'Fil d’Ariane'}).getByRole('link',{name:domain.name,exact:true}).click();
   await page.getByRole('list',{name:'Liste des domaines'}).waitFor();
+});
+
+test('Chrome splits revision into four tabs and revises a planned course in one action (E16-US15)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  const writes=[];
+  page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))writes.push(req.url());});
+  await page.goto(origin+'/revision');
+  const tabs=page.getByRole('tablist',{name:'Révision'});
+  for(const name of ['Aujourd’hui','Planning','Sur mesure','Historique'])await tabs.getByRole('tab',{name}).waitFor();
+  await tabs.getByRole('tab',{name:'Aujourd’hui',selected:true}).waitFor();
+  await page.locator('.revision-today').getByText('Révision du jour',{exact:true}).waitFor();
+  assert.equal(await page.locator('.revision-form').isVisible(),false,'the custom form waits in its own tab');
+  await tabs.getByRole('tab',{name:'Aujourd’hui'}).focus();
+  await page.keyboard.press('ArrowRight');
+  await tabs.getByRole('tab',{name:'Planning',selected:true}).waitFor();
+  await page.waitForURL(/tab=planning/);
+  const exam=page.getByRole('button',{name:'Préparer un examen'});
+  assert.equal(await exam.getAttribute('aria-expanded'),'false');
+  assert.equal(await page.getByRole('region',{name:'Avant examen'}).count(),0,'the exam tool stays folded');
+  await exam.click();
+  await page.getByRole('region',{name:'Avant examen'}).waitFor();
+  const course=records.optics.course.name;
+  const review=page.getByRole('button',{name:'Réviser '+course,exact:true});
+  await review.click();
+  await tabs.getByRole('tab',{name:'Sur mesure',selected:true}).waitFor();
+  assert.equal(await page.locator('#revision-course').inputValue(),records.optics.course.id);
+  assert.ok(await page.getByRole('group',{name:'Notions disponibles'}).getByRole('checkbox',{checked:true}).count()>0);
+  assert.equal(writes.length,0,'choosing a course to revise starts nothing');
+  await page.goto(origin+'/revision?tab=historique');
+  await tabs.getByRole('tab',{name:'Historique',selected:true}).waitFor();
+  await page.getByRole('heading',{name:'Terminées récemment'}).waitFor();
 });
