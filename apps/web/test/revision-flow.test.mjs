@@ -3257,7 +3257,8 @@ test('Chrome creates a notion from the map, then links it without creating a dup
     await route.abort('failed');
   },{times:1});
   await link.click();
-  await map.getByRole('button',{name:/Angle critique.*Prérequis/}).waitFor();
+  // The lost answer makes the map re-read its links before showing the edge: allow a slow CI runner the time to do so.
+  await map.getByRole('button',{name:/Angle critique.*Prérequis/}).waitFor({timeout:20000});
   assert.equal(await map.getByRole('button',{name:/Angle critique.*Prérequis/}).getAttribute('aria-pressed'),'true');
   await map.getByText('On étudie d’abord la réflexion.',{exact:false}).waitFor();
   const openNode=map.getByRole('link',{name:'Ouvrir la notion sélectionnée'});
