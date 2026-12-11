@@ -17,6 +17,13 @@ import {LibraryTree} from './LibraryTree';
 import {SectionMindMap} from './SectionMindMap';
 import {SectionAudio} from './SectionAudio';
 import {ChapterBoss} from './ChapterBoss';
+
+/** E16-US09: a link to #chapter-boss lands on the boss once the section has loaded (the anchor does not exist before). */
+function scrollToBossOnArrival(node:HTMLDivElement|null){
+  if(!node||window.location.hash!=='#chapter-boss'||node.dataset.arrived)return;
+  node.dataset.arrived='1';
+  requestAnimationFrame(()=>node.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));
+}
 import {sourceOriginal} from '../api';
 import {passageLabel} from '../ui/wording';
 import {CourseOverview} from '../library/CourseOverview';
@@ -192,7 +199,7 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
             {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id,mode}}>Section précédente</Link>}
             {index+1<sections.length&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index+1]!.section.id,mode}}>Section suivante</Link>}
           </nav>}
-          {active&&!focused&&!mindMap&&<div id="chapter-boss"><ChapterBoss key={active.chapter.id} domainId={domainId} courseId={courseId} chapter={active.chapter}/></div>}
+          {active&&!focused&&!mindMap&&<div id="chapter-boss" ref={scrollToBossOnArrival}><ChapterBoss key={active.chapter.id} domainId={domainId} courseId={courseId} chapter={active.chapter}/></div>}
         </div>
       </div>}
       {!focused&&!treeView&&<div className="reader-extras"><LearningNotePanel scope={{domainId,courseId}} title={plan.course.name} label="Note personnelle du cours"/></div>}

@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState,type CSSProperties} from 'react';
 import {domainRequest} from './domain-model';
 import {themeOf,themes,type GamificationTheme} from './gamification-theme';
 import {onPreferencesSaved,readLearningPreferences} from './learning-preferences-model';
@@ -82,12 +82,13 @@ function BossPanel({path,name,book=false}:{path:string;name:string;book?:boolean
         <button type="button" className="secondary" disabled={busy} onClick={()=>{setBoss(null);setAnswers([]);}}>Abandonner</button>
       </div>
     </form>}
-    {boss&&result&&<div>
+    {boss&&result&&<div className={!book&&result.passed?'boss-result is-won':'boss-result'}>
+      {!book&&result.passed&&<div className="boss-celebration" aria-hidden="true">{Array.from({length:14},(_,i)=><i key={i} style={{'--i':i} as CSSProperties}/>)}</div>}
       {book?<h4 ref={resultHeading} tabIndex={-1}>{result.passed?'Chapitre réussi':'Chapitre à retravailler'} · {result.score} sur {result.total}</h4>
       :<h3 ref={resultHeading} tabIndex={-1}>{result.passed?words.bossWon:words.bossResists} · {result.score} sur {result.total}</h3>}
       {!book&&result.rewardNotSaved&&<p role="alert">Ta victoire n’a pas pu être enregistrée : la récompense n’est pas comptée.</p>}
       {!book&&result.passed&&!result.reward&&!result.rewardNotSaved&&<p>Ce boss était déjà vaincu : la récompense de ce chapitre est déjà comptée.</p>}
-      {!book&&result.passed&&result.reward&&<p className="boss-reward"><strong>Récompense :</strong> {result.reward.rule} Retrouve tes boss vaincus et tes badges dans Mon espace.</p>}
+      {!book&&result.passed&&result.reward&&<p className="boss-reward"><strong>Récompense :</strong> {result.reward.rule} Retrouve tes boss vaincus et tes badges dans Progrès.</p>}
       <p>{result.passed?'Tu maîtrises l’essentiel de ce chapitre.':'Il faut '+Math.ceil(result.total*boss.passRatio)+' bonnes réponses sur '+result.total+'. '+(book?'Relis les passages ci-dessous puis réessaie avec de nouvelles questions.':'Revois les notions ci-dessous puis retente un nouveau boss.')}</p>
       {result.toReview.length>0&&<><p><strong>{book?'Passages à relire':'Notions à revoir'}</strong></p><ul>{result.toReview.map(item=><li key={item.notionId}>{item.name}</li>)}</ul></>}
       <ol className="boss-corrections">{result.corrections.map((item,index)=>{

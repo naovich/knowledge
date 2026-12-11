@@ -3824,3 +3824,37 @@ test('Chrome lists AI proposals in one place, counts them and decides without le
   ]);
   await page.getByRole('link',{name:/^Propositions$/}).filter({visible:true}).first().waitFor();
 });
+
+test('Chrome shows progress as a themed path with level, streak, quests, badges and shop (E16-US09)',async t=>{
+  const setup=await fixture(t);if(!setup)return;
+  const {page,origin,records}=setup;
+  await page.goto(origin+'/progres?courseId='+records.optics.course.id);
+  await page.getByRole('heading',{name:'Progrès',level:1}).waitFor();
+  const summary=page.getByRole('region',{name:'Résumé de tes progrès'});
+  await summary.getByText(/^Niveau \d+$/).waitFor();
+  await summary.getByText('Quêtes du jour',{exact:true}).waitFor();
+  assert.match(await page.locator('.progress-page').getAttribute('data-theme'),/^classic$/);
+  await page.getByRole('heading',{name:'Optique locale',level:2}).waitFor();
+  const stations=page.locator('ol.progress-path > li');
+  assert(await stations.count()>0,'each chapter is a step of the path');
+  const current=page.locator('.progress-station.is-current');
+  assert.equal(await current.count(),1,'one step says « tu es ici »');
+  await current.getByText(/tu es ici/).waitFor();
+  await current.getByRole('link',{name:/^(Commencer|Continuer|Relire)$/}).click();
+  await page.waitForURL(/\/courses\/.+sectionId=/);
+  await page.goto(origin+'/progres?courseId='+records.optics.course.id);
+  await page.getByRole('link',{name:'Badges'}).click();
+  await page.waitForURL(/tab=badges/);
+  await page.getByRole('list',{name:'Badges'}).getByRole('listitem').first().waitFor();
+  await page.getByRole('link',{name:'Boutique'}).click();
+  await page.waitForURL(/tab=boutique/);
+  await page.getByRole('link',{name:'Boutique'}).and(page.locator('[aria-current="page"]')).waitFor();
+
+  // The theme changes words and colours, never the rules.
+  await page.route(/\/api\/learning-preferences$/,route=>route.fulfill({json:{preferences:{startingLevel:null,goals:[],theme:'space',revision:3,updatedAt:null}}}));
+  await page.goto(origin+'/progres?courseId='+records.optics.course.id);
+  await page.locator('.progress-page[data-theme="space"]').waitFor();
+  await page.getByRole('region',{name:'Résumé de tes progrès'}).getByText('Missions de bord',{exact:true}).waitFor();
+  await page.getByRole('link',{name:'Insignes'}).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+});

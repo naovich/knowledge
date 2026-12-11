@@ -56,3 +56,10 @@
 .reader-plan h4{font-size:.85rem;margin-block:.4rem .1rem;color:var(--muted)}
 /* On a phone the section comes first; the plan follows it. */
 @media (max-width:650px){ .reader-columns>.reader-plan{order:2} }
+/* E16-US09: a beaten boss is celebrated, quietly when motion is reduced. */
+.boss-result{position:relative}
+.boss-result.is-won>h3{color:var(--ink);background:light-dark(#fff3c4,#3a3110);padding:.6rem .9rem;border-radius:var(--r-md,12px)}
+.boss-celebration{position:absolute;inset:0 0 auto;height:0;pointer-events:none;overflow:visible}
+.boss-celebration i{position:absolute;top:0;left:calc(4% + var(--i) * 6.8%);width:.5rem;height:.5rem;border-radius:2px;background:hsl(calc(var(--i) * 47deg) 85% 60%);opacity:0;animation:boss-confetti 1.6s cubic-bezier(.2,.7,.3,1) calc(var(--i) * 40ms) 1 forwards}
+@keyframes boss-confetti{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(7rem) rotate(540deg)}}
+@media (prefers-reduced-motion:reduce){.boss-celebration{display:none}}
