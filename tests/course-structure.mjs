@@ -335,7 +335,7 @@ async function browserChecks(){
     await expect(reader.getByRole('heading',{name:'Section de lecture vide',exact:true})).toBeVisible();
     await reader.getByRole('link',{name:'Section précédente'}).click();
     await expect(reader.getByText('Une définition enregistrée, sans génération.',{exact:true})).toBeVisible();
-    await reader.getByRole('link',{name:'Apprendre en mode focus',exact:true}).click();
+    await reader.getByRole('navigation',{name:'Affichage',exact:true}).getByRole('link',{name:'Focus',exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.get('mode'),'focus');
     await expect(reader.getByRole('navigation',{name:'Plan du cours',exact:true})).toHaveCount(0);
     await expect(reader.getByText('Une définition enregistrée, sans génération.',{exact:true})).toBeVisible();
@@ -349,7 +349,7 @@ async function browserChecks(){
     await expect(reader.getByRole('navigation',{name:'Plan du cours',exact:true})).toBeVisible();
     assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
     console.log('Chrome E4-US03 : focus conserve la section et le contexte, masque le plan et revient à la lecture complète.');
-    await reader.getByRole('link',{name:'Consulter l’arbre de connaissance',exact:true}).click();
+    await reader.getByRole('navigation',{name:'Affichage',exact:true}).getByRole('link',{name:'Arbre',exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.get('mode'),'tree');
     const courseTree=reader.getByRole('region',{name:'Arbre centré : '+treeCourse.name});
     await expect(courseTree.getByText('Domaine : '+treeDomain.name,{exact:true})).toBeVisible();
@@ -358,12 +358,12 @@ async function browserChecks(){
     await courseTree.getByText('Chapitre : Chapitre accessible',{exact:true}).click();
     await courseTree.getByText('Section : Section accessible',{exact:true}).click();
     await expect(courseTree.getByRole('link',{name:'Notion : Notion de bibliothèque'})).toHaveAttribute('href',notionPath.slice(4));
-    await reader.getByRole('link',{name:'Revenir à la lecture',exact:true}).click();
+    await reader.getByRole('navigation',{name:'Affichage',exact:true}).getByRole('link',{name:'Lecture',exact:true}).click();
     await expect(reader.getByRole('heading',{name:'Section de lecture vide',exact:true})).toBeVisible();
     assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
     console.log('Chrome E4-US07 : arbre du seul cours en lecture, accès à la notion et retour à la section exacte.');
     await reader.getByRole('link',{name:'Section précédente'}).click();
-    await reader.getByRole('link',{name:'Consulter en mode fiche',exact:true}).click();
+    await reader.getByRole('navigation',{name:'Affichage',exact:true}).getByRole('link',{name:'Fiche',exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.get('mode'),'card');
     await expect(reader.getByRole('heading',{name:'Points clés',exact:true})).toBeVisible();
     await expect(reader.getByText('Une définition enregistrée, sans génération.',{exact:true})).toBeVisible();
@@ -374,12 +374,12 @@ async function browserChecks(){
     assert.equal(new URL(page.url()).searchParams.get('mode'),'card');
     await page.reload();
     await expect(reader.getByText('Aucune notion n’est enregistrée dans cette section.',{exact:true})).toBeVisible();
-    await reader.getByRole('link',{name:'Revenir à la lecture',exact:true}).click();
+    await reader.getByRole('navigation',{name:'Affichage',exact:true}).getByRole('link',{name:'Lecture',exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
     console.log('Chrome E4-US02 : fiche tirée des données enregistrées, points clés, exemple, piège et reprise de la section.');
 
     // Map mode shows saved section ideas, can open a notion and resume the same map.
-    await reader.getByRole('link',{name:'Consulter la carte mentale',exact:true}).click();
+    await reader.getByRole('navigation',{name:'Affichage',exact:true}).getByRole('link',{name:'Carte mentale',exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.get('mode'),'mind-map');
     await expect(reader.getByText('Aucune notion enregistrée à représenter dans cette section.',{exact:true})).toBeVisible();
     await reader.getByRole('link',{name:'Section précédente',exact:true}).click();
@@ -398,7 +398,7 @@ async function browserChecks(){
     await reader.getByRole('link',{name:'Section suivante',exact:true}).click();
     await page.reload();
     await expect(reader.getByText('Aucune notion enregistrée à représenter dans cette section.',{exact:true})).toBeVisible();
-    await reader.getByRole('link',{name:'Revenir à la lecture',exact:true}).click();
+    await reader.getByRole('navigation',{name:'Affichage',exact:true}).getByRole('link',{name:'Lecture',exact:true}).click();
     assert.equal(new URL(page.url()).searchParams.get('sectionId'),emptySection.id);
     assert.equal(new URL(page.url()).searchParams.has('mode'),false);
     console.log('Chrome E4-US06 : carte mentale des notions enregistrées, état vide, retour depuis une notion et reprise sans perdre la section (390 px).');

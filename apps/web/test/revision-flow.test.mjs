@@ -2531,6 +2531,7 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   await page.goto(sectionUrl.href);
   await assertFocused(page,page.locator('#reader-section'),'explicit direct link focuses the section from the model plan');
   assert.equal(await page.locator('#reader-section').textContent(),section.name);
+  await page.getByText(/^Sources de la section/).click();
   const addedCitation=page.getByRole('list',{name:'Passages sources de la section'}).getByRole('link').first();
   const addedCitationUrl=new URL(await addedCitation.getAttribute('href'),origin);
   assert.equal(addedCitationUrl.pathname,'/sources/'+quiz.sourceId);
@@ -2936,6 +2937,7 @@ test('Chrome invalidates plan adoption consent after changing the selected scope
   await open.click();
   await assertFocused(page,page.locator('#reader-section'),'the newly added section receives focus');
   assert.equal(await page.locator('#reader-section').textContent(),added.name);
+  await page.getByText(/^Sources de la section/).click();
   const cited=page.getByRole('list',{name:'Passages sources de la section'}).getByRole('link').first();
   const address=new URL(await cited.getAttribute('href'),origin);
   assert.equal(address.pathname,'/sources/'+quiz.sourceId);
@@ -3071,6 +3073,7 @@ test('Chrome suggests a section and creates one sourced notion only after confir
   assert.equal(after[2].notions.length,before[2].notions.length+1);
   await page.getByRole('link',{name:'Ouvrir la notion ajoutée'}).click();
   await page.getByRole('heading',{name:'Changement de milieu',exact:true}).waitFor();
+  await page.getByText('Origine de la notion',{exact:true}).click();
   const cite=page.getByRole('list',{name:'Passages d’origine'}).getByRole('link',{name:'Passage 1'});
   assert.equal(new URL(await cite.getAttribute('href'),origin).searchParams.get('version'),payload.preparedVersion);
   await cite.click();

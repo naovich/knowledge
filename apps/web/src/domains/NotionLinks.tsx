@@ -74,7 +74,7 @@ export function NotionLinks({scope,notionId,notionName,sources,active=true}:{sco
     {failureMessage&&<><p role="alert" className="domains-error">{failureMessage}</p>
       <button type="button" onClick={()=>setReload(value=>value+1)}>Recharger les relations</button></>}
     {(!loading||links.length>0)&&!failureMessage&&<>
-      <NotionPrerequisites key={notionId} from={from} name={notionName} links={links}/>
+      <NotionPrerequisites key={'prerequisites-'+notionId} from={from} name={notionName} links={links}/>
       {links.length>0&&<div className="notion-input">
         <label htmlFor={title+'-type'}>Filtrer les relations par type</label>
         <select id={title+'-type'} value={group} onChange={event=>setGroup(event.currentTarget.value)}>
@@ -82,7 +82,7 @@ export function NotionLinks({scope,notionId,notionName,sources,active=true}:{sco
           {groups.map(name=><option key={name}>{name}</option>)}
         </select>
       </div>}
-      <NotionRelationMap key={notionId} from={from} name={notionName} links={filtered} allLinkCount={links.length} onNodeLinked={addFromMap}/>
+      <NotionRelationMap key={'map-'+notionId} from={from} name={notionName} links={filtered} allLinkCount={links.length} onNodeLinked={addFromMap}/>
       {links.length===0&&<p>Aucune relation directe pour cette notion.</p>}
       {links.length>0&&<ul className="domains-list" aria-label="Notions directement liées">
         {links.map(link=><NotionLinkRow key={link.id} from={from} link={link} sources={sources} hidden={!!group&&relationGroup[link.relation]!==group}

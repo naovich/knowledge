@@ -38,7 +38,7 @@ function NotionPreview({blocks,sources}:{blocks:NotionBlock[];sources:NotionSour
   </details>;
 }
 
-export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion;scope:NotionScope;onUpdated:(notion:Notion)=>void;active?:boolean}){
+export function NotionEditor({notion,scope,onUpdated,active=true,links=true}:{notion:Notion;scope:NotionScope;onUpdated:(notion:Notion)=>void;active?:boolean;links?:boolean}){
   const prefix=useId();
   const [restored]=useState(()=>readNotionDraft(scope,notion));
   const [saved,setSaved]=useState(restored?.baseline??notion),[draft,setDraft]=useState<NotionDraft>(()=>restored?.draft??asDraft(notion));
@@ -230,7 +230,7 @@ export function NotionEditor({notion,scope,onUpdated,active=true}:{notion:Notion
       }}>Ajouter une source</button>
     </fieldset>
     <NotionPreview blocks={result.values.blocks} sources={result.values.sources}/>
-    <NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} sources={saved.sources} active={active}/>
+    {links&&<NotionLinks scope={scope} notionId={notion.id} notionName={saved.name} sources={saved.sources} active={active}/>}
     {phase==='error'&&<div className="domains-conflict">
       <p className="domains-error" role="alert">{error}</p>
       <p>Tes modifications sont toujours dans l’éditeur. Réessaie sans avoir à ressaisir le contenu.</p>

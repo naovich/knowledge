@@ -1,0 +1,58 @@
+/* E16-US07: study a notion or a section, with the assistant beside the reading. */
+.eyebrow{display:block;margin:0 0 .15rem;font-size:.78rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+
+.study-page{max-width:52rem;margin-inline:auto}
+.study-nav{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1rem;margin-block:.25rem .5rem}
+.study-nav a{display:inline-flex;align-items:center;gap:.35rem;min-height:2.75rem}
+.study-nav svg{width:1rem;height:1rem}
+.study-nav-steps{display:inline-flex;gap:1rem;margin-left:auto}
+.study-content{font-size:1.06rem;line-height:1.7;padding:1.25rem 1.4rem;border-radius:var(--r-lg);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.study-content h4{margin:.9rem 0 .2rem;font-family:var(--font-display)}
+.study-content h4:first-child{margin-top:0}
+.study-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-block:1rem}
+.study-next{margin-block:.25rem 1rem;color:var(--muted)}
+.study-more,.study-drawers>details{border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);padding:.2rem .9rem;margin-block:.6rem}
+.study-more>summary svg{width:1.1rem;height:1.1rem;color:var(--accent)}
+.study-more[open]{padding-bottom:.9rem}
+.study-ai[open]>summary{margin-bottom:.4rem}
+.study-drawers{margin-block-start:1rem}
+
+/* The assistant: a side panel on a wide screen, full screen on a phone. */
+.assistant-panel{position:fixed;top:0;right:0;bottom:0;z-index:40;width:min(27rem,100%);overflow:auto;padding:1rem 1.1rem 2rem;
+  background:var(--card);border-left:1px solid var(--line);box-shadow:-12px 0 40px light-dark(#2c338f1f,#0008)}
+.assistant-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;position:sticky;top:-1rem;margin:-1rem -1.1rem .75rem;padding:1rem 1.1rem .6rem;background:var(--card);border-bottom:1px solid var(--line)}
+.assistant-panel-head strong{display:block;font-family:var(--font-display);font-size:1.1rem}
+.assistant-panel .notion-tutor h2{font-size:1rem}
+@media (min-width:1180px){
+  .assistant-open main#contenu{padding-right:28rem}
+}
+@media (max-width:1179px){
+  .assistant-panel{width:100%;border-left:0;padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
+}
+
+/* Reader: views, end of section, notions. */
+.reader-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin-block:.25rem .75rem}
+.reader-toolbar>a:first-child{display:inline-flex;align-items:center;gap:.35rem;min-height:2.75rem}
+.reader-toolbar>a:first-child svg{width:1rem;height:1rem}
+.reader-views{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.2rem;padding:.2rem;border-radius:999px;background:var(--surface-alt);border:1px solid var(--line)}
+.reader-views-label{padding:0 .5rem 0 .6rem;font-size:.82rem;font-weight:700;color:var(--muted)}
+.reader-views a{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 .85rem;border-radius:999px;color:var(--ink);text-decoration:none;font-weight:600}
+.reader-views a:hover{background:var(--soft)}
+.reader-views a[aria-current="page"]{background:var(--pri);color:var(--onpri)}
+.reader-course-title{font-size:clamp(1.3rem,2.4vw,1.7rem);margin-block:.2rem .6rem}
+.reader-notion-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;margin-block:.4rem}
+.reader-notion-actions button svg{width:1rem;height:1rem}
+.reader-extras{display:grid;gap:.5rem;margin-block-start:1rem}
+.reader-sources{border:1px solid var(--line);border-radius:var(--r-md);padding:.2rem .9rem}
+.section-end{margin-block:1.2rem .5rem;padding:1rem 1.1rem;border-radius:var(--r-lg);background:var(--accent-soft);border:1px solid var(--line)}
+.section-end-title{display:flex;align-items:center;gap:.5rem;margin:0 0 .7rem;font-weight:700;font-family:var(--font-display)}
+.section-end .row{display:flex;gap:.6rem}
+@media (max-width:650px){
+  .reader-views{border-radius:var(--r-md)}
+  .reader-views-label{width:100%;padding:.3rem .6rem 0}
+}
+.reader-plan h2{font-size:1.05rem;margin-block:0 .5rem}
+.reader-plan h3{font-size:.95rem;margin-block:.6rem .2rem}
+.reader-plan h4{font-size:.85rem;margin-block:.4rem .1rem;color:var(--muted)}
+/* On a phone the section comes first; the plan follows it. */
+@media (max-width:650px){ .reader-columns>.reader-plan{order:2} }
