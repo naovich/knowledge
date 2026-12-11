@@ -11,13 +11,13 @@
 .domains-page .domains-form textarea { resize: vertical; }
 .domains-page .domains-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
 .domains-page button { min-height: 2.5rem; padding: .45rem .8rem; }
-.domains-page :is(button,input,textarea):focus-visible { outline:3px solid var(--sun); outline-offset: 3px; }
+.domains-page :is(button,input,textarea):focus-visible { outline:3px solid var(--ring); outline-offset: 3px; }
 .domains-page .domains-error { font-weight: 600; }
 .domains-page .domains-conflict { border: 2px solid var(--line); padding: .75rem; border-radius: .5rem; }
 .domains-page .domains-courses { margin-block-start: 1.25rem; padding-block-start: .65rem; border-top: 1px solid var(--line); }
 .domains-page .domains-courses ul { margin-block-end: .75rem; }
 .domains-page .domains-courses select { width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid var(--line); border-radius: .4rem; font: inherit; color:var(--ink);background:var(--field); }
-.domains-page .domains-courses select:focus-visible { outline:3px solid var(--sun); outline-offset: 3px; }
+.domains-page .domains-courses select:focus-visible { outline:3px solid var(--ring); outline-offset: 3px; }
 .domains-page .domains-structure { margin-block-start: 1rem; padding-block-start: .5rem; border-top: 1px solid var(--line); }
 .domains-page .domains-structure .domains-structure-list { list-style: none; display: grid; gap: .65rem; padding-inline-start: .75rem; border-inline-start: 1px solid var(--line); }
 .domains-page .domains-structure-node { margin-block-end: 0; min-width: 0; }
@@ -111,9 +111,9 @@
 .map-dot{background:var(--map,#ccc)}
 .map-domains,.map-courses{display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:.6rem;list-style:none;padding:0}
 .map-domains button,.map-courses button,.map-trail button{width:100%;text-align:left;display:flex;flex-direction:column;gap:.25rem;padding:.6rem .75rem}
-.map-domains button[aria-expanded=true],.map-courses button[aria-expanded=true],.map-trail button[aria-expanded=true]{outline:2px solid var(--line)}
+.map-domains button[aria-expanded=true],.map-courses button[aria-expanded=true],.map-trail button[aria-expanded=true]{outline:2px solid var(--link)}
 .map-meter{font-size:.85rem}
-.map-meter-bar{display:block;height:.4rem;background:#0001;border-radius:.2rem;overflow:hidden;margin:.15rem 0}
+.map-meter-bar{display:block;height:.4rem;background:var(--soft);border-radius:.2rem;overflow:hidden;margin:.15rem 0}
 .map-meter-bar>span{display:block;height:100%;background:#5cbf7a}
 .map-level{margin-top:1.25rem}
 .map-trail{display:flex;flex-wrap:wrap;gap:.6rem;list-style:none;padding:0;counter-reset:none}
@@ -122,7 +122,7 @@
 .map-step{display:inline-grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:50%;border:1px solid var(--line);font-size:.8rem}
 .map-flag{font-size:.8rem;font-weight:600}
 .map-notions{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.5rem;list-style:none;padding:0}
-.map-notion{display:flex;flex-direction:column;gap:.15rem;padding:.5rem .6rem;border-radius:.4rem;border-left:.4rem solid var(--map,#ccc);background:#0000000a;text-decoration:none}
+.map-notion{display:flex;flex-direction:column;gap:.15rem;padding:.5rem .6rem;border-radius:.4rem;border-left:.4rem solid var(--map,#ccc);background:var(--soft);text-decoration:none}
 .progress-map h1{font-size:1.6rem;margin:0 0 .4rem}
 .progress-map h2{font-size:1.2rem;margin:0 0 .5rem}
 .progress-map h3{font-size:1.05rem;margin:0 0 .4rem}

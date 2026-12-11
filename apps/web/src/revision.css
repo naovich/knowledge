@@ -33,7 +33,7 @@
 .planning-footer details{flex:1;min-width:min(100%,22rem)}
 .planning-footer details p,.planning-footer details ul{margin:.55rem 0 0 1.1rem;color:var(--muted);font-size:.9rem}
 .planning-recap{display:grid;gap:.65rem}
-.flashcard{min-height:20rem;align-content:center;text-align:center;background:linear-gradient(150deg,#fff 10%,#f3efff 100%)}
+.flashcard{min-height:20rem;align-content:center;text-align:center;background:linear-gradient(150deg,var(--card) 10%,var(--soft) 100%)}
 .flashcard .revision-progress{font-size:.82rem;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);font-weight:700}
 .flashcard h2{font-size:clamp(1.6rem,4vw,2.4rem);letter-spacing:-.04em}
 .flashcard-answer{border-top:1px solid var(--line);padding-top:1rem;white-space:pre-wrap;text-align:left;overflow-wrap:anywhere;line-height:1.55}

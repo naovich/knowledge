@@ -16,8 +16,8 @@
 .mobile-top,.tabbar{display:none}
 .app .skip{position:fixed;top:.75rem;left:1rem;z-index:50;transform:translateY(-200%);padding:.7rem 1rem;color:var(--onpri);background:var(--pri);border-radius:var(--r-md)}
 .app .skip:focus{transform:none}
-.app[data-focus] .sidebar,.app[data-focus] .tabbar,.app[data-focus] .mobile-top{display:none}
-.app[data-focus]{grid-template-columns:minmax(0,1fr)}
+:root[data-focus] .sidebar,:root[data-focus] .tabbar,:root[data-focus] .mobile-top{display:none}
+:root[data-focus] .app{grid-template-columns:minmax(0,1fr)}
 @media (max-width:900px){
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .sidebar{display:none}
