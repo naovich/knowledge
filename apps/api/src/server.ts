@@ -42,6 +42,7 @@ import { makeChapterBoss } from './chapter-boss.ts';
 import { makeBossVictoryStore } from './boss-victories.ts';
 import { makeShop, makeShopStore } from './shop.ts';
 import { makeNotionTutor, notionTutorText } from './notion-tutor.ts';
+import { makeChapterWriting } from './chapter-writing.ts';
 import { makeNotionEnrichment } from './notion-enrichment.ts';
 import { makeAnnotationStore, makeCriticalAnnotations } from './critical-annotations.ts';
 import { makeAdditionStore, makeEnrichments, type KnownNotion } from './enrichments.ts';
@@ -408,6 +409,45 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'ENRICHMENT_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
     readContext:readNotionContext,
   });
+  // Notion writes share the moves' gate with every other section-keyed request.
+  const writeNotion=async<T>(domainId:string,courseId:string,sectionId:string,run:()=>Promise<T>)=>{
+    const done=await notionMoves.admit('/api/domains/'+domainId+'/courses/'+courseId+'/sections/'+sectionId+'/notions');
+    try{return await run();}finally{done();}
+  };
+  const chapterWriting=makeChapterWriting({
+    port:config.s3EnrichmentModelEnabled===true?config.s3Port:undefined,
+    readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'CHAPTER_WRITING_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
+    readCourse:async(domainId,courseId)=>{
+      const course=await courses.get(domainId,courseId),nodes=await courseStructure.list(domainId,courseId);
+      const children=(parentId:string,kind:string)=>nodes.filter(node=>node.kind===kind&&node.parentId===parentId)
+        .sort((a,b)=>a.position-b.position||(a.id<b.id?-1:a.id>b.id?1:0));
+      const chapters=[];
+      for(const chapter of children(courseId,'module').flatMap(module=>children(module.id,'chapter'))){
+        const sections=[];
+        for(const section of children(chapter.id,'section')){
+          try{sections.push({id:section.id,name:section.name,notions:await notions.list(domainId,courseId,section.id)});}
+          catch(error){if(error instanceof ApiError&&error.status===404)continue;throw error;}
+        }
+        chapters.push({id:chapter.id,name:chapter.name,objective:chapter.goal||chapter.description,sections});
+      }
+      return {name:course.name,level:course.level,chapters};
+    },
+    readExcerpt:async(domainId,courseId,sectionId)=>{
+      const section=await courseStructure.get(domainId,courseId,sectionId);
+      const texts:string[]=[];
+      for(const sourceId of new Set((section.origin?.refs??[]).map(ref=>ref.sourceId))){
+        const refs=section.origin!.refs.filter(ref=>ref.sourceId===sourceId);
+        try{
+          const {blocks,preparedVersion}=await store.preparedReferences(sourceId,refs.map(ref=>ref.blockId));
+          if(refs.every(ref=>ref.preparedVersion===undefined||ref.preparedVersion===preparedVersion))texts.push(...blocks.map(block=>block.text));
+        }catch(error){if(!(error instanceof ApiError))throw error;}
+      }
+      return texts.join('\n\n');
+    },
+    addSection:(domainId,courseId,chapterId,name)=>courseStructure.create(domainId,courseId,{kind:'section',parentId:chapterId,name}),
+    addNotion:(domainId,courseId,sectionId,fields)=>writeNotion(domainId,courseId,sectionId,()=>notions.create(domainId,courseId,sectionId,fields)),
+    updateNotion:(domainId,courseId,sectionId,notionId,patch)=>writeNotion(domainId,courseId,sectionId,()=>notions.update(domainId,courseId,sectionId,notionId,patch)),
+  });
   const s4=config.s4Port!==undefined&&config.s4Mode!==undefined&&config.s4Mode!=='off'?makeS4Client(config.s4Port,config.s4Mode):undefined;
   // E9-US07: a revision question from an annotation, written by S3 (model when enabled, fixed template otherwise).
   const annotationQuestion=config.s3Port===undefined?undefined:makeLoopbackS3OpenQuestionTransport(config.s3OpenQuestionModelEnabled===true
@@ -738,6 +778,8 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
       if(visualFeedback){sendJson(res,200,visualFeedback);return;}
       const enrichment=await notionEnrichment(req,res,()=>{release?.();release=undefined;});
       if(enrichment){sendJson(res,200,enrichment);return;}
+      const chapterWritten=await chapterWriting(req,res);
+      if(chapterWritten){sendJson(res,200,chapterWritten);return;}
       const annotationResult=await criticalAnnotations(req,res,()=>{release?.();release=undefined;});
       if(annotationResult){sendJson(res,200,annotationResult);return;}
       const scheduleResult=await enrichmentSchedules(req,res);

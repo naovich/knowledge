@@ -1,7 +1,7 @@
 import { createLlmModel, makeLlmModelPort, readMaxOutputTokens, readModelModeConfig } from './llm-provider.ts';
 import { ModelLearningPlanGenerator } from './model-adapter.ts';
 import { revisionQuizMockGenerator } from './revision-quiz-mock.ts';
-import { makeModelChapterBoss, makeModelNotionEnrichment, makeModelTutor, makeModelAnswerFeedback, makeModelFlashcards, makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
+import { makeModelChapterBoss, makeModelChapterWriting, makeModelNotionEnrichment, makeModelTutor, makeModelAnswerFeedback, makeModelFlashcards, makeModelOpenQuestion, makeModelRevisionQuizGenerator } from './revision-quiz-model.ts';
 import { makeModelTrueFalse } from './revision-true-false-model.ts';
 import { makeModelTopicPlan } from './topic-plan-model.ts';
 import { makeModelConceptQualification } from './concept-qualification-llm.ts';
@@ -37,6 +37,7 @@ const answerFeedbackModel = llm && process.env.KNOWLEDGE_S3_ANSWER_FEEDBACK_MODE
 const tutorModel = llm && process.env.KNOWLEDGE_S3_TUTOR_MODEL === '1' ? makeModelTutor(createLlmModel(llm)) : undefined;
 // Course content for a notion (examples, revision sheet, practical case): the notion's saved text goes to the provider.
 const enrichmentModel = llm && process.env.KNOWLEDGE_S3_ENRICHMENT_MODEL === '1' ? makeModelNotionEnrichment(createLlmModel(llm)) : undefined;
+const chapterWritingModel = llm && process.env.KNOWLEDGE_S3_ENRICHMENT_MODEL === '1' ? makeModelChapterWriting(createLlmModel(llm)) : undefined;
 const chapterBossModel = llm && process.env.KNOWLEDGE_S3_BOSS_MODEL === '1' ? makeModelChapterBoss(createLlmModel(llm)) : undefined;
 // A course outline from a topic alone: only the topic, the objective and the level go to the provider.
 // Semantic qualification of detected notions: candidate titles/descriptions and the course's notion titles/definitions go to the provider.
@@ -45,6 +46,7 @@ const topicPlanModel = llm && process.env.KNOWLEDGE_S3_TOPIC_MODEL === '1' ? mak
 const app = buildS3Service({
   ...(topicPlanModel ? { topicPlanModel } : {}),
   ...(enrichmentModel ? { enrichmentModel } : {}),
+  ...(chapterWritingModel ? { chapterWritingModel } : {}),
   ...(qualificationModel ? { qualificationModel } : {}),
   ...(chapterBossModel ? { chapterBossModel } : {}),
   ...(tutorModel ? { tutorModel } : {}),

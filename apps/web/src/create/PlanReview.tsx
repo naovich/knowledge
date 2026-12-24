@@ -1,6 +1,8 @@
 import {useNavigate} from '@tanstack/react-router';
 import {ArrowDown,ArrowUp,BookOpenText,FileText,Sparkles} from 'lucide-react';
 import {useEffect,useRef,useState} from 'react';
+import {useFeatureEnabled} from '../domains/feature-flags';
+import {askFirstChapter} from '../library/course-writing';
 import {DomainApiError,domainRequest} from '../domains/domain-model';
 import {
   adoptS3ModelNotion,applyS3MockCoursePlan,applyS3ModelStructure,S3CoursePlanApiError,
@@ -28,7 +30,7 @@ const expiredCodes=new Set(['S3_PROPOSAL_EXPIRED','S3_PROPOSAL_NOT_FOUND','S3_PR
 /** E16-US04: the whole proposed course on one screen, everything selected; one button creates it. */
 export function PlanReview({job,onChange,onRestart,onRegenerate}:{job:CreationJob;onChange:(job:CreationJob)=>CreationJob;onRestart:()=>void;onRegenerate:()=>void}){
   const navigate=useNavigate();
-  const review=job.review??[];
+  const review=job.review??[],writing=useFeatureEnabled('/api/chapter-writing');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[existing,setExisting]=useState(0);
   const [expired,setExpired]=useState(()=>Boolean(job.plan?.expiresAt&&Date.parse(job.plan.expiresAt)<=Date.now()&&!job.applied));
   const request=useRef<AbortController|null>(null);
@@ -123,21 +125,26 @@ export function PlanReview({job,onChange,onRestart,onRegenerate}:{job:CreationJo
   }
   function openCourse(done:CreationJob){
     clearCreationJob();
+    // With the AI, the course page opens first and writes the first chapter; else open the first section that has a notion.
+    const writes=writing&&(done.plan?.mode==='model'||done.plan?.mode==='topic-model');
+    if(writes)askFirstChapter(done.courseId!);
+    const added=done.applied?.adopted.length?notionsToAdd(review).find(notion=>done.applied!.adopted.includes(notion.notionId)):undefined;
+    const opening=(added&&done.applied!.sections.find(entry=>entry.moduleId===added.moduleId&&entry.blockId===added.blockId)?.sectionId)??done.applied?.firstSectionId;
     void navigate({to:'/domains/$domainId/courses/$courseId',params:{domainId:done.domainId!,courseId:done.courseId!},
-      search:done.applied?.firstSectionId?{sectionId:done.applied.firstSectionId}:{}});
+      search:writes||!opening?{}:{sectionId:opening}});
   }
 
   if(job.step==='done'&&job.applied)return <section className="card create-status" aria-labelledby="done-title">
     <h2 id="done-title">Ton cours est prêt</h2>
     <p>{plural(job.applied.createdCount,'élément')} ajouté{job.applied.createdCount>1?'s':''} au cours{job.applied.adopted.length?', avec '+plural(job.applied.adopted.length,'notion'):''}.</p>
     {job.applied.failedNotions.length>0&&<p className="state state-warning" role="status">Ces notions n’ont pas pu être ajoutées : {job.applied.failedNotions.join(', ')}. Tu pourras les créer depuis le cours.</p>}
-    <button type="button" className="primary big" onClick={()=>openCourse(job)}><BookOpenText aria-hidden="true"/>Ouvrir la première section</button>
+    <button type="button" className="primary big" onClick={()=>openCourse(job)}><BookOpenText aria-hidden="true"/>Ouvrir le cours</button>
   </section>;
   return <section className="create-review" aria-labelledby="review-title">
     <div className="card review-head">
       <h2 id="review-title">{job.plan?.title||job.courseName}</h2>
       <p>{job.plan?.mode==='demo'||job.plan?.mode==='topic-demo'?'Plan de démonstration, sans IA.':job.plan?.mode==='topic-model'?'Plan proposé par l’IA à partir de ton sujet, sans document : à vérifier.':'Plan proposé par l’IA à partir de ton document.'}
-        {' '}Tout est sélectionné : décoche, renomme ou déplace ce que tu veux, puis crée le cours.</p>
+        {' '}Tout est sélectionné : décoche, renomme ou déplace ce que tu veux, puis crée le cours.{writing&&(job.plan?.mode==='model'||job.plan?.mode==='topic-model')?' L’IA écrira ensuite le premier chapitre.':''}</p>
       {existing>0&&<p className="state state-warning" role="status">Ce cours contient déjà {plural(existing,'élément')} : rien n’est remplacé, la proposition s’ajoute après.</p>}
       {job.plan?.warnings.map((warning,index)=><p key={index} className="muted">{warning}</p>)}
     </div>

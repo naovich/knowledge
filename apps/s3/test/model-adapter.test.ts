@@ -245,7 +245,7 @@ test('offers optional source-bound notions only on the source-provenance block v
   const model = new SyntheticModel(validResult());
   await new ModelLearningPlanGenerator(model).generate(request());
   const modelRequest = model.requests[0]!;
-  assert.match(modelRequest.instructions, /optionally list "notions"/u);
+  assert.match(modelRequest.instructions, /lists its "notions"/u);
   assert.match(modelRequest.instructions, /must not merely repeat the block or module title/u);
   assert.match(modelRequest.instructions, /"generated" never carry notions/u);
 

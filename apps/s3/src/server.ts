@@ -22,6 +22,7 @@ import { LearningPlanModelAdapterError } from './model-adapter.ts';
 import {openQuestionMock,readOpenQuestionInput,type OpenQuestionModel} from './revision-open-question.ts';
 import { readFlashcardInput, type FlashcardModel } from './revision-flashcards.ts';
 import { readTutorInput, type TutorModel } from './tutor.ts';
+import { readChapterWritingInput, type ChapterWritingModel } from './chapter-writing.ts';
 import { readEnrichmentInput, type EnrichmentModel } from './notion-enrichment.ts';
 import { readAnswerFeedbackInput, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
 import { readBossInput, type BossModel } from './chapter-boss.ts';
@@ -84,6 +85,8 @@ export type S3ServiceOptions = Readonly<{
   tutorModel?: TutorModel;
   /** Course content for a notion (POST /notion/enrich, model mode only); the route exists only when this is set. */
   enrichmentModel?: EnrichmentModel;
+  /** Lessons of one chapter (POST /chapter/write, model mode only); the route exists only when this is set. */
+  chapterWritingModel?: ChapterWritingModel;
   chapterBossModel?: BossModel;
   /** Semantic qualification of detected notions (POST /concepts/qualify with X-Knowledge-S3-Mode: model); mock only when unset. */
   qualificationModel?: ConceptQualificationModel;
@@ -462,6 +465,27 @@ export function buildS3Service(
       return { mode: 'model', proposal: await options.enrichmentModel!(input, controller.signal) };
     } catch {
       return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('ENRICHMENT_FAILED', 'The model could not write this content.'));
+    } finally { clearTimeout(timer); reply.raw.off('close', closed); }
+  });
+
+  if (options.chapterWritingModel) app.post('/chapter/write', { bodyLimit: 200 * 1024 }, async (request, reply) => {
+    if (hasBrowserFetchMetadata(request))
+      return reply.status(403).send(errorBody('LOCAL_SERVER_REQUIRED', 'Use a local server-to-server request.'));
+    if (request.headers[s3ModeHeader] !== 'model')
+      return reply.status(400).send(errorBody('INVALID_GENERATION_MODE', 'Chapter lessons are only written in explicit model mode.'));
+    reply.header(s3ModeHeader, 'model');
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? ''))
+      return reply.status(415).send(errorBody('JSON_REQUIRED', 'Use the application/json media type.'));
+    const input = readChapterWritingInput(request.body);
+    if (!input) return reply.status(400).send(errorBody('INVALID_CHAPTER_WRITING_REQUEST', 'Invalid chapter writing input.'));
+    const controller = new AbortController();
+    const closed = () => { if (!reply.raw.writableFinished) controller.abort(); };
+    reply.raw.once('close', closed);
+    const timer = setTimeout(() => controller.abort(), 110_000);
+    try {
+      return { mode: 'model', sections: await options.chapterWritingModel!(input, controller.signal) };
+    } catch {
+      return reply.status(controller.signal.aborted ? 504 : 500).send(errorBody('CHAPTER_WRITING_FAILED', 'The model could not write this chapter.'));
     } finally { clearTimeout(timer); reply.raw.off('close', closed); }
   });
 
