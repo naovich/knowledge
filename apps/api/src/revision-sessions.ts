@@ -1,6 +1,6 @@
 import { flashcardLimits, questionWithholdsSupport } from '../../s3/src/revision-flashcards.ts';
 import type { AssessmentEntry, AssessmentMode } from './mastery.ts';
-import {maxAdaptiveSourcedFormats,maxOpenQuestionNotions} from '../../../packages/revision-format-limits.mts';
+import {maxAdaptiveGenerated,maxOpenQuestionNotions,maxQuizNotions} from '../../../packages/revision-format-limits.mts';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
@@ -130,7 +130,9 @@ export type QuizAttempt = {
   correct: boolean;
   submittedAt: string;
 };
-/** Saved exactly as typed. `submitted` is not a correctness judgment and feeds no mastery or planning. */
+/** What the real AI said of a written answer. An uncertain correction is not kept. */
+export type AiVerdict = 'complete' | 'partial' | 'incorrect';
+/** Saved exactly as typed. `submitted` is not a judgment: only a correction (`aiVerdict`) feeds the mastery and the planning. */
 export type OpenQuestionAttempt = {
   id: string;
   exerciseId: string;
@@ -138,6 +140,7 @@ export type OpenQuestionAttempt = {
   responseText: string;
   outcome: 'submitted';
   submittedAt: string;
+  aiVerdict?: AiVerdict;
 };
 type PracticalCaseAttempt=Omit<OpenQuestionAttempt,'kind'> & {kind:'practical_case'};
 export type OpenQuestionFeedback = { support: string; nextAction: string; mode: 'mock' | 'authored'; sourceReference?:OpenQuestionSourceReference };
@@ -181,6 +184,8 @@ export type RevisionReviewHistoryEntry = {
   format: 'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'practical_case' | 'true_false';
   submittedAt: string;
   outcome: RevisionReviewOutcome;
+  /** Present once the real AI has corrected a written answer. */
+  aiVerdict?: AiVerdict;
   /** Present only for simulated open questions and true/false: the prompt came from the local S3 mock. */
   origin?: 's3_mock';
   /** Present when the exercise (QCM, open question, true/false) was written by the real model. */
@@ -197,27 +202,46 @@ const modeByFormat={flashcard:'self-reported',ordered_steps:'recorded-order',qui
 type StoredSession = RevisionSession & { exercises: StoredRevisionExercise[] };
 type Snapshot = { openSessions: StoredSession[]; completedSessions: StoredSession[] };
 
+/** How an answer was judged: a question written by the real AI, or a written answer it corrected, is a real assessment. */
+function assessed(entry:RevisionReviewHistoryEntry):{outcome:string;mode:AssessmentEntry['mode']}{
+  if(entry.aiVerdict)return {outcome:entry.aiVerdict,mode:'ai-corrected'};
+  if(entry.generation==='model'&&(entry.format==='quiz_single_choice'||entry.format==='true_false'))return {outcome:entry.outcome,mode:'ai-checked'};
+  return {outcome:entry.outcome,mode:modeByFormat[entry.format]};
+}
+
 function assessmentEntries(snapshot:Snapshot):AssessmentEntry[]{
   return [...snapshot.openSessions,...snapshot.completedSessions].flatMap(session=>collectSessionHistory(session).entries
-    .map(({attemptId,notionId,format,outcome,submittedAt})=>({attemptId,notionId,format,outcome,submittedAt,mode:modeByFormat[format]})));
+    .map(entry=>({attemptId:entry.attemptId,notionId:entry.notionId,format:entry.format,submittedAt:entry.submittedAt,...assessed(entry)})));
 }
 
 export function collectPlanningEvidence(
   sessions: readonly Pick<StoredSession, 'course' | 'exercises' | 'attempts'>[],
 ) {
   return sessions.flatMap(session => session.attempts.flatMap(attempt => {
-    if ('kind' in attempt) return [];
-    const matches = session.exercises.filter(exercise =>
-      exercise.kind === 'flashcard' && exercise.id === attempt.exerciseId,
-    );
-    if (matches.length !== 1) return [];
+    const kind='kind' in attempt?attempt.kind:'flashcard';
+    const matches = session.exercises.filter(exercise => exercise.kind === kind && exercise.id === attempt.exerciseId);
+    const exercise=matches[0];
+    if (matches.length !== 1 || !exercise) return [];
+    const outcome=recallOutcome(attempt,exercise);
+    if(!outcome)return [];
     return [{
       courseId: session.course.id,
-      notionId: matches[0]!.notionId,
+      notionId: exercise.notionId,
       occurredAt: attempt.submittedAt,
-      outcome: attempt.selfAssessment,
+      outcome,
+      selfAssessed: kind === 'flashcard',
     }];
   }));
+}
+
+/** What an answer says about recall: a self-assessed card, or an answer that the app or the real AI checked. */
+function recallOutcome(attempt:RevisionAttempt,exercise:StoredRevisionExercise):'remembered'|'hesitated'|'missed'|null{
+  if(!('kind' in attempt))return attempt.selfAssessment;
+  if(attempt.kind==='open_question'||attempt.kind==='practical_case')
+    return attempt.aiVerdict?({complete:'remembered',partial:'hesitated',incorrect:'missed'} as const)[attempt.aiVerdict]:null;
+  const checked=exercise.kind==='quiz_single_choice'?exercise.generation==='model':
+    exercise.kind==='true_false'&&exercise.question.generation==='model';
+  return checked?attempt.correct?'remembered':'missed':null;
 }
 
 function collectSessionHistory(
@@ -249,6 +273,7 @@ function collectSessionHistory(
       outcome: !('kind' in attempt) ? attempt.selfAssessment
         : (attempt.kind === 'open_question'||attempt.kind==='practical_case') ? attempt.outcome
           : attempt.correct ? 'correct' : 'incorrect',
+      ...('kind' in attempt&&(attempt.kind==='open_question'||attempt.kind==='practical_case')&&attempt.aiVerdict?{aiVerdict:attempt.aiVerdict}:{}),
       ...(model ? { generation: 'model' as const } :
         'kind' in attempt && (attempt.kind === 'open_question'||attempt.kind==='true_false') ? { origin: 's3_mock' as const } : {}),
       ...(sourceReference?{sourceReference}:{}),
@@ -399,7 +424,8 @@ function isAttempt(value: unknown): value is RevisionAttempt {
     return Object.keys(value).length === 6 && safeText(value.selectedChoiceId, 256) &&
       typeof value.correct === 'boolean';
   if (value.kind === 'open_question'||value.kind==='practical_case')
-    return Object.keys(value).length === 6 && isOpenQuestionResponse(value.responseText) && value.outcome === 'submitted';
+    return Object.keys(value).length === (Object.hasOwn(value,'aiVerdict') ? 7 : 6) && isOpenQuestionResponse(value.responseText) && value.outcome === 'submitted' &&
+      (!Object.hasOwn(value,'aiVerdict') || value.aiVerdict === 'complete' || value.aiVerdict === 'partial' || value.aiVerdict === 'incorrect');
   return Object.keys(value).length === 4 &&
     (value.selfAssessment === 'remembered' || value.selfAssessment === 'hesitated' || value.selfAssessment === 'missed');
 }
@@ -469,7 +495,7 @@ function exercisesMatchFormat(exercises: readonly StoredRevisionExercise[], form
   if (formatPreference === 'adaptive') {
     const kinds=exercises.map(exercise=>exercise.kind)
       .filter(kind=>kind!=='flashcard'&&kind!=='ordered_steps'&&kind!=='practical_case');
-    return kinds.length<=maxAdaptiveSourcedFormats&&new Set(kinds).size===kinds.length;
+    return kinds.length<=maxAdaptiveGenerated;
   }
   if (formatPreference==='practical_case')
     return exercises.length===notionIds.length&&exercises.every((exercise,index)=>exercise.kind==='practical_case'&&exercise.notionId===notionIds[index]);
@@ -639,10 +665,11 @@ export async function makeRevisionSessionStore(
       const rawPick = input.quizPick;
       let quizPick: RevisionQuizPick | undefined;
       if (formatPreference === 'quiz_single_choice') {
-        if (notionIds.length !== 1 || !record(rawPick) || Object.keys(rawPick).length !== 2 ||
-          !uuid(rawPick.sourceId) || typeof rawPick.blockId !== 'string' || !/^b[0-9]{4,30}$/u.test(rawPick.blockId))
-          throw invalid('Choisis une notion et un passage attesté pour ce QCM simulé.');
-        quizPick = { sourceId: rawPick.sourceId, blockId: rawPick.blockId };
+        // Without a chosen passage, the server picks the material of each notion itself.
+        if (notionIds.length > maxQuizNotions || (rawPick !== undefined && (notionIds.length !== 1 || !record(rawPick) || Object.keys(rawPick).length !== 2 ||
+          !uuid(rawPick.sourceId) || typeof rawPick.blockId !== 'string' || !/^b[0-9]{4,30}$/u.test(rawPick.blockId))))
+          throw invalid('Choisis jusqu’à '+maxQuizNotions+' notions pour le QCM, ou une seule notion et un passage.');
+        if (record(rawPick)) quizPick = { sourceId: rawPick.sourceId as string, blockId: rawPick.blockId as string };
       } else if (rawPick !== undefined) throw invalid('Un passage peut être sélectionné uniquement pour le QCM.');
       if(input.openQuestionStyle!==undefined&&(input.openQuestionStyle!=='short'||formatPreference!=='open_question'))
         throw invalid('Le style « réponse courte » concerne uniquement les questions ouvertes.');
@@ -756,6 +783,23 @@ export async function makeRevisionSessionStore(
           ...(exercise.answerStyle==='short'?{style:'short' as const}:{})};
     },
 
+    /**
+     * Keeps the AI's verdict on a written answer, so that it counts in the mastery and the planning. The first verdict
+     * stands. The session revision does not move: the learner may be answering the next question at the same moment.
+     */
+    /** Keeps the first verdict of a written answer; says whether the one given is the one that counts. */
+    async recordAiVerdict(sessionId:string,attemptId:string,verdict:AiVerdict):Promise<boolean> {
+      return await write<boolean>(snapshot=>{
+        const attempt=[...snapshot.openSessions,...snapshot.completedSessions].find(item=>item.id===sessionId)
+          ?.attempts.find(item=>item.id===attemptId);
+        if(!attempt||!('kind' in attempt)||(attempt.kind!=='open_question'&&attempt.kind!=='practical_case'))
+          return {value:false,changed:false};
+        if(attempt.aiVerdict)return {value:attempt.aiVerdict===verdict,changed:false};
+        attempt.aiVerdict=verdict;
+        return {value:true,changed:true};
+      });
+    },
+
     async readSubmittedCaseForVisualFeedback(sessionId:string,attemptId:string):Promise<VisualCorrectionInput> {
       const snapshot=await read();
       const session=[...snapshot.openSessions,...snapshot.completedSessions]
@@ -776,7 +820,7 @@ export async function makeRevisionSessionStore(
       return (await read()).completedSessions.map(publicSession);
     },
 
-    /** Read-only evidence for planning. Only a stored flashcard can link an assessment to a notion. */
+    /** Read-only evidence for planning: self-assessed cards and answers checked by the real AI. */
     async listPlanningEvidence() {
       const snapshot = await read();
       return collectPlanningEvidence([...snapshot.openSessions, ...snapshot.completedSessions]);
@@ -803,8 +847,7 @@ export async function makeRevisionSessionStore(
         .filter(session=>session.notions.some(notion=>notion.id===notionId))
         .flatMap(session=>collectSessionHistory(session).entries
           .filter(entry=>entry.notionId===notionId&&Number.isFinite(Date.parse(entry.submittedAt)))
-          .map(({attemptId,format,outcome,submittedAt})=>({attemptId,format,outcome,submittedAt,
-            mode:modeByFormat[format]})))
+          .map(entry=>({attemptId:entry.attemptId,format:entry.format,submittedAt:entry.submittedAt,...assessed(entry)})))
         .sort((a,b)=>Date.parse(b.submittedAt)-Date.parse(a.submittedAt)||a.attemptId.localeCompare(b.attemptId));
       return {total:items.length,items:items.slice(0,20)};
     },

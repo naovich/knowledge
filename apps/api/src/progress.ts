@@ -164,7 +164,7 @@ export function makeProgress(stores: Stores) {
       const bosses = [...beatenChapters.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 50)
         .map(victory => ({ chapterId: victory.chapterId, chapter: chapters.get(victory.chapterId)!, courseId: victory.courseId,
           domainId: victory.domainId, at: victory.at, score: victory.score, total: victory.total }));
-      const succeeded = (entry: AssessmentEntry) => entry.outcome === 'remembered' || entry.outcome === 'correct';
+      const succeeded = (entry: AssessmentEntry) => entry.outcome === 'remembered' || entry.outcome === 'correct' || entry.outcome === 'complete';
       const successes = answers.filter(succeeded).length;
       const rules = [
         { id: 'exercise', label: 'Exercice de révision terminé', points: xpRules.exercise, count: answers.length },

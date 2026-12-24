@@ -365,6 +365,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     port:config.s3AnswerFeedbackModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'ANSWER_FEEDBACK_COMMAND_TOO_LARGE','La demande de correction dépasse la limite.')),
     readSubmittedAnswer:(sessionId,attemptId)=>revision.sessions.readSubmittedWrittenAnswer(sessionId,attemptId),
+    recordVerdict:(sessionId,attemptId,verdict)=>revision.sessions.recordAiVerdict(sessionId,attemptId,verdict),
   });
   const practiceAnswerFeedback=makePracticeAnswerFeedback({
     busy:answerFeedbackBusy,

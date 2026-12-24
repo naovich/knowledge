@@ -23,7 +23,7 @@ test('uses the user civil date and only explicit linked attempt evidence', async
     notions: { list: async () => [notion] },
   } as never, {
     listPlanningEvidence: async () => [{
-      courseId: course.id, notionId: notion.id, occurredAt: '2026-03-29T22:30:00.000Z', outcome: 'remembered' as const,
+      courseId: course.id, notionId: notion.id, occurredAt: '2026-03-29T22:30:00.000Z', outcome: 'remembered' as const, selfAssessed: true,
     }],
   }, () => new Date('2026-03-30T00:15:00.000Z'));
 
@@ -49,8 +49,8 @@ test('sorts same-day evidence by timestamp before projecting civil dates', async
   } as never, {
     // Open sessions are listed first by the store, even when their attempt is newer than completed history.
     listPlanningEvidence: async () => [
-      { courseId: course.id, notionId: notion.id, occurredAt: '2026-03-30T15:00:00.000Z', outcome: 'remembered' as const },
-      { courseId: course.id, notionId: notion.id, occurredAt: '2026-03-30T08:00:00.000Z', outcome: 'missed' as const },
+      { courseId: course.id, notionId: notion.id, occurredAt: '2026-03-30T15:00:00.000Z', outcome: 'remembered' as const, selfAssessed: true },
+      { courseId: course.id, notionId: notion.id, occurredAt: '2026-03-30T08:00:00.000Z', outcome: 'missed' as const, selfAssessed: true },
     ],
   }, () => new Date('2026-03-30T18:00:00.000Z'));
 
@@ -80,7 +80,7 @@ test('ignores evidence before introduction and excludes future notions', async (
     structure: { list: async () => [section] }, notions: { list: async () => [notion, future] },
   } as never, {
     listPlanningEvidence: async () => [{
-      courseId: course.id, notionId: notion.id, occurredAt: '2026-03-27T08:00:00.000Z', outcome: 'missed' as const,
+      courseId: course.id, notionId: notion.id, occurredAt: '2026-03-27T08:00:00.000Z', outcome: 'missed' as const, selfAssessed: true,
     }],
   }, () => new Date('2026-03-30T18:00:00.000Z'));
 
@@ -123,7 +123,7 @@ test('manual postpone changes only the chosen notion, is revision guarded and yi
     domains:{list:async()=>[domain]},courses:{list:async()=>[a,b]},structure:{list:async()=>[section]},
     notions:{list:async(_d:string,courseId:string)=>courseId===a.id?[n]:[other]},
   } as never;
-  const evidence:Array<{courseId:string;notionId:string;occurredAt:string;outcome:'missed'}>=[];
+  const evidence:Array<{courseId:string;notionId:string;occurredAt:string;outcome:'missed';selfAssessed:boolean}>=[];
   const sessions={listPlanningEvidence:async()=>evidence};
   const clock=()=>new Date('2026-03-30T00:15:00.000Z');
   try{
@@ -150,7 +150,7 @@ test('manual postpone changes only the chosen notion, is revision guarded and yi
     assert.equal(changed.postponement?.nextDueOn,'2026-04-01');
     const reopened=makeRevisionDashboardPlanningService(stores,sessions,clock,await makeRevisionPostponements(dir));
     assert.equal((await reopened(timeZone)).courses.find(row=>row.id===a.id)?.upcomingSuggestions[0]?.dueOn,'2026-03-31');
-    evidence.push({courseId:a.id,notionId:n.id,occurredAt:'2026-03-29T10:00:00.000Z',outcome:'missed'});
+    evidence.push({courseId:a.id,notionId:n.id,occurredAt:'2026-03-29T10:00:00.000Z',outcome:'missed',selfAssessed:true});
     const refreshed=await find(a.id);
     assert.equal(refreshed.reason.kind,'spaced-after-validated-attempt');
     assert.equal(refreshed.dueOn,'2026-03-30');

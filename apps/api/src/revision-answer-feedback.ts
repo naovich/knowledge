@@ -47,15 +47,18 @@ type Options = {
   port?: number;
   readBody: (req: IncomingMessage) => Promise<Buffer>;
   readSubmittedAnswer: (sessionId: string, attemptId: string) => Promise<AnswerFeedbackInput>;
+  /** Keeps a usable verdict with the answer, so that it counts in the mastery and the planning. */
+  recordVerdict?: (sessionId: string, attemptId: string, verdict: 'complete' | 'partial' | 'incorrect') => Promise<boolean>;
   /** Shared with the practice correction: one paid correction call at a time for this local server. */
   busy?: { value: boolean };
 };
 
 /**
  * `POST /api/revision/sessions/:id/attempts/:attemptId/answer-feedback`: on the learner's explicit request, after the
- * written answer is saved, S3's model compares it with the saved reference. Feedback only: nothing is stored or scored.
+ * written answer is saved, S3's model compares it with the saved reference. The verdict (never the text)
+ * is kept with the answer and counts with a reduced weight; an uncertain one is not kept.
  */
-export function makeRevisionAnswerFeedback({ port, readBody, readSubmittedAnswer, busy = { value: false } }: Options) {
+export function makeRevisionAnswerFeedback({ port, readBody, readSubmittedAnswer, recordVerdict, busy = { value: false } }: Options) {
   const transport = port === undefined ? null : makeLoopbackS3AnswerFeedbackTransport(port, 28_000);
   // One paid model call at a time for this local server, as for the visual feedback.
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -77,7 +80,10 @@ export function makeRevisionAnswerFeedback({ port, readBody, readSubmittedAnswer
     try {
       const input = await readSubmittedAnswer(scope[1]!, scope[2]!);
       try {
-        return { mode: 'model' as const, feedback: await transport(input, controller.signal) };
+        const feedback = await transport(input, controller.signal);
+        // An uncertain correction says nothing about the learner. A verdict that cannot be saved must not hide the correction.
+        const counted = feedback.verdict !== 'uncertain' && recordVerdict !== undefined && await recordVerdict(scope[1]!, scope[2]!, feedback.verdict).catch(() => false);
+        return { mode: 'model' as const, feedback, counted };
       } catch (error) {
         if ((error as { code?: unknown }).code === 'INVALID_REQUEST')
           throw new ApiError(422, 'ANSWER_FEEDBACK_TEXT_UNUSABLE', 'Cette réponse ou son contenu de référence ne peut pas être envoyé à la correction.');

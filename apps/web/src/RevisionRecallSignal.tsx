@@ -59,7 +59,7 @@ export function RevisionRecallSignal({ planning, onPrepare }: RevisionRecallSign
   return (
     <section className="planning-course" aria-labelledby={headingId}>
       <h3 id={headingId}>Signaux de rappel observés</h3>
-      <p>Les deux dernières autoévaluations reliées ont changé. Ce signal n’est ni une mesure de maîtrise ni une prédiction d’oubli.</p>
+      <p>Tes deux derniers résultats sont différents. Ce signal n’est ni une mesure de maîtrise ni une prédiction d’oubli.</p>
       <div role="group" aria-label="Filtrer les signaux de rappel">
         {FILTERS.map(option => (
           <button

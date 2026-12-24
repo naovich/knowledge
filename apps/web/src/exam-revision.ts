@@ -137,7 +137,7 @@ function buildSelectionReasons(
   if (isAttestedMissed(suggestion)) {
     reasons.push({
       kind: 'recently-missed',
-      label: 'Non rappelée lors de la dernière autoévaluation',
+      label: 'Non rappelée à la dernière réponse',
     });
   } else if (suggestion.reason.kind === 'reminder-needed') {
     reasons.push({
@@ -147,7 +147,7 @@ function buildSelectionReasons(
   }
 
   if (suggestion.result?.outcome==='hesitated')
-    reasons.push({kind:'hesitated',label:'Dernière autoévaluation avec hésitation'});
+    reasons.push({kind:'hesitated',label:'Dernière réponse avec hésitation'});
 
   reasons.push({
     kind: 'due-before-exam',
@@ -160,7 +160,7 @@ function buildSelectionReasons(
   if (isNeverEvaluated(suggestion)) {
     reasons.push({
       kind: 'never-evaluated',
-      label: 'Première échéance, sans autoévaluation de flashcard reliée',
+      label: 'Première échéance, jamais travaillée',
     });
   }
 
@@ -296,7 +296,7 @@ export function buildExamRevisionPlan(
       afterExamCount,
       meetsRecommendedMinimum: items.length >= EXAM_PLAN_MIN_NOTIONS,
       masteryDisclaimer:
-        'Aucun niveau de maîtrise n’est calculé ni inventé : la sélection repose uniquement sur les échéances et les autoévaluations enregistrées.',
+        'Aucun niveau de maîtrise n’est calculé ni inventé : la sélection repose uniquement sur les échéances et tes réponses enregistrées.',
       scopeNote:
         'Plan limité au seul cours sélectionné (domaine isolé) et aux notions déjà présentes ; aucune suggestion externe n’est disponible ni générée.',
       externalSuggestionsStatus: 'unavailable',

@@ -5,6 +5,7 @@ import type {ExperiencePointsData} from '../domains/ExperiencePoints';
 import {softStreak} from '../domains/streak-model';
 import {loadRevisionPlanning} from '../revision-planning-api';
 import {loadRevisionHome} from '../revision-api';
+import {duePhrase} from '../revision-quick';
 import {usePendingProposals} from '../proposals/proposals-api';
 import {SkyArt} from '../ui/Sky';
 import {EmptyState,ErrorState,LoadingState} from '../ui/States';
@@ -36,6 +37,7 @@ export function HomePage(){
   const next=course.chapters.find(chapter=>chapterState(chapter)!=='done')??course.chapters[0];
   const due=planning.state==='ready'?planning.value.courses.filter(c=>c.dueSuggestions.length):[];
   const dueCount=due.reduce((sum,c)=>sum+c.dueSuggestions.length,0);
+  const newCount=due.reduce((sum,c)=>sum+c.dueSuggestions.filter(item=>item.reason.kind==='new-notion').length,0);
   const pendingCount=pending??0;
   // E16-US18: sessions left open (paused or started) come back on the home page, where the day starts.
   const open=revisions.state==='ready'?revisions.value.openSessions:[];
@@ -65,7 +67,7 @@ export function HomePage(){
     </section>}
     {revisions.state==='error'&&<ErrorState retry={reloadRevisions}>Tes séances ouvertes n’ont pas pu être lues : {revisions.message}</ErrorState>}
     {dueCount>0&&<section className="card home-block" aria-labelledby="home-due">
-      <div><h2 id="home-due">{plural(dueCount,'notion à revoir','notions à revoir')} aujourd’hui</h2>
+      <div><h2 id="home-due">{duePhrase(dueCount,newCount)} aujourd’hui</h2>
         <p className="muted">Dans {plural(due.length,'cours','cours')}. Une séance courte suffit.</p></div>
       <Link to="/revision" search={{}} className="primary">Réviser maintenant</Link>
     </section>}

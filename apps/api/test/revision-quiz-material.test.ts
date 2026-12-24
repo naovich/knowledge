@@ -268,7 +268,8 @@ test('runs an explicitly selected mock QCM from preparation through replay-safe 
   assert.deepEqual(notion.quizPicks,[{sourceId:d.createdSource.id,blockId:'b0001',sourceName:'RFC Cache'}]);
   const sid=randomUUID(), root='/api/revision/sessions';
   const base={sessionId:sid,courseId:d.course.id,notionIds:[updated.id],formatPreference:'quiz_single_choice'};
-  assert.equal((await call('POST',root,base)).statusCode,400);
+  // Without a chosen passage, the server takes the notion's own cited passage.
+  assert.equal((await call('POST',root,{...base,sessionId:randomUUID()})).statusCode,201);
   const input={...base,quizPick:{sourceId:d.createdSource.id,blockId:'b0001'}};
   const prepared=await call('POST',root,input);
   assert.equal(prepared.statusCode,201,prepared.body);

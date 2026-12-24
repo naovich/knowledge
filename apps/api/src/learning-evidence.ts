@@ -18,7 +18,8 @@ const unread:ReadingMark={nature:'learner-declared',status:'not-marked',revision
  */
 export function buildLearningEvidence(scope:Scope,records:readonly Recall[],reading:ReadingMark=unread,assessments:readonly AssessmentEntry[]=[]) {
   // Notion IDs are unique: evidence follows a notion moved to another course (E1-US07).
-  const relevant=records.filter(row=>row.notionId===scope.notionId&&Number.isFinite(Date.parse(row.occurredAt)));
+  // Only the learner's own flashcard declarations are listed here; answers checked by the AI are in the mastery history.
+  const relevant=records.filter(row=>row.selfAssessed&&row.notionId===scope.notionId&&Number.isFinite(Date.parse(row.occurredAt)));
   const recent=[...relevant].sort((a,b)=>Date.parse(b.occurredAt)-Date.parse(a.occurredAt)).slice(0,maxHistory);
   const mastery=computeNotionMastery(assessments.filter(entry=>entry.notionId===scope.notionId),reading.status==='read');
   return {
