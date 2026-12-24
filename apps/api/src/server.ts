@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify, { type FastifyInstance } from 'fastify';
 import openapiGlue from 'fastify-openapi-glue';
 
+import { backupName, BackupError, openTemporaryBackup, removeAbandonedBackups } from './backup.ts';
 import { ApiError, docMime, docxMime, imageMime, isBookKind, isLegacyWord, isMediaKind, mediaKind, mediaMime, type Source, sourceDisplayName, webPageUrl, wordMime } from './model.ts';
 import { makeSourceStore } from './storage.ts';
 import {bookPartPassages,bookPartPrepared,bookParts,makeBookStudy} from './book-study.ts';
@@ -740,6 +741,20 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
         sendJson(res,200,await activity.read(domainId&&courseId?{domainId,courseId}:null));
         return;
       }
+      if(req.url==='/api/backup'&&req.method==='GET'){
+        // E15-US5. Closing the page while the archive is being written stops the work and leaves nothing behind.
+        const gone=new AbortController();
+        res.once('close',()=>gone.abort());
+        const backup=await openTemporaryBackup(config.dataDir,gone.signal).catch((error:unknown)=>{
+          throw error instanceof BackupError?new ApiError(409,'BACKUP_UNAVAILABLE',error.message):error;
+        });
+        try{
+          res.writeHead(200,{'content-type':'application/gzip','content-length':(await backup.stat()).size,
+            'content-disposition':'attachment; filename="'+backupName()+'"'});
+          await pipeline(backup.createReadStream({autoClose:false}),res);
+        }finally{await backup.close();}
+        return;
+      }
       if(req.url==='/api/local-workspace'&&(req.method==='GET'||req.method==='PATCH')){
         if(req.method==='GET'){sendJson(res,200,{workspace:await localWorkspace.get(),defaultName:defaultWorkspaceName});return;}
         if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??''))
@@ -1107,6 +1122,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     }
   }
 
+  void removeAbandonedBackups();
   const app = Fastify({
     exposeHeadRoutes: false,
     // Preserve the defaults of the previous Node 24 HTTP server.

@@ -64,7 +64,7 @@ const readBookPart = async () => ({ book: 'Le Web en 2005', chapter: 'Chapitre 3
 
 test('notion annotations: check, dedupe, statuses and listings', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'annotations-')); t.after(() => rm(dir, { recursive: true, force: true }));
-  const s4 = await fakeS4(body => ({ status: 200, body: { query: 'q', limits: ['1 source sans date.'], consultedSources: [source],
+  const s4 = await fakeS4(() => ({ status: 200, body: { query: 'q', limits: ['1 source sans date.'], consultedSources: [source],
     findings: [finding('On place les blocs dans des tableaux HTML.'), finding('La balise font choisit la police.', 'obsolete'), { kind: 'wrong' }] } }));
   t.after(s4.close);
   const store = await makeAnnotationStore(dir);

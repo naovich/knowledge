@@ -1,8 +1,9 @@
 import {Link,Outlet,useRouterState} from '@tanstack/react-router';
 import {FileText,House,Inbox,LibraryBig,Plus,Repeat2,Settings,Trophy,type LucideIcon} from 'lucide-react';
 import {usePendingProposals} from '../proposals/proposals-api';
-import {useEffect,type ReactNode} from 'react';
+import {Suspense,useEffect,type ReactNode} from 'react';
 import {Logo} from './Sky';
+import {LoadingState} from './States';
 import './shell.css';
 
 type Section='home'|'library'|'revision'|'progress'|'create'|'sources'|'settings'|'proposals'|null;
@@ -88,7 +89,7 @@ export function AppShell({children}:{children?:ReactNode}){
         <Link to="/reglages" className="icon-button ghost" aria-label="Réglages" aria-current={current==='settings'?'page':undefined}><Settings aria-hidden="true"/></Link>
       </nav>
     </header>
-    <main id="contenu" tabIndex={-1} className="shell">{children??<Outlet/>}</main>
+    <main id="contenu" tabIndex={-1} className="shell"><Suspense fallback={<LoadingState/>}>{children??<Outlet/>}</Suspense></main>
     <nav className="tabbar" aria-label="Navigation principale">
       <NavItem to="/" icon={House} label="Accueil" active={current==='home'}/>
       <NavItem to="/bibliotheque" search={{tab:undefined}} icon={LibraryBig} label="Bibliothèque" short="Biblio" active={current==='library'}/>

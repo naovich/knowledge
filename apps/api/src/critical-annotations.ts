@@ -263,7 +263,7 @@ export function makeCriticalAnnotations(store: AnnotationStore, options: Options
     const raw = record(body.target) ? body.target : null;
     if (!intent || !raw || Object.keys(body).some(key => key !== 'intent' && key !== 'target'))
       throw new ApiError(400, 'INVALID_ANNOTATION_REQUEST', 'Choisis une vérification (actualité ou contradictions) et un contenu.');
-    let target: AnnotationTarget, text: string, topic: string, domain: string | undefined, truncated = false;
+    let target: AnnotationTarget, text: string, topic: string, domain: string | undefined, truncated: boolean;
     let blocks: BookContext['blocks'] = [];
     if (raw.kind === 'notion') {
       const notion = readTarget(raw);

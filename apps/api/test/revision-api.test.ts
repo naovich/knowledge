@@ -16,7 +16,7 @@ async function fixture(t: test.TestContext) {
   const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-revision-api-'));
   const app = await buildApi({ dataDir, s1Port: 1, webPort: 5173, s2Mode: 'off' });
   await app.ready();
-  t.after(async () => { try { await app.close(); } catch {} await rm(dataDir, { recursive: true, force: true }); });
+  t.after(async () => { try { await app.close(); } catch { /* Already closed. */ } await rm(dataDir, { recursive: true, force: true }); });
   const call = (method: string, url: string, payload?: unknown) => app.inject({
     method, url,
     headers: { ...localHeaders, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
@@ -370,7 +370,7 @@ test('persists open progress and idempotent attempt history across an actual Fas
 
   const reopened = await buildApi({ dataDir, s1Port: 1, webPort: 5173, s2Mode: 'off' });
   await reopened.ready();
-  t.after(async () => { try { await reopened.close(); } catch {} });
+  t.after(async () => { try { await reopened.close(); } catch { /* Already closed. */ } });
   const replay = await reopened.inject({
     method: 'POST', url: `/api/revision/sessions/${sessionId}/attempts`,
     headers: { ...localHeaders, 'content-type': 'application/json' }, payload: JSON.stringify(submission),

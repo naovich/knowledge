@@ -6,6 +6,10 @@
     "node": ">=24"
   },
   "scripts": {
+    "start": "node scripts/start.mjs",
+    "backup": "node scripts/backup.mjs backup",
+    "restore": "node scripts/backup.mjs restore",
+    "lint": "eslint .",
     "dev:web": "pnpm --filter @knowledge/web dev",
     "dev:api": "pnpm --filter @knowledge/api dev",
     "typecheck": "pnpm -r --if-present typecheck",
@@ -14,8 +18,13 @@
     "test:acceptance": "bash scripts/test-acceptance.sh"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "1.65.2",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
     "typescript": "^5.9.3",
-    "@types/node": "^24.0.0"
+    "typescript-eslint": "^8.77.0"
   }
 }

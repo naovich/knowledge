@@ -16,9 +16,9 @@ const scopeLabels={global:'Globale',domain:'Ce domaine',course:'Ce cours'};
 const fail=(error:unknown)=>error instanceof Error?error.message:'Impossible de récupérer les tags. Réessaie.';
 const stale=(error:unknown)=>error instanceof DomainApiError&&error.code==='STALE_REVISION';
 
-function TagForm({purpose,initial=blank,save,busy,cancel,children,error,candidates=[],names,useExisting,useLabel='Voir ce tag'}:{
+function TagForm({purpose,initial=blank,save,busy,cancel,children,error,candidates=[],names,onExisting,useLabel='Voir ce tag'}:{
   purpose:string;initial?:TagFields;save:(fields:TagFields)=>void;busy:boolean;cancel:()=>void;children?:ReactNode;error:string;
-  candidates?:Tag[];names?:ScopeNames;useExisting?:(tag:Tag)=>void;useLabel?:string;
+  candidates?:Tag[];names?:ScopeNames;onExisting?:(tag:Tag)=>void;useLabel?:string;
 }){
   const id=useId(),[fields,setFields]=useState<TagFields>(initial),[fieldError,setFieldError]=useState('');
   const suggestions=suggestExistingTags(fields.label,candidates);
@@ -40,8 +40,8 @@ function TagForm({purpose,initial=blank,save,busy,cancel,children,error,candidat
     {!!suggestions.length&&<aside aria-label="Tags au libellé proche" className="domains-card">
       <p>Ces libellés se ressemblent. Vérifie leur portée ou leur description, ou crée un tag distinct si le sens est différent.</p>
       <ul>{suggestions.map(tag=><li key={tag.id}><TagName tag={tag} names={names}/>
-        {useExisting&&<button type="button" className="text-button" disabled={busy}
-          aria-label={useLabel+' : '+tagDescription(tag,names)} onClick={()=>useExisting(tag)}>{useLabel}</button>}
+        {onExisting&&<button type="button" className="text-button" disabled={busy}
+          aria-label={useLabel+' : '+tagDescription(tag,names)} onClick={()=>onExisting(tag)}>{useLabel}</button>}
       </li>)}</ul>
     </aside>}
     {(fieldError||error)&&<p role="alert" className="domains-error">{fieldError||error}</p>}
@@ -155,7 +155,7 @@ export function TagLibrary({domains}:{domains:Domain[]}){
       </li>)}</ul>}
       {!creating&&!selected&&!confirm&&<button type="button" onClick={()=>{reset();begin(true);setScope('global');setDomainId('');setCourseId('');}}>Nouveau tag</button>}
       {creating&&<TagForm purpose="Créer le tag" busy={busy} save={fields=>void mutate(fields)} cancel={reset} error={error||courseError}
-        candidates={tags??[]} names={names} useExisting={tag=>document.getElementById('library-tag-'+tag.id)?.focus()}>
+        candidates={tags??[]} names={names} onExisting={tag=>document.getElementById('library-tag-'+tag.id)?.focus()}>
         <div><label htmlFor={id+'scope'}>Portée du tag</label><select id={id+'scope'} value={scope} disabled={busy}
           onChange={e=>{setScope(e.target.value as TagScope['kind']);setDomainId('');setCourseId('');setCourseError('');}}>
           <option value="global">Globale</option><option value="domain">Domaine</option><option value="course">Cours</option>
@@ -250,7 +250,7 @@ export function ContentTags({target,names,inline=false}:{target:TagTarget;names?
         <button type="button" disabled={busy} onClick={()=>{form(true);setScope('global');setError('');}}>Créer et associer un tag</button>
       </div>}
       {forming&&<TagForm purpose="Créer puis associer" busy={busy} save={fields=>void perform(undefined,true,fields)} error={error}
-        candidates={unassigned} names={names} useLabel="Sélectionner ce tag" useExisting={tag=>{setError('');form(false);pick(tag.id);}}
+        candidates={unassigned} names={names} useLabel="Sélectionner ce tag" onExisting={tag=>{setError('');form(false);pick(tag.id);}}
         cancel={()=>{setError('');form(false);}}>
         <div><label htmlFor={id+'tag-scope'}>Portée du tag</label><select id={id+'tag-scope'} value={scope} disabled={busy}
           onChange={e=>setScope(e.target.value as TagScope['kind'])}>

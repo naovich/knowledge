@@ -30,7 +30,7 @@ export function CourseOverview({domain,course,nodes,heading,onChanged}:{domain:D
   if(loadedMap.state!=='loading')lastMap.current=loadedMap;
   const map=loadedMap.state==='loading'?lastMap.current:loadedMap;
   const writing=useCourseWriting(domain.id,course.id,async()=>{await onChanged();reloadMap();});
-  const [notice,setNotice]=useState(takeFlash);
+  const [notice]=useState(takeFlash);
   const research=useFeatureEnabled('/api/enrichments/capability');
   const summary=map.state==='ready'?coursesOf(map.value).find(entry=>entry.courseId===course.id):undefined;
   const modules=orderedChildren(nodes,course.id).filter(node=>node.kind==='module');

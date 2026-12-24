@@ -270,7 +270,6 @@ async function generateModelWithDeadline(
     throw new ModelGenerationCancelledError();
 
   const controller = new AbortController();
-  let timeout: NodeJS.Timeout | undefined;
   let stoppedBy: 'deadline' | 'client' | undefined;
   let rejectCancellation: ((error: Error) => void) | undefined;
   const cancellation = new Promise<never>((_resolve, reject) => { rejectCancellation = reject; });
@@ -288,7 +287,7 @@ async function generateModelWithDeadline(
   };
   reply.raw.once('close', cancelClosedResponse);
 
-  timeout = setTimeout(() => { stop('deadline'); }, timeoutMs);
+  const timeout = setTimeout(() => { stop('deadline'); }, timeoutMs);
   if (reply.raw.destroyed && !reply.raw.writableFinished) stop('client');
 
   try {
@@ -321,7 +320,6 @@ async function generateRevisionQuizWithDeadline(
     throw new RevisionQuizGenerationCancelledError();
 
   const controller = new AbortController();
-  let timeout: NodeJS.Timeout | undefined;
   let stoppedBy: 'deadline' | 'client' | undefined;
   let rejectCancellation: ((error: Error) => void) | undefined;
   const cancellation = new Promise<never>((_resolve, reject) => { rejectCancellation = reject; });
@@ -337,7 +335,7 @@ async function generateRevisionQuizWithDeadline(
     if (!reply.raw.writableFinished) stop('client');
   };
   reply.raw.once('close', cancelClosedResponse);
-  timeout = setTimeout(() => { stop('deadline'); }, timeoutMs);
+  const timeout = setTimeout(() => { stop('deadline'); }, timeoutMs);
   if (reply.raw.destroyed && !reply.raw.writableFinished) stop('client');
 
   try {
@@ -646,7 +644,7 @@ export function buildS3Service(
           'INVALID_LEARNING_PLAN_REQUEST',
           'The request does not satisfy the learning_plan v1 contract.',
           error.issues.slice(0, 12).map(issue => ({
-            path: issue.path.length <= 160 && /^[.$a-zA-Z0-9_\[\]]+$/u.test(issue.path) ? issue.path : '$',
+            path: issue.path.length <= 160 && /^[.$a-zA-Z0-9_[\]]+$/u.test(issue.path) ? issue.path : '$',
             code: issue.code,
             message: 'A request field does not satisfy the v1 contract.',
           })),
@@ -696,7 +694,7 @@ export function buildS3Service(
       if (mode === 'model')
         console.error('S3 model learning plan rejected: ' + (error instanceof LearningPlanValidationError
           ? error.issues.slice(0, 8).map(issue =>
-            (issue.path.length <= 160 && /^[.$a-zA-Z0-9_\[\]]+$/u.test(issue.path) ? issue.path : '$') + ' ' + issue.code).join('; ')
+            (issue.path.length <= 160 && /^[.$a-zA-Z0-9_[\]]+$/u.test(issue.path) ? issue.path : '$') + ' ' + issue.code).join('; ')
           : error instanceof LearningPlanModelAdapterError ? error.code : error instanceof Error ? error.name : typeof error));
       if (error instanceof LearningPlanValidationError)
         return reply.status(500).send(errorBody(

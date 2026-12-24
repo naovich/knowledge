@@ -63,7 +63,7 @@ export async function loadRevisionPlanning(signal: AbortSignal): Promise<Revisio
     });
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new Error('Impossible de charger le planning de révision. Réessaie.');
+    throw new Error('Impossible de charger le planning de révision. Réessaie.', { cause: error });
   }
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {

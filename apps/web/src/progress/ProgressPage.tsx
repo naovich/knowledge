@@ -14,13 +14,8 @@ import {SkyArt,StarDot} from '../ui/Sky';
 import {courseToResume,coursesOf,loadProgressMap,plural,useLoad,type CourseSummary} from '../ui/data';
 import {pathStations,stationLabel} from './path-model';
 import {ProgressHistory} from './ProgressHistory';
+import type {ProgressTab} from '../route-search';
 import './progress.css';
-
-export type ProgressTab='chemin'|'badges'|'boutique'|'historique';
-export const readProgressSearch=(raw:Record<string,unknown>):{tab?:ProgressTab;courseId?:string}=>({
-  ...(raw.tab==='badges'||raw.tab==='boutique'||raw.tab==='historique'?{tab:raw.tab}:{}),
-  ...(typeof raw.courseId==='string'&&/^[a-f0-9-]{36}$/.test(raw.courseId)?{courseId:raw.courseId}:{}),
-});
 
 function useTheme(){
   const [theme,setTheme]=useState<GamificationTheme>('classic');

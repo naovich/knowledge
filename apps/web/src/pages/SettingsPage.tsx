@@ -5,13 +5,13 @@ import {LearningPreferences} from '../domains/LearningPreferences';
 import {LocalOnboarding} from '../domains/LocalOnboarding';
 import {GamificationThemePicker} from '../domains/GamificationThemePicker';
 import {LocalWorkspace} from '../domains/LocalWorkspace';
+import {DataBackup} from './DataBackup';
+import type {SettingsSection} from '../route-search';
 import {demoToolsEnabled,setDemoTools} from '../ui/demo-tools';
 import {readMotion,readTheme,saveMotion,saveTheme,type MotionChoice,type ThemeChoice} from '../ui/preferences';
 import {ChoiceTiles,Tabs,type TabItem} from '../ui/Workshop';
 import './pages.css';
 
-export type SettingsSection='apparence'|'apprentissage'|'revision'|'espace'|'avance';
-export const settingsSections:readonly SettingsSection[]=['apparence','apprentissage','revision','espace','avance'];
 const sectionItems:readonly TabItem<SettingsSection>[]=[{id:'apparence',label:'Apparence',icon:Palette},{id:'apprentissage',label:'Apprentissage',icon:Brain},
   {id:'revision',label:'Révision',icon:CalendarClock},{id:'espace',label:'Mon espace',icon:UserRound},{id:'avance',label:'Avancé',icon:Wrench}];
 
@@ -53,6 +53,7 @@ export function SettingsPage({section='apparence'}:{section?:SettingsSection}){
         {/* Every section stays mounted, so changing tab never cancels a save in progress. */}
         <div className="card settings-block"><LocalOnboarding/></div>
         <section className="card settings-block"><LocalWorkspace/></section>
+        <section className="card settings-block" aria-labelledby="settings-backup"><DataBackup titleId="settings-backup"/></section>
       </div>
       <div hidden={section!=='avance'} className="settings-pane">
         <section className="card settings-block" aria-labelledby="settings-ai">

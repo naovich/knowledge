@@ -205,7 +205,7 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
                 onClick={()=>{setEdited(current=>new Set([...current,node.id]));setEditing(current=>current===node.id?null:node.id);}}>
                 {editing===node.id?'Masquer l’édition':'Modifier '+(isSection?'la section':'le '+lower(node.kind))}
               </button>
-              <MoveWithinCourse node={node} nodes={nodes} domainId={domainId} courseId={courseId} courseName={courseName}
+              <MoveWithinCourse node={node} domainId={domainId} courseId={courseId} courseName={courseName}
                 disabled={busy||!!editor||!!editing||notionsOpen} onMoved={(next,destination)=>{
                   setNodes(current=>preserveNewerNodeEdits(current,next.nodes));refreshMastery();setMenu(null);
                   setNotice('« '+next.node.name+' » déplacé vers '+destination+'.');

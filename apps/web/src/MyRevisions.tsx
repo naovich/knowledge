@@ -125,7 +125,7 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
     return buildExamRevisionPlan(planning,examCourseId,examDate);
   },[planning,examCourseId,examDate]);
   function toggle(course:PlanningCourse,suggestion:PlanningSuggestion){
-    setSelected(current=>{const next=new Set(current),id=key(course.id,suggestion.notion.id);next.has(id)?next.delete(id):next.add(id);return next;});
+    setSelected(current=>{const next=new Set(current),id=key(course.id,suggestion.notion.id);if(!next.delete(id))next.add(id);return next;});
     setRecap(false);
   }
   function useSelection(){
