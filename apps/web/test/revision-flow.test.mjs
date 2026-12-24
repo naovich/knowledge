@@ -219,8 +219,8 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   assert.deepEqual(new Set([first,second]),new Set(['Loi de la réflexion','Réfraction']));
   const orderingNotions=studyCourse.notions
     .filter(notion=>notion.name==='Réglage du microscope'||notion.name==='Nettoyage du microscope');
-  assert.deepEqual(orderingNotions.map(notion=>notion.name),['Nettoyage du microscope','Réglage du microscope'],
-    'the fixture catalog is newest-first and defines the exercise order');
+  assert.deepEqual(orderingNotions.map(notion=>notion.name),['Réglage du microscope','Nettoyage du microscope'],
+    'the catalog keeps the reading order (oldest first) and defines the exercise order');
   const orderedStepsByNotion={
     'Réglage du microscope':[
       'Placer l’objectif de faible grossissement',
@@ -829,12 +829,16 @@ test('Chrome mixes an authored practical case and a flashcard in the adaptive fo
     payload:JSON.stringify({name:'Cas de comparaison',practicalCase:material})});
   assert.equal(create.statusCode,201,create.body);
   const notion=create.json().notion;
+  // Written after the case, so it comes second in the reading order.
+  const later=await app.inject({method:'POST',url:path,headers:{...localHeaders,'content-type':'application/json'},
+    payload:JSON.stringify({name:'Cadence',definition:'La cadence est le nombre de tours de pédale par minute.'})});
+  assert.equal(later.statusCode,201,later.body);
   const fixed=await app.inject({method:'POST',url:'/api/revision/sessions',headers:{...localHeaders,'content-type':'application/json'},
-    payload:JSON.stringify({courseId:course.id,notionIds:[notion.id,notions[0].id],formatPreference:'flashcard'})});
+    payload:JSON.stringify({courseId:course.id,notionIds:[notion.id,later.json().notion.id],formatPreference:'flashcard'})});
   assert.equal(fixed.statusCode,422);
   await page.goto(origin+'/revision?courseId='+course.id);
   await page.getByRole('checkbox',{name:/Cas de comparaison/}).check();
-  await page.getByRole('checkbox',{name:/Vitesse/}).check();
+  await page.getByRole('checkbox',{name:/Cadence/}).check();
   assert.equal(await page.getByRole('radio',{name:/Adaptatif/}).isChecked(),true);
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   const start=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
@@ -852,7 +856,7 @@ test('Chrome mixes an authored practical case and a flashcard in the adaptive fo
   assert.equal(result.attempt.outcome,'submitted');
   await page.getByRole('heading',{name:'Corrigé de référence'}).waitFor();
   await page.getByRole('button',{name:'Continuer',exact:true}).click();
-  await page.locator('.flashcard').getByRole('heading',{name:'Vitesse',exact:true}).waitFor();
+  await page.locator('.flashcard').getByRole('heading',{name:'Cadence',exact:true}).waitFor();
 });
 
 test('Chrome chains two practical cases, aided then independent, and resumes the second',async t=>{
