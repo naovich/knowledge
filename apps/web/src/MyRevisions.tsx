@@ -5,6 +5,7 @@ import {GraduationCap,Play,Repeat} from 'lucide-react';
 import {ToolCard} from './ui/Workshop';
 
 import { RevisionMaintenance } from './RevisionMaintenance';
+import {duePhrase} from './revision-quick';
 import {loadRevisionPlanning,postponeRevision,type PlanningCourse,type PlanningSuggestion,type RevisionPlanningDashboard} from './revision-planning-api';
 import {buildExamRevisionPlan,EXAM_PLAN_MIN_NOTIONS,toExamSessionSelection,validateExamDate} from './exam-revision';
 
@@ -37,7 +38,7 @@ function SuggestionList({course,suggestions,selected,selectionCourseId,onToggle,
     return <li key={suggestion.notion.id}>
       <div><h4>{suggestion.notion.title}</h4>
         <p><time dateTime={suggestion.dueOn}>{civilDate(suggestion.dueOn)}</time> · {suggestion.reason.label}{suggestion.timing==='upcoming'&&suggestion.priority==='high'&&<> · <strong>À revoir en priorité</strong></>}</p>
-        {suggestion.result&&<p className="planning-evidence">Dernière autoévaluation reliée : {suggestion.result.outcome==='remembered'?'rappelée':suggestion.result.outcome==='hesitated'?'avec hésitation':'à revoir'}, le {civilDate(suggestion.result.occurredOn)}.</p>}
+        {suggestion.result&&<p className="planning-evidence">Dernier résultat : {suggestion.result.outcome==='remembered'?'rappelée':suggestion.result.outcome==='hesitated'?'avec hésitation':'à revoir'}, le {civilDate(suggestion.result.occurredOn)}.</p>}
       </div>
       <div className="revision-actions">
         <button type="button" className="secondary" aria-pressed={selectedNow} disabled={anotherCourseSelected} onClick={()=>onToggle(course,suggestion)}>
@@ -166,11 +167,11 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
     </div>
     {completedRecall&&<section aria-labelledby="updated-review-dates" className="planning-course">
       <h3 id="updated-review-dates">Prochaines révisions de cette séance</h3>
-      <p>{completedRecall.course.name} · Dates actuelles pour les notions de cette séance, à partir de leurs dernières flashcards autoévaluées. Aucun score de maîtrise.</p>
+      <p>{completedRecall.course.name} · Dates actuelles pour les notions de cette séance, à partir de tes dernières réponses.</p>
       {refreshing?<p role="status">Recalcul des dates…</p>:error?<p>Dates indisponibles. Relance le calcul ci-dessous.</p>:
         currentDates.length?<ul>{currentDates.map(suggestion=><li key={suggestion.notion.id}>
           <strong>{suggestion.notion.title}</strong> · <time dateTime={suggestion.dueOn}>{civilDate(suggestion.dueOn)}</time> · {suggestion.reason.label}
-        </li>)}</ul>:<p>Aucune prochaine date fondée sur une autoévaluation n’est disponible pour ces notions.</p>}
+        </li>)}</ul>:<p>Aucune prochaine date n’est encore disponible pour ces notions.</p>}
       <p>Pour préparer une autre séance, sélectionne les notions dans le planning ci-dessous. Rien ne démarre automatiquement.</p>
     </section>}
     <button type="button" className="secondary" disabled={refreshing||postponeBusy} onClick={()=>{setPostponeChoice(null);setRefreshing(true);setReload(value=>value+1);}}>Recalculer le planning</button>
@@ -225,7 +226,7 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
         <ul className="planning-suggestions">{examPlanResult.plan.items.map(item=><li key={item.notion.id}>
           <div><h4>{item.notion.title}</h4>
             <p><time dateTime={item.dueOn}>{civilDate(item.dueOn)}</time> · {item.reasons.map(reason=>reason.label).join(' · ')}</p>
-            {item.result&&<p className="planning-evidence">Dernière autoévaluation reliée : {item.result.outcome==='remembered'?'rappelée':item.result.outcome==='hesitated'?'avec hésitation':'à revoir'}, le {civilDate(item.result.occurredOn)}.</p>}
+            {item.result&&<p className="planning-evidence">Dernier résultat : {item.result.outcome==='remembered'?'rappelée':item.result.outcome==='hesitated'?'avec hésitation':'à revoir'}, le {civilDate(item.result.occurredOn)}.</p>}
           </div>
         </li>)}</ul>
         {!examRecap&&<div className="revision-actions">
@@ -261,7 +262,7 @@ export function MyRevisions({refreshToken=0,onUseSelection,completedRecall}:{
           const due=course.dueSuggestions,batch=due.slice(0,courseBatch);
           const count=due.length>batch.length?batch.length+' sur '+due.length:String(due.length);
           return <button type="button" className="primary" disabled={!due.length}
-            aria-label={due.length?'Réviser '+course.name+' ('+count+' notion'+(due.length>1?'s':'')+' à revoir)':'Réviser '+course.name+' : aucune notion à revoir maintenant'}
+            aria-label={due.length?'Réviser '+course.name+' ('+(due.length>batch.length?count+' notions':duePhrase(due.length,due.filter(item=>item.reason.kind==='new-notion').length))+')':'Réviser '+course.name+' : aucune notion à revoir maintenant'}
             onClick={()=>{if(onUseSelection({courseId:course.id,notionIds:batch.map(item=>item.notion.id)})){clearSelection();setExamRecap(false);}}}>
             <Play aria-hidden="true"/>Réviser{due.length?' ('+count+')':''}</button>;
         })()}

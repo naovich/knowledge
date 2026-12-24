@@ -105,7 +105,7 @@ test('only explicit start or resume returns a flashcard and pause/reload preserv
       courseId: data.material.course.id,
       notionId: data.material.exercises[0]!.notionId,
       occurredAt: first.attempt.submittedAt,
-      outcome: 'remembered',
+      outcome: 'remembered', selfAssessed: true,
     }]);
     const paused = await store.pause(prepared.id, first.session.revision);
     assert.equal(paused.status, 'paused');
@@ -159,11 +159,11 @@ test('lists flashcard attempts from completed and open sessions without losing t
     assert.equal((await store.listCompleted()).length, 1);
     assert.deepEqual(await store.listPlanningEvidence(), [
       { courseId: data.material.course.id, notionId: data.material.exercises[0]!.notionId,
-        occurredAt: '2026-03-30T16:00:00.000Z', outcome: 'remembered' },
+        occurredAt: '2026-03-30T16:00:00.000Z', outcome: 'remembered', selfAssessed: true },
       { courseId: data.material.course.id, notionId: data.material.exercises[0]!.notionId,
-        occurredAt: '2026-03-30T08:00:00.000Z', outcome: 'missed' },
+        occurredAt: '2026-03-30T08:00:00.000Z', outcome: 'missed', selfAssessed: true },
       { courseId: data.material.course.id, notionId: data.material.exercises[1]!.notionId,
-        occurredAt: '2026-03-30T08:05:00.000Z', outcome: 'remembered' },
+        occurredAt: '2026-03-30T08:05:00.000Z', outcome: 'remembered', selfAssessed: true },
     ]);
   });
 });

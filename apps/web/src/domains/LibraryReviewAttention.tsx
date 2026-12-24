@@ -37,7 +37,7 @@ function FragileItems({fragile,due}:{fragile:Fragile;due:ReadonlySet<string>}){
 }
 
 function AttentionItems({rows,total,kind,fragile}:{rows:Row[];total:number;kind:'due'|'recalls';fragile:ReadonlySet<string>}){
-  if(!rows.length)return <p>{kind==='due'?'Aucune notion à revoir maintenant dans cette vue.':'Aucun oubli ni hésitation autoévalués dans cette vue.'}</p>;
+  if(!rows.length)return <p>{kind==='due'?'Aucune notion à revoir maintenant dans cette vue.':'Aucun oubli ni hésitation dans cette vue.'}</p>;
   return <>
     {rows.length<total&&<p>{rows.length} sur {total} résultats affichés.</p>}
     <ul className="planning-suggestions">{rows.map(row=><li key={key(row)}>
@@ -46,7 +46,7 @@ function AttentionItems({rows,total,kind,fragile}:{rows:Row[];total:number;kind:
         <p>{row.context.join(' › ')}</p>
         {fragile.has(key(row))&&<p><strong>Aussi fragile</strong> selon le modèle de maîtrise.</p>}
         {kind==='due'?<p>Échéance : <time dateTime={row.dueOn}>{date(row.dueOn)}</time> · {row.reason}</p>:
-          <p>{row.recall==='missed'?'Non rappelée':'Rappel avec hésitation'} lors de la dernière flashcard autoévaluée
+          <p>{row.recall==='missed'?'Non rappelée':'Rappel avec hésitation'} à la dernière réponse
             {row.recalledOn&&<> le <time dateTime={row.recalledOn}>{date(row.recalledOn)}</time></>}.</p>}
       </div>
     </li>)}</ul>
@@ -78,7 +78,7 @@ export function LibraryReviewAttention({domainId,courseId}:{domainId?:string;cou
     {open&&<section aria-labelledby={title}>
       <h2 id={title}>À revoir dans la bibliothèque</h2>
       <p>{courseId?'Cours affiché.':domainId?'Domaine affiché.':'Tous les domaines.'} Ouvrir une notion ne démarre pas de révision.</p>
-      <p>Un oubli ou une hésitation autoévalués ne constituent pas un score de maîtrise. La fragilité vient du modèle de maîtrise, les échéances du planning de révision.</p>
+      <p>La fragilité vient de l’ensemble de tes réponses, les échéances de ton planning de révision.</p>
       {error?<><p role="alert">{error}</p><button type="button" onClick={()=>setReload(value=>value+1)}>Réessayer</button></>:
         !result||(!fragile&&!fragileError)?<p role="status">Chargement des notions à revoir…</p>:<>
           <p>Les mentions « aussi fragile » et « aussi à revoir » portent sur les notions listées ici.</p>

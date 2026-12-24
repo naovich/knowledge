@@ -42,7 +42,7 @@ export function RevisionQuizTurn({ prompt, feedback, busy, onSubmit, onContinue 
   const headingId = `quiz-prompt-${prompt.id}`;
   return (
     <article className="panel quiz-exercise" aria-labelledby={headingId}>
-      <p className="revision-mode">Format : QCM · Réponse : choix unique puis validation explicite</p>
+      <p className="revision-mode">Choisis une réponse, puis valide.</p>
       <h2 id={headingId} ref={promptHeading} tabIndex={-1}>{prompt.stem}</h2>
       {!feedback ? (
         <form onSubmit={handleSubmit}>
@@ -62,7 +62,7 @@ export function RevisionQuizTurn({ prompt, feedback, busy, onSubmit, onContinue 
           <ul>
             {feedback.choiceFeedback.map(item => (
               <li key={item.choiceId}>
-                <p><strong>{item.text}</strong> — {item.status === 'correct_choice' || item.choiceId === feedback.correctChoiceId ? 'Bonne réponse' : 'Distracteur'}{item.choiceId === feedback.selectedChoiceId ? ' (ton choix)' : ''}</p>
+                <p><strong>{item.text}</strong> — {item.status === 'correct_choice' || item.choiceId === feedback.correctChoiceId ? 'Bonne réponse' : 'Mauvaise réponse'}{item.choiceId === feedback.selectedChoiceId ? ' (ton choix)' : ''}</p>
                 <p>{item.explanation}</p>
               </li>
             ))}
@@ -73,6 +73,8 @@ export function RevisionQuizTurn({ prompt, feedback, busy, onSubmit, onContinue 
               <h4>Sources</h4>
               <ul>
                 {feedback.references.map((ref, index) => {
+                  // A question written from the notion's own content cites the notion itself, not a document.
+                  if (ref.sourceId === prompt.notionId) return <li key={index}>Le contenu de la notion</li>;
                   const refValue = ref.blockIds.length ? `${ref.sourceId}#${ref.blockIds.join(',')}` : ref.sourceId;
                   return (
                     <li key={`${refValue}-${index}`}>

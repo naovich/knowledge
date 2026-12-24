@@ -4,7 +4,7 @@ export type VisualFeedback=VisualCorrectionResult;
 export type RevisionFormatPreference='adaptive'|'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
 export type RevisionQuizPick={sourceId:string;blockId:string;sourceName:string};
 export type RevisionCatalogNotion={id:string;name:string;sectionId:string;sectionName:string;formats:Array<'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false'>;quizPicks?:RevisionQuizPick[];openQuestionPicks?:RevisionQuizPick[];adaptiveSourcedFormat?:'true_false'|'quiz_single_choice'|'open_question'};
-export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[];quizGeneration?:'model';openQuestionGeneration?:'model';trueFalseGeneration?:'model';flashcardGeneration?:'model'};
+export type RevisionCatalogCourse={id:string;name:string;domainId:string;domainName:string;notions:RevisionCatalogNotion[];quizGeneration?:'model';openQuestionGeneration?:'model';trueFalseGeneration?:'model';flashcardGeneration?:'model';adaptiveGeneration?:'model'};
 export type RevisionAttempt=
   |{id:string;exerciseId:string;selfAssessment:'remembered'|'hesitated'|'missed';submittedAt:string}
   |{id:string;exerciseId:string;kind:'ordered_steps';orderedStepIds:string[];correct:boolean;submittedAt:string}
@@ -77,7 +77,7 @@ export function readAnswerFeedbackEnabled(signal:AbortSignal){
   return request<{enabled:boolean}>('/api/revision/answer-feedback',signal).then(response=>response.enabled===true);
 }
 export function requestAnswerFeedback(sessionId:string,attemptId:string,signal:AbortSignal){
-  return request<{mode:'model';feedback:AnswerFeedback}>(sessionPath(sessionId)+'/attempts/'+encodeURIComponent(attemptId)+'/answer-feedback',signal,'POST',{});
+  return request<{mode:'model';feedback:AnswerFeedback;counted?:boolean}>(sessionPath(sessionId)+'/attempts/'+encodeURIComponent(attemptId)+'/answer-feedback',signal,'POST',{});
 }
 export function readVisualFeedbackEnabled(signal:AbortSignal){
   return request<{enabled:boolean}>('/api/revision/visual-feedback',signal).then(response=>response.enabled===true);
@@ -136,7 +136,8 @@ export function submitTrueFalseRevision(session:RevisionSession,exerciseId:strin
   });
 }
 export type RevisionHistoryEntry={attemptId:string;notionId:string;notionName:string;format:'flashcard'|'ordered_steps'|'quiz_single_choice'|'open_question'|'practical_case'|'true_false';
-  submittedAt:string;outcome:'remembered'|'hesitated'|'missed'|'correct'|'incorrect'|'submitted';sourceReference?:RevisionSourceReference;generation?:'model'};
+  submittedAt:string;outcome:'remembered'|'hesitated'|'missed'|'correct'|'incorrect'|'submitted';sourceReference?:RevisionSourceReference;generation?:'model';
+  aiVerdict?:'complete'|'partial'|'incorrect'};
 export type RevisionSessionHistory={sessionId:string;status:RevisionStatus;entries:RevisionHistoryEntry[]};
 export function readRevisionHistory(sessionId:string,signal:AbortSignal){
   return request<RevisionSessionHistory>(sessionPath(sessionId)+'/history',signal);

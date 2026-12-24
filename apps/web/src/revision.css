@@ -59,7 +59,9 @@
 .revision-answer-photo img { display: block; max-width: 100%; max-height: 28rem; object-fit: contain; }
 .revision-answer-photo input { max-width: 100%; min-width: 0; }
 .revision-answer-photo > button { justify-self: start; }
-.revision-answer-feedback { display: grid; gap: .55rem; margin-block: 1rem; }
+.revision-answer-feedback { display: grid; gap: .55rem; margin-block: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .85rem; white-space: normal; }
+.revision-answer-feedback [role=status] { display: grid; gap: .55rem; }
+.flashcard-answer .revision-actions { gap: 1rem; }
 .revision-answer-feedback p,.revision-answer-feedback h4,.revision-answer-feedback ul { margin: 0; }
 .revision-answer-feedback > button { justify-self: start; }
 
@@ -98,3 +100,7 @@
 .revision-open .revision-session>button{grid-column:2;grid-row:1/span 3;width:auto}
 .planning-detail>summary{cursor:pointer;color:var(--muted);font-size:.9rem;padding:.25rem 0}
 .planning-detail[open]>summary{margin-bottom:.6rem}
+.revision-quick-pick{display:flex;flex-wrap:wrap;gap:.5rem}
+.revision-notions{max-height:24rem;overflow:auto}
+.revision-options>summary{cursor:pointer;font-weight:650;min-height:2.75rem;display:flex;align-items:center}
+.revision-options[open]{display:grid;gap:.85rem}

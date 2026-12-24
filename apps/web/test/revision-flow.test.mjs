@@ -208,6 +208,12 @@ async function openPlanningDetails(planning){
   for(let closed=planning.locator('.planning-detail:not([open])>summary');await closed.count();)await closed.first().click();
 }
 
+/** The less common formats and options are folded: open them once. */
+async function openRevisionOptions(page){
+  const options=page.locator('details.revision-options');
+  if(await options.getAttribute('open')===null)await options.locator('summary').click();
+}
+
 test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, route resets and accessible focus',async t=>{
   const setup=await fixture(t);if(!setup)return;
   const {app,page,origin,records}=setup;
@@ -284,6 +290,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await page.locator('#revision-course').selectOption(records.optics.course.id);
   assert.equal(await available.getByRole('checkbox',{checked:true}).count(),2,'returning to a course restores its draft choices');
   assert.equal(writes.length,0,'changing course and restoring a draft must remain passive');
+  await openRevisionOptions(page);
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
   const unavailableFormat=page.getByRole('status').filter({hasText:'Mise en ordre indisponible pour :'});
   await unavailableFormat.waitFor();
@@ -358,7 +365,6 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
   await page.getByRole('button',{name:'À revoir',exact:true}).click();
   await page.getByText('Session terminée. Elle apparaît maintenant dans l’historique.').waitFor();
   const nextDates=page.getByRole('region',{name:'Prochaines révisions de cette séance'});
-  await nextDates.getByText(/Aucun score de maîtrise/).waitFor();
   const nextNotion=nextDates.getByRole('listitem').filter({hasText:second});
   await nextNotion.getByText(/Rappel rapproché/).waitFor();
   assert.match(await nextNotion.locator('time').getAttribute('datetime'),/^\d{4}-\d{2}-\d{2}$/);
@@ -366,7 +372,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
 
   const refreshedSuggestion=opticsPlanning.locator('.planning-suggestions li')
     .filter({has:page.getByRole('heading',{name:second,exact:true})});
-  await refreshedSuggestion.getByText(/Dernière autoévaluation reliée : à revoir/).waitFor();
+  await refreshedSuggestion.getByText(/Dernier résultat : à revoir/).waitFor();
   assert.equal(await page.locator('.flashcard, .ordered-exercise').count(),0,
     'refreshing planning after the final attempt must not relaunch a question');
   await page.getByRole('tab',{name:'Historique'}).click();
@@ -389,6 +395,7 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
     'the ordering draft explicitly targets the Optique course');
   for(const notion of orderingNotions)
     await available.getByRole('checkbox',{name:new RegExp(notion.name)}).check();
+  await openRevisionOptions(page);
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
   await revisionForm.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
@@ -439,10 +446,12 @@ test('Chrome runs the real Fastify revision flow with recovery, fresh drafts, ro
 
   await page.getByRole('tab',{name:'Sur mesure'}).click();
   await available.getByRole('checkbox',{name:/Réglage du microscope/}).check();
+  await openRevisionOptions(page);
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
   await revisionForm.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   await page.getByRole('radio',{name:/Adaptatif/}).check();
   assert.equal(await page.getByRole('heading',{name:'Récapitulatif'}).count(),0,'changing format closes a stale recap');
+  await openRevisionOptions(page);
   await page.getByRole('radio',{name:/Mise en ordre uniquement/}).check();
   await page.locator('#revision-course').selectOption(records.mechanics.course.id);
   assert.equal(await page.locator('#revision-course').inputValue(),records.mechanics.course.id);
@@ -468,7 +477,6 @@ test('Chrome plays the source-attested simulated QCM and never reveals correctio
   assert.equal(sessionWrites.length,0);
   await page.getByRole('checkbox',{name:/Réfraction pilote/}).check();
   await page.getByRole('radio',{name:/QCM simulé/i}).check();
-  await page.getByRole('group',{name:'Passage source pour le QCM simulé'}).getByRole('radio',{name:/Manuel fictif : Optique/}).check();
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   assert.equal(sessionWrites.length,0);
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
@@ -479,7 +487,7 @@ test('Chrome plays the source-attested simulated QCM and never reveals correctio
   await quizPanel.getByRole('radio',{name:quiz.text}).check();
   await quizPanel.getByRole('button',{name:/Valider/i}).click();
   await quizPanel.getByRole('heading',{name:'Réponse correcte'}).waitFor();
-  assert.equal(await quizPanel.getByText('Distracteur',{exact:false}).count(),2);
+  assert.equal(await quizPanel.getByText('Mauvaise réponse',{exact:false}).count(),2);
   assert.equal(await quizPanel.getByRole('region',{name:'Sources associées'}).count(),1);
   assert.equal(sessionWrites.filter(url=>url.endsWith('/attempts')).length,1);
   await quizPanel.getByRole('button',{name:'Continuer',exact:true}).click();
@@ -495,6 +503,7 @@ test('Chrome starts true/false explicitly, resumes it, then persists one justifi
   page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/api/revision/'))posts.push(new URL(req.url()).pathname);});
   await page.goto(origin+'/revision?courseId='+quiz.course.id);
   await page.getByRole('checkbox',{name:/Réfraction pilote/}).check();
+  await openRevisionOptions(page);
   await page.getByRole('radio',{name:/Vrai\/faux simulé/}).check();
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   assert.equal(posts.length,0);
@@ -533,7 +542,7 @@ test('Chrome starts true/false explicitly, resumes it, then persists one justifi
   assert.equal(conflicting.statusCode,409);
   await page.getByRole('heading',{name:'Choix correct'}).waitFor();
   assert.match(await page.getByRole('link',{name:'Ouvrir la source originale'}).getAttribute('href'),/\/api\/sources\//);
-  await page.getByText(/La justification est enregistrée, mais pas évaluée/).waitFor();
+  await page.getByText(/Ta justification est enregistrée, mais pas évaluée/).waitFor();
   await page.getByRole('button',{name:'Voir le bilan'}).click();
   const past=page.locator('.revision-session').filter({hasText:'Cours pilote QCM'}).first();
   await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
@@ -755,6 +764,7 @@ test('Chrome runs an authored practical case and withholds its correction until 
   const notion=create.json().notion;
   await page.goto(origin+'/revision?courseId='+course.id);
   await page.getByRole('checkbox',{name:/Expérience de chronométrage/}).check();
+  await openRevisionOptions(page);
   await page.getByRole('radio',{name:/Cas pratique/}).check();
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
@@ -882,6 +892,7 @@ test('Chrome chains two practical cases, aided then independent, and resumes the
   await page.goto(origin+'/revision?courseId='+course.id);
   await page.getByRole('checkbox',{name:/Pente guidée/}).check();
   await page.getByRole('checkbox',{name:/Pente en autonomie/}).check();
+  await openRevisionOptions(page);
   await page.getByRole('radio',{name:/Cas pratique/}).check();
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   const start=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
@@ -965,7 +976,7 @@ test('Chrome saves one written answer to a local open question and reveals only 
 
   await panel.getByRole('heading',{name:'Contenu de référence',exact:true}).waitFor();
   await panel.getByText('L’angle réfléchi est égal à l’angle incident.',{exact:true}).waitFor();
-  await panel.getByText(/Aucun score de maîtrise/).waitFor();
+  await panel.getByText(/Compare ta réponse au support enregistré/).waitFor();
   await panel.getByRole('button',{name:'Voir le bilan'}).click();
   const past=page.locator('.revision-session').filter({hasText:'Optique locale'}).first();
   await past.getByText('Voir les réponses enregistrées',{exact:true}).click();
@@ -984,7 +995,7 @@ test('Chrome prepares two open questions and keeps their answers isolated',async
     payload:{courseId:course.id,notionIds:two.map(notion=>notion.id),formatPreference:'open_question',openQuestionPick:{sourceId:randomUUID(),blockId:'b0001'}}});
   assert.equal(illegalPick.statusCode,400);
   await page.goto(origin+'/revision?courseId='+course.id);
-  const form=page.getByRole('region',{name:'Choisir les notions'});
+  const form=page.getByRole('region',{name:'Séance sur mesure'});
   const catalog=await app.inject({method:'GET',url:'/api/revision/materials',headers:localHeaders});
   const catalogCourse=catalog.json().courses.find(entry=>entry.id===course.id);
   const twoIds=new Set(two.map(notion=>notion.id));
@@ -1073,7 +1084,7 @@ test('adaptive revision mixes an open question and a flashcard without exposing 
   await panel.getByLabel('Ta réponse').fill(draft);
   await panel.getByRole('button',{name:'Enregistrer ma réponse'}).click();
   await panel.getByText(tested.definition,{exact:true}).waitFor();
-  await panel.getByText(/Aucun score de maîtrise/).waitFor();
+  await panel.getByText(/Compare ta réponse au support enregistré/).waitFor();
   await panel.getByRole('button',{name:'Continuer',exact:true}).click();
   await page.locator('.flashcard').getByRole('heading',{name:remaining.title,exact:true}).waitFor();
 });
@@ -1127,7 +1138,7 @@ test('Chrome links to exact library notions and separates due dates from self-re
   await link.waitFor();
   assert.equal(await link.getAttribute('href'),exact);
   await dates.getByText('Sciences synthétiques › Optique locale › Module › Chapitre › Lois',{exact:true}).first().waitFor();
-  await recalls.getByText('Aucun oubli ni hésitation autoévalués dans cette vue.').waitFor();
+  await recalls.getByText('Aucun oubli ni hésitation dans cette vue.').waitFor();
   assert.equal(await attention.getByRole('link',{name:'Vitesse',exact:true}).count(),0,'scope excludes other courses');
   await link.click();
   await page.getByRole('heading',{name:'Loi de la réflexion',exact:true,level:1}).waitFor();
@@ -1149,8 +1160,8 @@ test('Chrome links to exact library notions and separates due dates from self-re
   assert.equal(await recallLink.getAttribute('href'),exact);
   assert.equal(await dates.getByRole('link',{name:'Loi de la réflexion',exact:true}).count(),0,'upcoming is not due now');
   assert.equal(await dates.getByRole('link',{name:'Vitesse',exact:true}).count(),1);
-  await recalls.getByText(/Rappel avec hésitation.*flashcard autoévaluée/).waitFor();
-  await attention.getByText(/ne constituent pas un score de maîtrise/).waitFor();
+  await recalls.getByText(/Rappel avec hésitation.*à la dernière réponse/).waitFor();
+  await attention.getByText(/les échéances de ton planning de révision/).waitFor();
   assert.equal(commands.length,priorCommands,'reading attention from either scope is not a new attempt');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   // E1-US21: one self-assessed answer is only a discovery; a second, missed one makes the notion fragile for E10.
@@ -1331,7 +1342,7 @@ test('Chrome spreads the former personal dashboard over home, Progrès and Régl
   await page.route(/\/api\/revision\/planning\?/,route=>route.abort(),{times:1});
   await page.goto(origin+'/');
   await page.getByRole('link',{name:'Continuer'}).waitFor();
-  assert.equal(await page.getByRole('region',{name:/notions? à revoir aujourd’hui/}).count(),0,'no due block without planning');
+  assert.equal(await page.getByRole('region',{name:/notions? à (?:revoir|découvrir).* aujourd’hui/}).count(),0,'no due block without planning');
   assert.equal(writes.length,before+1);
   // A failure to read open sessions is said, with a retry.
   await page.route(/\/api\/revision\/dashboard/,route=>route.abort(),{times:1});
@@ -2636,7 +2647,7 @@ test('Chrome adds the model plan structure only on confirmation and keeps exact 
   const priorWrites=preparationWrites.length;
   await page.getByRole('button',{name:'Voir le bilan',exact:true}).click();
   const next=page.getByRole('region',{name:'Après la question ouverte'});
-  await next.getByText('Cette réponse seule ne fixe pas de prochaine date.',{exact:false}).waitFor();
+  await next.getByText('elle ne fixe pas de prochaine date.',{exact:false}).waitFor();
   const nextSource=next.getByRole('link',{name:'Relire le passage source de cette question'});
   assert.equal(new URL(await nextSource.getAttribute('href'),origin).href,href.href);
   assert.equal(preparationWrites.length,priorWrites,'showing the follow-up does not write');
@@ -2691,14 +2702,14 @@ test('Chrome requires an explicit cited passage for a question with several refe
   const send=(payload)=>app.inject({method:'POST',url:'/api/revision/sessions',
     headers:{...localHeaders,'content-type':'application/json'},payload:JSON.stringify(payload)});
   const base={courseId:course.id,notionIds:[notion.id],formatPreference:'open_question'};
-  assert.equal((await send(base)).statusCode,422);
   assert.equal((await send({...base,openQuestionPick:{sourceId,blockId:'b9999'}})).statusCode,422);
   await page.goto(origin+'/revision?courseId='+course.id);
   await page.getByRole('checkbox',{name:/Optique à deux passages/}).check();
   await page.getByRole('radio',{name:/Question ouverte/}).check();
-  const pick=page.getByRole('group',{name:'Passage source pour la question ouverte'});
-  assert.equal(await pick.getByRole('radio',{checked:true}).count(),0);
-  assert.equal(await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).isDisabled(),true);
+  await openRevisionOptions(page);
+  const pick=page.getByRole('group',{name:'Passage à utiliser pour la question ouverte'});
+  assert.equal(await pick.getByRole('radio',{name:'Choix automatique'}).isChecked(),true);
+  assert.equal(await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).isDisabled(),false);
   assert.equal(await pick.getByText(stored.prepared.blocks[1].text,{exact:true}).count(),0);
   await pick.getByRole('radio',{name:/Passage 2/}).check();
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
@@ -2917,9 +2928,7 @@ test('Chrome S3 model pilot shows source-bound notions and links as read-only su
   await page.goto(origin+'/revision?courseId='+course.id);
   await page.getByRole('checkbox',{name:/Gradient de pression fictif/}).check();
   await page.getByRole('radio',{name:/QCM simulé/i}).check();
-  const picks=page.getByRole('group',{name:'Passage source pour le QCM simulé'}).getByRole('radio');
-  assert.equal(await picks.count(),1);
-  await page.getByRole('radio',{name:/Passage cité dans la notion/}).check();
+  assert.equal(await page.getByRole('group',{name:/Passage à utiliser/}).count(),0,'a single passage needs no choice');
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   await page.getByRole('button',{name:'Démarrer',exact:true}).click();
   const exercise=page.locator('.quiz-exercise');
@@ -3157,6 +3166,7 @@ test('Chrome saves study preferences and suggests, but never silently chooses, a
   assert.deepEqual(loaded.study,{format:'flashcard',pace:'short',language:'en',detail:'detailed',feedback:'end'});
   assert.equal(writes.length,5);
   await page.goto(origin+'/revision?courseId='+records.optics.course.id);
+  await openRevisionOptions(page);
   const hint=page.getByRole('complementary',{name:'Repères de séance'});
   const use=hint.getByRole('button',{name:'Utiliser le format préféré pour cette séance'});
   await use.waitFor();
@@ -3517,6 +3527,7 @@ for(const mode of ['simulated','native','simulated after manual edit'])test(
   await page.setViewportSize({width:390,height:844});
   await page.goto(origin+'/revision?courseId='+course.id);
   await page.getByRole('checkbox',{name:/Cas de calcul manuscrit/}).check();
+  await openRevisionOptions(page);
   await page.getByRole('radio',{name:/Cas pratique/}).check();
   await page.getByRole('button',{name:'Voir le récapitulatif',exact:true}).click();
   const started=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/start'));
@@ -3788,7 +3799,7 @@ test('Chrome revises today in one click, hides the menu during the session and e
   await page.goto(origin+'/revision');
   const today=page.locator('.revision-today');
   await today.getByText('Révision du jour',{exact:true}).waitFor();
-  const announced=Number((await today.locator('p').filter({hasText:/exercices? · format adaptatif/}).textContent()).match(/^(\d+)/)[1]);
+  const announced=Number((await today.locator('p').filter({hasText:/exercices? (?:adapté|variés)/}).textContent()).match(/^(\d+)/)[1]);
   assert.ok(announced>0,'the number of exercises is shown before starting');
   await today.getByRole('button',{name:'Réviser maintenant'}).click();
   const progress=page.getByRole('progressbar',{name:'Progression de la séance'});
@@ -4019,7 +4030,7 @@ test('Chrome splits revision into four tabs and revises a planned course in one 
   await exam.click();
   await page.getByRole('region',{name:'Avant examen'}).waitFor();
   const course=records.optics.course.name;
-  const review=page.getByRole('button',{name:new RegExp('^Réviser '+course+' \\(\\d+ notions? à revoir\\)$')});
+  const review=page.getByRole('button',{name:new RegExp('^Réviser '+course+' \\(\\d+ notions? à (?:revoir|découvrir)[^)]*\\)$')});
   await review.click();
   await tabs.getByRole('tab',{name:'Sur mesure',selected:true}).waitFor();
   assert.equal(await page.locator('#revision-course').inputValue(),records.optics.course.id);

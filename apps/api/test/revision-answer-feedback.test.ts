@@ -29,12 +29,22 @@ test('answer feedback: off without S3, then the model feedback for a saved writt
   assert.deepEqual((await call(off, 'GET', '/api/revision/answer-feedback')).body, { enabled: false });
   assert.equal((await call(off, 'POST', path)).status, 503);
   let reply: unknown = feedback;
+  const saved: unknown[] = [];
   const app = buildS3Service({ answerFeedbackModel: async () => reply as typeof feedback });
   t.after(() => app.close());
   const port = Number(new URL(await listenOnLoopback(app, 0)).port);
-  const on = makeRevisionAnswerFeedback({ port, readBody, readSubmittedAnswer: async () => input });
+  let kept = true;
+  const on = makeRevisionAnswerFeedback({ port, readBody, readSubmittedAnswer: async () => input,
+    recordVerdict: async (...args) => { saved.push(args); return kept; } });
   assert.deepEqual((await call(on, 'GET', '/api/revision/answer-feedback')).body, { enabled: true });
-  assert.deepEqual((await call(on, 'POST', path)).body, { mode: 'model', feedback });
+  assert.deepEqual((await call(on, 'POST', path)).body, { mode: 'model', feedback, counted: true });
+  assert.equal((saved[0] as unknown[])[2], feedback.verdict);
+  kept = false;
+  assert.equal(((await call(on, 'POST', path)).body as { counted?: boolean }).counted, false, 'another verdict was kept earlier');
+  saved.length = 1;
+  reply = { ...feedback, verdict: 'uncertain' };
+  assert.equal(((await call(on, 'POST', path)).body as { counted?: boolean }).counted, false);
+  assert.equal(saved.length, 1, 'an uncertain correction is not kept');
   reply = { ...feedback, score: 18 };
   assert.equal((await call(on, 'POST', path)).status, 502);
 });

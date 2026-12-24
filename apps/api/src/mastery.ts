@@ -3,11 +3,13 @@
  *
  * Only real learner answers count. Simulated exercises (local S3 mock) and
  * uncorrected written answers are excluded. A self-assessed flashcard weighs
- * half of a system-checked answer. The score is a recency-weighted average of
+ * half of a system-checked answer. Since 24 Dec 2026 an answer checked by the AI
+ * (its own QCM and true/false, or its correction of a written answer) counts too,
+ * with a reduced weight because the AI can be wrong. The score is a recency-weighted average of
  * the last 10 counted answers; states and markers follow fixed thresholds.
  */
 export type AssessmentFormat = 'flashcard' | 'ordered_steps' | 'quiz_single_choice' | 'open_question' | 'practical_case' | 'true_false';
-export type AssessmentMode = 'self-reported' | 'recorded-order' | 'simulated' | 'written';
+export type AssessmentMode = 'self-reported' | 'recorded-order' | 'simulated' | 'written' | 'ai-checked' | 'ai-corrected';
 export type AssessmentEntry = {
   attemptId: string;
   notionId: string;
@@ -31,13 +33,14 @@ export type NotionMastery = {
 };
 
 export const masteryRules = {
-  window: 10, decay: 0.85, selfAssessedWeight: 0.5,
+  window: 10, decay: 0.85, selfAssessedWeight: 0.5, aiCheckedWeight: 0.75, aiCorrectedWeight: 0.6,
   fragileBelow: 50, fragileDrop: 20, masteredFrom: 80, advancedFrom: 90,
   chapterShare: 0.8, chapterAverage: 80,
 } as const;
 
 type Counted = { at: number; iso: string; format: AssessmentFormat; weight: number; value: number; selfAssessed: boolean };
 
+const correctedValue: Record<string, number> = { complete: 1, partial: 0.5, incorrect: 0 };
 const flashcardValue: Record<string, number> = { remembered: 1, hesitated: 0.5, missed: 0 };
 
 /** Turns a recorded attempt into a counted answer, or null when it must not count. */
@@ -51,7 +54,11 @@ function count(entry: AssessmentEntry): Counted | null {
   }
   if (entry.format === 'ordered_steps' && entry.mode === 'recorded-order' && (entry.outcome === 'correct' || entry.outcome === 'incorrect'))
     return { at, iso: entry.submittedAt, format: entry.format, weight: 1, value: entry.outcome === 'correct' ? 1 : 0, selfAssessed: false };
-  // Written answers count only once corrected; no correction exists yet.
+  if (entry.mode === 'ai-checked' && (entry.outcome === 'correct' || entry.outcome === 'incorrect'))
+    return { at, iso: entry.submittedAt, format: entry.format, weight: masteryRules.aiCheckedWeight, value: entry.outcome === 'correct' ? 1 : 0, selfAssessed: false };
+  if (entry.mode === 'ai-corrected' && correctedValue[entry.outcome] !== undefined)
+    return { at, iso: entry.submittedAt, format: entry.format, weight: masteryRules.aiCorrectedWeight, value: correctedValue[entry.outcome]!, selfAssessed: false };
+  // Written answers count only once corrected.
   return null;
 }
 
@@ -102,7 +109,7 @@ export function assessNotion(entries: readonly AssessmentEntry[], read: boolean)
   }
   const last = timeline.at(-1);
   const understood = counted.some(answer => answer.value === 1);
-  const applied = counted.some(answer => answer.format === 'ordered_steps' && answer.value === 1);
+  const applied = counted.some(answer => (answer.format === 'ordered_steps' || answer.format === 'practical_case') && answer.value === 1);
   return { fragility, mastery: {
     model: 'mastery-v1',
     state: last?.state ?? (read ? 'discovery' : 'not-started'),

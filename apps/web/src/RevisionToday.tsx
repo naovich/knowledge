@@ -3,7 +3,7 @@ import {Play,Sparkles} from 'lucide-react';
 import {useEffect,useState} from 'react';
 import {readRevisionHistory,type RevisionCatalogCourse,type RevisionSession} from './revision-api';
 import {loadRevisionPlanning} from './revision-planning-api';
-import {pickQuickSession,summarizeSession,type QuickSession,type SessionSummary} from './revision-quick';
+import {duePhrase,pickQuickSession,summarizeSession,type QuickSession,type SessionSummary} from './revision-quick';
 import {courseToResume,coursesOf,loadProgressMap,plural,useLoad} from './ui/data';
 import {SkyArt} from './ui/Sky';
 
@@ -26,9 +26,10 @@ export function RevisionToday({courses,refreshToken,busy,onStart}:{courses:Revis
     <SkyArt seed="revision-today" stars={quick?Math.min(quick.notionIds.length+4,14):6} lit={quick?0:6} width={900} height={260} compact/>
     {quick?<div className="revision-today-body">
       <p className="eyebrow">Révision du jour</p>
-      <h2 id="revision-today">{plural(quick.notionIds.length,'notion')} à revoir en {quick.courseName}</h2>
-      <p>{plural(quick.notionIds.length,'exercice')} · format adaptatif{quick.totalDue>quick.notionIds.length?' · '+plural(quick.totalDue-quick.notionIds.length,'autre notion due','autres notions dues')+' pour une prochaine séance':''}</p>
+      <h2 id="revision-today">{duePhrase(quick.notionIds.length,quick.newCount)} en {quick.courseName}</h2>
+      <p>{plural(quick.notionIds.length,'exercice adapté','exercices variés')}{quick.totalDue>quick.notionIds.length?' · '+plural(quick.totalDue-quick.notionIds.length,'autre notion due','autres notions dues')+' pour une prochaine séance':''}</p>
       <button type="button" className="primary big" disabled={busy} onClick={()=>onStart(quick)}><Play aria-hidden="true"/>Réviser maintenant</button>
+      {quick.ai&&<p><small>Le contenu de ces notions est envoyé à l’IA pour écrire les questions.</small></p>}
     </div>:<div className="revision-today-body">
       <p className="eyebrow">Révision du jour</p>
       <h2 id="revision-today">Rien à revoir aujourd’hui</h2>
@@ -61,7 +62,7 @@ export function SessionEnd({session,onReview,onClose}:{session:RevisionSession;o
         {!!summary.succeeded.length&&<ul aria-label="Notions réussies">{summary.succeeded.map(item=><li key={item.id}>{item.name}</li>)}</ul>}</div>
       <div><strong className="session-end-count">{summary.toReview.length}</strong><span>à revoir</span>
         {!!summary.toReview.length&&<ul aria-label="Notions à revoir">{summary.toReview.map(item=><li key={item.id}>{item.name}</li>)}</ul>}</div>
-      {summary.written>0&&<div><strong className="session-end-count">{summary.written}</strong><span>{summary.written>1?'réponses rédigées':'réponse rédigée'}, sans score</span></div>}
+      {summary.written>0&&<div><strong className="session-end-count">{summary.written}</strong><span>{summary.written>1?'réponses rédigées':'réponse rédigée'}, sans correction</span></div>}
     </div>
     <div className="row wrap">
       {summary.toReview.length>0&&<button type="button" className="primary" onClick={()=>onReview({courseId:session.course.id,notionIds:summary.toReview.map(item=>item.id)})}>
