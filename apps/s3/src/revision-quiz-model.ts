@@ -270,13 +270,14 @@ export function makeModelChapterWriting(
   generate: Generate = generateText,
   log: (line: string) => void = line => console.error(line),
 ): ChapterWritingModel {
-  const tidy = (item: unknown, multiline: boolean): unknown => typeof item === 'string'
-    ? (multiline
-      ? item.replace(/\r\n?/gu, '\n').replace(/^#{1,6}[ \t]+/gmu, '').replace(/(?<![\w*])\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*(?![\w*])/gu, '$1')
-        .replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n')
-      : item.replace(/\s+/gu, ' ')).trim()
-    : Array.isArray(item) ? item.map(entry => tidy(entry, multiline))
-      : item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).map(([key, entry]) => [key, tidy(entry, key !== 'name')])) : item;
+  // An example may hold code: its indentation and `#` or `**` are kept. The other fields are prose shown without Markdown.
+  const tidy = (item: unknown, key: string): unknown => typeof item === 'string'
+    ? (key === 'name' ? item.replace(/\s+/gu, ' ')
+      : key === 'example' ? item.replace(/\r\n?/gu, '\n').replace(/^```[\w-]*[ \t]*\n?/gmu, '').replace(/[ \t]+$/gmu, '').replace(/\n{3,}/gu, '\n\n')
+        : item.replace(/\r\n?/gu, '\n').replace(/^#{1,6}[ \t]+/gmu, '').replace(/(?<![\w*])\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*(?![\w*])/gu, '$1')
+          .replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n')).trim()
+    : Array.isArray(item) ? item.map(entry => tidy(entry, key))
+      : item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).map(([name, entry]) => [name, tidy(entry, name)])) : item;
   const attempt = async (input: ChapterWritingInput, signal: AbortSignal) => {
     const result = await generateJsonText(generate, {
       model, maxRetries: 0, maxOutputTokens: 16_000, abortSignal: signal, system: chapterWritingInstructions(input),
@@ -286,7 +287,7 @@ export function makeModelChapterWriting(
     let value: unknown;
     try { value = JSON.parse(unfence(result.text)); } catch { throw new RevisionQuizModelError('MODEL_RESPONSE_NOT_JSON'); }
     const rows = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>).sections : undefined;
-    const sections = checkWrittenChapter(tidy(rows, false), input);
+    const sections = checkWrittenChapter(tidy(rows, 'sections'), input);
     if (!sections) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
     return sections;
   };

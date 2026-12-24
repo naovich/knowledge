@@ -53,7 +53,13 @@ export function CourseOverview({domain,course,nodes,heading,onChanged}:{domain:D
   const isEmpty=(chapterId:string)=>map.state==='ready'&&!(chapterOf(chapterId)?.summary.notions);
   const busyChapter=chapters.find(chapter=>chapter.id===writing.current);
   const writingReady=writing.enabled&&map.state==='ready',firstToWrite=toWrite[0]?.id,startWriting=writing.write;
-  useEffect(()=>{if(writingReady&&firstToWrite&&takeFirstChapter(course.id))void startWriting([firstToWrite]);},[writingReady,firstToWrite,course.id,startWriting]);
+  const toWriteIds=toWrite.map(chapter=>chapter.id).join(' ');
+  useEffect(()=>{
+    if(!writingReady||!toWriteIds)return;
+    // Only a chapter the creation just added: one the learner already had is never written without a click.
+    const before=takeFirstChapter(course.id),added=before&&toWriteIds.split(' ').find(id=>!before.includes(id));
+    if(added)void startWriting([added]);
+  },[writingReady,toWriteIds,course.id,startWriting]);
   const percent=total?Math.round(mastered/total*100):0;
   return <section className="course-reader course-page" aria-labelledby="course-reader-title">
     <div className="row between wrap course-top">
@@ -85,7 +91,7 @@ export function CourseOverview({domain,course,nodes,heading,onChanged}:{domain:D
       <p>{total?plural(mastered,'étoile allumée','étoiles allumées')+' sur '+total:'Aucune notion pour l’instant'}{chapters.length?' · '+plural(chapters.length,'chapitre'):''}</p>
       {total>0&&<span className="bar" role="img" aria-label={percent+' % des notions acquises'}><i style={{width:percent+'%'}}/></span>}
       <div className="row-actions">
-        {target&&(total>0||!chapters.length)?<Link to={route} params={{domainId:domain.id,courseId:course.id}} search={{sectionId:target}} className="primary big">
+        {target&&!(map.state==='ready'&&total===0)?<Link to={route} params={{domainId:domain.id,courseId:course.id}} search={{sectionId:target}} className="primary big">
           {finished?<RotateCcw aria-hidden="true"/>:<Play aria-hidden="true"/>}{finished?'Relire le cours':started?'Continuer':'Commencer'}</Link>
           :writing.enabled&&firstToWrite?<button type="button" className="primary big" disabled={writing.current!==null} onClick={()=>void writing.write([firstToWrite])}>
             <Sparkles aria-hidden="true"/>{writing.current?'Écriture en cours…':'Écrire le premier chapitre'}</button>

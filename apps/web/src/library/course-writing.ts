@@ -4,13 +4,14 @@ import {domainRequest} from '../domains/domain-model';
 type Status={enabled:boolean;chapters:Array<{chapterId:string;missing:number}>};
 type Written={sections:number;notions:number;completed:number;remaining:number};
 const firstChapterKey='knowledge.write-first-chapter';
-/** The creation flow asks the course page to write the first chapter as soon as it opens (this browser tab only). */
-export function askFirstChapter(courseId:string){try{sessionStorage.setItem(firstChapterKey,courseId);}catch{/* the button stays available */}}
-export function takeFirstChapter(courseId:string){
+/** The creation flow asks the course page to write the first chapter it added (`before`: what the course already had). */
+export function askFirstChapter(courseId:string,before:readonly string[]){try{sessionStorage.setItem(firstChapterKey,JSON.stringify({courseId,before}));}catch{/* the button stays available */}}
+export function takeFirstChapter(courseId:string):string[]|null{
   try{
-    if(sessionStorage.getItem(firstChapterKey)!==courseId)return false;
-    sessionStorage.removeItem(firstChapterKey);return true;
-  }catch{return false;}
+    const asked=JSON.parse(sessionStorage.getItem(firstChapterKey)??'null') as {courseId?:unknown;before?:unknown}|null;
+    if(asked?.courseId!==courseId||!Array.isArray(asked.before))return null;
+    sessionStorage.removeItem(firstChapterKey);return asked.before.filter(id=>typeof id==='string');
+  }catch{return null;}
 }
 
 /**

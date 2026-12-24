@@ -127,7 +127,7 @@ export function PlanReview({job,onChange,onRestart,onRegenerate}:{job:CreationJo
     clearCreationJob();
     // With the AI, the course page opens first and writes the first chapter; else open the first section that has a notion.
     const writes=writing&&(done.plan?.mode==='model'||done.plan?.mode==='topic-model');
-    if(writes)askFirstChapter(done.courseId!);
+    if(writes)askFirstChapter(done.courseId!,done.before??[]);
     const added=done.applied?.adopted.length?notionsToAdd(review).find(notion=>done.applied!.adopted.includes(notion.notionId)):undefined;
     const opening=(added&&done.applied!.sections.find(entry=>entry.moduleId===added.moduleId&&entry.blockId===added.blockId)?.sectionId)??done.applied?.firstSectionId;
     void navigate({to:'/domains/$domainId/courses/$courseId',params:{domainId:done.domainId!,courseId:done.courseId!},

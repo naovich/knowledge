@@ -37,7 +37,8 @@ const answerFeedbackModel = llm && process.env.KNOWLEDGE_S3_ANSWER_FEEDBACK_MODE
 const tutorModel = llm && process.env.KNOWLEDGE_S3_TUTOR_MODEL === '1' ? makeModelTutor(createLlmModel(llm)) : undefined;
 // Course content for a notion (examples, revision sheet, practical case): the notion's saved text goes to the provider.
 const enrichmentModel = llm && process.env.KNOWLEDGE_S3_ENRICHMENT_MODEL === '1' ? makeModelNotionEnrichment(createLlmModel(llm)) : undefined;
-const chapterWritingModel = llm && process.env.KNOWLEDGE_S3_ENRICHMENT_MODEL === '1' ? makeModelChapterWriting(createLlmModel(llm)) : undefined;
+// The lessons of a chapter: its titles, its notions' definitions and the document passages behind its sections go to the provider.
+const chapterWritingModel = llm && process.env.KNOWLEDGE_S3_CHAPTER_WRITING_MODEL === '1' ? makeModelChapterWriting(createLlmModel(llm)) : undefined;
 const chapterBossModel = llm && process.env.KNOWLEDGE_S3_BOSS_MODEL === '1' ? makeModelChapterBoss(createLlmModel(llm)) : undefined;
 // A course outline from a topic alone: only the topic, the objective and the level go to the provider.
 // Semantic qualification of detected notions: candidate titles/descriptions and the course's notion titles/definitions go to the provider.

@@ -33,8 +33,9 @@ type Options = {
   updateNotion: (domainId: string, courseId: string, sectionId: string, notionId: string, patch: Record<string, unknown>) => Promise<unknown>;
 };
 
-/** A notion that has no explanation and no written block: it can only be read as a name or a one-line definition. */
-export const needsWriting = (notion: Notion) => !notion.explanation.trim() && !notion.blocks.length;
+/** A notion that has no explanation and no written block: it can only be read as a name or a one-line definition.
+ * One whose source list is full (30) is left out, since the AI's text could not be marked as such. */
+export const needsWriting = (notion: Notion) => !notion.explanation.trim() && !notion.blocks.length && notion.sources.length < 30;
 /** What is left to write in a chapter: empty sections (or the whole chapter) and notions without an explanation. */
 const missing = (chapter: Chapter) => chapter.sections.length
   ? chapter.sections.reduce((sum, section) => sum + (section.notions.length ? section.notions.filter(needsWriting).length : 1), 0) : 1;
@@ -142,13 +143,15 @@ export function makeChapterWriting({ port, readBody, readCourse, readExcerpt, ad
         try { await run(); return true; }
         catch (error) { if (error instanceof ApiError && (error.status === 404 || error.status === 409)) return false; throw error; }
       };
+      const now = (await readCourse(domainId, courseId)).chapters.find(item => item.id === chapterId);
       if (!chapter.sections.length) {
-        const now = (await readCourse(domainId, courseId)).chapters.find(item => item.id === chapterId);
         if (!now) throw new ApiError(404, 'CHAPTER_NOT_FOUND', 'Ce chapitre n’existe plus dans ce cours.');
         if (now.sections.length) throw new ApiError(409, 'CHAPTER_CHANGED', 'Ce chapitre a changé pendant l’écriture. Relance l’écriture pour compléter ce qui manque.');
       }
       for (const [index, section] of written.entries()) {
         const target = chosen[index];
+        // Notions added to an empty section meanwhile are the learner's: the AI does not add its own beside them.
+        if (target && !target.notions.length && now?.sections.find(item => item.id === target.section.id)?.notions.length) continue;
         const sectionId = target?.section.id ?? (await addSection(domainId, courseId, chapterId, section.name)).id;
         if (!target) count.sections++;
         for (const [position, { name, ...fields }] of section.notions.entries()) {
@@ -159,7 +162,7 @@ export function makeChapterWriting({ port, readBody, readCourse, readExcerpt, ad
           }
           const patch = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value && !existing[key as keyof typeof fields].trim()));
           if (await attempt(() => updateNotion(domainId, courseId, sectionId, existing.id,
-            { ...patch, sources: existing.sources.length < 30 ? [...existing.sources, source] : existing.sources, expectedRevision: existing.revision }))) count.completed++;
+            { ...patch, sources: [...existing.sources, source], expectedRevision: existing.revision }))) count.completed++;
         }
       }
       const after = (await readCourse(domainId, courseId)).chapters.find(item => item.id === chapterId);

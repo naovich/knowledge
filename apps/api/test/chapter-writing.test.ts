@@ -23,7 +23,7 @@ async function setup(t: test.TestContext, model = async (input: ChapterWritingIn
   const s3 = buildS3Service({ chapterWritingModel: async input => { seen.push(input); return await model(input); } });
   const s3Port = Number(new URL(await s3.listen({ host: '127.0.0.1', port: 0 })).port);
   const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-writing-'));
-  const app = await buildApi({ dataDir, s1Port: 1, s3Port, webPort: 5173, s2Mode: 'off', ...(enabled ? { s3EnrichmentModelEnabled: true } : {}) });
+  const app = await buildApi({ dataDir, s1Port: 1, s3Port, webPort: 5173, s2Mode: 'off', ...(enabled ? { s3ChapterWritingModelEnabled: true } : {}) });
   t.after(async () => { await app.close(); await s3.close(); await rm(dataDir, { recursive: true, force: true }); });
   const send = async (method: 'POST' | 'PATCH' | 'GET', url: string, payload?: unknown, status?: number) => {
     const res = await app.inject({ method, url, headers, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
@@ -81,6 +81,15 @@ test('an edit made during the writing wins over the AI', async t => {
   edit = async () => { await send('PATCH', notions + '/' + notion.id, { explanation: 'Ma version.', expectedRevision: 1 }); };
   assert.deepEqual(await send('POST', write, {}), { sections: 0, notions: 0, completed: 0, remaining: 0 });
   assert.equal((await send('GET', notions)).notions[0].explanation, 'Ma version.');
+});
+
+test('notions added to an empty section during the writing are left alone', async t => {
+  let edit = async () => {};
+  const { send, root, chapter, add, write } = await setup(t, async input => { await edit(); return answer(input); });
+  const section = await add('section', chapter.id, 'Clés'), notions = root + '/sections/' + section.id + '/notions';
+  edit = async () => { await send('POST', notions, { name: 'La mienne' }); };
+  assert.deepEqual(await send('POST', write, {}), { sections: 0, notions: 0, completed: 0, remaining: 1 });
+  assert.deepEqual((await send('GET', notions)).notions.map((item: { name: string }) => item.name), ['La mienne']);
 });
 
 test('nothing is written when the model fails, the request is wrong or the feature is off', async t => {

@@ -130,8 +130,9 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
   const refreshPlan=async()=>{
     const nodes=await listStructure(domainId,courseId,new AbortController().signal);
     setLoad(current=>current.state==='ready'&&current.value.course.id===courseId?{state:'ready',value:{...current.value,nodes}}:current);
+    reloadProgress();
   };
-  const [progress]=useLoad(loadProgressMap,[domainId,courseId]);
+  const [progress,reloadProgress]=useLoad(loadProgressMap,[domainId,courseId]);
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{if(plan&&!sectionId)heading.current?.focus();},[plan,sectionId]);
   const sections=plan?flatten(plan.nodes,courseId):[];

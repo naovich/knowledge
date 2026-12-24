@@ -244,6 +244,8 @@ export type ApiConfig = {
   s3TutorModelEnabled?: boolean;
   /** Course content proposals for a notion through S3 (KNOWLEDGE_S3_ENRICHMENT_MODEL=1). */
   s3EnrichmentModelEnabled?: boolean;
+  /** Lessons of a chapter through S3, document passages included (KNOWLEDGE_S3_CHAPTER_WRITING_MODEL=1). */
+  s3ChapterWritingModelEnabled?: boolean;
   /** E2-US05/E2-US13: semantic qualification of detected notions by the S3 model (KNOWLEDGE_S3_QUALIFICATION_MODEL=1 on both). */
   s3QualificationModelEnabled?: boolean;
   s3BossModelEnabled?: boolean;
@@ -415,7 +417,7 @@ export async function buildApi(config: ApiConfig): Promise<FastifyInstance> {
     try{return await run();}finally{done();}
   };
   const chapterWriting=makeChapterWriting({
-    port:config.s3EnrichmentModelEnabled===true?config.s3Port:undefined,
+    port:config.s3ChapterWritingModelEnabled===true?config.s3Port:undefined,
     readBody:req=>bodyBuffer(req,1024,()=>new ApiError(413,'CHAPTER_WRITING_REQUEST_TOO_LARGE','La demande dépasse la taille maximale.')),
     readCourse:async(domainId,courseId)=>{
       const course=await courses.get(domainId,courseId),nodes=await courseStructure.list(domainId,courseId);
