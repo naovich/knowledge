@@ -70,7 +70,7 @@ function DocumentCard({source}:{source:Source}){
     <span className={'document-card-icon is-'+kind} aria-hidden="true"><Icon/></span>
     <div className="document-card-body">
       <span className="muted">{documentKindLabels[kind]}{date(source.createdAt)?' · '+date(source.createdAt):''}</span>
-      <h3><Link to="/sources/$sourceId" params={{sourceId:source.id}} search={{}} className="stretched">{name}</Link></h3>
+      <h2><Link to="/sources/$sourceId" params={{sourceId:source.id}} search={{}} className="stretched">{name}</Link></h2>
       {source.status!=='ready'&&<span className={'pill '+(readable?'warn':'danger')}>{statusLabels[source.status]}</span>}
       {readable&&<Link to="/creer" search={{sourceId:source.id}} className="text-button document-card-create" aria-label={'Créer un cours avec « '+name+' »'}><Sparkles aria-hidden="true"/>Créer un cours</Link>}
     </div>

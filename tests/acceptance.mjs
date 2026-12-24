@@ -47,7 +47,7 @@ async function newBrowserContext(browser){
 }
 async function importFromBrowser(page,filename,context=contextName){
   await page.goto(web+'/sources');
-  await expect(page.getByRole('heading',{name:'Sources',exact:true})).toBeVisible({timeout});
+  await expect(page.getByRole('heading',{name:'Documents',exact:true})).toBeVisible({timeout});
   await page.getByLabel('Fichier à importer').setInputFiles({name:filename,mimeType:'application/pdf',buffer:pdf});
   await page.getByLabel('Contexte pédagogique').fill(context);
   const pending=page.waitForResponse(r=>new URL(r.url()).pathname===sourcePath&&r.request().method()==='POST',{timeout});

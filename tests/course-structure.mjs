@@ -121,6 +121,12 @@ async function apiChecks(){
   console.log('API structure: strict hierarchy, cross-course/domain isolation, partial tree, distinct duplicates, persisted order, stale refusal.');
 }
 
+/** Moving, editing and deleting an element of the plan sit behind its « … » button. */
+async function openActions(row){
+  const actions=row.getByRole('button',{name:/^Actions : /}).first();
+  if(await actions.getAttribute('aria-expanded')==='false')await actions.click();
+}
+
 async function browserChecks(){
   const {chromium,expect}=await import('@playwright/test');
   const domain=await createDomain('Astronomie navigateur '+nameSuffix);
@@ -146,7 +152,7 @@ async function browserChecks(){
       await page.getByRole('tab',{name:'Plan'}).click();
       await expect(panel().getByRole('button',{name:'Ajouter un module'})).toBeVisible();
     }
-    function row(name){return panel().getByText(name,{exact:true}).locator('../..');}
+    function row(name){return panel().getByText(name,{exact:true}).locator('xpath=ancestor::li[1]');}
     async function add(button,label,name,submit,description=''){
       await button.click();
       const form=panel().getByRole('form',{name:/^Ajouter/});
@@ -178,6 +184,7 @@ async function browserChecks(){
     await add(row('Chapitre 1 : Saisons').getByRole('button',{name:'Ajouter une section'}),/^Nom de la section/,'Observation','Enregistrer la section','Détail B');
     await expect(row('Section 1 : Observation').getByText('Détail A')).toBeVisible();
     await expect(row('Section 2 : Observation').getByText('Détail B')).toBeVisible();
+    await openActions(row('Section 2 : Observation'));
     await row('Section 2 : Observation').getByRole('button',{name:'Monter Section 2 : Observation'}).click();
     await expect(row('Section 1 : Observation').getByText('Détail B')).toBeVisible();
 
@@ -189,6 +196,7 @@ async function browserChecks(){
     // Simulate another session reordering after this browser loaded.
     await json(path+'/order',200,'PATCH',{parentId:course.id,expectedOrder:modules,order:modules.toReversed()});
     const rejected=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/order'&&r.request().method()==='PATCH',{timeout});
+    await openActions(row('Module 2 : Module partiel'));
     await row('Module 2 : Module partiel').getByRole('button',{name:'Monter Module 2 : Module partiel'}).click();
     assert.equal((await rejected).status(),409);
     await expect(panel().getByRole('alert')).toContainText('L’ordre a changé dans une autre session');
@@ -205,6 +213,7 @@ async function browserChecks(){
     const original=await load(path);
     for(const [name,kind,label] of changed){
       const suffix=kind==='module'?'le module':kind==='chapter'?'le chapitre':'la section';
+      await openActions(row(name));
       await row(name).getByRole('button',{name:'Modifier '+suffix}).click();
       const editor=panel().getByRole('region',{name:'Édition '+label}).first();
       const input=editor.getByLabel('Description',{exact:true});
@@ -232,6 +241,7 @@ async function browserChecks(){
     let release;
     const gate=new Promise(resolve=>{release=resolve;});
     await page.route('**'+detail,route=>route.request().method()==='PATCH'?gate.then(()=>route.abort().catch(()=>{})):route.continue(),{times:1});
+    await openActions(row('Section 1 : Observation'));
     await row('Section 1 : Observation').getByRole('button',{name:'Modifier la section'}).click();
     const sectionEditor=row('Section 1 : Observation').getByRole('region',{name:'Édition de la section'});
     const interrupted='Brouillon de structure interrompu pendant le changement de cours.';
@@ -245,6 +255,7 @@ async function browserChecks(){
     }finally{release();}
     await page.goto(web+'/domains');
     await openStructure();
+    await openActions(row('Section 1 : Observation'));
     await row('Section 1 : Observation').getByRole('button',{name:'Modifier la section'}).click();
     const recovered=row('Section 1 : Observation').getByRole('region',{name:'Édition de la section'});
     await expect(recovered.getByRole('status')).toHaveText('Brouillon récupéré, non enregistré.');
@@ -256,6 +267,7 @@ async function browserChecks(){
     await expect(recovered.getByRole('status')).toHaveText('Enregistré.');
     assert.equal(writes.length,1,'Discarding a recovered draft never writes silently');
     await page.reload();await openStructure();
+    await openActions(row('Section 1 : Observation'));
     await row('Section 1 : Observation').getByRole('button',{name:'Modifier la section'}).click();
     await expect(row('Section 1 : Observation').getByRole('status')).toHaveText('Enregistré.');
     await expect(row('Section 1 : Observation').getByText('Brouillon récupéré, non enregistré.',{exact:true})).toHaveCount(0);
@@ -464,6 +476,7 @@ async function browserChecks(){
     const card=page.locator('.course-workshop');
     const moveUI=card.getByRole('region',{name:'Structure du cours « '+moveCourse.name+' »'});
     const moveButton=moveUI.getByRole('button',{name:'Déplacer chapitre : Chapitre mobile',exact:true});
+    await openActions(moveUI.locator('#course-node-'+chapterToMove.id));
     await moveButton.click();
     const moveForm=moveUI.getByRole('form',{name:'Déplacer Chapitre mobile',exact:true});
     const target=moveForm.getByLabel('Nouvel emplacement', {exact:true});
@@ -488,6 +501,7 @@ async function browserChecks(){
     const childNotions=courseRoot(moveDomain.id)+'/'+moveCourse.id+'/sections/'+child.id+'/notions';
     const passenger=(await json(childNotions,201,'POST',{name:'Notion embarquée'})).notion;
     await page.reload();
+    await openActions(moveUI.locator('#course-node-'+chapterToMove.id));
     await moveButton.click();
     await moveForm.getByLabel('Cours de destination',{exact:true}).selectOption(awayDomain.id+'/'+awayCourse.id);
     await target.selectOption(awayModule.id);
@@ -513,7 +527,7 @@ async function browserChecks(){
     // E16-US13: moving a course lives in the « Paramètres » tab of its workshop.
     await page.goto(web+'/domains?domainId='+homeDomain.id+'&courseId='+travelling.id+'&tab=parametres');
     const homeCard=page.locator('.course-workshop');
-    await homeCard.getByRole('button',{name:'Déplacer le cours : Cours voyageur',exact:true}).click();
+    await homeCard.getByRole('button',{name:'Déplacer vers un autre domaine : Cours voyageur',exact:true}).click();
     const courseForm=homeCard.getByRole('form',{name:'Déplacer le cours Cours voyageur',exact:true});
     await courseForm.getByLabel('Domaine de destination',{exact:true}).selectOption(newHome.id);
     await expect(courseForm.getByText('Nouvel emplacement : '+newHome.name+'.',{exact:true})).toBeVisible();
@@ -553,9 +567,9 @@ async function browserChecks(){
     const notionCard=page.locator('.course-workshop');
     const notionUI=notionCard.getByRole('region',{name:'Structure du cours « '+notionCourse.name+' »'});
     const sectionRow=section=>notionUI.locator('#course-node-'+section.id);
-    await sectionRow(arrival).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    await sectionRow(arrival).getByRole('button',{name:/^Section \d+ :/}).click();
     await expect(sectionRow(arrival).getByText('rejeu',{exact:true})).toBeVisible();
-    await sectionRow(departure).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    await sectionRow(departure).getByRole('button',{name:/^Section \d+ :/}).click();
     const notionMove=sectionRow(departure).getByRole('button',{name:'Déplacer la notion : Rejeu',exact:true});
     await notionMove.click();
     const notionForm=sectionRow(departure).getByRole('form',{name:'Déplacer la notion Rejeu',exact:true});
@@ -573,7 +587,7 @@ async function browserChecks(){
     await notionForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
     await expect(sectionRow(departure).getByText('Notion « Rejeu de messages » déplacée vers '+notionCourse.name+' › Messagerie › Fiabilité › Arrivée.',{exact:true})).toBeVisible();
     await expect(sectionRow(departure).getByText('Rejeu',{exact:true})).toHaveCount(0);
-    await sectionRow(arrival).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    await sectionRow(arrival).getByRole('button',{name:/^Section \d+ :/}).click();
     const arrived=sectionRow(arrival).getByRole('listitem').filter({has:page.getByText('Rejeu de messages',{exact:true})});
     await expect(arrived).toBeVisible();
     await arrived.getByText('Tags : Rejeu de messages',{exact:true}).click();
@@ -593,7 +607,7 @@ async function browserChecks(){
     const stale=(await json(notionsOf(departure),201,'POST',{name:'Horodatage'})).notion;
     const drafted=(await json(notionsOf(departure),201,'POST',{name:'Fenêtre'})).notion;
     await page.goto(web+'/domains?domainId='+notionDomain.id+'&courseId='+notionCourse.id);
-    for(const section of [arrival,departure])await sectionRow(section).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    for(const section of [arrival,departure])await sectionRow(section).getByRole('button',{name:/^Section \d+ :/}).click();
     const item=(section,name)=>sectionRow(section).getByRole('listitem').filter({has:page.getByText(name,{exact:true})});
     await expect(item(departure,'Horodatage')).toBeVisible();
     const movesSent=[];
@@ -657,7 +671,7 @@ async function browserChecks(){
     await draftForm.getByRole('button',{name:'Confirmer le déplacement',exact:true}).click();
     await expect(sectionRow(departure).getByText('Notion « Fenêtre glissante » déplacée vers '+arrivalPath+'.',{exact:true})).toBeVisible();
     assert.equal((await draftKeys()).length,1,'Only the destination keeps the draft.');
-    await sectionRow(arrival).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    await sectionRow(arrival).getByRole('button',{name:/^Section \d+ :/}).click();
     const arrivedDraft=item(arrival,'Fenêtre glissante');
     await arrivedDraft.getByRole('button',{name:'Ouvrir l’éditeur de Fenêtre glissante',exact:true}).click();
     await expect(arrivedDraft.getByText('Brouillon récupéré, non enregistré.',{exact:true})).toBeVisible();
@@ -683,7 +697,7 @@ async function browserChecks(){
     const courseTag=(await json('/api/tags',201,'POST',{label:'Propre au cours '+nameSuffix,scope:{kind:'course',domainId:notionDomain.id,courseId:notionCourse.id}})).tag;
     await json('/api/tag-associations/notion/'+traveller.id+'/'+courseTag.id+tagQuery(departure),200,'PUT');
     await page.goto(web+'/domains?domainId='+notionDomain.id+'&courseId='+notionCourse.id);
-    await sectionRow(departure).getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+    await sectionRow(departure).getByRole('button',{name:/^Section \d+ :/}).click();
     await item(departure,'Déduplication').getByRole('button',{name:'Déplacer la notion : Déduplication',exact:true}).click();
     const farForm=sectionRow(departure).getByRole('form',{name:'Déplacer la notion Déduplication',exact:true});
     await farForm.getByLabel('Cours de destination',{exact:true}).selectOption(farDomain.id+'/'+farCourse.id);

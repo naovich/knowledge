@@ -43,3 +43,16 @@
 .nav-count{margin-left:auto;min-width:1.4rem;height:1.4rem;padding:0 .4rem;display:inline-grid;place-items:center;border-radius:99px;background:var(--sun);color:#1b1f52;font-size:.75rem;font-weight:800;line-height:1}
 .nav-item-icon{position:relative}
 .nav-item-icon .nav-count{position:absolute;top:.15rem;right:.1rem;min-width:1.1rem;height:1.1rem;font-size:.65rem;padding:0 .25rem}
+
+/* A long title never pushes the breadcrumb onto several lines. */
+.breadcrumb li>*:not(svg){max-width:20rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.breadcrumb li>a{display:inline-block;line-height:2.75rem}
+/* On a phone, only the way back one level up: the page title already says where we are. */
+@media(max-width:650px){
+  .breadcrumb li:not(:nth-last-child(2)){display:none}
+  .breadcrumb li:nth-last-child(2){flex-direction:row-reverse}
+  .breadcrumb li:nth-last-child(2)>svg{transform:rotate(180deg)}
+  .breadcrumb li>*:not(svg){max-width:80vw}
+}
+.breadcrumb li{min-height:2.75rem}
+.star-dot{flex:none}

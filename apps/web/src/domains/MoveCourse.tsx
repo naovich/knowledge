@@ -50,7 +50,7 @@ export function MoveCourse({domainId,course,disabled,onMoved}:{domainId:string;c
     });
   }
 
-  if(!open)return <button type="button" disabled={disabled} onClick={load} aria-label={'Déplacer le cours : '+course.name}>Déplacer vers un autre domaine</button>;
+  if(!open)return <button type="button" disabled={disabled} onClick={load} aria-label={'Déplacer vers un autre domaine : '+course.name}>Déplacer vers un autre domaine</button>;
   return <form className="domains-form" aria-label={'Déplacer le cours '+course.name} onSubmit={confirm} noValidate>
     <p>Le cours garde son identifiant, sa structure, ses notions, ses sources rattachées, tes notes et ses tags de cours. Un tag propre à l’ancien domaine doit d’abord être retiré.</p>
     {busy&&!domains&&<p role="status">Vérification du cours et des domaines…</p>}

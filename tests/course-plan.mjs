@@ -80,11 +80,11 @@ try{
   assert.equal(semanticPosts,0,'Opening the course must not trigger S2 generation');
   assert.equal(s3Posts,0,'Opening the course must not trigger S3 generation');
 
-  await courseCard.getByRole('tab',{name:'Sources'}).click();
+  await courseCard.getByRole('tab',{name:'Documents'}).click();
   await courseCard.getByRole('link',{name:'Importer une source pour ce cours'}).click();
   await expect(page).toHaveURL(new RegExp('/sources\\?'));
   await expect(page.getByLabel('Contexte pédagogique')).toHaveValue(domain.name+' · '+course.name);
-  await expect(page.getByText(/n’associe pas durablement la source au cours/)).toBeVisible();
+  await expect(page.getByText(/n’est pas rattaché au cours pour autant/)).toBeVisible();
   await page.getByRole('link',{name:'Retour au cours'}).click();
   ({courseCard,panel}=await openPlan());
   await expect(panel).toBeVisible();
@@ -195,6 +195,7 @@ try{
   ({courseCard}=await openPlan());
   const structureToggle=courseCard.getByRole('button',{name:/^(Voir la structure du cours|Ouvrir la structure du cours|Masquer la structure|Structure du cours)$/i});
   if(await structureToggle.count()&&await structureToggle.getAttribute('aria-expanded')==='false')await structureToggle.click();
+  await courseCard.getByRole('button',{name:/^Actions : Chapitre/}).last().click();
   await expect(courseCard.getByText('mode démonstration, sans IA',{exact:false}).first()).toBeVisible();
 
   await page.goto(web+'/route-inconnue');

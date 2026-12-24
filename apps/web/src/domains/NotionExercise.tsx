@@ -47,7 +47,7 @@ export function NotionExercise({exercise,onClose}:{exercise:ExerciseProposal;onC
       {aiEnabled&&<button type="button" className="primary" disabled={busy||!answer.trim()} onClick={()=>void correct()}>Corriger ma réponse avec l’IA</button>}
       <button type="button" className="secondary" disabled={busy} onClick={onClose}>Fermer l’exercice</button>
     </div>
-    {aiEnabled&&<p>Ta réponse, l’exercice et son corrigé sont envoyés au modèle d’IA configuré sur ce serveur. C’est un entraînement : rien n’est enregistré ni noté.</p>}
+    {aiEnabled&&<p>Ta réponse, l’exercice et son corrigé sont envoyés à l’IA. Rien n’est enregistré ni noté.</p>}
     {busy&&<p role="status">Correction en cours…</p>}
     {error&&<p role="alert">{error}</p>}
     {feedback&&<div role="status">

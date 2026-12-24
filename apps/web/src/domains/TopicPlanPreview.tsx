@@ -20,7 +20,7 @@ const topicErrors:Record<string,string>={
   S3_COURSE_CHANGED:'Le cours a changé pendant la demande. Aucun aperçu n’a été créé ; relance-la.',
 };
 const topicModelErrors:Record<string,string>={
-  S3_TOPIC_MODEL_DISABLED:'Le plan par l’IA depuis un sujet est désactivé sur ce serveur.',
+  S3_TOPIC_MODEL_DISABLED:'Le plan par l’IA depuis un sujet est désactivé.',
   S3_UNAVAILABLE:'L’IA est indisponible. Aucun plan n’a été créé ; réessaie plus tard.',
   S3_TIMEOUT:'L’IA n’a pas répondu à temps. Aucun plan n’a été créé ; réessaie.',
   S3_INVALID_RESPONSE:'L’IA n’a pas produit de plan valide. Aucun plan n’a été créé ; réessaie ou précise le sujet.',

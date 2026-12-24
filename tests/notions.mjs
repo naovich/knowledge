@@ -101,7 +101,7 @@ async function browserChecks(){
     async function openSection(){
       // E16-US13: the outline lives in the course workshop, opened from the domain grid.
       if(!new URL(page.url()).searchParams.get('courseId'))await page.getByRole('link',{name:'Ouvrir l’atelier du cours '+course.name,exact:true}).first().click();
-      await page.getByRole('region',{name:'Structure du cours « '+course.name+' »'}).getByRole('button',{name:'Voir les notions de la section'}).click();
+      await page.getByRole('region',{name:'Structure du cours « '+course.name+' »'}).getByRole('button',{name:/^Section \d+ :/}).click();
       await expect(panel.getByRole('button',{name:'Nouvelle notion'})).toBeVisible();
     }
     await page.goto(web+'/domains');

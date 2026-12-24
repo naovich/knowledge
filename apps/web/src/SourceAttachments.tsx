@@ -304,14 +304,14 @@ export function TargetSourceAttachments({target,label,defaultOpen=false,inline=f
   const count=rows.state==='ready'?rows.value.items.length:null;
   const portal=target.kind==='course'?{domainId:target.domainId,courseId:target.id}:{domainId:target.domainId,courseId:target.courseId};
   return <Reveal inline={inline} className="target-source-attachments" open={open} onOpen={setOpen}
-    summary={'Sources rattachées : '+label+(count===null?'':' ('+count+')')}>
+    summary={'Documents rattachés : '+label+(count===null?'':' ('+count+')')}>
     {open&&<>
       {rows.state==='loading'&&<p role="status">Chargement des sources rattachées…</p>}
       {rows.state==='error'&&<><p role="alert" className="domains-error">{rows.message}</p>
         <button type="button" onClick={refresh}>Réessayer</button></>}
       {rows.state==='ready'&&(rows.value.items.length===0
         ?<p>Aucune source rattachée. Ouvre une source importée pour la rattacher ici.</p>
-        :<ul className="attachment-list" aria-label={'Sources rattachées à '+label}>{rows.value.items.map(item=>{
+        :<ul className="attachment-list" aria-label={'Documents rattachés à '+label}>{rows.value.items.map(item=>{
           const source=rows.value.sources.get(item.sourceId);
           return <li key={item.id}>
             <p>{source?<Link to="/sources/$sourceId" params={{sourceId:item.sourceId}} search={portal}><strong>{sourceName(source)}</strong></Link>

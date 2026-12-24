@@ -183,3 +183,12 @@
 /* Headings receive focus by script after a navigation, for screen readers: no focus ring on them. */
 :is(h1,h2,h3,h4)[tabindex="-1"]:focus{outline:none}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* The constellation of a banner sits in its own corner, away from the text (hidden where a phone has no room for it). */
+.sky>svg.sky-stars{position:absolute;z-index:-1;top:1rem;right:1rem;width:42%;height:58%}
+@media(max-width:650px){
+  .sky>svg.sky-stars{top:.75rem;left:1rem;right:1rem;width:calc(100% - 2rem);height:6.5rem}
+  .hero:not(.workshop-hero):has(>.sky-stars){padding-top:7.5rem}
+  .workshop-hero>svg.sky-stars,.revision-today>svg.sky-stars{display:none}
+}
+@media(min-width:651px){.revision-today-body{max-width:min(40rem,56%)}.workshop-hero>*:not(svg),.course-hero>*:not(svg):not(.bar){max-width:56%}}

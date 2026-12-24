@@ -45,12 +45,12 @@ async function browserChecks(){
   page.setDefaultTimeout(timeout);
   await page.goto(web+A.url);
   await expect(page.getByRole('heading',{name:'Température'})).toBeVisible();
-  await page.getByText('Activité d’apprentissage',{exact:true}).click();
+  await page.getByRole('button',{name:'Voir le détail'}).click();
   const mastery=page.getByRole('region',{name:'Maîtrise'});
   await expect(mastery.getByText(/aucun score tant qu’aucune réponse ne compte/u)).toBeVisible();
   await expect(mastery.getByText('Débutant',{exact:true})).toBeVisible();
-  const evidence=page.getByRole('region',{name:'Rappels déclarés'});
-  await expect(evidence.getByText('Aucun rappel déclaré pour cette notion.',{exact:true})).toBeVisible();
+  const evidence=page.getByRole('region',{name:'Tes rappels avec les cartes'});
+  await expect(evidence.getByText('Aucune carte révisée pour cette notion.',{exact:true})).toBeVisible();
 
   // E16-US16: relations live in the « Liens » tab of the notion page.
   await page.getByRole('tab',{name:'Liens'}).click();
@@ -77,7 +77,8 @@ async function browserChecks(){
   await expect(row.getByText('Prérequis · Cette notion demande d’abord la notion liée.')).toBeVisible();
   await expect(prerequisites.getByRole('link',{name:'Ouvrir le prérequis : '+homonym,exact:true})).toHaveAttribute('href',B.url);
   await expect(prerequisites.getByText('Pourquoi : Note du lien initiale',{exact:true})).toBeVisible();
-  await prerequisites.getByText('Activité d’apprentissage',{exact:true}).click();
+  await prerequisites.getByText('Où tu en es',{exact:true}).click();
+  await prerequisites.getByRole('button',{name:'Voir le détail'}).click();
   await expect(prerequisites.getByText(/aucun score tant qu’aucune réponse ne compte/u)).toBeVisible();
 
   const typeFilter=relation.getByLabel('Filtrer les relations par type');

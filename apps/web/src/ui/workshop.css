@@ -49,3 +49,10 @@
 .ws-tile-preview{display:block;border-radius:10px;overflow:hidden;border:1px solid var(--line);height:4.2rem}
 .ws-tiles:disabled .ws-tile{opacity:.6;cursor:default}
 @media (max-width:600px){.ws-tile-grid,.ws-tiles.is-compact .ws-tile-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Tabs cut by the edge of a phone fade out there, until the last one is reached. */
+@property --tabs-fade{syntax:'<length>';inherits:false;initial-value:0px}
+@supports (animation-timeline:scroll(self x)){
+  .ws-tablist{mask-image:linear-gradient(90deg,#000 calc(100% - var(--tabs-fade)),transparent);animation:tabs-fade linear both;animation-timeline:scroll(self x)}
+  @keyframes tabs-fade{0%,80%{--tabs-fade:3rem}100%{--tabs-fade:0px}}
+}

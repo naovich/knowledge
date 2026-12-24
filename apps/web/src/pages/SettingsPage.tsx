@@ -55,6 +55,11 @@ export function SettingsPage({section='apparence'}:{section?:SettingsSection}){
         <section className="card settings-block"><LocalWorkspace/></section>
       </div>
       <div hidden={section!=='avance'} className="settings-pane">
+        <section className="card settings-block" aria-labelledby="settings-ai">
+          <h2 id="settings-ai">L’IA dans Knowledge</h2>
+          <p>Tes cours, tes notes et tes documents sont enregistrés sur l’ordinateur qui fait tourner Knowledge. Quand tu demandes quelque chose à l’IA (un plan, un chapitre, des questions, une correction), seul le texte utile à cette demande est envoyé au fournisseur d’IA choisi à l’installation.</p>
+          <p>L’IA peut se tromper. Tout ce qu’elle écrit est marqué comme tel, et tu peux le modifier ou le retirer.</p>
+        </section>
         <section className="card settings-block" aria-labelledby="settings-advanced">
           <h2 id="settings-advanced">Avancé</h2>
           <label className="switch-row"><input type="checkbox" checked={demo} onChange={event=>{const on=event.currentTarget.checked;setDemo(on);setDemoTools(on);}}/>

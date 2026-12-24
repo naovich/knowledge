@@ -85,7 +85,7 @@ export function CourseOverview({domain,course,nodes,heading,onChanged}:{domain:D
       </details>
     </div>
     <div className="sky hero course-hero">
-      <SkyArt seed={course.id} stars={Math.max(total,3)} lit={mastered}/>
+      <SkyArt seed={course.id} stars={Math.max(total,3)} lit={mastered} aside/>
       <p>{domain.name} · {targetLevels[course.level]}</p>
       <h1 id="course-reader-title" ref={heading} tabIndex={-1}>{course.name}</h1>
       <p>{total?plural(mastered,'étoile allumée','étoiles allumées')+' sur '+total:'Aucune notion pour l’instant'}{chapters.length?' · '+plural(chapters.length,'chapitre'):''}</p>

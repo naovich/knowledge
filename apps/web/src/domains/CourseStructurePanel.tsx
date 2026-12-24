@@ -1,6 +1,6 @@
 import {plainDisclosure,passageLabel} from '../ui/wording';
 import {Link} from '@tanstack/react-router';
-import {ArrowDown,ArrowUp} from 'lucide-react';
+import {ArrowDown,ArrowUp,ChevronRight,Ellipsis} from 'lucide-react';
 import { useCallback,useEffect,useId,useRef,useState,type FormEvent,type ReactNode } from 'react';
 import {sourceOriginal} from '../api';
 import {ContentTags} from './TagPanels';
@@ -22,6 +22,8 @@ const blank:StructureFields={name:'',description:'',goal:''};
 const label=(kind:StructureKind)=>structureLabels[kind];
 const lower=(kind:StructureKind)=>label(kind).toLocaleLowerCase('fr');
 const indefinite=(kind:StructureKind)=>kind==='section'?'une section':'un '+lower(kind);
+/** A short plan is shown whole; a longer one opens with its chapters folded. */
+const wholePlanLimit=12;
 const failure=(error:unknown)=>error instanceof Error?error.message:'La structure est momentanément inaccessible.';
 
 export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:{domainId:string;courseId:string;courseName:string;focusNodeId?:string}){
@@ -30,13 +32,26 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
   const [loadError,setLoadError]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [sectionOpen,setSectionOpen]=useState<string|null>(null),[visitedSections,setVisitedSections]=useState<ReadonlySet<string>>(()=>new Set());
   const [editing,setEditing]=useState<string|null>(null),[edited,setEdited]=useState<ReadonlySet<string>>(()=>new Set());
+  /** Modules and chapters the learner folded or unfolded; the others follow the default. */
+  const [folds,setFolds]=useState<ReadonlyMap<string,boolean>>(()=>new Map());
+  /** Decided when the plan is first read, so that adding an element never folds the chapters around it. */
+  const [longPlan,setLongPlan]=useState<boolean|null>(null);
+  const [menu,setMenu]=useState<string|null>(null);
+  /** Menus and contents opened once stay mounted (hidden): a save, a move or a text being typed goes on. */
+  const visitedMenus=useRef(new Set<string>()),visitedInside=useRef(new Set<string>());
+  const unfolded=(node:StructureNode)=>folds.get(node.id)??(node.kind==='module'||!longPlan);
+  /** Whether an element is `ancestor` or sits under it. */
+  const within=(nodeId:string|null|undefined,ancestor:string)=>{
+    for(let id=nodeId;id;id=nodes.find(item=>item.id===id)?.parentId)if(id===ancestor)return true;
+    return false;
+  };
   const [editor,setEditor]=useState<{kind:StructureKind;parentId:string;parentName:string}|null>(null);
   const [draft,setDraft]=useState<StructureFields>(blank),[attempted,setAttempted]=useState(false),[busy,setBusy]=useState(false);
   const request=useRef<AbortController|null>(null),nameInput=useRef<HTMLInputElement|null>(null);
   useEffect(()=>{
     const abort=new AbortController();
     void listStructure(domainId,courseId,abort.signal)
-      .then(result=>{if(!abort.signal.aborted){setNodes(current=>preserveNewerNodeEdits(current,result));setLoading(false);}})
+      .then(result=>{if(!abort.signal.aborted){setNodes(current=>preserveNewerNodeEdits(current,result));setLongPlan(current=>current??result.length>wholePlanLimit);setLoading(false);}})
       .catch(cause=>{if(!abort.signal.aborted){setLoadError(failure(cause));setLoading(false);}});
     return ()=>abort.abort();
   },[domainId,courseId,reload]);
@@ -57,7 +72,19 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
     return ()=>{for(const name of events)window.removeEventListener(name,refreshMastery);};
   },[refreshMastery]);
   useEffect(()=>()=>{request.current?.abort();},[]);
-  useEffect(()=>{if(!loading&&focusNodeId)document.getElementById('course-node-'+focusNodeId)?.focus();},[loading,focusNodeId]);
+  /** Unfolds the ancestors of an element, so that it can be shown and focused. */
+  const unfoldTo=useCallback((nodeId:string,list:readonly StructureNode[])=>setFolds(current=>{
+    const next=new Map(current);
+    for(let node=list.find(item=>item.id===nodeId);node;node=list.find(item=>item.id===node!.parentId))next.set(node.id,true);
+    return next;
+  }),[]);
+  const focusTarget=useRef<string|null>(null);
+  useEffect(()=>{if(!loading&&focusNodeId){focusTarget.current=focusNodeId;unfoldTo(focusNodeId,nodes);}},[loading,focusNodeId,unfoldTo]);
+  // The element exists only once its ancestors are unfolded.
+  useEffect(()=>{
+    const element=focusTarget.current&&document.getElementById('course-node-'+focusTarget.current);
+    if(element){focusTarget.current=null;element.focus();}
+  },[folds,nodes]);
   useEffect(()=>{
     const changed=(event:Event)=>{
       const detail=(event as CustomEvent<{domainId?:string;courseId?:string}>).detail;
@@ -149,25 +176,43 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
       {siblings.map((node,index)=>{
         const child=nextStructureKind[node.kind],position=index+1;
         const identity=label(node.kind)+' '+position+' : '+node.name;
+        const isSection=node.kind==='section',open=isSection?sectionOpen===node.id:unfolded(node),tools=menu===node.id;
+        if(open&&!isSection)visitedInside.current.add(node.id);
+        if(tools)visitedMenus.current.add(node.id);
+        // Folding would hide a form in use while it still blocks the other actions.
+        const formInside=within(editor?.parentId,node.id)||editing!==node.id&&within(editing,node.id);
+        const notionsOpen=within(sectionOpen,node.id);
+        const inside=nodes.filter(item=>item.parentId===node.id).length;
         return <li key={node.id} id={'course-node-'+node.id} tabIndex={-1} className={'domains-structure-node is-'+node.kind}>
           <div className="domains-structure-summary">
-            <strong>{identity}</strong>
+            <button type="button" className="node-fold" disabled={!isSection&&open&&formInside} aria-expanded={open} aria-controls={id+(isSection?'notions-':'inside-')+node.id}
+              onClick={()=>{
+                if(!isSection){setFolds(current=>new Map(current).set(node.id,!open));return;}
+                setVisitedSections(current=>new Set([...current,node.id]));setSectionOpen(open?null:node.id);
+              }}>
+              <ChevronRight aria-hidden="true"/><strong>{identity}</strong>
+              {!isSection&&!open&&inside>0&&<small>{inside} {lower(child!)}{inside>1?'s':''}</small>}
+            </button>
             <NodeMastery entry={mastery?.byNode.get(node.id)}/>
+            <button type="button" className="node-icon node-more" aria-expanded={tools} aria-controls={id+'tools-'+node.id} aria-label={'Actions : '+identity} title="Actions"
+              onClick={()=>setMenu(tools?null:node.id)}><Ellipsis aria-hidden="true"/></button>
+          </div>
+          <div className="node-panel" id={id+'tools-'+node.id} hidden={!tools}>{visitedMenus.current.has(node.id)&&<>
             <div className="node-tools">
-              <button type="button" className="node-icon" disabled={busy||index===0} aria-label={'Monter '+identity} title="Monter" onClick={()=>void move(node,-1)}><ArrowUp aria-hidden="true"/></button>
-              <button type="button" className="node-icon" disabled={busy||index===siblings.length-1} aria-label={'Descendre '+identity} title="Descendre" onClick={()=>void move(node,1)}><ArrowDown aria-hidden="true"/></button>
+              <button type="button" disabled={busy||index===0} aria-label={'Monter '+identity} onClick={()=>void move(node,-1)}><ArrowUp aria-hidden="true"/>Monter</button>
+              <button type="button" disabled={busy||index===siblings.length-1} aria-label={'Descendre '+identity} onClick={()=>void move(node,1)}><ArrowDown aria-hidden="true"/>Descendre</button>
               <button type="button" aria-expanded={editing===node.id} aria-controls={id+'edit-'+node.id}
                 onClick={()=>{setEdited(current=>new Set([...current,node.id]));setEditing(current=>current===node.id?null:node.id);}}>
-                {editing===node.id?'Masquer l’édition':'Modifier '+(node.kind==='section'?'la section':'le '+lower(node.kind))}
+                {editing===node.id?'Masquer l’édition':'Modifier '+(isSection?'la section':'le '+lower(node.kind))}
               </button>
               <MoveWithinCourse node={node} nodes={nodes} domainId={domainId} courseId={courseId} courseName={courseName}
-                disabled={busy||!!editor||!!editing||!!sectionOpen} onMoved={(next,destination)=>{
-                  setNodes(current=>preserveNewerNodeEdits(current,next.nodes));refreshMastery();
+                disabled={busy||!!editor||!!editing||notionsOpen} onMoved={(next,destination)=>{
+                  setNodes(current=>preserveNewerNodeEdits(current,next.nodes));refreshMastery();setMenu(null);
                   setNotice('« '+next.node.name+' » déplacé vers '+destination+'.');
-                  requestAnimationFrame(()=>document.getElementById('course-node-'+next.node.id)?.focus());
+                  focusTarget.current=next.node.id;unfoldTo(next.node.id,next.nodes);
                 }}/>
               <DeleteElement label={(node.kind==='section'?'la section':'le '+lower(node.kind))+' « '+node.name+' »'}
-                disabled={busy||!!editor||!!editing||!!sectionOpen}
+                disabled={busy||!!editor||!!editing||notionsOpen}
                 check={signal=>readStructureSnapshot(domainId,courseId,signal).then(snapshot=>{
                   if(!snapshot.nodes.some(item=>item.id===node.id))throw new DomainApiError('STRUCTURE_NODE_NOT_FOUND','Cet élément n’existe plus.');
                   return snapshot;
@@ -180,45 +225,44 @@ export function CourseStructurePanel({domainId,courseId,courseName,focusNodeId}:
                   setReload(n=>n+1);refreshMastery();
                 }}/>
             </div>
-          </div>
-          <div className="node-meta">
-            <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
-            <TargetSourceAttachments target={{kind:node.kind,id:node.id,domainId,courseId}} label={identity}/>
-          </div>
-          {node.description&&<p>{node.description}</p>}
-          {node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
-          {node.origin&&<p className="course-plan-provenance"><strong>Origine intégrée :</strong> {node.origin.kind==='s3-learning-plan' ? (node.origin.executionMode==='mock'
-            ? (node.origin.provenanceKind==='generated'?'mode démonstration, contenu sans source':'mode démonstration, sans IA')
-            : (plainDisclosure(node.origin.disclosure)+(node.origin.provenanceKind==='generated'?', contenu sans source':''))) : node.origin.kind==='local-topic-skeleton'?(node.origin.generation==='model'?'plan proposé par l’IA sans source, à vérifier':'brouillon de sujet sans source'):'plan automatique depuis les documents'}, niveau {node.origin.targetLevel}.{' '}
-            {node.origin.refs.map((ref,refIndex)=><span key={ref.sourceId+'-'+ref.blockId}>{refIndex?', ':''}{ref.sourceName} · {passageLabel(ref.blockId,undefined,false)}
-              {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}{ref.preparedVersion?<Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
-                  search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}
-                  aria-label={'Ouvrir le '+passageLabel(ref.blockId,undefined,false)+' dans '+ref.sourceName}> · voir le passage</Link>:null}</span>)}</p>}
+            {notionsOpen&&<p>Masque d’abord les notions ouvertes pour déplacer ou supprimer.</p>}
+            <div className="node-meta">
+              <ContentTags target={{kind:node.kind,id:node.id,domainId,courseId,label:identity}} names={{courses:{[courseId]:courseName}}}/>
+              <TargetSourceAttachments target={{kind:node.kind,id:node.id,domainId,courseId}} label={identity}/>
+            </div>
+            {node.origin&&<p className="course-plan-provenance"><strong>Origine :</strong> {node.origin.kind==='s3-learning-plan' ? (node.origin.executionMode==='mock'
+              ? (node.origin.provenanceKind==='generated'?'mode démonstration, contenu sans source':'mode démonstration, sans IA')
+              : (plainDisclosure(node.origin.disclosure)+(node.origin.provenanceKind==='generated'?', contenu sans source':''))) : node.origin.kind==='local-topic-skeleton'?(node.origin.generation==='model'?'plan proposé par l’IA sans source, à vérifier':'brouillon de sujet sans source'):'plan automatique depuis les documents'}, niveau {levelName(node.origin.targetLevel).toLocaleLowerCase('fr')}.{' '}
+              {node.origin.refs.map((ref,refIndex)=><span key={ref.sourceId+'-'+ref.blockId}>{refIndex?', ':''}{ref.sourceName} · {passageLabel(ref.blockId,undefined,false)}
+                {ref.page?<a href={sourceOriginal(ref.sourceId,ref.page)} target="_blank" rel="noopener noreferrer"> · page {ref.page}</a>:null}{ref.preparedVersion?<Link to="/sources/$sourceId" params={{sourceId:ref.sourceId}}
+                    search={{domainId,courseId,block:ref.blockId,version:ref.preparedVersion}}
+                    aria-label={'Ouvrir le '+passageLabel(ref.blockId,undefined,false)+' dans '+ref.sourceName}> · voir le passage</Link>:null}</span>)}</p>}
+          </>}</div>
           <div id={id+'edit-'+node.id} hidden={editing!==node.id}>
             {edited.has(node.id)&&<HierarchyEditor element={node} domainId={domainId} courseId={courseId} nodeId={node.id} onUpdated={updateNode}/>}
           </div>
-          {node.kind==='section'&&<>
-            <button type="button" aria-expanded={sectionOpen===node.id} aria-controls={id+'notions-'+node.id}
-              onClick={()=>{setVisitedSections(current=>new Set([...current,node.id]));setSectionOpen(current=>current===node.id?null:node.id);}}>
-              {sectionOpen===node.id?'Masquer les notions':'Voir les notions de la section'}
-            </button>
-            <div id={id+'notions-'+node.id} hidden={sectionOpen!==node.id}>
-              {visitedSections.has(node.id)&&<NotionPanel domainId={domainId} courseId={courseId} sectionId={node.id} sectionName={node.name} courseName={courseName} mastery={mastery?.byNotion}/>}
-            </div>
-          </>}
-          {child&&<>
+          {(open||isSection)&&node.description&&<p>{node.description}</p>}
+          {open&&node.goal&&<p><strong>Objectif :</strong> {node.goal}</p>}
+          {isSection&&<div id={id+'notions-'+node.id} hidden={!open}>
+            {visitedSections.has(node.id)&&<NotionPanel domainId={domainId} courseId={courseId} sectionId={node.id} sectionName={node.name} courseName={courseName} mastery={mastery?.byNotion}/>}
+          </div>}
+          {child&&<div className="node-inside" id={id+'inside-'+node.id} hidden={!open}>{visitedInside.current.has(node.id)&&<>
             {tree(node.id)}
             <button type="button" disabled={busy||Boolean(editor)} onClick={()=>begin(child,node.id,identity)}>Ajouter {indefinite(child)}</button>
             {form(node.id)}
-          </>}
+          </>}</div>}
         </li>;
       })}
     </ol>;
   }
 
-  return <section className="domains-structure" aria-labelledby={id+'heading'}>
-    <h5 id={id+'heading'}>Structure du cours « {courseName} »</h5>
-    {mastery?<p className="hint">Maîtrise mesurée (modèle de maîtrise) au regard du niveau cible <strong>{levelName(mastery.targetLevel)}</strong>.
+  return <section className="domains-structure" aria-label={'Structure du cours « '+courseName+' »'}>
+    <div className="structure-head"><h3>Plan du cours</h3>
+      {nodes.length>wholePlanLimit&&(()=>{
+        const all=nodes.filter(node=>node.kind!=='section'),everyOpen=all.every(unfolded);
+        return <button type="button" disabled={everyOpen&&(!!editor||!!editing)} onClick={()=>setFolds(new Map(all.map(node=>[node.id,node.kind==='module'||!everyOpen])))}>{everyOpen?'Replier les chapitres':'Tout déplier'}</button>;
+      })()}</div>
+    {mastery?<p className="hint">Ta maîtrise est comparée au niveau visé, <strong>{levelName(mastery.targetLevel)}</strong>.
       {' '}<button type="button" onClick={refreshMastery}>Actualiser la maîtrise</button></p>:
       masteryError?<p className="hint">Maîtrise indisponible pour le moment ; la structure reste utilisable.{' '}
         <button type="button" onClick={refreshMastery}>Réessayer</button></p>:null}

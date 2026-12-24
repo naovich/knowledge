@@ -23,7 +23,7 @@ function NotionLink({row}:{row:{domainId:string;courseId:string;sectionId:string
 }
 
 function FragileItems({fragile,due}:{fragile:Fragile;due:ReadonlySet<string>}){
-  if(!fragile.notions.length)return <p>Aucune notion fragile selon le modèle de maîtrise dans cette vue.</p>;
+  if(!fragile.notions.length)return <p>Aucune notion fragile dans cette vue.</p>;
   return <>
     {fragile.notions.length<fragile.total&&<p>{fragile.notions.length} sur {fragile.total} résultats affichés.</p>}
     <ul className="planning-suggestions">{fragile.notions.map(row=><li key={key(row)}>
@@ -44,7 +44,7 @@ function AttentionItems({rows,total,kind,fragile}:{rows:Row[];total:number;kind:
       <div>
         <NotionLink row={row}/>
         <p>{row.context.join(' › ')}</p>
-        {fragile.has(key(row))&&<p><strong>Aussi fragile</strong> selon le modèle de maîtrise.</p>}
+        {fragile.has(key(row))&&<p><strong>Aussi fragile</strong> d’après tes réponses.</p>}
         {kind==='due'?<p>Échéance : <time dateTime={row.dueOn}>{date(row.dueOn)}</time> · {row.reason}</p>:
           <p>{row.recall==='missed'?'Non rappelée':'Rappel avec hésitation'} à la dernière réponse
             {row.recalledOn&&<> le <time dateTime={row.recalledOn}>{date(row.recalledOn)}</time></>}.</p>}

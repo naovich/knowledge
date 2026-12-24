@@ -104,11 +104,12 @@ try{
   await attach(inCourse,scoped);
   await workshop.getByRole('tab',{name:'Plan'}).click();
   for(const [kind,id,display] of [['module',module.id,'Module 1 : Familles'],['chapter',chapter.id,'Chapitre 1 : Espèces'],['section',section.id,'Section 1 : Oiseaux']]){
+    await workshop.getByRole('button',{name:'Actions : '+display,exact:true}).click();
     const target=await part(display);
     await attach(target,global);
     assert.deepEqual((await json(binding(kind,id),200)).tags.map(t=>t.id),[global.id]);
   }
-  await workshop.getByRole('button',{name:'Voir les notions de la section'}).click();
+  await workshop.getByRole('button',{name:/^Section \d+ :/}).click();
   const inNotion=await part(notion.name);
   await attach(inNotion,scoped);
   await inNotion.getByRole('button',{name:'Créer et associer un tag'}).click();

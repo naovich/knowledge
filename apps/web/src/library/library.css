@@ -68,9 +68,9 @@
 .document-card-icon.is-media{background:light-dark(#fde8ef,#3a1826);color:light-dark(#a8345c,#f3a6c0)}
 .document-card-icon.is-image,.document-card-icon.is-text{background:light-dark(#fff3c4,#3a3110);color:light-dark(#8a6400,#ffd95e)}
 .document-card-body{display:grid;gap:.3rem;min-width:0}
-.document-card-body h3{margin:0;font-size:1.02rem;overflow-wrap:anywhere}
-.document-card-body h3 a{color:var(--ink);text-decoration:none}
-.document-card-body h3 a.stretched::after{content:"";position:absolute;inset:0;border-radius:inherit}
+.document-card-body h2{margin:0;font-size:1.02rem;overflow-wrap:anywhere}
+.document-card-body h2 a{color:var(--ink);text-decoration:none}
+.document-card-body h2 a.stretched::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .document-card-body .pill{justify-self:start}
 .document-card-create{position:relative;z-index:1;justify-self:start;display:inline-flex;align-items:center;gap:.35rem;min-height:2.75rem}
 .document-card-create svg{width:1rem;height:1rem}
