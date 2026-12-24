@@ -60,7 +60,7 @@ export function NotionTutor({identity,notionName,onNoteChanged}:{identity:Notion
   if(!enabled)return null;
   return <section className="notion-tutor" aria-labelledby={id} aria-busy={busy}>
     <h2 id={id}>Assistant IA</h2>
-    <p>Pose une question sur « {notionName} ». Le contenu enregistré de la notion et la conversation sont envoyés au modèle d’IA configuré sur ce serveur ; rien n’est conservé après avoir quitté la page.</p>
+    <p>Pose une question sur « {notionName} ». Le contenu de la notion et la conversation sont envoyés à l’IA ; rien n’est conservé après avoir quitté la page.</p>
     <div className="notion-tutor-actions" role="group" aria-label="Demandes rapides">
       {modes.map(item=><button key={item.mode} type="button" className="secondary" disabled={busy} onClick={()=>void send(item.prompt,item.mode)}>{item.label}</button>)}
     </div>

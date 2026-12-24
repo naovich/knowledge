@@ -49,7 +49,7 @@ export function ProgressMap({focus}:{focus:MapFocus}){
     <p>Choisis un domaine, puis un cours et un chapitre pour voir où en est chaque notion. Clique sur une notion pour l’ouvrir.</p>
     <details className="map-legend"><summary>Règle de la carte</summary>
       <ul className="map-states">{mapStateOrder.map(state=><li key={state}><span className={'map-dot map-'+state} aria-hidden="true"/>{masteryStates[state]}</li>)}</ul>
-      <p>L’état d’une notion vient du modèle de maîtrise : il change avec tes réponses de révision et tes marques de lecture.
+      <p>L’état d’une notion change avec tes réponses de révision et tes marques de lecture.
         Un chapitre est « {words.validated.toLowerCase()} » quand au moins 80 % de ses notions sont maîtrisées et que sa moyenne atteint 80.
         « {words.bossFlag} » signale un chapitre dont tu as réussi le défi. La carte ne fait que lire ta progression.</p>
     </details>

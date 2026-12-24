@@ -191,7 +191,9 @@
 .course-workshop .card{padding:1.15rem;min-width:0;overflow-wrap:anywhere}
 .course-workshop .workshop-h{margin:0 0 .6rem;font-size:1.1rem}
 .course-workshop .workshop-structure .domains-structure{margin:0;padding:0;border:0}
-.course-workshop .workshop-structure .domains-structure>h5{font-size:1.15rem;margin:0 0 .5rem}
+.course-workshop .structure-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}
+.course-workshop .structure-head>h3{font-size:1.15rem;margin:0}
+.course-workshop .structure-head>button{min-height:2.75rem;font-size:.88rem}
 .course-workshop #workshop-plan-draft .course-plan{margin:0;border:0;padding:0}
 .course-workshop .ws-danger p{margin:0;color:var(--muted)}
 /* E16-US13: calmer course outline. A module is a card, its chapters and sections hang from a line; each row keeps its
@@ -204,17 +206,33 @@
 .course-workshop .domains-structure-node.is-module>.domains-structure-summary>strong{font-size:1.08rem}
 .course-workshop .domains-structure-summary{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .7rem}
 .course-workshop .domains-structure-summary .structure-mastery{margin:0;font-size:.82rem;color:var(--muted)}
-.course-workshop .node-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem;margin-inline-start:auto}
-.course-workshop .node-tools>button{min-height:2.25rem;padding:.2rem .6rem;font-size:.86rem;border:0;background:transparent;box-shadow:none;color:var(--link)}
+.course-workshop .node-tools{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem}
+.course-workshop .node-tools>button{min-height:2.75rem;gap:.3rem;padding:.2rem .6rem;font-size:.86rem;border:0;background:transparent;box-shadow:none;color:var(--link)}
 .course-workshop .node-tools>button:hover:not(:disabled){background:var(--card)}
 .course-workshop .node-tools>button.danger-ghost{color:var(--danger,#b42318)}
 .course-workshop .node-tools>.node-icon{width:2.25rem;padding:0;display:grid;place-items:center}
 .course-workshop .node-tools>.node-icon svg{width:1rem;height:1rem}
 .course-workshop .node-tools>:not(button){flex-basis:100%}
-@media (hover:hover){
-  .course-workshop .domains-structure-summary>.node-tools>button{opacity:.35;transition:opacity .15s}
-  .course-workshop .domains-structure-node:is(:hover,:focus-within)>.domains-structure-summary>.node-tools>button{opacity:1}
+.course-workshop .domains-structure-summary{flex-wrap:nowrap}
+.course-workshop .node-fold{flex:1;min-width:0;min-height:2.75rem;display:flex;flex-wrap:wrap;align-items:center;gap:.1rem .5rem;justify-content:flex-start;text-align:start;padding:.2rem 0;border:0;background:none;box-shadow:none;color:inherit;font-size:inherit}
+.course-workshop .node-fold strong{flex:1;min-width:0;overflow-wrap:anywhere}
+.course-workshop .node-fold small{color:var(--muted);white-space:nowrap}
+.course-workshop .node-fold svg{width:1.1rem;height:1.1rem;flex:none;color:var(--link);transition:transform .15s}
+.course-workshop .node-fold[aria-expanded=true] svg{transform:rotate(90deg)}
+.course-workshop .is-module>.domains-structure-summary strong{font-size:1.08rem}
+.course-workshop .node-more{flex:none;width:2.75rem;height:2.75rem;min-height:0;padding:0;display:grid;place-items:center;border:0;background:transparent;box-shadow:none;color:var(--link)}
+.course-workshop .node-more[aria-expanded=true]{background:var(--soft)}
+.course-workshop .node-panel:not([hidden]){display:grid;gap:.5rem;padding:.6rem;border:1px solid var(--line);border-radius:.85rem;background:var(--card)}
+.course-workshop .node-panel p{margin:0;color:var(--muted);font-size:.88rem}
+.course-workshop .node-inside:not([hidden]){display:grid;gap:.5rem}
+.course-workshop .node-inside>button{justify-self:start;min-height:2.75rem;font-size:.88rem}
+@media(max-width:640px){
+  .course-workshop .domains-structure-summary{flex-wrap:wrap}
+  .course-workshop .domains-structure-summary .structure-mastery{order:3;flex-basis:100%;padding-inline-start:1.6rem}
+  .course-workshop .domains-structure-node{padding-inline:.4rem}
+  .course-workshop .domains-structure-node.is-module{padding:.6rem}
 }
+
 .course-workshop .node-meta{display:flex;flex-wrap:wrap;gap:.4rem;align-items:flex-start}
 .course-workshop .node-meta>*{margin:0}
 .course-workshop .node-meta>details:not([open]){border:0;padding:0;background:none;box-shadow:none}

@@ -1166,7 +1166,7 @@ test('Chrome links to exact library notions and separates due dates from self-re
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   // E1-US21: one self-assessed answer is only a discovery; a second, missed one makes the notion fragile for E10.
   const fragile=attention.getByRole('region',{name:'Notions fragiles'});
-  await fragile.getByText('Aucune notion fragile selon le modèle de maîtrise dans cette vue.').waitFor();
+  await fragile.getByText('Aucune notion fragile dans cette vue.').waitFor();
   await page.goto(origin+'/revision?courseId='+optics.course.id);
   await page.getByRole('checkbox',{name:/Loi de la réflexion/}).check();
   await page.getByRole('radio',{name:/Flashcards uniquement/}).check();
@@ -1457,15 +1457,14 @@ test('Chrome shows the mastery score, states, history and course progression fro
   await page.setViewportSize({width:390,height:844});
   await page.goto(origin+'/domains/'+domain.id+'/courses/'+optics.course.id+'/sections/'+procedure.sectionId+'/notions/'+procedure.id);
   await page.getByRole('heading',{name:'Réglage du microscope',exact:true,level:1}).waitFor();
-  await page.getByText('Activité d’apprentissage',{exact:true}).click();
+  await page.getByText('Où tu en es',{exact:true}).click();
   const statuses=page.getByRole('region',{name:'Statuts d’apprentissage'});
-  await statuses.getByText('Oui : au moins une réponse juste ou un rappel « Retenu ».',{exact:true}).waitFor();
-  await statuses.getByText('Oui : au moins une mise en ordre entièrement juste.',{exact:true}).waitFor();
-  await statuses.getByText('Oui (maîtrisée).',{exact:true}).waitFor();
+  for(const mark of ['Comprise','Appliquée','Maîtrisée'])await statuses.getByRole('listitem').filter({hasText:mark+' : oui'}).waitFor();
+  await statuses.getByRole('button',{name:'Voir le détail'}).click();
   const mastery=page.getByRole('region',{name:'Maîtrise'});
   await mastery.getByText('Débutant',{exact:true}).waitFor();
   assert.match(await mastery.innerText(),/État : Maîtrisée · score 100 \/ 100 sur 3 réponses prises en compte\./u);
-  await mastery.getByText('Évolution du score (3)',{exact:true}).click();
+  await mastery.getByText('Évolution du score (3)',{exact:true}).waitFor();
   const points=await mastery.getByRole('listitem').allInnerTexts();
   assert.equal(points.length,3);
   assert.match(points[0],/100 \/ 100 · Maîtrisée$/u);
@@ -1484,10 +1483,10 @@ test('Chrome shows the mastery score, states, history and course progression fro
   // E1-US20: the structure shows the E10 mastery of each module, chapter, section and notion, with the target level.
   await card.getByRole('tab',{name:'Plan'}).click();
   const structure=page.getByRole('region',{name:'Structure du cours « Optique locale »'});
-  await structure.getByText(/au regard du niveau cible\s+Débutant/u).waitFor();
+  await structure.getByText(/comparée au niveau visé,\s+Débutant/u).waitFor();
   await structure.getByText(/^Maîtrise 32 % · 1 maîtrisée sur 4 · 1 fragile · chapitre non validé$/u).waitFor();
   const procedureSection=page.locator('#course-node-'+procedure.sectionId);
-  await procedureSection.getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+  await procedureSection.getByRole('button',{name:/^Section \d+ :/}).click();
   const procedureCard=procedureSection.locator('li.domains-card').filter({has:page.getByText('Réglage du microscope',{exact:true})});
   await procedureCard.getByText('Maîtrise : Maîtrisée · 100 / 100',{exact:true}).waitFor();
   await page.goto(origin+'/domains?domainId='+domain.id);
@@ -1509,7 +1508,7 @@ test('Chrome deletes a notion only after an inline confirmation and updates the 
   const structure=page.getByRole('region',{name:'Structure du cours « Optique locale »'});
   await structure.getByText(/sur 4/u).first().waitFor();
   const section=page.locator('#course-node-'+refraction.sectionId);
-  await section.getByRole('button',{name:'Voir les notions de la section',exact:true}).click();
+  await section.getByRole('button',{name:/^Section \d+ :/}).click();
   const notion=section.locator('li.domains-card').filter({has:page.getByText('Réfraction',{exact:true})});
   // Cancelling changes nothing.
   await notion.getByRole('button',{name:'Supprimer la notion',exact:true}).click();
@@ -1538,6 +1537,7 @@ test('Chrome deletes a section, a course and a domain after confirmations that n
   await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id);
   const card=page.locator('.course-workshop');
   const section=page.locator('#course-node-'+refraction.sectionId);
+  await section.getByRole('button',{name:/^Actions : Section/}).click();
   const remove=section.getByRole('button',{name:/^Supprimer la section « /u});
   await remove.click();
   const confirmation=section.getByRole('group',{name:/^Supprimer la section « .+ » \?$/u});
@@ -1585,29 +1585,28 @@ test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, an
   };
   async function openPanel(){
     await page.getByRole('heading',{name:'Réfraction',exact:true,level:1}).waitFor();
-    await page.getByText('Activité d’apprentissage',{exact:true}).click();
+    await page.getByText('Où tu en es',{exact:true}).click();
     const statuses=page.getByRole('region',{name:'Statuts d’apprentissage'});
     await statuses.waitFor();
-    await statuses.getByText('Pas encore de réponse juste ni de rappel « Retenu ».',{exact:true}).waitFor();
-    await statuses.getByText('Pas encore de mise en ordre entièrement juste.',{exact:true}).waitFor();
-    await statuses.getByText('Pas encore.',{exact:true}).waitFor();
+    for(const mark of ['Comprise','Appliquée','Maîtrisée'])await statuses.getByRole('listitem').filter({hasText:mark+' : pas encore'}).waitFor();
+    await statuses.getByRole('button',{name:'Voir le détail'}).click();
     const mastery=page.getByRole('region',{name:'Maîtrise'});
     await mastery.getByText('Débutant',{exact:true}).waitFor();
     await mastery.getByText(/aucun score tant qu’aucune réponse ne compte/u).waitFor();
-    const recall=page.getByRole('region',{name:'Rappels déclarés'});
-    await recall.getByText('Aucun rappel déclaré pour cette notion.',{exact:true}).waitFor();
+    const recall=page.getByRole('region',{name:'Tes rappels avec les cartes'});
+    await recall.getByText('Aucune carte révisée pour cette notion.',{exact:true}).waitFor();
     return statuses;
   }
   await page.setViewportSize({width:390,height:844});
   await page.goto(origin+exact);
   let statuses=await openPanel();
-  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await statuses.getByText('Lue : pas encore',{exact:true}).waitFor();
   await noScore(statuses);
   assert.equal(writes.length,0,'opening the notion and its evidence never marks it');
 
   await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
   await statuses.getByRole('status').getByText('Notion marquée comme lue.',{exact:true}).waitFor();
-  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  await statuses.getByText('Lue : oui',{exact:true}).waitFor();
   await page.getByRole('region',{name:'Maîtrise'}).getByText('Découverte',{exact:true}).waitFor();
   assert.equal(await statuses.getByRole('button',{name:'Annuler le marquage lu'}).getAttribute('aria-pressed'),'true');
   await noScore(statuses);
@@ -1615,7 +1614,7 @@ test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, an
 
   await page.reload();
   statuses=await openPanel();
-  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  await statuses.getByText('Lue : oui',{exact:true}).waitFor();
   await noScore(statuses);
   assert.equal(writes.length,1,'reloading does not write');
 
@@ -1623,9 +1622,8 @@ test('Chrome marks a synthetic notion read, keeps it after reload, undoes it, an
   await statuses.getByRole('status').getByText('Marquage lu annulé.',{exact:true}).waitFor();
   await page.reload();
   statuses=await openPanel();
-  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
-  await statuses.getByText('Historique du marquage lu (2)',{exact:true}).click();
-  const history=await statuses.getByRole('listitem').allInnerTexts();
+  await statuses.getByText('Lue : pas encore',{exact:true}).waitFor();
+  const history=await page.getByRole('region',{name:'Marquage lu (2)'}).getByRole('listitem').allInnerTexts();
   assert.equal(history.length,2);
   assert.match(history[0],/Marquage lu annulé$/u);
   assert.match(history[1],/Marquée comme lue$/u);
@@ -1690,7 +1688,7 @@ async function delayedReadingMarks({app,page,records}){
     const practice=page.getByRole('tab',{name:'S’exercer'});
     if(await practice.count())await practice.click();
     else{
-      const summary=page.getByText('Activité d’apprentissage',{exact:true});
+      const summary=page.getByText('Où tu en es',{exact:true});
       if(!await summary.evaluate(node=>(node.parentElement instanceof HTMLDetailsElement)&&node.parentElement.open))await summary.click();
     }
     const statuses=page.getByRole('region',{name:'Statuts d’apprentissage'});
@@ -1709,7 +1707,7 @@ test('Chrome keeps a delayed reading-mark response, notice and error on the noti
   // 1. A success that reaches the server, delayed until after the learner has moved to B.
   await page.goto(origin+exact(a)+'?tab=liens');
   let statuses=await openPanel(a.name);
-  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await statuses.getByText('Lue : pas encore',{exact:true}).waitFor();
   const first=holdNext(a,'forward');
   await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
   await first.reached;
@@ -1717,9 +1715,9 @@ test('Chrome keeps a delayed reading-mark response, notice and error on the noti
   await page.getByRole('tab',{name:'Liens'}).click();
   await page.getByRole('link',{name:'Ouvrir '+b.name}).click();
   statuses=await openPanel(b.name);
-  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await statuses.getByText('Lue : pas encore',{exact:true}).waitFor();
   first.release();await first.delivered;await settle();
-  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await statuses.getByText('Lue : pas encore',{exact:true}).waitFor();
   assert.equal(await statuses.getByText('Notion marquée comme lue.',{exact:true}).count(),0,'A’s notice never appears on B');
   assert.equal(await statuses.getByRole('alert').count(),0);
   assert.equal(await statuses.getByRole('button',{name:'Marquer comme lu'}).isEnabled(),true,'B is not blocked by A’s request');
@@ -1742,12 +1740,12 @@ test('Chrome keeps a delayed reading-mark response, notice and error on the noti
   await second.reached;
   await page.goBack();
   statuses=await openPanel(a.name);
-  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  await statuses.getByText('Lue : oui',{exact:true}).waitFor();
   second.release();await second.delivered;await settle();
   assert.equal(await page.getByText('Conflit synthétique retardé.').count(),0,'B’s late error never appears on A');
   assert.equal(await statuses.getByRole('alert').count(),0);
   assert.equal(await statuses.getByText('Marquage lu annulé.',{exact:true}).count(),0);
-  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  await statuses.getByText('Lue : oui',{exact:true}).waitFor();
   assert.equal(patches.length,3,'B’s failed toggle is not retried');
   assert.equal((await serverReading(b)).status,'read','the synthetic failure never reached the server');
 
@@ -1786,14 +1784,14 @@ test('Chrome scopes a still-mounted LearningEvidence to its identity when a dela
   // 1. A's success reaches the server but its response is held until B is displayed in the same instance.
   await page.goto(origin+'/harness');
   let statuses=await openPanel('Notion A');
-  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await statuses.getByText('Lue : pas encore',{exact:true}).waitFor();
   const first=holdNext(a,'forward');
   await statuses.getByRole('button',{name:'Marquer comme lu'}).click();
   await first.reached;
   statuses=await show('B');
-  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await statuses.getByText('Lue : pas encore',{exact:true}).waitFor();
   first.release();await first.delivered;await settle();
-  await statuses.getByText(/^Pas marquée comme lue\./u).waitFor();
+  await statuses.getByText('Lue : pas encore',{exact:true}).waitFor();
   assert.equal(await statuses.getByText('Notion marquée comme lue.',{exact:true}).count(),0,'A’s notice never appears on B');
   assert.equal(await statuses.getByRole('alert').count(),0);
   const bButton=statuses.getByRole('button',{name:'Marquer comme lu'});
@@ -1812,7 +1810,7 @@ test('Chrome scopes a still-mounted LearningEvidence to its identity when a dela
   await statuses.getByRole('button',{name:'Annuler le marquage lu'}).click();
   await second.reached;
   statuses=await show('A');
-  await statuses.getByText(/^Marquée comme lue par toi le /u).waitFor();
+  await statuses.getByText('Lue : oui',{exact:true}).waitFor();
   const reads=[];
   page.on('request',req=>{if(req.method()==='GET'&&req.url().endsWith('/learning-evidence'))reads.push(req.url());});
   second.release();await second.delivered;await settle();
@@ -2155,6 +2153,7 @@ test('Chrome opens an exact versioned source passage from an adopted course plan
   assert.equal(proposal.adoption.eligible,true);
   await post(root+'/plan-proposals/s3-mock/apply',{proposalId:proposal.adoption.proposalId,confirm:true});
   await page.goto(origin+'/domains?'+new URLSearchParams({domainId:course.domainId,courseId:course.id}));
+  await page.getByRole('button',{name:/^Actions : /}).last().click();
   const link=page.getByRole('link',{name:'Ouvrir le passage 1 dans affine.docx',exact:true});
   await link.click();
   const focus=page.locator('#source-block-b0001');
@@ -2250,6 +2249,7 @@ test('Chrome opens the exact versioned PDF block and retains the original page l
   const proposal=(await post(root+'/plan-proposals/s3-mock',{sourceIds:[stored.id],targetLevel:'beginner'})).proposal;
   await post(root+'/plan-proposals/s3-mock/apply',{proposalId:proposal.adoption.proposalId,confirm:true});
   await page.goto(origin+'/domains?'+new URLSearchParams({domainId:course.domainId,courseId:course.id}));
+  await page.getByRole('button',{name:/^Actions : Chapitre/}).last().click();
   await page.getByRole('link',{name:'Ouvrir le passage 1 dans trajectoire.pdf',exact:true}).first().click();
   await assertFocused(page,focus,'the adopted chapter also opens the exact block');
   const changed='Ce nouveau texte ne doit pas être présenté comme la citation.';
@@ -3937,7 +3937,7 @@ test('Chrome lists documents in the library, opens the reading first and creates
   await page.getByRole('button',{name:'Effacer'}).click();
   await grid.getByRole('article',{name:'grand-livre.pdf'}).getByRole('link',{name:'grand-livre.pdf',exact:true}).click();
 
-  await page.getByRole('heading',{name:'grand-livre.pdf',level:2}).waitFor();
+  await page.getByRole('heading',{name:'grand-livre.pdf',level:1}).waitFor();
   const outline=page.locator('#plan-source');
   await outline.getByText('Premier chapitre',{exact:true}).waitFor();
   const reading=await page.evaluate(()=>{
@@ -3980,14 +3980,14 @@ test('Chrome E16-US13/US14: editing a course opens its workshop, one tab per kin
   assert.equal(await workshop.getByRole('link',{name:'Lire ce cours'}).getAttribute('href'),'/domains/'+domain.id+'/courses/'+optics.course.id);
   assert.equal(await workshop.getByRole('link',{name:'Réviser ce cours'}).getAttribute('href'),'/revision?courseId='+optics.course.id);
   const tabs=workshop.getByRole('tablist',{name:'Atelier du cours'});
-  assert.deepEqual(await tabs.getByRole('tab').allInnerTexts(),['Plan','Sources','IA','Infos et tags','Paramètres']);
+  assert.deepEqual(await tabs.getByRole('tab').allInnerTexts(),['Plan','Documents','IA','Infos et tags','Paramètres']);
   const plan=tabs.getByRole('tab',{name:'Plan'});
   assert.equal(await plan.getAttribute('aria-selected'),'true');
   await workshop.getByRole('region',{name:'Structure du cours « Optique locale »'}).waitFor();
   // Keyboard: arrows move between tabs and the choice goes into the address.
   await plan.focus();
   await page.keyboard.press('ArrowRight');
-  const sources=tabs.getByRole('tab',{name:'Sources'});
+  const sources=tabs.getByRole('tab',{name:'Documents'});
   await page.waitForURL(url=>url.searchParams.get('tab')==='sources');
   assert.equal(await sources.getAttribute('aria-selected'),'true');
   assert.equal(await sources.evaluate(el=>el===document.activeElement),true);
@@ -3997,7 +3997,7 @@ test('Chrome E16-US13/US14: editing a course opens its workshop, one tab per kin
   // Deletion stays apart, in the sensitive zone at the bottom of « Paramètres ».
   const danger=workshop.getByRole('region',{name:'Zone sensible'});
   await danger.getByRole('button',{name:'Supprimer le cours « Optique locale »',exact:true}).waitFor();
-  await workshop.getByRole('button',{name:'Déplacer le cours : Optique locale'}).waitFor();
+  await workshop.getByRole('button',{name:'Déplacer vers un autre domaine : Optique locale'}).waitFor();
   assert.equal(await workshop.getByRole('button',{name:/Supprimer le cours/}).count(),1);
   await page.reload();
   assert.equal(await tabs.getByRole('tab',{name:'Paramètres'}).getAttribute('aria-selected'),'true','the tab survives a reload');

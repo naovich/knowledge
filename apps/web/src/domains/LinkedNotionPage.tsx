@@ -98,7 +98,7 @@ export function LinkedNotionPage({identity,fromMindMap=false,tab='exercer'}:{ide
   const target={kind:'notion' as const,domainId,courseId,sectionId,notionId};
   return <section className="domains-page linked-notion study-page" aria-labelledby="linked-notion-title">
     <Breadcrumb items={[{label:'Bibliothèque'},{label:path?.domain??'Domaine',domainId},{label:path?.course??'Cours',domainId,courseId},
-      ...(path?.chapter?[{label:path.chapter.name}]:[]),...(path?.section?[{label:path.section.name,domainId,courseId,sectionId}]:[]),{label:notion?.name??'Notion'}]}/>
+      ...(path?.chapter&&path.chapter.name!==path.section?.name?[{label:path.chapter.name}]:[]),...(path?.section?[{label:path.section.name,domainId,courseId,sectionId}]:[]),{label:notion?.name??'Notion'}]}/>
     <nav className="study-nav" aria-label="Se déplacer dans le cours">
       {fromMindMap?<Link to={courseRoute} params={{domainId,courseId}} search={{sectionId,mode:'mind-map'}}><ArrowLeft aria-hidden="true"/>Retour à la carte mentale</Link>
         :<Link to={courseRoute} params={{domainId,courseId}} search={{sectionId}}><ArrowLeft aria-hidden="true"/>Retour à la section</Link>}
@@ -115,7 +115,7 @@ export function LinkedNotionPage({identity,fromMindMap=false,tab='exercer'}:{ide
           {notion.title&&notion.title!==notion.name&&<p className="eyebrow">{notion.title}</p>}
           {![notion.definition,notion.explanation,notion.example,notion.caution].some(text=>text.trim())&&!notion.blocks.length
             ?<p>Le contenu de cette notion est encore vide. Ouvre « Modifier la notion » pour l’écrire, ou demande à l’IA de le compléter.</p>
-            :<TextBlocks notion={notion}/>}
+            :<TextBlocks notion={notion} heading="h2"/>}
         </article>
         <div className="study-actions">
           <Link className="primary" to="/revision" search={{courseId,notionId}}>Réviser cette notion</Link>
@@ -128,7 +128,10 @@ export function LinkedNotionPage({identity,fromMindMap=false,tab='exercer'}:{ide
         {/* E16-US16: everything else in four tabs, shown plainly (no bar to unfold). */}
         <Tabs label="Autour de la notion" items={notionTabItems} value={tab} onChange={chooseTab}>
           <div hidden={tab!=='exercer'} className="notion-pane">
-            {seen.has('exercer')&&<LearningEvidence identity={identity} canMark inline/>}
+            {seen.has('exercer')&&<>
+              <NotionEnrichment practice identity={identity} notion={notion} onUpdated={setNotion}/>
+              <LearningEvidence identity={identity} canMark inline/>
+            </>}
           </div>
           <div hidden={tab!=='liens'} className="notion-pane">
             <NotionLinks scope={scope} notionId={notion.id} notionName={notion.name} sources={notion.sources} active={seen.has('liens')} cards/>

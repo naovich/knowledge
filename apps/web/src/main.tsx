@@ -216,9 +216,9 @@ function Sources(){
       {domainId&&courseId&&<Link to="/domains" search={{domainId,courseId}} className="text-button">Retour au cours</Link>}
     </nav>:<section className="page-title" aria-labelledby="titre-sources">
       <p className="eyebrow"><span aria-hidden="true"/>Bibliothèque</p>
-      <h1 id="titre-sources">Sources</h1>
-      <p>Importe tes sources, retrouve le texte préparé et remonte jusqu’à la source d’origine.</p>
-      {domainId&&courseId&&<><p className="assist-note">Le contexte proposé ci-dessous facilite le classement de l’import. Il n’associe pas durablement la source au cours : toutes les sources prêtes restent réutilisables séparément.</p>
+      <h1 id="titre-sources">Documents</h1>
+      <p>Importe un document, relis son texte et retrouve l’original quand tu veux.</p>
+      {domainId&&courseId&&<><p className="assist-note">Le contexte proposé ci-dessous sert à classer l’import. Le document n’est pas rattaché au cours pour autant : tu peux le réutiliser ailleurs.</p>
         <Link to="/domains" search={{domainId,courseId}} className="text-button">Retour au cours</Link></>}
     </section>}
     {reading&&<div className="sources-reading"><Outlet/></div>}
@@ -230,9 +230,9 @@ function Sources(){
           <Link to="/bibliotheque" search={{tab:'documents'}} className="secondary">Tous les documents{inventory.state==='ready'&&!scope?' ('+sources.length+')':''}</Link>
         </div>
         <ContextFilter key={scope} scope={scope} onApply={changeContext}/>
-        {inventory.state==='loading'&&<Loading>Chargement des sources…</Loading>}
+        {inventory.state==='loading'&&<Loading>Chargement des documents…</Loading>}
         {inventory.state==='error'&&<ErrorNotice retry={refresh}>{inventory.message}</ErrorNotice>}
-        {inventory.state==='ready'&&inventory.value.unavailableCount>0&&<p className="notice" role="status">Données locales illisibles pour {inventory.value.unavailableCount} source(s). Les autres sources restent disponibles.</p>}
+        {inventory.state==='ready'&&inventory.value.unavailableCount>0&&<p className="notice" role="status">{inventory.value.unavailableCount>1?inventory.value.unavailableCount+' documents sont illisibles':'Un document est illisible'}. Les autres restent disponibles.</p>}
         {inventory.state==='ready'&&(recent.length
           ?<ul className="documents document-cards">{recent.map(source=><li key={source.id}>
             <Link to="/sources/$sourceId" params={{sourceId:source.id}} search={query(scope,portal)} className="document-link document-card">
@@ -241,7 +241,7 @@ function Sources(){
               <Badge status={source.status}/>
             </Link>
           </li>)}</ul>
-          :<p className="empty-list">{scope?'Aucune source dans ce contexte.':'Aucune source importée.'}</p>)}
+          :<p className="empty-list">{scope?'Aucun document dans ce contexte.':'Aucun document importé.'}</p>)}
         {inventory.state==='ready'&&ordered.length>6&&<button type="button" className="text-button" aria-expanded={everything} onClick={()=>setEverything(value=>!value)}>
           {everything?'Ne montrer que les derniers':'Voir les '+(ordered.length-6)+' autres documents'+(scope?' de ce contexte':'')}</button>}
       </section>
@@ -303,7 +303,7 @@ function ImportForm({scope,onImported}:{scope:string;onImported:(source:Source,s
     finally{setLoading(false);}
   }
   return <section className="panel import-panel" aria-labelledby="import-titre">
-    <div className="split"><div><p className="section-kicker">Nouvelle source</p><h2 id="import-titre">Importer un document</h2></div><span className="file-icon"><Icon kind="upload"/></span></div>
+    <div className="split"><div><p className="section-kicker">Nouveau document</p><h2 id="import-titre">Importer un document</h2></div><span className="file-icon"><Icon kind="upload"/></span></div>
     <form className="upload-form" onSubmit={submit} noValidate>
       <fieldset className="create-kinds import-ways" disabled={loading}><legend>Je veux importer</legend>
         {importWays.map(entry=><label key={entry.way} className={'choice'+(way===entry.way?' selected':'')}>
@@ -421,7 +421,7 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
   }
   if(doc.state==='loading')return <section className="panel reader"><Loading>Chargement du document…</Loading></section>;
   if(doc.state==='error')return <section className="panel reader">
-    <h2>Source indisponible</h2><ErrorNotice retry={()=>setReload(value=>value+1)}>{doc.message}</ErrorNotice>
+    <h1>Document indisponible</h1><ErrorNotice retry={()=>setReload(value=>value+1)}>{doc.message}</ErrorNotice>
     <Link to="/sources" search={query(scope,portal)} className="text-button">Retour aux sources</Link>
   </section>;
   const source=doc.value.source;
@@ -433,7 +433,7 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
   return <article className="panel reader" aria-labelledby="document-titre" aria-busy={preparing}>
     <div className="reader-header">
       <div className="reader-reader-label"><Icon kind="file"/><span>{isText?'Texte brut':isDocx?'Document Word':isImage?'Image ou schéma':isWeb?'Page web':source.kind==='audio'?'Audio':source.kind==='video'?'Vidéo':'Document PDF'}</span><Badge status={source.status}/></div>
-      <h2 id="document-titre" ref={heading} tabIndex={-1}>{documentName(source)}</h2>
+      <h1 id="document-titre" ref={heading} tabIndex={-1}>{documentName(source)}</h1>
       {isWeb&&<p className="assist-note source-address">{source.filename}</p>}
       <p><ContextLabel value={source.context}/><span className="metadata-dot" aria-hidden="true">·</span><time dateTime={source.createdAt}>{formatDate(source.createdAt)}</time></p>
       <div className="reader-actions">
@@ -456,7 +456,7 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
     {/* E16-US10: the reading and its table of contents come first; study tools follow. */}
     <div className={'reader-layout'+(source.prepared||outline!=='summary'?' has-outline':'')}>
     {source.prepared||outline!=='summary'?<section className="document-outline" id="plan-source" aria-labelledby="plan-titre">
-      <h3 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h3>
+      <h2 id="plan-titre" ref={outlineHeading} tabIndex={-1}>Structure détectée</h2>
       {outline==='ignored'?<><p className="assist-note">Structure mise de côté pour cette consultation. Le document et sa préparation sont conservés.</p>
         <button className="text-button" type="button" onClick={()=>void detectOutline()}>Revoir la structure</button></>:<>
         <p className="assist-note">Plan détecté dans le document. Aucun chapitre ni aucune section du cours n’est créé automatiquement.</p>
@@ -475,7 +475,7 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
     {source.prepared&&<PreparedSections id={source.id} prepared={source.prepared} citedBlock={citedBlock}/>}
     </div>
     </div>
-    {(source.status==='ready'||source.status==='partial')&&<h3 className="reader-study-title">Étudier ce document</h3>}
+    {(source.status==='ready'||source.status==='partial')&&<h2 className="reader-study-title">Étudier ce document</h2>}
     {!isText&&!isImage&&!isWeb&&!isMedia&&source.prepared&&(source.status==='ready'||source.status==='partial')&&<>
       <BookLinearReader key={source.id} sourceId={source.id} prepared={source.prepared} partial={source.status==='partial'}/>
       <BookStudyPlan sourceId={source.id} prepared={source.prepared} onBlock={blockId=>document.getElementById(blockTarget(blockId))?.focus()}/>
@@ -517,7 +517,7 @@ const mediaPlayerId='lecteur-media';
 /** E2-US11: the original audio or video, played in place so transcript segments can be replayed. */
 function MediaPlayer({id,video,duration}:{id:string;video:boolean;duration?:number}){
   return <section className="media-original" aria-labelledby="media-titre">
-    <h3 id="media-titre">{video?'Vidéo originale':'Audio original'}</h3>
+    <h2 id="media-titre">{video?'Vidéo originale':'Audio original'}</h2>
     {validSecond(duration)&&<p className="assist-note">Durée : {clock(duration)}</p>}
     {video?<video id={mediaPlayerId} controls preload="metadata" src={sourceOriginal(id)}/>:<audio id={mediaPlayerId} controls preload="metadata" src={sourceOriginal(id)}/>}
   </section>;
@@ -590,14 +590,14 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
   }
   return <div className="prepared">
     {!!limits?.length&&<section aria-labelledby="limites-titre" className="limits">
-      <h3 id="limites-titre">Limites de la préparation</h3>
+      <h2 id="limites-titre">Limites de la préparation</h2>
       <ul>{limits.map((limit,i)=><li key={limit.code+'-'+i}>
         <span>{limitLabels[limit.code]??(limit.message||'La préparation comporte une limite non détaillée.')}</span>
         <PageReference id={id} page={limit.sourceRef?.page}/><TimeReference start={limit.sourceRef?.startSec} end={limit.sourceRef?.endSec}/>
       </li>)}</ul>
     </section>}
     <section aria-labelledby="blocs-titre">
-      <h3 id="blocs-titre">Passages et références</h3>
+      <h2 id="blocs-titre">Passages et références</h2>
       {blocks?.length?<ol className="blocks">{blocks.map((block,i)=><li key={block.blockId||i} id={blockTarget(block.blockId)} tabIndex={-1}>
         <div><span className="block-index">{passageLabel(block.blockId,i+1)}</span>{block.blockId===citedBlock&&<strong>Passage cité</strong>}{block.kind&&kindLabels[block.kind]&&<small>{kindLabels[block.kind]}</small>}<PageReference id={id} page={block.sourceRef?.page}/><TimeReference start={block.sourceRef?.startSec} end={block.sourceRef?.endSec}/>
           {!validPage(block.sourceRef?.page)&&rangeIsUsable(block.fullTextRange)&&<button type="button" className="reference"
@@ -606,7 +606,7 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
       </li>)}</ol>:<p className="assist-note">Aucun passage n’a été trouvé.</p>}
     </section>
     <section aria-labelledby="texte-titre">
-      <h3 id="texte-titre">Texte extrait</h3>
+      <h2 id="texte-titre">Texte extrait</h2>
       {typeof prepared.metadata?.wordCount==='number'&&Number.isSafeInteger(prepared.metadata.wordCount)&&prepared.metadata.wordCount>=0
         &&<p className="assist-note">{prepared.metadata.wordCount.toLocaleString('fr-FR')} mots</p>}
       {text?.trim()?<div className="extracted" aria-label="Contenu du texte extrait" ref={textBox} tabIndex={-1}>{text}</div>

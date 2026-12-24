@@ -23,13 +23,13 @@ export function RevisionToday({courses,refreshToken,busy,onStart}:{courses:Revis
   if(quick===undefined)return null;
   const resume=map.state==='ready'?courseToResume(coursesOf(map.value)):undefined;
   return <section className="sky revision-today" aria-labelledby="revision-today">
-    <SkyArt seed="revision-today" stars={quick?Math.min(quick.notionIds.length+4,14):6} lit={quick?0:6} width={900} height={260} compact/>
+    <SkyArt seed="revision-today" stars={quick?Math.min(quick.notionIds.length+4,14):6} lit={quick?0:6} width={900} height={260} aside/>
     {quick?<div className="revision-today-body">
       <p className="eyebrow">Révision du jour</p>
       <h2 id="revision-today">{duePhrase(quick.notionIds.length,quick.newCount)} en {quick.courseName}</h2>
       <p>{plural(quick.notionIds.length,'exercice adapté','exercices variés')}{quick.totalDue>quick.notionIds.length?' · '+plural(quick.totalDue-quick.notionIds.length,'autre notion due','autres notions dues')+' pour une prochaine séance':''}</p>
-      <button type="button" className="primary big" disabled={busy} onClick={()=>onStart(quick)}><Play aria-hidden="true"/>Réviser maintenant</button>
       {quick.ai&&<p><small>Le contenu de ces notions est envoyé à l’IA pour écrire les questions.</small></p>}
+      <button type="button" className="primary big" disabled={busy} onClick={()=>onStart(quick)}><Play aria-hidden="true"/>Réviser maintenant</button>
     </div>:<div className="revision-today-body">
       <p className="eyebrow">Révision du jour</p>
       <h2 id="revision-today">Rien à revoir aujourd’hui</h2>

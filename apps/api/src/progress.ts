@@ -170,7 +170,7 @@ export function makeProgress(stores: Stores) {
         { id: 'exercise', label: 'Exercice de révision terminé', points: xpRules.exercise, count: answers.length },
         { id: 'success', label: 'Réponse juste ou rappel « Retenu » (bonus)', points: xpRules.success, count: successes },
         { id: 'read', label: 'Notion marquée comme lue', points: xpRules.read, count: read },
-        { id: 'mastered', label: 'Notion à l’état « maîtrisée » ou « avancée » (modèle de maîtrise)', points: xpRules.mastered, count: mastered },
+        { id: 'mastered', label: 'Notion à l’état « maîtrisée » ou « avancée »', points: xpRules.mastered, count: mastered },
         { id: 'boss', label: 'Boss de chapitre vaincu (une fois par chapitre)', points: xpRules.boss, count: beatenChapters.size },
       ].map(rule => ({ ...rule, xp: rule.points * rule.count }));
       const total = rules.reduce((sum, rule) => sum + rule.xp, 0);

@@ -24,7 +24,7 @@ import {LibraryReviewAttention} from './LibraryReviewAttention';
 import {workshopTabs,type WorkshopTab} from './workshop-tabs';
 
 const tabItems:readonly TabItem<WorkshopTab>[]=[
-  {id:'plan',label:'Plan',icon:ListTree},{id:'sources',label:'Sources',icon:FileText},{id:'ia',label:'IA',icon:Sparkles},
+  {id:'plan',label:'Plan',icon:ListTree},{id:'sources',label:'Documents',icon:FileText},{id:'ia',label:'IA',icon:Sparkles},
   {id:'infos',label:'Infos et tags',icon:TagsIcon},{id:'parametres',label:'Paramètres',icon:Settings},
 ];
 
@@ -122,7 +122,7 @@ export function CourseWorkshop({domainId,courseId,tab,focusNodeId,planSourceId,o
   return <section className="domains-page course-workshop" aria-labelledby="course-workshop-title">
     <Breadcrumb items={[{label:'Bibliothèque'},{label:domainName,domainId},{label:course.name}]}/>
     <div className="sky hero workshop-hero">
-      <SkyArt seed={course.id} stars={5} lit={0}/>
+      <SkyArt seed={course.id} stars={5} lit={0} aside/>
       <p>Atelier du cours · {domainName} · {targetLevels[course.level]}</p>
       <h1 id="course-workshop-title">{course.name}</h1>
       {course.description&&<p className="workshop-lead">{course.description}</p>}
@@ -133,7 +133,7 @@ export function CourseWorkshop({domainId,courseId,tab,focusNodeId,planSourceId,o
       </div>
     </div>
     <Tabs label="Atelier du cours" items={tabItems} value={tab} onChange={choose}>
-      {workshopTabs.filter(id=>visited.has(id)).map(id=><div key={id} hidden={tab!==id} className="workshop-pane">{panels[id]()}</div>)}
+      {workshopTabs.filter(id=>visited.has(id)).map(id=><div key={id} hidden={tab!==id} className="workshop-pane"><h2 className="sr-only">{tabItems.find(item=>item.id===id)!.label}</h2>{panels[id]()}</div>)}
     </Tabs>
   </section>;
 }

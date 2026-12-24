@@ -50,7 +50,7 @@ export function HomePage(){
         <Link to="/progres">Voir mes progrès</Link></p>}
     </div>
     <section className="sky hero" aria-labelledby="home-resume">
-      <SkyArt seed={course.courseId} stars={Math.max(course.summary.notions,3)} lit={course.summary.mastered}/>
+      <SkyArt seed={course.courseId} stars={Math.max(course.summary.notions,3)} lit={course.summary.mastered} aside/>
       <p>{finished?'Cours terminé':'Reprendre '+course.name}</p>
       <h2 id="home-resume">{finished?course.name:next?.name??course.name}</h2>
       <p>{plural(course.summary.mastered,'étoile allumée','étoiles allumées')} sur {course.summary.notions}</p>

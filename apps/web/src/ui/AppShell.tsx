@@ -30,17 +30,37 @@ export function useFocusMode(on:boolean){
 }
 
 type NavTarget={to:'/'|'/revision'|'/progres'|'/reglages'|'/propositions'}|{to:'/bibliotheque';search:{tab:'documents'|undefined}};
-function NavItem({icon:Icon,label,short,active,count,...target}:NavTarget&{icon:LucideIcon;label:string;short?:string;active:boolean;count?:number|null}){
+function NavItem({icon:Icon,label,short,active,count,...target}:NavTarget&{icon:LucideIcon;label:string;/** The beginning of the label, when only it fits. */short?:string;active:boolean;count?:number|null}){
   // The documents tab lives under /bibliotheque: an explicit tab keeps « Bibliothèque » and « Documents » apart.
-  return <Link {...target} activeOptions={{explicitUndefined:true}} className="nav-item" aria-current={active?'page':undefined} aria-label={short&&short!==label?label:undefined}>
-    <Icon aria-hidden="true"/><span className="nav-label">{short??label}</span>
+  return <Link {...target} activeOptions={{explicitUndefined:true}} className="nav-item" aria-current={active?'page':undefined}>
+    <Icon aria-hidden="true"/><span className="nav-label">{short?<>{short}<span className="sr-only">{label.slice(short.length)}</span></>:label}</span>
     {!!count&&<span className="nav-count"><span aria-hidden="true">{count>99?'99+':count}</span><span className="sr-only">{', '+count+' en attente'}</span></span>}</Link>;
+}
+
+/** The browser tab takes the title of the page shown, once it is known. */
+function usePageTitle(path:string){
+  useEffect(()=>{
+    const main=document.getElementById('contenu');
+    if(!main)return;
+    let frame=0;
+    const update=()=>{
+      frame=0;
+      const title=path==='/'?'Accueil':main.querySelector('h1')?.textContent?.trim();
+      const next=title?title+' · Knowledge':'Knowledge';
+      if(document.title!==next)document.title=next;
+    };
+    const observer=new MutationObserver(()=>{frame||=requestAnimationFrame(update);});
+    observer.observe(main,{childList:true,subtree:true,characterData:true});
+    update();
+    return ()=>{observer.disconnect();cancelAnimationFrame(frame);};
+  },[path]);
 }
 
 export function AppShell({children}:{children?:ReactNode}){
   const path=useRouterState({select:state=>state.location.pathname});
   const tab=useRouterState({select:state=>(state.location.search as {tab?:unknown}).tab});
   const current=sectionOf(path,tab);
+  usePageTitle(path);
   const pending=usePendingProposals();
   return <div className="app">
     <a className="skip" href="#contenu">Aller au contenu</a>

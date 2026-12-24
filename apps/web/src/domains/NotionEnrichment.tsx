@@ -20,7 +20,7 @@ const lessons:Array<[LessonKind,string,string]>=[
   ['lesson_essentials','Cours 80/20 : l’essentiel','cours 80/20'],
   ['lesson_deep','Cours approfondi','cours approfondi'],
 ];
-const kinds:Array<[Kind,string]>=[['examples','Générer des exemples'],['sheet','Générer une fiche de révision'],['practical_case','Générer un cas pratique'],['exercise','S’entraîner sur un exercice guidé']];
+const kinds:Array<[Kind,string]>=[['examples','Générer des exemples'],['sheet','Générer une fiche de révision'],['practical_case','Générer un cas pratique'],['exercise','Commencer un exercice']];
 const tierLabel:Record<Tier,string>={essentiel:'Essentiel',utile:'Utile',approfondissement:'Pour aller plus loin'};
 const isLesson=(proposal:Proposal):proposal is Extract<Proposal,{kind:LessonKind}>=>proposal.kind.startsWith('lesson_');
 const kindName=(kind:Kind)=>kind==='examples'?'exemples':kind==='sheet'?'fiche':kind==='practical_case'?'cas pratique':kind==='exercise'?'exercice':lessons.find(item=>item[0]===kind)![2];
@@ -48,7 +48,7 @@ function sheetText(sheet:Extract<Proposal,{kind:'sheet'}>){
  * An exercise is practice only and is never saved; other content is saved only when the
  * learner chooses to; saved content is marked with an « IA » source and stays editable or removable in the notion editor.
  */
-export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{identity:NotionIdentity;notion:Notion;onUpdated:(notion:Notion)=>void;onNoteChanged?:()=>void}){
+export function NotionEnrichment({identity,notion,practice=false,onUpdated,onNoteChanged}:{/** Only the guided exercise, to practise at once. */practice?:boolean;identity:NotionIdentity;notion:Notion;onUpdated:(notion:Notion)=>void;onNoteChanged?:()=>void}){
   const id=useId(),request=useRef<AbortController|null>(null);
   const [enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState('');
   const [level,setLevel]=useState<Level|''>(''),[result,setResult]=useState<{proposal:Proposal;level:Level}|null>(null);
@@ -103,25 +103,26 @@ export function NotionEnrichment({identity,notion,onUpdated,onNoteChanged}:{iden
   const lessonFull=notion.blocks.length>100-lessonBlockRoom;
   // An open exercise holds the learner's unsaved answer: close it before asking for something else.
   const practising=proposal?.kind==='exercise';
-  return <section className="notion-tutor" aria-labelledby={id} aria-busy={busy}>
-    <h2 id={id}>Compléter avec l’IA</h2>
-    <p>Le contenu enregistré de la notion est envoyé au modèle d’IA configuré sur ce serveur. Rien n’est ajouté sans ton accord ; le contenu ajouté est marqué comme venant de l’IA.</p>
+  return <section className={practice?'notion-practice':'notion-tutor'} aria-labelledby={id} aria-busy={busy}>
+    <h2 id={id}>{practice?'Exercice guidé':'Compléter avec l’IA'}</h2>
+    {practice?<p>L’IA écrit un exercice à partir de cette notion, avec des étapes et des indices. C’est un entraînement, sans note. Le contenu de la notion est envoyé à l’IA.</p>:
+      <p>Le contenu de la notion est envoyé à l’IA. Rien n’est ajouté sans ton accord ; le contenu ajouté est marqué comme venant de l’IA.</p>}
     <label>Adapter au niveau{' '}
       <select value={level} disabled={busy} onChange={event=>setLevel(event.currentTarget.value as Level|'')}>
         <option value="">Niveau du cours</option>
         {levels.map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select>
     </label>
-    <div className="notion-tutor-actions" role="group" aria-label="Rédiger un cours sur cette notion">
+    {!practice&&<><div className="notion-tutor-actions" role="group" aria-label="Rédiger un cours sur cette notion">
       {lessons.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy||lessonFull||practising} onClick={()=>void generate(kind)}>{label}</button>)}
     </div>
-    {lessonFull&&<p>La notion a trop de blocs pour recevoir un cours ({100-lessonBlockRoom} au plus avant l’ajout) : retires-en dans l’éditeur.</p>}
-    <div className="notion-tutor-actions">{kinds.map(([kind,label])=><button key={kind} type="button" className="secondary" disabled={busy||practising} onClick={()=>void generate(kind)}>{label}</button>)}</div>
-    {busy&&!proposal&&<p role="status">L’IA prépare sa proposition…</p>}
+    {lessonFull&&<p>La notion a trop de blocs pour recevoir un cours ({100-lessonBlockRoom} au plus avant l’ajout) : retires-en dans l’éditeur.</p>}</>}
+    <div className="notion-tutor-actions">{kinds.filter(([kind])=>(kind==='exercise')===practice).map(([kind,label])=><button key={kind} type="button" className={practice?'primary':'secondary'} disabled={busy||practising} onClick={()=>void generate(kind)}>{label}</button>)}</div>
+    {busy&&!proposal&&<p role="status">{practice?'L’IA écrit ton exercice…':'L’IA prépare sa proposition…'}</p>}
     {error&&<p role="alert">{error}</p>}
     {done&&<p role="status">{done}</p>}
     {proposal&&<div className="notion-tutor-messages" role={proposal.kind==='exercise'?undefined:'status'}>
-      <p><strong>Proposition de l’IA</strong> · niveau {levelName[result!.level].toLowerCase()}</p>
+      <p hidden={practice}><strong>Proposition de l’IA</strong> · niveau {levelName[result!.level].toLowerCase()}</p>
       {proposal.kind==='examples'&&<ul>{proposal.examples.map((item,index)=><li key={index}><strong>{exampleType[item.type]}</strong><p>{item.text}</p></li>)}</ul>}
       {proposal.kind==='sheet'&&<p style={{whiteSpace:'pre-wrap'}}>{sheetText(proposal)}</p>}
       {isLesson(proposal)&&proposal.sections.map((section,index)=><div key={index}>

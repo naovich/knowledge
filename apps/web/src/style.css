@@ -80,13 +80,13 @@ h1,h2,h3,p{margin:0}
 .reader-reader-label,.reader-actions{@apply flex flex-wrap items-center gap-2}
 .reader-reader-label{font-size:.83rem;color:var(--accent);font-weight:650}
 .reader-reader-label>.badge{margin-left:.27rem}
-.reader-header h2{font-size:clamp(1.5rem,3.5vw,2.65rem);letter-spacing:-.055em;line-height:1.12;font-weight:710;overflow-wrap:anywhere}
+.reader-header h1{font-size:clamp(1.5rem,3.5vw,2.65rem);letter-spacing:-.055em;line-height:1.12;font-weight:710;overflow-wrap:anywhere}
 .reader-header p{color:var(--muted);font-size:.9rem;overflow-wrap:anywhere}
 .metadata-dot{margin-inline:.4rem}
 .reader-actions{margin-top:.55rem}
 .prepared{display:grid;gap:1.25rem;margin-top:.2rem}
 .prepared section{border-top:1px solid var(--line);padding-top:1rem;min-width:0}
-.prepared h3{font-size:1.07rem;font-weight:700;margin-bottom:.65rem;letter-spacing:-.025em}
+.prepared h2{font-size:1.07rem;font-weight:700;margin-bottom:.65rem;letter-spacing:-.025em}
 .extracted,.blocks li,.outline,.limits{border:1px solid var(--line);border-radius:var(--radius-control);padding:.8rem;background:var(--paper)}
 .extracted,.blocks p{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);line-height:1.6}
 .blocks li{padding:.7rem .8rem}
@@ -131,7 +131,7 @@ h1,h2,h3,p{margin:0}
 
 button.reference{background:none;border:0;padding:0;cursor:pointer}
 .document-outline{display:grid;gap:.55rem;border-top:1px solid var(--line);padding-top:1rem}
-.document-outline>h3{font-size:1.07rem;font-weight:700;letter-spacing:-.025em}
+.document-outline>h2{font-size:1.07rem;font-weight:700;letter-spacing:-.025em}
 .document-outline>.outline{padding:.75rem .85rem}
 .document-outline li{display:block;padding:0}
 .document-outline li>.outline{padding:.15rem 0 0 .65rem;margin-left:.35rem;border:0;border-left:1px solid var(--line);border-radius:0;background:transparent}
@@ -146,7 +146,7 @@ button.reference{background:none;border:0;padding:0;cursor:pointer}
 .book-linear .reader-actions { margin-block:.75rem; }
 .book-targeted { display:grid; gap:.35rem; min-width:0; margin-block:.6rem; overflow-wrap:anywhere; }
 .source-address{overflow-wrap:anywhere;margin-top:-.25rem}
-.media-original{margin:1rem 0}.media-original>h3{font-size:1.07rem;font-weight:700;letter-spacing:-.025em}.media-original video{width:100%;max-height:360px;background:#000;border-radius:12px}.media-original audio{width:100%}
+.media-original{margin:1rem 0}.media-original>h2{font-size:1.07rem;font-weight:700;letter-spacing:-.025em}.media-original video{width:100%;max-height:360px;background:#000;border-radius:12px}.media-original audio{width:100%}
 /* E16-US10: an opened document shows its reading and table of contents first; study tools follow. */
 .reader-layout{display:grid;gap:1rem}
 @media(min-width:1100px){

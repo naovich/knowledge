@@ -60,9 +60,9 @@ function BossPanel({path,name,book=false}:{path:string;name:string;book?:boolean
     {book?<h3 id={id}>Questions sur « {name} »</h3>:<h2 id={id}>{words.boss} · chapitre « {name} »</h2>}
     {!boss&&<>
       {book?<p>Un test à choix multiples sur ce chapitre du livre : il faut 80 % de bonnes réponses pour le réussir.
-        Des extraits de chaque partie du chapitre sont envoyés au modèle d’IA configuré sur ce serveur. Rien n’est enregistré et aucune récompense n’est comptée.</p>
+        Des extraits de chaque partie du chapitre sont envoyés à l’IA. Rien n’est enregistré et aucune récompense n’est comptée.</p>
       :<p>Un test exigeant sur les notions principales du chapitre, plus difficile que les révisions : il faut 80 % de bonnes réponses pour le vaincre.
-        Le contenu enregistré des notions est envoyé au modèle d’IA configuré sur ce serveur. Rien n’est enregistré.</p>}
+        Le contenu des notions est envoyé à l’IA. Rien n’est enregistré.</p>}
       <button type="button" className="primary" disabled={busy} onClick={()=>void start()}>{book?'Répondre aux questions':'Affronter le défi'}</button>
     </>}
     {busy&&!boss&&<p role="status">{book?'L’IA prépare les questions du chapitre…':'L’IA prépare le boss du chapitre…'}</p>}

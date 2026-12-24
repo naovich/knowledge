@@ -59,7 +59,7 @@ function ProgressSummary({data,theme}:{data:ExperiencePointsData;theme:Gamificat
   const quests=dailyQuests(data.lastActions??[]),done=quests.filter(quest=>quest.done).length;
   const percent=data.perLevel?Math.round(data.intoLevel/data.perLevel*100):0;
   return <section className="sky progress-summary" aria-label="Résumé de tes progrès">
-    <SkyArt seed={'progress-'+theme} stars={8} lit={Math.min(8,data.level)} width={1000} height={240} compact/>
+    <SkyArt seed={'progress-'+theme} stars={0} lit={0} width={1000} height={240} aside/>
     <div className="progress-summary-grid">
       <div><span className="eyebrow">{grade.name}</span><strong className="progress-big">Niveau {data.level}</strong>
         <span className="progress-xp" role="img" aria-label={data.intoLevel+' XP sur '+data.perLevel+' vers le niveau '+(data.level+1)}><i style={{width:percent+'%'}}/></span>

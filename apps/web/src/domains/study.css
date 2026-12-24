@@ -7,8 +7,8 @@
 .study-nav svg{width:1rem;height:1rem}
 .study-nav-steps{display:inline-flex;gap:1rem;margin-left:auto}
 .study-content{font-size:1.06rem;line-height:1.7;padding:1.25rem 1.4rem;border-radius:var(--r-lg);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
-.study-content h4{margin:.9rem 0 .2rem;font-family:var(--font-display)}
-.study-content h4:first-child{margin-top:0}
+.study-content h2{margin:.9rem 0 .2rem;font-size:1.02rem;font-family:var(--font-display)}
+.study-content .notion-part>h2{margin-top:0}
 .study-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-block:1rem}
 .study-next{margin-block:.25rem 1rem;color:var(--muted)}
 .study-more,.study-drawers>details{border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);padding:.2rem .9rem;margin-block:.6rem}
@@ -75,3 +75,21 @@
 .ws-inline h2{font-size:1.1rem;margin-block-start:.35rem}
 .ws-inline>.ws-inline-title{font-family:var(--font-display);font-size:1.15rem}
 .linked-notion .ws-tool .ws-tool-body h4{font-size:1rem}
+
+/* Notion page: practice first, then four marks to light up. */
+.notion-practice{border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);padding:1rem 1.1rem;display:grid;gap:.6rem}
+.notion-practice h2{font-size:1.15rem;margin:0}
+.learning-marks{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.6rem}
+.learning-marks li{display:grid;grid-template-columns:auto 1fr;gap:.1rem .45rem;align-items:center;padding:.65rem .8rem;border:1px solid var(--line);border-radius:var(--r-md)}
+.learning-marks li.is-on{background:var(--accent-soft);border-color:transparent}
+.learning-marks svg{width:1.15rem;height:1.15rem;color:var(--muted)}
+.learning-marks .is-on svg{color:var(--accent)}
+.learning-marks small{grid-column:1/-1;color:var(--muted)}
+.learning-marks .is-on small{color:inherit}
+.learning-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-block-start:.8rem}
+.learning-detail:not([hidden]){display:grid;gap:1rem}
+.learning-detail h3{font-size:1rem;margin:0 0 .2rem}
+.learning-detail h4{font-size:.92rem;margin:.6rem 0 .2rem}
+@media(max-width:650px){.study-page>.breadcrumb{display:none}}
+@media(max-width:650px){.course-reader>.breadcrumb{display:none}}
+.notion-part~.notion-part{margin-block-start:1rem}
