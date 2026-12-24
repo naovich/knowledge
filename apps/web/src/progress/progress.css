@@ -1,5 +1,5 @@
 /* E16-US09: progress as an illustrated path. The theme changes words, colours and illustrations. */
-.progress-page{--path:var(--pri);--onpath:var(--onpri);--path-soft:var(--accent-soft);max-width:60rem}
+.progress-page{--path:var(--pri);--onpath:var(--onpri);--path-soft:var(--accent-soft);max-width:60rem;grid-template-columns:minmax(0,1fr)}
 .progress-page[data-theme="adventure"]{--onpath:#fff;--path:#2f8a4e;--path-soft:light-dark(#e3f5e8,#173524)}
 .progress-page[data-theme="adventure"] .sky{background:linear-gradient(160deg,#1f5134,#3f7d3b 60%,#c49a4a)}
 .progress-page[data-theme="space"]{--onpath:#fff;--path:#6c4fe0;--path-soft:light-dark(#ece7ff,#231a4a)}

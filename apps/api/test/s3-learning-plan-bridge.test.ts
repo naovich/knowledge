@@ -11,7 +11,6 @@ import {
   S3LearningPlanBridgeError,
   type PersistedPreparedSourceSnapshot,
   type S3LearningPlanBridgeDependencies,
-  type ValidatedS2MockArtifacts,
 } from '../src/s3-learning-plan-bridge.ts';
 
 const versionA = 'a'.repeat(64);

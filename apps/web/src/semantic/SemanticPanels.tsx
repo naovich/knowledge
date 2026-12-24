@@ -3,7 +3,7 @@ import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 
 import {
   errorMessage,generateConceptCandidates,generateSummary,readConceptCandidates,readSummary,sourceOriginal,
-  type ConceptState,type DocumentBlock,type PreparedDocument,type S2Citation,type Source,type SummaryLength,type SummaryState,
+  type DocumentBlock,type PreparedDocument,type S2Citation,type Source,type SummaryLength,
 } from '../api';
 import {QualifiedNotions} from './QualifiedNotions';
 import './semantic.css';

@@ -1504,7 +1504,6 @@ test('Chrome deletes a notion only after an inline confirmation and updates the 
   const [,refraction]=optics.notions;
   let dialogs=0;page.on('dialog',dialog=>{dialogs++;void dialog.dismiss();});
   await page.goto(origin+'/domains?domainId='+domain.id+'&courseId='+optics.course.id);
-  const card=page.locator('.course-workshop');
   const structure=page.getByRole('region',{name:'Structure du cours « Optique locale »'});
   await structure.getByText(/sur 4/u).first().waitFor();
   const section=page.locator('#course-node-'+refraction.sectionId);
@@ -3940,6 +3939,7 @@ test('Chrome lists documents in the library, opens the reading first and creates
   await page.getByRole('heading',{name:'grand-livre.pdf',level:1}).waitFor();
   const outline=page.locator('#plan-source');
   await outline.getByText('Premier chapitre',{exact:true}).waitFor();
+  await page.locator('.book-study').first().waitFor();
   const reading=await page.evaluate(()=>{
     const order=(selector)=>{const node=document.querySelector(selector);return node?[...document.querySelectorAll('#plan-source, .blocks, .book-study, .reader-study-title')].indexOf(node):-1;};
     return {outline:order('#plan-source'),blocks:order('.blocks'),study:order('.book-study')};

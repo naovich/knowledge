@@ -3,6 +3,9 @@
 node_modules/
 dist/
 .knowledge-data/
+.knowledge-data.*/
+.knowledge-logs/
+knowledge-sauvegarde-*.tar.gz
 .env
 .env.*
 !.env.example

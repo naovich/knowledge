@@ -84,7 +84,7 @@ async function apiChecks(){
 
 async function browserChecks(){
   const {chromium,expect}=await import('@playwright/test');
-  const {domain,course,section,notionsFor,structure}=await setup('Chrome');
+  const {course,section,notionsFor,structure}=await setup('Chrome');
   const path=notionsFor(section.id), name='Relations écologiques '+suffix;
   const browser=await chromium.launch({headless:true,
     ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});

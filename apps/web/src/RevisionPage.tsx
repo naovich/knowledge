@@ -7,6 +7,7 @@ import type {QuickSession} from './revision-quick';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate} from '@tanstack/react-router';
 
+import type {RevisionTab} from './route-search';
 import {Tabs,type TabItem} from './ui/Workshop';
 import {CalendarDays,History,SlidersHorizontal,Sun} from 'lucide-react';
 import {
@@ -66,8 +67,6 @@ function survivalFailed(attempt:RevisionSession['attempts'][number]){
   return (attempt.kind==='ordered_steps'||attempt.kind==='quiz_single_choice'||attempt.kind==='true_false')&&'correct' in attempt&&!attempt.correct;
 }
 
-export type RevisionTab='aujourdhui'|'planning'|'sur-mesure'|'historique';
-export const revisionTabs:readonly RevisionTab[]=['aujourdhui','planning','sur-mesure','historique'];
 const revisionTabItems:readonly TabItem<RevisionTab>[]=[{id:'aujourdhui',label:'Aujourd’hui',icon:Sun},{id:'planning',label:'Planning',icon:CalendarDays},
   {id:'sur-mesure',label:'Sur mesure',icon:SlidersHorizontal},{id:'historique',label:'Historique',icon:History}];
 
@@ -203,7 +202,7 @@ export function RevisionPage({initialCourseId,initialNotionId,initialTab,onTab}:
     setCourseId(id);setSelected(draft?new Set(draft.selected):new Set());setFormatPreference(draft?.formatPreference??'adaptive');setQuizPick(null);setShortAnswers(false);setSurvival(draft?.survival===true);
     setRecap(false);creationId.current='';submissionId.current='';setError('');
   }
-  function usePlanningSelection(selection:{courseId:string;notionIds:string[]}){
+  function applyPlanningSelection(selection:{courseId:string;notionIds:string[]}){
     const target=home?.courses.find(item=>item.id===selection.courseId);
     if(!target||!selection.notionIds.length||!selection.notionIds.every(id=>target.notions.some(notion=>notion.id===id))){
       setError('Une notion sélectionnée ne permet plus de préparer une séance. Ta sélection est conservée.');
@@ -564,7 +563,7 @@ export function RevisionPage({initialCourseId,initialNotionId,initialTab,onTab}:
     <header className="revision-header"><div><p className="eyebrow"><span aria-hidden="true"/>Mémoire durable</p><h1 ref={landingHeading} tabIndex={-1}>Révision</h1><p>Lance la révision du jour en un clic, ou compose une séance sur mesure.</p></div></header>
     {notice&&<p className="notice" role="status">{notice}</p>}
     {ended&&<SessionEnd key={ended.id} session={ended} onClose={()=>setEnded(null)}
-      onReview={selection=>{if(usePlanningSelection(selection))setEnded(null);}}/>}
+      onReview={selection=>{if(applyPlanningSelection(selection))setEnded(null);}}/>}
     {completedOpen&&<section className="panel" aria-labelledby="apres-question-ouverte">
       <h2 id="apres-question-ouverte">Après la question ouverte</h2>
       <p>« {completedOpen.name} » : ta réponse est dans l’historique. Sans correction par l’IA, elle ne fixe pas de prochaine date.</p>
@@ -574,7 +573,7 @@ export function RevisionPage({initialCourseId,initialNotionId,initialTab,onTab}:
       <button type="button" className="secondary" disabled={busy||loading||!home?.courses.some(item=>
         item.id===completedOpen.courseId&&item.notions.some(notion=>notion.id===completedOpen.notionId))}
         onClick={()=>{
-          if(usePlanningSelection({courseId:completedOpen.courseId,notionIds:[completedOpen.notionId]}))
+          if(applyPlanningSelection({courseId:completedOpen.courseId,notionIds:[completedOpen.notionId]}))
             setCompletedOpen(null);
         }}>Préparer un nouveau rappel de cette notion</button>
     </section>}
@@ -588,7 +587,7 @@ export function RevisionPage({initialCourseId,initialNotionId,initialTab,onTab}:
         {home&&<RevisionToday courses={home.courses} refreshToken={reload} busy={busy} onStart={startQuick}/>}
       </div>
       <div hidden={view!=='planning'} className="revision-pane">
-        <MyRevisions refreshToken={reload} onUseSelection={usePlanningSelection} completedRecall={completedRecall}/>
+        <MyRevisions refreshToken={reload} onUseSelection={applyPlanningSelection} completedRecall={completedRecall}/>
       </div>
       <div hidden={view!=='sur-mesure'} className="revision-pane">
         {home&&<section className="panel revision-form" aria-labelledby="nouvelle-revision">

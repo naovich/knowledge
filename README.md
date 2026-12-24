@@ -1,5 +1,44 @@
 # Knowledge — Concept produit
 
+## Démarrer
+
+Il faut [Node.js 24](https://nodejs.org) ou plus récent et `pnpm` (`corepack enable`).
+
+1. Place ces dépôts côte à côte dans le même dossier, sur la branche `develop` :
+
+   ```txt
+   knowledge
+   s1-document-preparation-api   import des documents
+   s2-semantic-analysis-api      analyse des documents
+   s4-research-critique-api      recherche sur le web (facultatif)
+   ```
+
+2. Dans `knowledge`, copie `.env.example` sous le nom `.env` et ajoute la clé d’un fournisseur d’IA. Sans clé, l’application marche, mais l’IA n’écrit rien.
+3. Lance :
+
+   ```sh
+   pnpm install
+   pnpm start
+   ```
+
+L’application s’ouvre sur http://127.0.0.1:5173. La première fois, `pnpm start` installe et construit aussi les services voisins. `Ctrl+C` arrête tout. Les journaux sont dans `.knowledge-logs`.
+
+`KNOWLEDGE_S1_DIR`, `KNOWLEDGE_S2_DIR` et `KNOWLEDGE_S4_DIR` indiquent un autre emplacement pour ces dépôts. Mets `KNOWLEDGE_S3_<NOM>_MODEL=0` dans `.env` pour couper une seule fonction d’IA, par exemple `KNOWLEDGE_S3_TUTOR_MODEL=0` pour l’assistant.
+
+### Sauvegarder tes données
+
+Tes cours, notes, documents et révisions sont dans le dossier `.knowledge-data`.
+
+- Dans l’application : Réglages, Mon espace, « Télécharger une sauvegarde ».
+- Dans le terminal : `pnpm backup` ou `pnpm backup mon-fichier.tar.gz`.
+- Pour restaurer, arrête Knowledge puis lance `pnpm restore mon-fichier.tar.gz`. Les données remplacées sont gardées à côté, dans `.knowledge-data.avant-<date>`.
+
+La sauvegarde n’est pas chiffrée. Elle ne contient pas tes clés d’IA.
+
+### Vérifier le code
+
+`pnpm lint`, `pnpm typecheck`, `pnpm test` et `pnpm test:acceptance`. GitHub lance les mêmes vérifications à chaque envoi.
+
 ## 1. Vision générale
 
 Knowledge est une plateforme d’apprentissage, de révision et de mémorisation assistée par IA.

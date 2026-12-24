@@ -15,7 +15,7 @@ async function fixture(t: test.TestContext) {
   const dataDir = await mkdtemp(join(tmpdir(), 'knowledge-reading-marks-'));
   let app = await buildApi({ dataDir, s1Port: 1, webPort: 5173, s2Mode: 'off' });
   await app.ready();
-  t.after(async () => { try { await app.close(); } catch {} await rm(dataDir, { recursive: true, force: true }); });
+  t.after(async () => { try { await app.close(); } catch { /* Already closed. */ } await rm(dataDir, { recursive: true, force: true }); });
   const call = (method: string, url: string, payload?: unknown, type = 'application/json') => app.inject({
     method, url,
     headers: { ...localHeaders, ...(payload === undefined ? {} : { 'content-type': type }) },

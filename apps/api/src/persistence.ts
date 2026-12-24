@@ -69,7 +69,7 @@ async function markPostgresDirectory(dataDir: string) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     const raced = await lstat(marker);
     if (!raced.isDirectory() || raced.isSymbolicLink())
-      throw new Error('Marqueur du pilote PostgreSQL invalide.');
+      throw new Error('Marqueur du pilote PostgreSQL invalide.', { cause: error });
   }
   if (created) {
     const entries = await readdir(dataDir);

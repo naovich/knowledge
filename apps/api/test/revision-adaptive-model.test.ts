@@ -56,7 +56,7 @@ async function setup(t: test.TestContext, options: { quizFails?: boolean; badSte
 }
 
 test('an adaptive session varies the formats with the model, and checked answers feed the mastery', async t => {
-  const { send, root, notions, prepare, asked } = await setup(t);
+  const { send, notions, prepare, asked } = await setup(t);
   const { courses } = await send('GET', '/api/revision/materials');
   assert.equal(courses[0].adaptiveGeneration, 'model');
   assert(courses[0].notions[0].formats.includes('quiz_single_choice'), 'a notion without a document can still have a QCM');

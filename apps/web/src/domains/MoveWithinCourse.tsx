@@ -19,8 +19,8 @@ type Parent={id:string;label:string};
  * E1-US07: moves a chapter or section inside its course, or a module, chapter or section (with its content) to
  * another course or domain. The current course is preselected; modules can only go to another course.
  */
-export function MoveWithinCourse({domainId,courseId,courseName,node,nodes,disabled,onMoved}:{
-  domainId:string;courseId:string;courseName:string;node:StructureNode;nodes:StructureNode[];disabled:boolean;
+export function MoveWithinCourse({domainId,courseId,courseName,node,disabled,onMoved}:{
+  domainId:string;courseId:string;courseName:string;node:StructureNode;disabled:boolean;
   onMoved:(snapshot:StructureSnapshot&{node:StructureNode},destination:string)=>void;
 }){
   const id=useId(),request=useRef<AbortController|null>(null);

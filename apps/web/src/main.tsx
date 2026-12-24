@@ -1,31 +1,18 @@
-import {BookLinearReader} from './BookLinearReader';
-import {BookStudyPlan} from './BookStudyPlan';
-import {ProgressMap} from './domains/ProgressMap';
+import './styles';
 import {readMapFocus} from './domains/progress-map-model';
-import {createContext,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
+import {createContext,Suspense,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createRootRoute,createRoute,createRouter,Link,Outlet,redirect,RouterProvider,useNavigate,useRouterState} from '@tanstack/react-router';
 import {ArrowLeft,FileUp,Globe,Type} from 'lucide-react';
 import {acceptedFiles,detectFileKind,fileKindLabels,type FileKind} from './create/creation-model';
 import {errorMessage,importDocument,importText,importWebPage,listSources,sourceDisplayName,prepareSource,readOriginalText,readSource,readSourceForCitation,sourceOriginal,type OutlineEntry,type PreparedDocument,type Source,type SourceStatus,type TextRange} from './api';
-import {DomainsPage} from './domains';
 import {readWorkshopTab,type WorkshopTab} from './domains/workshop-tabs';
-import {LinkedNotionPage,notionTabs,type NotionTab} from './domains/LinkedNotionPage';
-import {CourseReaderPage} from './domains/CourseReaderPage';
-import {SemanticPanels} from './semantic/SemanticPanels';
-import {SourceAttachmentsPanel} from './SourceAttachments';
-import {RevisionPage,revisionTabs,type RevisionTab} from './RevisionPage';
+import {BookLinearReader,BookStudyPlan,CourseReaderPage,CreateCoursePage,DomainsPage,LibraryPage,LinkedNotionPage,preloadPages,ProgressMap,ProgressPage,ProposalsPage,RevisionPage,SemanticPanels,SettingsPage,SourceAttachmentsPanel} from './pages';
+import {notionTabs,readLibrarySearch,readProgressSearch,revisionTabs,settingsSections,type NotionTab,type RevisionTab,type SettingsSection} from './route-search';
 import {AppShell} from './ui/AppShell';
-import {EmptyState} from './ui/States';
+import {EmptyState,ErrorState} from './ui/States';
 import {HomePage} from './pages/HomePage';
-import {ProposalsPage} from './proposals/ProposalsPage';
-import {ProgressPage,readProgressSearch} from './progress/ProgressPage';
-import {SettingsPage,settingsSections,type SettingsSection} from './pages/SettingsPage';
-import {CreateCoursePage} from './create/CreateCoursePage';
 import {ocrMissing,ocrMissingMessage} from './create/creation-model';
-import {LibraryPage,readLibrarySearch} from './library/LibraryPage';
-import './style.css';
-import './create/create.css';
 import {passageLabel} from './ui/wording';
 import {applyAppearance} from './ui/preferences';
 
@@ -172,7 +159,11 @@ function CourseReader(){
   const {domainId,courseId}=courseReaderRoute.useParams(),{sectionId,mode}=courseReaderRoute.useSearch();
   return <CourseReaderPage key={domainId+':'+courseId} domainId={domainId} courseId={courseId} sectionId={sectionId} mode={mode}/>;
 }
-const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,homeAlias,libraryAlias,reviseAlias,progressRoute,settingsRoute,proposalsRoute,createRouteDef,domainsRoute,revisionRoute,localDashboardRoute,progressMapRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true});
+function PageError(){
+  return <div className="page"><h1>Page indisponible</h1>
+    <ErrorState retry={()=>window.location.reload()} retryLabel="Recharger la page">Cette page n’a pas pu s’ouvrir. Vérifie que Knowledge tourne toujours, puis recharge.</ErrorState></div>;
+}
+const router=createRouter({routeTree:rootRoute.addChildren([indexRoute,homeAlias,libraryAlias,reviseAlias,progressRoute,settingsRoute,proposalsRoute,createRouteDef,domainsRoute,revisionRoute,localDashboardRoute,progressMapRoute,linkedNotionRoute,courseReaderRoute,sourcesRoute.addChildren([libraryRoute,detailRoute])]),scrollRestoration:true,defaultErrorComponent:PageError});
 declare module '@tanstack/react-router' {interface Register {router:typeof router}}
 
 const refreshContext=createContext<()=>void>(()=>{});
@@ -476,12 +467,14 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
     </div>
     </div>
     {(source.status==='ready'||source.status==='partial')&&<h2 className="reader-study-title">Étudier ce document</h2>}
+    <Suspense fallback={<Loading>Chargement des outils d’étude…</Loading>}>
     {!isText&&!isImage&&!isWeb&&!isMedia&&source.prepared&&(source.status==='ready'||source.status==='partial')&&<>
       <BookLinearReader key={source.id} sourceId={source.id} prepared={source.prepared} partial={source.status==='partial'}/>
       <BookStudyPlan sourceId={source.id} prepared={source.prepared} onBlock={blockId=>document.getElementById(blockTarget(blockId))?.focus()}/>
     </>}
     <SourceAttachmentsPanel source={source}/>
     {!preparing&&<SemanticPanels source={source}/>}
+    </Suspense>
     {!source.prepared&&source.status==='ready'&&<div className="notice" role="status">Aucun résultat n’est enregistré pour cette source. Relance la préparation pour obtenir le contenu.</div>}
   </article>;
 }
@@ -618,3 +611,4 @@ function PreparedSections({id,prepared,citedBlock}:{id:string;prepared:PreparedD
 const root=document.getElementById('root');
 if(!root)throw new Error('Point de montage Knowledge introuvable.');
 createRoot(root).render(<RouterProvider router={router}/>);
+preloadPages();

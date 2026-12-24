@@ -2,6 +2,7 @@ import {Link} from '@tanstack/react-router';
 import {FileText,LibraryBig,PencilRuler,Search,X} from 'lucide-react';
 import {useEffect,useId,useMemo,useState} from 'react';
 import {listTags,tagDescription,type Tag} from '../domains/tag-model';
+import type {LibraryTab} from '../route-search';
 import {SkyArt} from '../ui/Sky';
 import {EmptyState,ErrorState,LoadingState} from '../ui/States';
 import {chapterState,coursesOf,loadProgressMap,plural,useLoad,type CourseSummary} from '../ui/data';
@@ -9,9 +10,6 @@ import '../pages/pages.css';
 import './library.css';
 import {coursesWithTag,matchesSearch,type TagContents} from './library-model';
 import {DocumentsTab} from './DocumentsTab';
-
-export type LibraryTab='cours'|'documents';
-export const readLibrarySearch=(raw:Record<string,unknown>):{tab?:'documents'}=>raw.tab==='documents'?{tab:'documents'}:{};
 
 /** E16-US06: courses as cards, grouped by domain, with their progress; search and tag filter on top. */
 export function LibraryPage({tab='cours'}:{tab?:LibraryTab}={}){

@@ -250,7 +250,7 @@ function assertRegistryError(
 }
 
 test('registers opaque server-side proposal IDs and supports single-use consume', () => {
-  let clock = 1_000_000;
+  const clock = 1_000_000;
   const registry = makeS3CourseProposalRegistry({ now: () => clock });
   const candidate = makeMutableCandidate({ title: 'CANARY_OPAQUE_TITLE' });
 

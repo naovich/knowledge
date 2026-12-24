@@ -6,6 +6,7 @@ import {Enrichments} from './Enrichments';
 import {useCallback,useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Link,useNavigate} from '@tanstack/react-router';
 import {ArrowLeft,ArrowRight,Dumbbell,Link2,ListTree,NotebookPen,PenLine,Sparkles,WandSparkles,X} from 'lucide-react';
+import type {NotionTab} from '../route-search';
 import {Tabs,type TabItem} from '../ui/Workshop';
 import type {ReactNode,RefObject} from 'react';
 import {NotionEditor} from './NotionEditor';
@@ -26,8 +27,6 @@ const notionRoute='/domains/$domainId/courses/$courseId/sections/$sectionId/noti
 const courseRoute='/domains/$domainId/courses/$courseId';
 
 /** E16-US07: a notion to study. Its content first; the assistant beside it; AI tools, notes, sources and tags on demand. */
-export type NotionTab='exercer'|'liens'|'notes'|'generer';
-export const notionTabs:readonly NotionTab[]=['exercer','liens','notes','generer'];
 const notionTabItems:readonly TabItem<NotionTab>[]=[{id:'exercer',label:'S’exercer',icon:Dumbbell},{id:'liens',label:'Liens',icon:Link2},
   {id:'notes',label:'Notes et sources',icon:NotebookPen},{id:'generer',label:'Générer',icon:WandSparkles}];
 
