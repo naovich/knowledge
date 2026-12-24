@@ -16,6 +16,7 @@ import {ErrorState} from '../ui/States';
 import {
   acceptedFiles,clearCreationJob,creationContext,detectFileKind,fileKindLabels,readCreationJob,reviewFromPlan,reviewFromTopic,
   saveCreationJob,suggestedCourseName,type CreationJob,type FileKind,type InputKind,
+  ocrMissing,ocrMissingMessage,
 } from './creation-model';
 import {PlanReview} from './PlanReview';
 import './create.css';
@@ -70,7 +71,7 @@ export function CreateCoursePage({sourceId}:{sourceId?:string}={}){
           let source=await prepareIfNeeded(current.sourceId!,signal);
           if(isUnreadable(source)){
             save({sourceStatus:source.status,step:'failed',error:{title:'Ce document n’a pas pu être lu',
-              detail:source.status==='empty'?'Aucun texte n’a été trouvé : c’est souvent le cas d’un scan ou d’une image sans texte. Le document est conservé dans Documents. Essaie une version avec du texte, ou crée le cours sans plan.'
+              detail:source.status==='empty'&&ocrMissing(source)?ocrMissingMessage:source.status==='empty'?'Aucun texte n’a été trouvé : c’est souvent le cas d’un scan ou d’une image sans texte. Le document est conservé dans Documents. Essaie une version avec du texte, ou crée le cours sans plan.'
                 :'La lecture du document a échoué. Il est conservé dans Documents : tu peux relancer sa lecture, ou créer le cours sans plan.'}});
             return;
           }

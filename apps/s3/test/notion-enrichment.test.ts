@@ -78,3 +78,12 @@ test('a guided exercise has a statement, two to five steps with a hint each, and
   assert.equal(checkEnrichmentProposal(exercise, 'practical_case'), null);
   assert.match(enrichmentInstructions(readEnrichmentInput({ context, level: 'beginner', kind: 'exercise' })!), /guided exercise/u);
 });
+
+test('a proposal whose root key is "type" instead of "kind" is accepted for the kind asked for only', async () => {
+  const ask = (payload: unknown) => makeModelNotionEnrichment(model(JSON.stringify(payload)), undefined, () => {})(
+    readEnrichmentInput({ context, level: 'beginner', kind: 'examples' })!, new AbortController().signal);
+  const examples = [{ type: 'analogie', text: 'Comme une usine.' }];
+  assert.deepEqual(await ask({ type: 'examples', examples }), { kind: 'examples', examples });
+  await assert.rejects(ask({ type: 'sheet', examples }));
+  await assert.rejects(ask({ kind: 'examples', type: 'examples', examples }));
+});

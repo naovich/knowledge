@@ -18,6 +18,6 @@
     "@ai-sdk/openai": "^3.0.148",
     "@knowledge/s3-learning-plan-contract": "workspace:*",
     "ai": "^6.0.345",
-    "fastify": "5.11.3"
+    "fastify": "5.12.10"
   }
 }

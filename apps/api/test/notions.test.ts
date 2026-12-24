@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -218,5 +218,21 @@ test('persists an explicit practical case and removes it by revision without cha
     assert.equal(updated.practicalCase,null);
     assert.equal(updated.revision,2);
     assert.deepEqual(await store.get(...scope,notion.id),updated);
+  } finally { await cleanup(); }
+});
+
+test('lists notions in the order they were added, also from a file written newest first',async()=>{
+  const {root,scope,store,requireSection,cleanup}=await fixture();
+  try {
+    for(const name of ['Photosynthèse','Chloroplaste','Chlorophylle']){
+      await store.create(...scope,{name});
+      await new Promise(done=>setTimeout(done,2));
+    }
+    const names=async(from=store)=>(await from.list(...scope)).map(notion=>notion.name);
+    assert.deepEqual(await names(),['Photosynthèse','Chloroplaste','Chlorophylle']);
+    const file=join(root,'notions',scope.join('-')+'.json');
+    const saved=JSON.parse(await readFile(file,'utf8'));
+    await writeFile(file,JSON.stringify({...saved,notions:saved.notions.reverse()}),{mode:0o600});
+    assert.deepEqual(await names(await makeNotionStore(root,requireSection)),['Photosynthèse','Chloroplaste','Chlorophylle']);
   } finally { await cleanup(); }
 });

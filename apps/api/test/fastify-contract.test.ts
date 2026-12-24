@@ -23,7 +23,7 @@ async function fixture(t: test.TestContext, beforeBuild?: (dataDir: string) => P
 
 test('OpenAPI registers the representative read slice through Fastify glue', async t => {
   const app = await fixture(t);
-  assert.equal(app.version, '5.11.3');
+  assert.equal(app.version, '5.12.10');
   assert(app.hasRoute({ method: 'GET', url: '/api/health' }));
   assert(app.hasRoute({ method: 'GET', url: '/api/sources' }));
   assert(app.hasRoute({ method: 'GET', url: '/api/sources/:sourceId' }));
