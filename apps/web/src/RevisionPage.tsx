@@ -211,6 +211,9 @@ export function RevisionPage({initialCourseId,initialNotionId,initialTab,onTab}:
   }
   function toggle(id:string){setSelected(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;});setQuizPick(null);setRecap(false);creationId.current='';}
   function chooseFormat(value:RevisionFormatPreference){setFormatPreference(value);setQuizPick(null);setRecap(false);creationId.current='';setError('');}
+  function keepSession(session:RevisionSession){
+    setHome(current=>current&&{...current,openSessions:current.openSessions.map(item=>item.id===session.id?session:item)});
+  }
   function refresh(){setReload(value=>value+1);}
   async function run(operation:(signal:AbortSignal)=>Promise<void>){
     if(request.current)return;
@@ -391,8 +394,10 @@ export function RevisionPage({initialCourseId,initialNotionId,initialTab,onTab}:
       ?{exerciseId:turn.exercise.id,text:openDraft,choice:trueFalseChoice}:null;
     void run(async signal=>{
       try{
-        await pauseRevision(session,signal);
+        const paused=await pauseRevision(session,signal);
         if(signal.aborted)return;
+        // The list still holds the revision read before the pause: resuming from it right away would be refused.
+        keepSession(paused);
         if(draft){
           if(pausedAnswers.current.size>=maxPausedAnswers){
             const oldest=pausedAnswers.current.keys().next().value;

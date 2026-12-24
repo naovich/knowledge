@@ -22,6 +22,7 @@ import {ProposalsPage} from './proposals/ProposalsPage';
 import {ProgressPage,readProgressSearch} from './progress/ProgressPage';
 import {SettingsPage,settingsSections,type SettingsSection} from './pages/SettingsPage';
 import {CreateCoursePage} from './create/CreateCoursePage';
+import {ocrMissing,ocrMissingMessage} from './create/creation-model';
 import {LibraryPage,readLibrarySearch} from './library/LibraryPage';
 import './style.css';
 import './create/create.css';
@@ -448,7 +449,8 @@ function DocumentReader({id,scope,portal,citation}:{id:string;scope:string;porta
     {failure&&<ErrorNotice>{failure}</ErrorNotice>}
     {source.status==='error'&&<ErrorNotice>{cleanError(source.error)}</ErrorNotice>}
     {source.status==='partial'&&<div className="notice notice-warning" role="status">La préparation est partielle. Voici le contenu disponible.</div>}
-    {source.status==='empty'&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':isImage?'L’image originale reste consultable.':isWeb?'L’adresse de la page reste consultable.':isMedia?'Le fichier original reste consultable.':'Le PDF original reste consultable.'}</div>}
+    {source.status==='empty'&&ocrMissing(source)&&<div className="notice" role="status">{ocrMissingMessage}</div>}
+    {source.status==='empty'&&!ocrMissing(source)&&<div className="notice" role="status">Aucun contenu extrait n’est disponible. {isText?'Le texte original reste consultable.':isDocx?'Le document Word original reste téléchargeable.':isImage?'L’image originale reste consultable.':isWeb?'L’adresse de la page reste consultable.':isMedia?'Le fichier original reste consultable.':'Le PDF original reste consultable.'}</div>}
     {isText&&<OriginalTextPanel id={source.id}/>}
     {isMedia&&<MediaPlayer id={source.id} video={source.kind==='video'} duration={source.prepared?.metadata?.durationSec}/>}
     {/* E16-US10: the reading and its table of contents come first; study tools follow. */}

@@ -1,10 +1,10 @@
 /* E16-US09: progress as an illustrated path. The theme changes words, colours and illustrations. */
-.progress-page{--path:var(--pri);--path-soft:var(--accent-soft);max-width:60rem}
-.progress-page[data-theme="adventure"]{--path:#2f8a4e;--path-soft:light-dark(#e3f5e8,#173524)}
+.progress-page{--path:var(--pri);--onpath:var(--onpri);--path-soft:var(--accent-soft);max-width:60rem}
+.progress-page[data-theme="adventure"]{--onpath:#fff;--path:#2f8a4e;--path-soft:light-dark(#e3f5e8,#173524)}
 .progress-page[data-theme="adventure"] .sky{background:linear-gradient(160deg,#1f5134,#3f7d3b 60%,#c49a4a)}
-.progress-page[data-theme="space"]{--path:#6c4fe0;--path-soft:light-dark(#ece7ff,#231a4a)}
+.progress-page[data-theme="space"]{--onpath:#fff;--path:#6c4fe0;--path-soft:light-dark(#ece7ff,#231a4a)}
 .progress-page[data-theme="space"] .sky{background:linear-gradient(160deg,#07071d,#1d1550 70%,#3a1f6e)}
-.progress-page[data-theme="garden"]{--path:#c4577c;--path-soft:light-dark(#fde8ef,#3a1826)}
+.progress-page[data-theme="garden"]{--onpath:#fff;--path:#c4577c;--path-soft:light-dark(#fde8ef,#3a1826)}
 .progress-page[data-theme="garden"] .sky{background:linear-gradient(160deg,#3b6b46,#7fae6a 60%,#f0b7c6)}
 .progress-summary{padding:1.3rem 1.4rem;margin-block:.5rem 1rem}
 .progress-summary-grid{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem}
@@ -23,7 +23,7 @@
 .progress-tabs a.is-selected{color:var(--ink);border-bottom-color:var(--path)}
 .progress-courses{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.8rem}
 .progress-course-chip{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 1rem;border-radius:99px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);text-decoration:none;font-weight:600}
-.progress-course-chip.is-selected{background:var(--path);border-color:var(--path);color:#fff}
+.progress-course-chip.is-selected{background:var(--path);border-color:var(--path);color:var(--onpath)}
 .progress-path{list-style:none;margin:1rem 0 0;padding:0;position:relative;display:grid;gap:1.4rem}
 .progress-path::before{content:"";position:absolute;left:21px;top:22px;bottom:22px;border-left:4px dashed var(--line-strong)}
 .progress-station{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);gap:1rem;align-items:start}

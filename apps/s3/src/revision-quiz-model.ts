@@ -241,6 +241,11 @@ export function makeModelNotionEnrichment(
       : Array.isArray(item) ? item.map(entry => tidy(entry, multiline))
         : item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).map(([key, entry]) =>
           [key, tidy(entry, multiline || multilineKeys.includes(key))])) : item;
+    // The model often names the root key "type", like the entries of its own list: the kind asked for is known here.
+    if (value && typeof value === 'object' && !Array.isArray(value) && !('kind' in value) && 'type' in value && value.type === input.kind) {
+      const { type, ...rest } = value;
+      value = { kind: type, ...rest };
+    }
     const proposal = checkEnrichmentProposal(tidy(value, false), input.kind);
     if (!proposal) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
     return proposal;

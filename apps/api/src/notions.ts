@@ -228,7 +228,8 @@ export async function makeNotionStore(
           new Set(value.notions.map(notion => notion.id)).size !== value.notions.length ||
           new Set(value.notions.map(notion => nameKey(notion.name))).size !== value.notions.length)
           throw new Error('Le fichier des notions Knowledge est invalide.');
-        return value.notions;
+        // Reading order: oldest first. Files written before 24 Dec 2026 stored the newest notion first.
+        return (value.notions as Notion[]).toSorted((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0);
       } finally { await file.close(); }
     } catch (error) {
       if (record(error) && error.code === 'ENOENT') return [];
@@ -298,7 +299,7 @@ export async function makeNotionStore(
         ...(fields.practicalCase!==undefined?{practicalCase:fields.practicalCase}:{}),
         ...(detectionOrigin?{detectionOrigin}:{}),
       };
-      notions.unshift(notion);
+      notions.push(notion);
       return {value:{notion,replayed:false},changed:true};
     });
   }
@@ -337,7 +338,7 @@ export async function makeNotionStore(
           explanation:fields.explanation??'',example:fields.example??'',caution:fields.caution??'',
           blocks:fields.blocks??[],sources:fields.sources??[],revision:1,createdAt:now,updatedAt:now,planOrigin,
           ...(fields.practicalCase!==undefined?{practicalCase:fields.practicalCase}:{})};
-        notions.unshift(notion);
+        notions.push(notion);
         return {value:{notion,replayed:false},changed:true};
       });
     },
@@ -422,7 +423,7 @@ export async function makeNotionStore(
         if (destination.some(other => nameKey(other.name) === nameKey(name))) throw moveDuplicate();
         const moved: Notion = { ...notion, sectionId: to.sectionId, name, revision: notion.revision + 1,
           updatedAt: new Date().toISOString() };
-        destination.unshift(moved);
+        destination.push(moved);
         await persist(target, destination);
         // The destination entry must be recorded before the source entry can disappear.
         await syncDirectory(dir);

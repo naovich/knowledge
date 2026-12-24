@@ -164,3 +164,9 @@ export function move<T>(list:readonly T[],index:number,direction:-1|1):T[]{
   if(index<0||target<0||target>=list.length)return [...list];
   const copy=[...list];[copy[index],copy[target]]=[copy[target]!,copy[index]!];return copy;
 }
+
+/** No text was read because the reading tool is missing on this machine, not because the document is empty. */
+export function ocrMissing(source:{prepared?:{processingLimits?:{code:string}[]}|null|undefined}){
+  return Boolean(source.prepared?.processingLimits?.some(limit=>limit.code==='OCR_UNAVAILABLE'));
+}
+export const ocrMissingMessage='La lecture du texte dans les images n’est pas installée sur cette machine (outil Tesseract). Ton document est conservé : une fois l’outil installé, relance sa préparation.';
