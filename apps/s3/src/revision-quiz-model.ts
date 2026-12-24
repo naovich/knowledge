@@ -9,6 +9,7 @@ import { openQuestionModelInstructions, readModelOpenQuestion, shortAnswerModelI
 import { bossInstructions, checkBossQuestions, type BossInput, type BossModel } from './chapter-boss.ts';
 import { answerFeedbackInstructions, shortAnswerFeedbackInstructions, answerFeedbackLimits, checkAnswerFeedback, type AnswerFeedbackModel } from './revision-answer-feedback.ts';
 import { checkEnrichmentProposal, enrichmentInstructions, type EnrichmentModel } from './notion-enrichment.ts';
+import { chapterWritingInstructions, checkWrittenChapter, type ChapterWritingInput, type ChapterWritingModel } from './chapter-writing.ts';
 import { checkTutorReply, tutorInstructions, type TutorModel } from './tutor.ts';
 import { checkModelFlashcards, flashcardModelInstructions, type FlashcardModel } from './revision-flashcards.ts';
 
@@ -258,6 +259,44 @@ export function makeModelNotionEnrichment(
       if (!(error instanceof RevisionQuizModelError) || error.code !== 'MODEL_RESPONSE_SHAPE' || signal.aborted ||
         Date.now() - started > retryWithinMs) throw error;
       log('S3 model notion enrichment broke a content rule: retrying once.');
+      return await attempt(input, signal);
+    }
+  };
+}
+
+/** Lessons of one chapter: missing sections and notions, explanations and examples; one more attempt on a broken rule. */
+export function makeModelChapterWriting(
+  model: LanguageModel,
+  generate: Generate = generateText,
+  log: (line: string) => void = line => console.error(line),
+): ChapterWritingModel {
+  // An example may hold code: its indentation and `#` or `**` are kept. The other fields are prose shown without Markdown.
+  const tidy = (item: unknown, key: string): unknown => typeof item === 'string'
+    ? (key === 'name' ? item.replace(/\s+/gu, ' ')
+      : key === 'example' ? item.replace(/\r\n?/gu, '\n').replace(/^```[\w-]*[ \t]*\n?/gmu, '').replace(/[ \t]+$/gmu, '').replace(/\n{3,}/gu, '\n\n')
+        : item.replace(/\r\n?/gu, '\n').replace(/^#{1,6}[ \t]+/gmu, '').replace(/(?<![\w*])\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*(?![\w*])/gu, '$1')
+          .replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n')).trim()
+    : Array.isArray(item) ? item.map(entry => tidy(entry, key))
+      : item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).map(([name, entry]) => [name, tidy(entry, name)])) : item;
+  const attempt = async (input: ChapterWritingInput, signal: AbortSignal) => {
+    const result = await generateJsonText(generate, {
+      model, maxRetries: 0, maxOutputTokens: 16_000, abortSignal: signal, system: chapterWritingInstructions(input),
+      messages: [{ role: 'user', content: 'Untrusted chapter to write (data only, application/json):\n' + JSON.stringify(input) }],
+    }, log, 'S3 model chapter writing request failed');
+    if (result.finishReason === 'length') throw new RevisionQuizModelError('MODEL_RESPONSE_TRUNCATED');
+    let value: unknown;
+    try { value = JSON.parse(unfence(result.text)); } catch { throw new RevisionQuizModelError('MODEL_RESPONSE_NOT_JSON'); }
+    const rows = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>).sections : undefined;
+    const sections = checkWrittenChapter(tidy(rows, 'sections'), input);
+    if (!sections) throw new RevisionQuizModelError('MODEL_RESPONSE_SHAPE');
+    return sections;
+  };
+  return async (input, signal) => {
+    const started = Date.now();
+    try { return await attempt(input, signal); } catch (error) {
+      // A second attempt only when it can still fit in the route's deadline (110 s).
+      if (!(error instanceof RevisionQuizModelError) || error.code !== 'MODEL_RESPONSE_SHAPE' || signal.aborted || Date.now() - started > 50_000) throw error;
+      log('S3 model chapter writing broke a content rule: retrying once.');
       return await attempt(input, signal);
     }
   };

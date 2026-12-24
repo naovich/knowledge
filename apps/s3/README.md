@@ -81,6 +81,7 @@ explanation, rephrasing for a level, analogies and examples, comprehension
 questions, a Socratic mode, and a review of the learner's misunderstandings
 ending with one recommended next step, from the notion's saved text; the conversation
 stays in the browser and a reply can be added to the personal note. Course
+writing a chapter's lessons uses `KNOWLEDGE_S3_CHAPTER_WRITING_MODEL=1` (sends the document passages behind its sections);
 content for a notion uses `KNOWLEDGE_S3_ENRICHMENT_MODEL=1`
 (`POST /notion/enrich`): examples, a revision sheet or a practical case at a
 chosen level, or a lesson in one of three approaches (from zero, 80/20 with

@@ -27,6 +27,7 @@ function scrollToBossOnArrival(node:HTMLDivElement|null){
 import {sourceOriginal} from '../api';
 import {passageLabel} from '../ui/wording';
 import {CourseOverview} from '../library/CourseOverview';
+import {coursesOf,loadProgressMap,useLoad} from '../ui/data';
 import './course-reader.css';
 import './study.css';
 
@@ -78,13 +79,14 @@ function SectionContent({domainId,courseId,item,focusOnOpen,cardView,onAsk,end}:
   useEffect(()=>{if(focusOnOpen)title.current?.focus();},[sectionId,focusOnOpen]);
   const refs=item.section.origin?.refs??[];
   return <article className="panel lesson-content" aria-labelledby="reader-section">
-    <p className="eyebrow">{item.module.name} › {item.chapter.name}</p>
+    <p className="eyebrow">{item.module.name}{item.chapter.name===item.section.name?'':' › '+item.chapter.name}</p>
     <h2 id="reader-section" ref={title} tabIndex={-1}>{item.section.name}</h2>
     {cardView&&<p>Fiches : extraits des notions enregistrées, sans génération automatique.</p>}
     {item.section.description&&<p className="reader-prose">{item.section.description}</p>}
     {load.state==='loading'&&<p role="status">Chargement des notions…</p>}
     {load.state==='error'&&<div role="alert"><p>{load.message}</p><button type="button" onClick={()=>setRetry(x=>x+1)}>Réessayer</button></div>}
-    {load.state==='ready'&&(load.value.length===0?<p>Aucune notion n’est enregistrée dans cette section.</p>:load.value.map(notion=><section key={notion.id} className="reader-notion" aria-label={notion.name}>
+    {load.state==='ready'&&(load.value.length===0?<div className="reader-empty"><p>Aucune notion n’est enregistrée dans cette section.</p>
+      <Link to={route} params={{domainId,courseId}} search={{}} className="secondary">Compléter depuis la page du cours</Link></div>:load.value.map(notion=><section key={notion.id} className="reader-notion" aria-label={notion.name}>
       <h3>{notion.title||notion.name}</h3>
       {!cardView&&![notion.definition,notion.explanation,notion.example,notion.caution].some(text=>text.trim())&&!notion.blocks.length&&<p>Le contenu de cette notion est encore vide.</p>}
       {cardView?<StudyCard notion={notion}/>:<TextBlocks notion={notion}/>}
@@ -124,9 +126,17 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
     return ()=>c.abort();
   },[domainId,courseId,retry]);
   const plan=load.state==='ready'?load.value:null;
+  /** Reads the plan again without going back to the loading screen (the AI just wrote a chapter). */
+  const refreshPlan=async()=>{
+    const nodes=await listStructure(domainId,courseId,new AbortController().signal);
+    setLoad(current=>current.state==='ready'&&current.value.course.id===courseId?{state:'ready',value:{...current.value,nodes}}:current);
+    reloadProgress();
+  };
+  const [progress,reloadProgress]=useLoad(loadProgressMap,[domainId,courseId]);
   const heading=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{if(plan&&!sectionId)heading.current?.focus();},[plan,sectionId]);
   const sections=plan?flatten(plan.nodes,courseId):[];
+  const sectionsOf=(chapterId:string)=>plan?orderedChildren(plan.nodes,chapterId).filter(node=>node.kind==='section'):[];
   const active=sectionId?sections.find(item=>item.section.id===sectionId):sections[0];
   const index=active?sections.indexOf(active):-1;
   const focused=mode==='focus',treeView=mode==='tree',cardView=mode==='card',mindMap=mode==='mind-map',focusSection=active?.section.id??sectionId;
@@ -139,20 +149,24 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
   const [asking,setAsking]=useState<{identity:NotionIdentity;name:string;open:boolean}|null>(null);
   const closeAssistant=useCallback(()=>setAsking(current=>current&&{...current,open:false}),[]);
   useEffect(()=>{setAsking(null);},[sectionId,mode]);
-  if(plan&&!sectionId&&!mode)return <CourseOverview domain={plan.domain} course={plan.course} nodes={plan.nodes} heading={heading}/>;
+  if(plan&&!sectionId&&!mode)return <CourseOverview domain={plan.domain} course={plan.course} nodes={plan.nodes} heading={heading} onChanged={refreshPlan}/>;
   const views:Array<{mode:typeof mode;label:string;needsSection?:boolean}>=[
     {mode:undefined,label:'Lecture'},{mode:'focus',label:'Focus',needsSection:true},{mode:'card',label:'Fiche',needsSection:true},
     {mode:'mind-map',label:'Carte mentale'},{mode:'tree',label:'Arbre'}];
   const current=views.find(view=>view.mode===mode)??views[0]!;
   const last=active?sections.filter(item=>item.chapter.id===active.chapter.id).at(-1)===active:false;
+  // No exercise or boss on an empty chapter: there is nothing to be asked about yet.
+  const chapterNotions=progress.state==='ready'?coursesOf(progress.value).find(entry=>entry.courseId===courseId)?.chapters
+    .find(chapter=>chapter.chapterId===active?.chapter.id)?.summary.notions:undefined;
+  const playable=chapterNotions!==0;
   const following=index>=0?sections[index+1]:undefined;
   const end=active&&!focused?<section className="section-end" aria-label="Fin de la section">
     <p className="section-end-title"><StarDot state="done" size={24} label={false}/>Fin de « {active.section.name} »</p>
     <div className="row wrap">
       {following&&<Link className="primary" to={route} params={{domainId,courseId}} search={{sectionId:following.section.id,mode}}>
         Continuer : {following.section.name}<ArrowRight aria-hidden="true"/></Link>}
-      <Link className="secondary" to="/revision" search={{courseId}}>S’exercer sur ce cours</Link>
-      {last&&bossEnabled&&<a className="secondary" href="#chapter-boss">Affronter le boss du chapitre</a>}
+      {playable&&<Link className="secondary" to="/revision" search={{courseId}}>S’exercer sur ce cours</Link>}
+      {last&&playable&&bossEnabled&&<a className="secondary" href="#chapter-boss">Affronter le boss du chapitre</a>}
     </div>
   </section>:null;
   return <section className={'course-reader'+(focused?' course-reader-focus':'')} aria-labelledby="course-reader-title">
@@ -180,8 +194,9 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
           {orderedChildren(plan.nodes,courseId).filter(node=>node.kind==='module').map(module=><section key={module.id}>
             <h3>{module.name}</h3>
             {orderedChildren(plan.nodes,module.id).filter(node=>node.kind==='chapter').map(chapter=><div key={chapter.id}>
-              <h4>{chapter.name}</h4>
-              <ul>{orderedChildren(plan.nodes,chapter.id).filter(node=>node.kind==='section').map(section=><li key={section.id}>
+              {/* A chapter whose only section has its own name is shown once, as the link. */}
+              {!(sectionsOf(chapter.id).length===1&&sectionsOf(chapter.id)[0]!.name===chapter.name)&&<h4>{chapter.name}</h4>}
+              <ul>{sectionsOf(chapter.id).map(section=><li key={section.id}>
                 <Link to={route} params={{domainId,courseId}} search={{sectionId:section.id,mode}}
                   aria-current={section.id===active?.section.id?'location':undefined}>{section.name}</Link>
               </li>)}</ul>
@@ -199,7 +214,7 @@ export function CourseReaderPage({domainId,courseId,sectionId,mode}:{domainId:st
             {index>0&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index-1]!.section.id,mode}}>Section précédente</Link>}
             {index+1<sections.length&&<Link to={route} params={{domainId,courseId}} search={{sectionId:sections[index+1]!.section.id,mode}}>Section suivante</Link>}
           </nav>}
-          {active&&!focused&&!mindMap&&<div id="chapter-boss" ref={scrollToBossOnArrival}><ChapterBoss key={active.chapter.id} domainId={domainId} courseId={courseId} chapter={active.chapter}/></div>}
+          {active&&playable&&!focused&&!mindMap&&<div id="chapter-boss" ref={scrollToBossOnArrival}><ChapterBoss key={active.chapter.id} domainId={domainId} courseId={courseId} chapter={active.chapter}/></div>}
         </div>
       </div>}
       {!focused&&!treeView&&<div className="reader-extras"><LearningNotePanel scope={{domainId,courseId}} title={plan.course.name} label="Note personnelle du cours"/></div>}

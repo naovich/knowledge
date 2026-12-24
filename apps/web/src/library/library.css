@@ -36,6 +36,10 @@
 .course-plan-overview li{display:flex;align-items:center;gap:.75rem;min-height:2.75rem}
 .course-plan-overview li a{font-weight:650}
 .course-plan-overview h3{margin:.4rem 0 0;font-size:1rem;color:var(--mut)}
+.course-plan-overview .course-write{margin-left:auto;white-space:nowrap}
+.course-writing{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;padding:.75rem 1rem;border-radius:var(--radius-panel);background:var(--soft)}
+.course-writing p{margin:0;flex:1 1 18rem}
+.course-writing p svg{display:inline;vertical-align:-.15em}
 .course-columns{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:1rem;align-items:start}
 @media (max-width:900px){.course-columns{grid-template-columns:minmax(0,1fr)}}
 .edit-mode-banner{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;padding:.75rem 1rem;
