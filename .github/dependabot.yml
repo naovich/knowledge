@@ -9,8 +9,3 @@ updates:
     groups:
       mises-a-jour-mineures:
         update-types: [minor, patch]
-  - package-ecosystem: github-actions
-    directory: /
-    target-branch: develop
-    schedule:
-      interval: weekly
