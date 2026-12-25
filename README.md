@@ -37,7 +37,7 @@ La sauvegarde n’est pas chiffrée. Elle ne contient pas tes clés d’IA.
 
 ### Vérifier le code
 
-`pnpm lint`, `pnpm typecheck`, `pnpm test` et `pnpm test:acceptance`. GitHub lance les mêmes vérifications à chaque envoi.
+`pnpm lint`, `pnpm typecheck`, `pnpm test` et `pnpm test:acceptance`. GitHub ne lance aucun test : lance ces commandes avant chaque envoi.
 
 ## 1. Vision générale
 
