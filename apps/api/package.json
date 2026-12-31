@@ -16,7 +16,7 @@
   "dependencies": {
     "@knowledge/s3-learning-plan-contract": "workspace:*",
     "fastify": "5.12.10",
-    "fastify-openapi-glue": "4.11.2",
-    "pg": "8.16.3"
+    "fastify-openapi-glue": "4.13.0",
+    "pg": "8.23.1"
   }
 }
